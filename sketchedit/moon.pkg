@@ -1,5 +1,6 @@
 import {
   "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/sketch",
@@ -10,6 +11,7 @@ import {
 import {
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/regions",
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/values",

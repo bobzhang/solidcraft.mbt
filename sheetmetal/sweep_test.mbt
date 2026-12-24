@@ -137,12 +137,13 @@ test "flanges set back, run on, offset and flipped" {
   @debug.debug_inspect(
     tally.said(),
     content=(
-      #|"made 162\n18 a bend that leaves a loose piece of the panel beside it\n12 a sheet that runs into itself when folded\n6 flanges that overlap in the flat pattern"
+      #|"made 168\n24 a bend that leaves a loose piece of the panel beside it"
     ),
   )
 }
 
 ///|
+// SolidCraft 0.70.0 builds the same 192 bodies: volume, area and counts.
 test "returns and hems on the walls of a tray" {
   let tally = { made: 0, refused: Map([]), }
   let m = tray()
@@ -196,7 +197,7 @@ test "returns and hems on the walls of a tray" {
   @debug.debug_inspect(
     tally.said(),
     content=(
-      #|"made 171\n18 a sheet that runs into itself when folded\n3 a bend whose end slants across it"
+      #|"made 192"
     ),
   )
 }

@@ -13,11 +13,16 @@ fn curve_point(edge : @brep.Edge, t : Double) -> @values.Vec3 {
     Circle(frame~, radius~) => on(frame, radius, radius)
     Ellipse(frame~, radii~) => on(frame, radii.0, radii.1)
     Polyline(points~) => polyline_point(points, t)
-    Spline(knots~, points~) => spline_point(knots, points.map(p => (p, 1.0)), t)
+    Spline(knots~, points~) =>
+      spline_point_by(knots, points.length(), i => (points[i], 1.0), t)
     RationalSpline(knots~, homogeneous~) =>
-      spline_point(
+      spline_point_by(
         knots,
-        homogeneous.map(h => (@values.vec3(h.x, h.y, h.z), h.w)),
+        homogeneous.length(),
+        i => {
+          let h = homogeneous[i]
+          (@values.vec3(h.x, h.y, h.z), h.w)
+        },
         t,
       )
     SurfaceIntersection(leader~, ..) =>
@@ -50,7 +55,17 @@ fn spline_point(
   points : Array[(@values.Vec3, Double)],
   t : Double,
 ) -> @values.Vec3 {
-  let n = points.length()
+  spline_point_by(knots, points.length(), i => points[i], t)
+}
+
+///|
+/// `spline_point` of `n` points read one by one: only those that count at `t` are asked for.
+fn spline_point_by(
+  knots : Array[Double],
+  n : Int32,
+  read : (Int32) -> (@values.Vec3, Double),
+  t : Double,
+) -> @values.Vec3 {
   let degree = knots.length() - n - 1
   guard degree >= 1 && n > degree else { return @values.vec3_zero }
   let t = fmin(fmax(t, knots[degree]), knots[n])
@@ -58,7 +73,7 @@ fn spline_point(
   while span + 1 < n && knots[span + 1] <= t {
     span += 1
   }
-  let row = Array::makei(degree + 1, k => points[span - degree + k])
+  let row = Array::makei(degree + 1, k => read(span - degree + k))
   for r in 1..<=degree {
     for j = degree; j >= r; j = j - 1 {
       let k = span - degree + j
@@ -87,6 +102,62 @@ fn segment_distance(
   let l = d.dot(d)
   let t = if l > 0.0 { fmin(fmax((p - a).dot(d) / l, 0.0), 1.0) } else { 0.0 }
   (p - (a + d.scale(t))).len()
+}
+
+///|
+/// No more than `edge_distance`, quickly: how far `p` is from a box or ball that holds the whole
+/// curve, a little less for the rounding of either; 0 where nothing is known.
+fn edge_reach(curve : @brep.Curve, p : @values.Vec3) -> Double {
+  let inf = @double.infinity
+  let mut lo = @values.vec3(inf, inf, inf)
+  let mut hi = -lo
+  let mut whole = true
+  let add = (q : @values.Vec3) => {
+    whole = whole && (q.x + q.y + q.z).is_finite()
+    lo = @values.vec3(fmin(lo.x, q.x), fmin(lo.y, q.y), fmin(lo.z, q.z))
+    hi = @values.vec3(fmax(hi.x, q.x), fmax(hi.y, q.y), fmax(hi.z, q.z))
+  }
+  let ball = (f : @brep.Frame, r : Double) => {
+    let r = @values.vec3(r, r, r).scale(1.001)
+    add(f.origin - r)
+    add(f.origin + r)
+  }
+  match curve {
+    Circle(frame~, radius~) => ball(frame, radius.abs())
+    Ellipse(frame~, radii~) => ball(frame, radii.0.abs() + radii.1.abs())
+    Spline(knots~, points~) => {
+      guard is_spline(knots, points.length()) else { return 0.0 }
+      for q in points {
+        add(q)
+      }
+    }
+    RationalSpline(knots~, homogeneous~) => {
+      guard is_spline(knots, homogeneous.length()) else { return 0.0 }
+      for h in homogeneous {
+        guard h.w > 0.0 else { return 0.0 }
+        add(@values.vec3(h.x, h.y, h.z).scale(1.0 / h.w))
+      }
+    }
+    SurfaceIntersection(leader~, ..) => return edge_reach(leader, p)
+    _ => return 0.0
+  }
+  guard whole else { return 0.0 }
+  let out = (x : Double, a : Double, b : Double) => {
+    fmax(fmax(a - x, x - b), 0.0)
+  }
+  let far = @values.vec3(
+    out(p.x, lo.x, hi.x),
+    out(p.y, lo.y, hi.y),
+    out(p.z, lo.z, hi.z),
+  ).len()
+  let size = lo.len() + hi.len() + p.len()
+  fmax(far - 1.0e-9 * size, 0.0)
+}
+
+///|
+fn is_spline(knots : Array[Double], n : Int32) -> Bool {
+  let degree = knots.length() - n - 1
+  degree >= 1 && n > degree
 }
 
 ///|

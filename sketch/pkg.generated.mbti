@@ -592,12 +592,14 @@ pub fn Sketch::add_curve(Self, CurveKind, id? : String) -> Int32 raise SketchErr
 pub fn Sketch::add_freeform_offset(Self, Int32, Bool, Double) -> Int32 raise SketchError
 pub fn Sketch::add_line(Self, @values.Vec2, @values.Vec2, a? : Int32, b? : Int32, id? : String) -> Int32 raise SketchError
 pub fn Sketch::add_line_pts(Self, Int32, Int32, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_link(Self, Map[String, @json.Json]) -> String raise SketchError
 pub fn Sketch::add_missing_spline_handles(Self) -> Unit raise SketchError
 pub fn Sketch::add_point(Self, @values.Vec2, id? : String) -> Int32 raise SketchError
 pub fn Sketch::add_spline_control_polygon(Self, Int32) -> Array[Int32] raise SketchError
 pub fn Sketch::add_spline_handles(Self, Int32) -> Unit raise SketchError
 pub fn Sketch::apply_values(Self, Map[String, @expr.Value]) -> Unit raise SketchError
 pub fn Sketch::become(Self, Self) -> Unit
+pub fn Sketch::break_link(Self, String) -> Bool
 pub fn Sketch::break_offset_topology(Self, String) -> Array[String]? raise SketchError
 pub fn Sketch::carried_spline_handles(Self, Array[Int32], Array[Int32]) -> Array[(Int32, Int32, @values.Vec2)]
 pub fn Sketch::carry_spline_handles(Self, Array[(Int32, Int32, @values.Vec2)]) -> Unit

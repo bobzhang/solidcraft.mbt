@@ -236,6 +236,79 @@ fn is_straight_across(f : @brep.Face) -> Bool {
 }
 
 ///|
+/// The torus of a blend rolled round an axis, by its definition: its centre, its axis and its two
+/// radii (`torus_of` of the dress package).
+fn blend_torus(
+  definition : Json,
+) -> (@values.Vec3, @values.Vec3, Double, Double)? {
+  let vec = (json : Json?) => {
+    guard json is Some(Array([Number(x, ..), Number(y, ..), Number(z, ..)])) else {
+      return None
+    }
+    Some(@values.vec3(x, y, z))
+  }
+  guard definition is Object(whole) &&
+    whole.get("exact_round") is Some(Object(d)) &&
+    d.get("net_kind") is Some(String("Torus")) &&
+    d.get("radius") is Some(Number(minor, ..)) &&
+    d.get("inputs") is Some(Object(inputs)) &&
+    vec(inputs.get("centre")) is Some(ball) &&
+    d.get("supports") is Some(Array(supports)) else {
+    return None
+  }
+  for s in supports {
+    if s is Object(s) &&
+      s.get("Nurbs") is Some(Object(s)) &&
+      s.get("revolution") is Some(Object(r)) {
+      guard vec(r.get("x_axis")) is Some(x) &&
+        vec(r.get("y_axis")) is Some(y) &&
+        vec(r.get("origin")) is Some(origin) &&
+        x.cross(y).normalized() is Some(axis) else {
+        return None
+      }
+      let centre = origin + axis.scale((ball - origin).dot(axis))
+      return Some((centre, axis, (ball - centre).len(), minor))
+    }
+  }
+  None
+}
+
+///|
+/// The points of a ring that reach farthest along each axis, `x` one of its radial directions.
+fn ring_spots(
+  centre : @values.Vec3,
+  z : @values.Vec3,
+  x : @values.Vec3,
+  major : Double,
+  minor : Double,
+) -> Array[@values.Vec3] {
+  let spots = []
+  for d in [@values.vec3_x, @values.vec3_y, @values.vec3_z] {
+    let flat = d - z.scale(d.dot(z))
+    let out = if flat.len() < 1.0e-9 {
+      // As far all the way round: no edge getting there, all of that ring is on the face or none.
+      [x]
+    } else {
+      let out = flat.scale(1.0 / flat.len())
+      [out, -out]
+    }
+    for o in out {
+      let ring = centre + o.scale(major)
+      spots.push(ring + d.scale(minor))
+      spots.push(ring - d.scale(minor))
+    }
+  }
+  spots
+}
+
+///|
+fn perpendicular(z : @values.Vec3) -> @values.Vec3? {
+  z
+  .cross(if z.x.abs() < 0.9 { @values.vec3_x } else { @values.vec3_y })
+  .normalized()
+}
+
+///|
 /// The box of a body, as tight as it is.
 fn exact_box(brep : @brep.Brep) -> Box raise Failure {
   let inf = @double.infinity
@@ -310,22 +383,16 @@ fn exact_box(brep : @brep.Brep) -> Box raise Failure {
         guard @geom.directed_unit(frame.x_axis.cross(frame.y_axis)) is Some(z) else {
           raise NotCovered("the box of a damaged torus")
         }
-        for d in axes {
-          let flat = d - z.scale(d.dot(z))
-          let out = if flat.len() < 1.0e-9 {
-            // As far all the way round: no edge getting there, all of that ring is on the face
-            // or none.
-            [frame.x_axis]
-          } else {
-            let out = flat.scale(1.0 / flat.len())
-            [out, -out]
-          }
-          for o in out {
-            let ring = frame.origin + o.scale(major_radius)
-            spots.push(ring + d.scale(minor_radius))
-            spots.push(ring - d.scale(minor_radius))
-          }
+        spots.append(
+          ring_spots(frame.origin, z, frame.x_axis, major_radius, minor_radius),
+        )
+      }
+      Blend(definition~) => {
+        guard blend_torus(definition) is Some((centre, z, major, minor)) &&
+          perpendicular(z) is Some(x) else {
+          raise NotCovered("the box of a body with a face like this")
         }
+        spots.append(ring_spots(centre, z, x, major, minor))
       }
       Spline(points~, ..) =>
         for row in points {

@@ -1,0 +1,43 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/configs"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/timeline",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn activate(@build.Model, @design.RowKey) -> Switched raise @timeline.Refused
+
+pub fn configure(@build.Model, Array[@design.Column]) -> Unit raise @timeline.Refused
+
+pub fn delete_row(@build.Model, @design.RowKey) -> Unit raise @timeline.Refused
+
+pub fn failures(@build.Model) -> Array[(UInt64, Array[String])] raise @timeline.Refused
+
+pub fn move_row(@build.Model, @design.RowKey, Int32) -> Unit raise @timeline.Refused
+
+pub fn move_rule(@build.Model, String, to? : Int32) -> Unit raise @timeline.Refused
+
+pub fn put_rules(@build.Model, Array[@json.Json]) -> Unit raise @timeline.Refused
+
+pub fn remove_column(@build.Model, @design.Column) -> Unit raise @timeline.Refused
+
+pub fn set_row(@build.Model, @design.RowKey, from? : @design.RowKey, values? : Array[(String, String)], rename? : String) -> UInt64 raise @timeline.Refused
+
+pub fn take(@build.Model, key? : @design.RowKey) -> (Array[String], Array[String]) raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+pub struct Switched {
+  failing : Array[String]
+  new : Bool
+  rules : Array[String]
+}
+
+// Type aliases
+
+// Traits

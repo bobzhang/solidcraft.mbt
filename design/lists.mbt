@@ -40,6 +40,14 @@ pub fn Design::import_parameters(
   self : Design,
   text : String,
 ) -> Followed raise DesignError {
+  self.by_hand(design => design.take_list(text))
+}
+
+///|
+fn Design::take_list(
+  self : Design,
+  text : String,
+) -> Followed raise DesignError {
   let draft = self.draft()
   let table = draft.table
   let rows = @paramtext.read_rows(text) catch {

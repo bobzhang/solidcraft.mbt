@@ -228,7 +228,19 @@ fn Groover::check_beyond(
   let from = sense * last.stop.height(s.root) + 1.0e-4
   let to = sense * rim.height + past
   let (lo, hi) = if s.internal { (s.crest, s.root) } else { (s.root, s.crest) }
-  for e in self.draft.edges {
+  // The groove ends before the last cone does, however little: its rims and seam don't count.
+  let own = []
+  if last.stop is Coned(..) {
+    for l in at(self.draft.faces, last.face).loops {
+      for q in l {
+        own.push(q.edge)
+      }
+    }
+  }
+  for i, e in self.draft.edges {
+    if own.contains(i) {
+      continue
+    }
     for j in 0..<=64 {
       let t = e.interval.0 +
         (e.interval.1 - e.interval.0) * (j.to_double() / 64.0)

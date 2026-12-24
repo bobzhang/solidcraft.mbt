@@ -185,8 +185,7 @@ fn Draft::canal(
       (p - a).cross(run).len() < 1.0e-9 * size * size
     })
   }
-  let by_v = straight(false)
-  let by_u = straight(true)
+  let (by_v, by_u) = (straight(false), straight(true))
   guard !(by_u && by_v) else { raise NotCovered(BETWEEN_CURVED) }
   let kept = (x : (@values.Vec2) -> Double) => {
     [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
@@ -196,6 +195,8 @@ fn Draft::canal(
       (x(p) - x(uv)).abs() < 1.0e-9
     })
   }
+  // an edge that is one of the wall's straight lines has the wall curve away from it
+  let (by_v, by_u) = (by_v && !kept(p => p.x), by_u && !kept(p => p.y))
   let swapped = if by_u || by_v {
     by_u
   } else if kept(p => p.y) {
@@ -238,6 +239,9 @@ fn Draft::canal(
       face.over_domain(longer, (v0, v1))
     }
     on.nurbs.unwrap_or(surface)
+  } else if by_u != by_v {
+    let more = 0.25 * (whole.1 - whole.0)
+    longer_wall(surface, swapped, more)
   } else {
     surface
   }
@@ -777,11 +781,18 @@ fn Canal::wedge(
   ribs : Ribs,
   s : Double,
   off : (@values.Vec3) -> Double raise DressError,
+  low~ : Double = 0.0,
+  high~ : Double = 1.0,
+  within~ : Bool = false,
 ) -> Double raise DressError {
-  guard self.ruled else {
-    raise NotCovered(
-      "a blend beside a wall curved both ways that ends at a face",
-    )
+  // where the wall runs smoothly into that face, a place by the wall may never get past it
+  let past = off(self.place(s, 0.5))
+  let end_of = (place : (Double) -> Double raise DressError) => {
+    if within && place(s) * past <= 0.0 {
+      s
+    } else {
+      root_near(place, s, low, high)
+    }
   }
   let mut sum = 0.0
   gauss(0.0, 1.0, (x, wx) => {
@@ -790,13 +801,43 @@ fn Canal::wedge(
         let (e, a) = ribs.place(self.cut, s, x)
         off(e + (a - e).scale(t))
       }
-      let end = root_near(place, s, 0.0, 1.0)
+      let end = end_of(place)
       gauss(s, end, (z, wz) => {
         let (g0, g1, _) = ribs.growth(self.cut, z, x)
         sum += wx * wt * wz * t * ((1.0 - t) * g0 + t * g1)
       })
     })
   })
+  if !self.ruled {
+    // between the wall and its chord, as in `between`
+    let h = 1.0e-4
+    let on_wall = (z : Double, y : Double) => {
+      let k = self.station(z)
+      let (p, _, b, _) = self.wall_at(
+        k.along,
+        k.across_q + (k.across_e - k.across_q) * y,
+      )
+      (k.e, p, b.scale(k.across_e - k.across_q))
+    }
+    gauss(0.0, 1.0, (y, wy) => {
+      gauss(0.0, 1.0, (t, wt) => {
+        let place = (z : Double) => {
+          let (e, p, _) = on_wall(z, y)
+          off(e + (p - e).scale(t))
+        }
+        let end = end_of(place)
+        gauss(s, end, (z, wz) => {
+          let (e, p, b) = on_wall(z, y)
+          let (e0, p0, _) = on_wall(z - h, y)
+          let (e1, p1, _) = on_wall(z + h, y)
+          let n = b.cross(p - e)
+          let es = (e1 - e0).scale(0.5 / h)
+          let ps = (p1 - p0).scale(0.5 / h)
+          sum += wy * wt * wz * t * ((1.0 - t) * es.dot(n) + t * ps.dot(n))
+        })
+      })
+    })
+  }
   sum
 }
 

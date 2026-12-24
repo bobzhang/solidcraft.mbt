@@ -13,6 +13,8 @@ import {
 // Values
 pub fn axis_frame(@values.Vec3, @values.Vec3, @values.Vec3?, @values.Vec3?, strict_x? : Bool) -> Mat?
 
+pub fn constraints_fitting(Origin, Origin) -> Array[Constraint] raise JointError
+
 pub fn frame(@values.Vec3, @values.Vec3, @values.Vec3?, strict_x? : Bool) -> Mat?
 
 pub fn mismatch(Mat, Mat) -> (Double, Double)
@@ -47,6 +49,9 @@ pub fn Assembly::not_covered(Self) -> String?
 pub fn Assembly::read(@json.Json?) -> Self raise JointError
 pub fn Assembly::to_json(Self) -> @json.Json?
 pub fn Assembly::without_link(Self, Int32) -> Self raise JointError
+
+type Carry
+pub fn Carry::new() -> Self
 
 pub(all) struct Change {
   kind : Kind?
@@ -95,6 +100,17 @@ pub(all) enum Constraint {
 }
 pub fn Constraint::name(Self) -> String
 pub fn Constraint::parse(String) -> Self?
+
+pub(all) struct ConstraintChange {
+  rule : Constraint?
+  name : String?
+  offset : String?
+  angle : String?
+  flip : Bool
+  suppressed : Bool?
+  center_faces : Bool?
+}
+pub fn ConstraintChange::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Coupling {
@@ -255,6 +271,18 @@ pub(all) struct Moved {
   warnings : Array[String]
 }
 
+pub(all) struct NewConstraint {
+  rule : Constraint
+  a : Origin
+  b : Origin
+  name : String?
+  offset : String?
+  angle : String?
+  flip : Bool
+  center_faces : Bool?
+}
+pub fn NewConstraint::new(Constraint, Origin, Origin) -> Self
+
 pub(all) enum NewCoupling {
   Gears(ra~ : Size?, rb~ : Size?, internal~ : Bool)
   Rack(radius~ : Size?)
@@ -310,6 +338,19 @@ pub(all) struct Placed {
   solution : Solution
 }
 
+pub(all) struct Reached {
+  placed : Placed
+  point : @values.Vec3
+  error : Double
+  error_angle : Double?
+  reached : Bool
+  moved : Bool
+  joints : Array[UInt64]
+  limits : Array[(UInt64, Int32, Bool)]
+  stopped_by_loop : UInt64?
+  reason : String?
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Report {
   joint : UInt64
@@ -323,6 +364,13 @@ pub(all) struct RigidGroup {
   name : String
   component : UInt64
   members : Array[UInt64]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Scope {
+  Chain
+  Subassembly
+  OwnJoint
 }
 
 pub(all) struct Setting {
@@ -340,13 +388,15 @@ pub fn Setting::as_built(Self, Assembly, UInt64, Kind, UInt64, UInt64, at? : Ori
 pub fn Setting::both_held(Self, Joint) -> String?
 pub fn Setting::cannot_move(Self, Assembly, Solution, UInt64) -> (String, Bool)?
 pub fn Setting::component_of(Self, UInt64) -> UInt64 raise JointError
+pub fn Setting::constrain(Self, Assembly, UInt64, NewConstraint) -> Edited raise JointError
 pub fn Setting::couple(Self, Assembly, UInt64, UInt64, NewCoupling, reverse? : Bool, replace? : Int32) -> Linked raise JointError
 pub fn Setting::coupled(Self, ArrayView[Joint], MotionLink) -> Double? raise JointError
 pub fn Setting::create(Self, Assembly, UInt64, NewJoint) -> Edited raise JointError
 pub fn Setting::delete(Self, Assembly, Array[UInt64]) -> Placed raise JointError
-pub fn Setting::drive(Self, Assembly, UInt64, Array[Double], Array[Int32]) -> Driven raise JointError
+pub fn Setting::drive(Self, Assembly, UInt64, Array[Double], Array[Int32], measuring? : Bool) -> Driven raise JointError
 pub fn Setting::drive_to(Self, Assembly, UInt64, Drive) -> Moved raise JointError
 pub fn Setting::edit(Self, Assembly, UInt64, Change) -> Edited raise JointError
+pub fn Setting::edit_constraint(Self, Assembly, UInt64, ConstraintChange) -> Edited raise JointError
 pub fn Setting::expressed(Self, Joint) -> Joint raise JointError
 pub fn Setting::expressed_limits(Self, Joint) -> Array[(Double, Double)?] raise JointError
 pub fn Setting::in_side(Self, Origin) -> Mat raise JointError
@@ -359,6 +409,8 @@ pub fn Setting::on_part(Self, Origin) -> Mat raise JointError
 pub fn Setting::origin_frame(Self, Origin) -> Mat raise JointError
 pub fn Setting::path_of(Self, UInt64) -> Array[UInt64]
 pub fn Setting::pick(Self, UInt64, Pick) -> Origin raise JointError
+pub fn Setting::pivots(Self, Joint) -> (@values.Vec3, @values.Vec3) raise JointError
+pub fn Setting::reach(Self, Assembly, Target, carry? : Carry) -> Reached raise JointError
 pub fn Setting::refreshed(Self, Assembly) -> Assembly
 pub fn Setting::relation_values(Self, Joint) -> Array[Double]?
 pub fn Setting::resolve(Self, Assembly, count? : Bool) -> Placed raise JointError
@@ -409,6 +461,17 @@ pub(all) struct Solution {
 pub fn Solution::grounded_placements(Self) -> Self
 pub fn Solution::reaches(Self, UInt64) -> Bool
 pub fn Solution::reaches_ground(Self, UInt64) -> Bool
+
+pub(all) struct Target {
+  occurrence : UInt64
+  at : @values.Vec3
+  to : @values.Vec3
+  axis : (@values.Vec3, @values.Vec3)?
+  joints : Array[UInt64]?
+  scope : Scope
+  from : Array[(UInt64, Array[Double])]
+}
+pub fn Target::new(UInt64, @values.Vec3, @values.Vec3) -> Self
 
 pub(all) struct Written {
   transforms : Array[(UInt64, Mat)]

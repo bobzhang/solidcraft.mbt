@@ -11,6 +11,9 @@ pub(all) struct Made {
   names : Array[String?]
   /// What each face is.
   faces : Array[SheetFace]
+  /// What folds made of a panel's face that they parted: `F30:fold:1`, `F30:fold:stay`; empty for
+  /// any other face.
+  folds : Array[Array[String]]
   /// What the app says about a result it builds with a reservation.
   notes : Array[String]
 }
@@ -31,6 +34,8 @@ pub(all) enum SheetFace {
   /// A face of what a cut left of a bend, flat with a panel.
   Tab(bend~ : Int32, surface~ : Bool)
   TabWall(bend~ : Int32)
+  /// A bead's face, by its role: `crown.top`, `left.flank.bottom`.
+  Formed(bead~ : Int32, role~ : String)
 }
 
 ///|
@@ -93,6 +98,7 @@ pub fn base(
         name: (feature + ":", ""),
         region: { outer, holes, },
         made: Drawn(drawn),
+        placed: true,
       },
     ],
     joints: [],
@@ -104,8 +110,11 @@ pub fn base(
     bend_reliefs: [],
     loose: [],
     laid: 0,
+    flat_place: None,
+    beads: [],
     perforations: [],
     unfolded: false,
+    crossed: false,
     known: [],
   }
   sheet.built(feature, [])
@@ -135,15 +144,27 @@ fn Sheet::built(
   let (sheet, more) = self.settle()
   let flat = sheet.flat()
   let pieces = flat.pieces()
+  if !sheet.unfolded {
+    for b in sheet.beads {
+      sheet.check_bead(b, flat, pieces, [], None, [])
+    }
+  }
   for l in sheet.loose {
     pieces.push((OfPanel(l.0), carried(at(flat.places, l.0), l.1)))
   }
-  sheet.refuse_clashes(flat, pieces)
+  let crossed = sheet.crosses(flat, pieces)
   let (body, roles) = sheet.solid(flat, pieces)
+  if crossed {
+    refuse_shared_edges(body, sheet.rule.thickness * 1.0e-4)
+    if !self.crossed {
+      more.push(if sheet.unfolded { LAPPED } else { CROSSED })
+    }
+  }
   let faces = roles.map(r => {
     match r {
       (OfPanel(panel), Side(surface~)) => Cap(panel~, surface~)
       (OfPanel(panel), Wall(_)) => Rim(panel~)
+      (OfPanel(_), OnForm(bead, role)) => Formed(bead~, role~)
       (OfZone(z), role) => {
         let bend = at(flat.zones, z).joint
         guard sheet.bend(bend) is Some((_, b)) else {
@@ -152,6 +173,7 @@ fn Sheet::built(
         match role {
           Side(surface~) => Bend(bend~, outer=surface == b.toward)
           Wall(_) => BendEnd(bend~)
+          OnForm(_, _) => raise Broken("a bead on a bend")
         }
       }
       (TabOf(zone~, ..), role) => {
@@ -159,11 +181,13 @@ fn Sheet::built(
         match role {
           Side(surface~) => Tab(bend~, surface~)
           Wall(_) => TabWall(bend~)
+          OnForm(_, _) => raise Broken("a bead on a bend")
         }
       }
     }
   })
   let (names, known) = sheet.names(feature, flat, pieces, roles)
-  let sheet = { ..sheet, known, }
-  { sheet, body, names, faces, notes: notes + more, }
+  let sheet = { ..sheet, known, crossed, }
+  let folds = sheet.faces_by_fold(faces)
+  { sheet, body, names, faces, folds, notes: notes + more, }
 }

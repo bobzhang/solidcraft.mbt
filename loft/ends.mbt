@@ -102,7 +102,7 @@ fn square_skins(
   orders : (Int32, Int32),
   tol : Double,
   measured : Bool,
-  weights~ : (Double, Double) = (1.0, 1.0),
+  weights? : (Double, Double) = (1.0, 1.0),
 ) -> Array[Skin] raise LoftError {
   let last = planes.length() - 1
   // the end section's normal on the side the skin runs to
