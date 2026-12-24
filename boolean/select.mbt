@@ -17,6 +17,7 @@ fn Srf::ray(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Array[Double]? {
     Wall(w) => w.ray(p, d)
     Net(w) => w.ray(p, d)
     Spun(w) => w.skin.ray(p, d)
+    Cap(w) => w.skin.ray(p, d)
     Torus(a, big~, r~) => {
       let far = p.dist(a.o) + big + r + 1.0
       let line = Crv::Line(p, d)

@@ -478,3 +478,16 @@ fn Run::largest(self : Run, places : Array[Int32]) -> Int32? {
   }
   volumes.search_by(v => v >= max * (1.0 - 1.0e-6))
 }
+
+///|
+/// Whether a field is a mark an older design gets as it is opened (`design/steps.mbt`), or one
+/// saved beside it, that is read where bodies are joined, split and named, for every step alike.
+fn is_format_mark(name : String) -> Bool {
+  name
+  is ("shell_piece_order"
+  | "kernel_piece_order"
+  | "least_face_piece_order"
+  | "plain_face_names"
+  | "touching"
+  | "split_names")
+}

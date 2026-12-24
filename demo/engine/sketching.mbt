@@ -44,8 +44,13 @@ pub fn sketch_begin(text : String) -> String {
           raise Unfit("The design has no such sketch.")
         }
         guard s.model.features().iter().find_first(f => f.id == found.id)
-          is Some({ outcome: Sketch(plane~, stored~), .. }) &&
-          !stored else {
+          is Some({ outcome: Sketch(plane~, stored~), notes, .. }) &&
+          // On a face it is where the build put it, unless that says it stayed behind.
+          !(stored &&
+          (
+            notes.any(note => note.contains("as it was saved")) ||
+            !s.model.design.sketch(index).sketch.links.is_empty()
+          )) else {
           raise Unfit(
             "This sketch lies on something this port does not follow yet, so it can't be changed here.",
           )
@@ -63,20 +68,15 @@ pub fn sketch_begin(text : String) -> String {
         )
       }
       { "face": Object(_), .. } => {
-        let (at, normal, _) = picked_face(s, asked)
-        let plane = on_face(at, normal)
-        (
-          None,
-          plane,
-          Json::object({
-            "type": "custom",
-            "plane": Json::object({
-              "origin": point(plane.origin),
-              "x_dir": point(plane.x),
-              "y_dir": point(plane.y),
-            }),
-          }),
-        )
+        // A plane at a distance from a face does not go with it yet.
+        let (plane, kept) = face_plane(s, asked)
+        let kept : Json = match (asked.get("offset"), kept) {
+          (Some(String(offset)), Object({ "plane": plane, .. })) if !no_length(
+              s, offset,
+            ) => { "type": "custom", "plane": plane }
+          _ => kept
+        }
+        (None, plane, kept)
       }
       _ => raise Unfit("No plane was given.")
     }
@@ -136,30 +136,6 @@ fn plane_of(s : Session, plane : Json) -> @values.Plane raise {
     Ok(plane) => plane
     Err(why) => raise Unfit(why)
   }
-}
-
-///|
-/// A plane on a face: its origin the point of the face nearest the design's, X level
-/// where it can be, as SolidCraft lays a sketch on a face.
-fn on_face(at : @values.Vec3, normal : @values.Vec3) -> @values.Plane {
-  let origin = normal.scale(dot(at, normal))
-  let side : @values.Vec3 = if normal.z.abs() > 0.999999 {
-    { x: 1, y: 0, z: 0, }
-  } else {
-    { x: -normal.y, y: normal.x, z: 0, }
-  }
-  let x = side.scale(1.0 / dot(side, side).sqrt())
-  let y : @values.Vec3 = {
-    x: normal.y * x.z - normal.z * x.y,
-    y: normal.z * x.x - normal.x * x.z,
-    z: normal.x * x.y - normal.y * x.x,
-  }
-  let tidy = (v : Double) => if v.abs() < 1.0e-12 { 0.0 } else { v }
-  let tidied = (v : @values.Vec3) => {
-    let out : @values.Vec3 = { x: tidy(v.x), y: tidy(v.y), z: tidy(v.z), }
-    out
-  }
-  { origin: tidied(origin), x: tidied(x), y: tidied(y), }
 }
 
 ///|

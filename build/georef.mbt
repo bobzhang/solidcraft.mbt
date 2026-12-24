@@ -765,7 +765,7 @@ fn Run::geo_plane(
         b.sided() |> ignore
         return { plane: m, stored, left, }
       }
-      if !is_on(fields, "old_frame") && self.document.format >= 64 {
+      if !is_on(fields, "old_frame") {
         // Parallel to a world plane: in that plane's frame. The step to format 64 keeps the
         // midplanes of older designs as they were.
         for name in ["XY", "YZ", "XZ"] {

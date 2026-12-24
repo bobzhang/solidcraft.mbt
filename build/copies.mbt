@@ -624,7 +624,7 @@ fn Run::copy_tools(
         }
         match seed {
           Some(seed) if highest_copy(naming, seed) is Some(_) || !requested =>
-            self.copy_name(naming, k, seed)
+            self.copy_name(naming, Some(k), seed)
           _ => self.new_name(naming, k)
         }
       }),

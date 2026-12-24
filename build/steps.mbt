@@ -203,6 +203,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_sweep" => self.surface_sweep_step(f)
     "surface_extend" => self.surface_extend_step(f)
     "surface_match" => self.surface_match_step(f)
+    "surface_network" => self.surface_network_step(f)
     "stitch" => self.stitch_step(f)
     "unstitch" => self.unstitch_step(f)
     "repair" => self.repair_step(f)
@@ -1358,6 +1359,28 @@ fn Run::pattern_layout(
 }
 
 ///|
+/// Where the names a pattern stores have that of copy `k` of source `s`: they are kept source by
+/// source, as many for each as it had copies then; those of older designs, and a number that
+/// doesn't split so, as the copies are made (`pattern_name_slot`).
+fn copy_name_slot(
+  f : Feature,
+  sources : Int32,
+  copies : Int32,
+  s : Int32,
+  k : Int32,
+) -> Int32? {
+  let stored = f.body_names.length()
+  if !is_on(f.fields, "pattern_names_in_order") &&
+    sources > 1 &&
+    stored > 0 &&
+    stored % sources == 0 {
+    let per = stored / sources
+    return if k < per { Some(s * per + k) } else { None }
+  }
+  Some(s * copies + k)
+}
+
+///|
 fn Run::pattern_step(self : Run, f : Feature) -> Unit raise Failure {
   if self.document.is_component_pattern(f) {
     if is_on(f.fields, "join") {
@@ -1635,10 +1658,10 @@ fn Run::template_names(
 fn Run::copy_name(
   self : Run,
   f : Feature,
-  slot : Int32,
+  slot : Int32?,
   source : String,
 ) -> String {
-  if f.body_names.get(slot) is Some(n) && !n.trim().is_empty() {
+  if slot.bind(k => f.body_names.get(k)) is Some(n) && !n.trim().is_empty() {
     return self.unique_name(n)
   }
   let base = if source.trim().is_empty() {
@@ -1702,10 +1725,14 @@ fn Run::copies(
     }
     for k, place in places {
       // The stored name of this copy, else the next number after its source's.
-      let slot = s * places.length() + k
-      let name = match given.bind(names => names.get(slot)) {
+      let name = match given.bind(names => names.get(s * places.length() + k)) {
         Some(name) => name
-        None => self.copy_name(f, slot, body.name)
+        None =>
+          self.copy_name(
+            f,
+            copy_name_slot(f, bodies.length(), places.length(), s, k),
+            body.name,
+          )
       }
       guard place is Some(place) else {
         left_out.insert(name)

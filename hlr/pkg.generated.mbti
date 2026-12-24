@@ -1,0 +1,149 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/hlr"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn hidden_lines(Array[Prepared], Array[Placement], View, Options) -> Drawing raise HlrError
+
+pub fn hidden_lines_of(Array[Prepared], Array[Placement], Array[Bool], View, Options) -> Drawing raise HlrError
+
+pub fn prepare(HlrBody, Options) -> Prepared raise HlrError
+
+pub fn prepare_unless_freeform(HlrBody, Options) -> Prepared? raise HlrError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror HlrError {
+  Unsupported(String)
+  Budget(String)
+  Cancelled
+  Invalid(String)
+}
+pub fn HlrError::message(Self) -> String
+pub impl Show for HlrError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum CurveAccuracy {
+  Analytic
+  Bounded(Double)
+  Sampled(Double)
+}
+pub fn CurveAccuracy::scaled(Self, Double) -> Self
+
+pub struct Drawing {
+  lines : Array[Line]
+  unsupported : Array[Unsupported]
+  stats : Stats
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EdgeKind {
+  Sharp
+  Tangent
+  Seam
+}
+
+pub(all) struct HlrBody {
+  vertices : Array[@values.Vec3]
+  edges : Array[@brep.Edge]
+  faces : Array[HlrFace]
+}
+pub fn HlrBody::of_brep(@brep.Brep) -> Self
+
+pub(all) struct HlrFace {
+  surface : @brep.Surface
+  nurbs : @brep.Surface?
+  domain : ((Double, Double), (Double, Double))
+  loops : Array[@brep.Loop]
+  bound : Double
+}
+
+pub struct Line {
+  placement : Int32
+  source : Source
+  mut pieces : Array[Piece]
+}
+
+pub(all) struct Options {
+  tangent_edges : Bool
+  freeform : Bool
+  trim_samples : Int32
+  max_tracks : Int32
+  max_rays : Int32
+}
+pub fn Options::new() -> Self
+
+pub struct Piece {
+  mut t : (Double, Double)
+  visibility : Visibility
+  mut covered : Bool
+  mut geometry : Array[@values.Seg2]
+  mut accuracy : CurveAccuracy
+  // private fields
+}
+
+pub(all) struct Placement {
+  body : Int32
+  rotation : (@values.Vec3, @values.Vec3, @values.Vec3)
+  translation : @values.Vec3
+}
+pub fn Placement::unmoved(Int32) -> Self
+
+pub struct Prepared {
+  freeform_faces : Array[Int32]
+  unsupported_trims : Array[(Int32, String)]
+  // private fields
+}
+pub fn Prepared::edge_kind(Self, Int32) -> EdgeKind?
+pub fn Prepared::omit_edges(Self, Array[Int32]) -> Unit
+pub fn Prepared::restrict_line_edge(Self, Int32, Array[(Double, Double)]) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Source {
+  Edge(edge~ : Int32, tangent~ : Bool)
+  Silhouette(face~ : Int32)
+}
+
+pub struct Stats {
+  mut tracks : Int32
+  mut silhouettes : Int32
+  mut crossings : Int32
+  mut pieces : Int32
+  mut uncertain_pieces : Int32
+  mut uncertain_uncovered : Int32
+  mut covered_pieces : Int32
+  mut unexpected_transitions : Int32
+  mut rays : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Unsupported {
+  placement : Int32
+  face : Int32
+  reason : String
+}
+
+pub(all) struct View {
+  x : @values.Vec3
+  y : @values.Vec3
+  d : @values.Vec3
+}
+pub fn View::new(@values.Vec3, @values.Vec3) -> Self raise HlrError
+pub fn View::screen(Self, @values.Vec3) -> (Double, Double)
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Visibility {
+  Visible
+  Hidden
+  Uncertain
+}
+
+// Type aliases
+
+// Traits

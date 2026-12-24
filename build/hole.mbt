@@ -11,8 +11,8 @@
 let hole_fields : Array[String] = [
   "at", "body_names", "component", "depth", "diameter", "direction", "face_names",
   "from_position", "hand", "hardware", "hole", "id", "mirror_outward", "name", "name_kept_by",
-  "param_names", "participants", "points", "position", "suppressed", "thread", "thread_class",
-  "thread_depth", "to", "to_ref", "type", "requested_body_names",
+  "old_surface_start", "param_names", "participants", "points", "position", "suppressed",
+  "thread", "thread_class", "thread_depth", "to", "to_ref", "type", "requested_body_names",
 ]
 
 ///|
@@ -44,7 +44,9 @@ fn Drilled::scope(self : Drilled) -> Array[String] {
 ///|
 fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   for name, value in f.fields {
-    if !hole_fields.contains(name) && !(value is (Null | False | Array([]))) {
+    if !hole_fields.contains(name) &&
+      !is_format_mark(name) &&
+      !(value is (Null | False | Array([]))) {
       raise NotCovered("a hole with `\{name}`")
     }
   }
@@ -488,13 +490,12 @@ fn Run::point_holes(
   }
   let legacy = is_on(points, "legacy_face_roles") &&
     spots.length() == ids.length()
-  if legacy && spots.length() > 1 {
-    raise NotCovered("holes at sketch points of an older design")
-  }
   let participants = f.names("participants")
   let normal = ss.plane.x.cross(ss.plane.y)
   let flip = is_on(points, "flip")
   let from_inside = match self.document.index.get(id) {
+    // Older designs took every one back to the surface (`v53/hole-sketch-plane-start`).
+    _ if is_on(f.fields, "old_surface_start") => true
     Some(at) =>
       match self.document.features.get(at) {
         Some(sketch) if sketch.kind == "sketch" =>

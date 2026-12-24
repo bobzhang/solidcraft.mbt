@@ -3,6 +3,7 @@ package "bobzhang/solidcraft/surfaces"
 
 import {
   "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
 }
@@ -11,6 +12,10 @@ import {
 pub fn blend_between(@brep.Brep, Array[@values.Vec3], @brep.Brep, Array[@values.Vec3], BlendSpec) -> Made raise SurfacesError
 
 pub fn boundary_edges(@brep.Brep) -> Int32
+
+pub fn boundary_join(@brep.Brep, @brep.Brep) -> Made raise SurfacesError
+
+pub fn boundary_surface(Array[BoundaryCurve], Array[BoundaryCurve]) -> Made raise SurfacesError
 
 pub fn extend_sheet(@brep.Brep, Array[@values.Vec3], ExtendMode, ExtendLimit, neighbours? : Bool) -> Made raise SurfacesError
 
@@ -71,6 +76,21 @@ pub(all) struct BlendSpec {
   crown : (Double, Double)
   align : (@values.Vec3, @values.Vec3)?
   seam : (@values.Vec3, @values.Vec3)?
+}
+
+pub(all) struct BoundaryCurve {
+  label : String
+  source : BoundarySource
+  continuity : Int32
+  strength : Double
+}
+
+pub(all) enum BoundarySource {
+  Sketch(@values.Plane, Array[@values.Seg2])
+  Points(Array[@values.Vec3])
+  Path(Array[@values.Vec3], Array[@geom.PathSpan])
+  Edges(@brep.Brep, Array[@values.Vec3])
+  Point(@values.Vec3)
 }
 
 pub(all) enum ExtendLimit {

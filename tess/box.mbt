@@ -133,7 +133,7 @@ fn Region::box(self : Region, bounds : Bounds) -> Unit raise TessError {
   }
   let us = grid(0)
   let vs = grid(1)
-  let outline = self.outline()
+  let outline = self.sorted_outline()
   let samples = []
   for u in us {
     for v in vs {
@@ -266,14 +266,67 @@ fn Region::outline(
 }
 
 ///|
+/// The region's outline, its sides sorted into even bands across the inner parameter, so
+/// that a line along that parameter meets few of them.
+priv struct Outline {
+  from : Double
+  scale : Double
+  bands : Array[Array[(@values.Vec2, @values.Vec2)]]
+}
+
+///|
+fn Region::sorted_outline(self : Region) -> Outline raise TessError {
+  let sides = self.outline()
+  let other = 1 - self.inner
+  let mut lo = @double.infinity
+  let mut hi = @double.neg_infinity
+  for side in sides {
+    for p in [side.0, side.1] {
+      lo = lo.fmin(comp(p, other))
+      hi = hi.fmax(comp(p, other))
+    }
+  }
+  let count = sides.length().clamp(min=1, max=4096)
+  let scale = count.to_double() / (hi - lo)
+  let out : Outline = {
+    from: lo,
+    // All in one band where the sides have no height.
+    scale: if scale > 0.0 && scale.is_finite() {
+      scale
+    } else {
+      0.0
+    },
+    bands: Array::makei(count, _ => []),
+  }
+  for side in sides {
+    let a = out.band(comp(side.0, other))
+    let b = out.band(comp(side.1, other))
+    for k in a.min(b)..<=a.max(b) {
+      out.bands[k].push(side)
+    }
+  }
+  out
+}
+
+///|
+/// The band of a height; heights beyond the outline fall to the first or last.
+fn Outline::band(self : Outline, y : Double) -> Int32 {
+  let at = (y - self.from) * self.scale
+  let last = self.bands.length() - 1
+  if at >= last.to_double() {
+    last
+  } else if at > 0.0 {
+    at.to_int()
+  } else {
+    0
+  }
+}
+
+///|
 /// Whether the region covers `q`, by the same count its integrals are taken by: the
 /// boundary's crossings of the line through it, each weighed by its side of `q` as seen
 /// from the anchor.
-fn Region::covers(
-  self : Region,
-  outline : Array[(@values.Vec2, @values.Vec2)],
-  q : @values.Vec2,
-) -> Bool {
+fn Region::covers(self : Region, outline : Outline, q : @values.Vec2) -> Bool {
   let d = self.inner
   let dom = self.s.domain()
   let mut count = 0
@@ -287,7 +340,7 @@ fn Region::covers(
     for sv in images(1 - d) {
       let x = comp(q, d) + su
       let y = comp(q, 1 - d) + sv
-      for side in outline {
+      for side in outline.bands[outline.band(y)] {
         let ya = comp(side.0, 1 - d)
         let yb = comp(side.1, 1 - d)
         if (ya <= y) == (yb <= y) {

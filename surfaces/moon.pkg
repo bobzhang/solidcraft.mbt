@@ -6,6 +6,7 @@ import {
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/faces",
   "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/network",
   "bobzhang/solidcraft/nurbs",
   "bobzhang/solidcraft/primitives",
   "bobzhang/solidcraft/profile",
@@ -21,3 +22,7 @@ import {
   "bobzhang/solidcraft/fit",
   "moonbitlang/core/cmp",
 } for "test"
+
+import {
+  "bobzhang/solidcraft/fit",
+} for "wbtest"

@@ -408,7 +408,12 @@ fn Fac::fitted(
     nodes[j] = (st[j], uv, d, th)
     near = th
   }
-  let nodes = if self.srf is Net(w) { w.at_kinks(nodes, at) } else { nodes }
+  let nodes = match self.map {
+    Direct(w) => at_kinks(w.kinks, nodes, at)
+    Fan(w, first~, ..) =>
+      at_kinks(if first { (w.kinks, []) } else { ([], w.kinks) }, nodes, at)
+    _ => nodes
+  }
   let last = nodes[nodes.length() - 1]
   let lerp = (p : @values.Vec2, q : @values.Vec2, f : Double) => {
     p + (q - p).scale(f)
@@ -489,12 +494,12 @@ fn Fac::fitted(
 ///|
 /// Nodes of a parameter curve with two more, one for each side, where it crosses a line over
 /// which the net's speed jumps.
-fn Net::at_kinks(
-  self : Net,
+fn at_kinks(
+  kinks : (Array[Double], Array[Double]),
   nodes : Array[(Double, @values.Vec2, @values.Vec2, @values.Vec2)],
   at : (Double, @values.Vec2) -> (@values.Vec2, @values.Vec2, @values.Vec2),
 ) -> Array[(Double, @values.Vec2, @values.Vec2, @values.Vec2)] {
-  if self.kinks.0.is_empty() && self.kinks.1.is_empty() {
+  if kinks.0.is_empty() && kinks.1.is_empty() {
     return nodes
   }
   let (first, last) = (nodes[0].0, nodes[nodes.length() - 1].0)
@@ -510,7 +515,7 @@ fn Net::at_kinks(
     if i > 0 {
       let a = nodes[i - 1]
       let ts = []
-      for way in [(self.kinks.0, true), (self.kinks.1, false)] {
+      for way in [(kinks.0, true), (kinks.1, false)] {
         let of = (q : @values.Vec2) => if way.1 { q.x } else { q.y }
         for k in way.0 {
           let (x, y) = (of(a.1) - k, of(b.1) - k)
@@ -539,8 +544,8 @@ fn Net::at_kinks(
         out.push(r)
       }
     }
-    let on = self.kinks.0.any(k => (b.1.x - k).abs() <= 1.0e-9) ||
-      self.kinks.1.any(k => (b.1.y - k).abs() <= 1.0e-9)
+    let on = kinks.0.any(k => (b.1.x - k).abs() <= 1.0e-9) ||
+      kinks.1.any(k => (b.1.y - k).abs() <= 1.0e-9)
     if on {
       let (l, r) = sided(b.0, b.3)
       if i > 0 {

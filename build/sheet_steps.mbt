@@ -339,7 +339,7 @@ fn rule_key(rule : @sheetmetal.Rule) -> String {
 ///|
 /// The fields of the built-in rule, which are those a rule leaves out too.
 let steel : Map[String, String] = {
-  "name": "Steel",
+  "name": "Steel (mm)",
   "thickness": "2.5 mm",
   "k_factor": "0.44",
   "bend_radius": "Thickness",
@@ -385,7 +385,7 @@ fn Document::sheet_rule(self : Document, name : String?) -> Map[String, Json] {
         return rule
       }
     }
-    if want == "Steel" {
+    if want == "Steel (mm)" {
       return built_in()
     }
   }
@@ -665,6 +665,7 @@ fn Feature::only(
 ) -> Unit raise Failure {
   for name, value in self.fields {
     if !(names.contains(name) || common_fields.contains(name)) &&
+      !is_format_mark(name) &&
       !(value is (Null | False | Array([]))) {
       raise NotCovered("\{what} with `\{name}`")
     }

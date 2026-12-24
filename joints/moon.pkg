@@ -1,0 +1,19 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/linalg",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/deque",
+  "moonbitlang/core/double",
+  "moonbitlang/core/sorted_map",
+  "moonbitlang/core/sorted_set",
+  "moonbitlang/core/string",
+  "moonbitlang/core/uint64",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+  "moonbitlang/core/json",
+} for "wbtest"

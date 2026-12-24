@@ -956,6 +956,9 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let tangent_chain = is_on(f.fields, "tangent_chain")
   let picks : @dress.FacePicks = { points, names: f.names("face_names"), }
+  if picks.names.iter().find_first(n => n.has_prefix("?")) is Some(name) {
+    raise reselect(f, name)
+  }
   let (i, picks) = self.shelled_body(f, picks)
   let target = self.bodies[i]
   guard target.shape.brep is Some(brep) else {

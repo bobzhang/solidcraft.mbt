@@ -1,0 +1,152 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/network"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_NETWORK_CURVES : Int32 = 64
+
+pub const MAX_STRENGTH : Double = 3.0
+
+pub const MIN_STRENGTH : Double = 0.1
+
+pub fn dist_to_segment(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn network_surface(Array[NetworkCurve], Array[NetworkCurve], Tolerances) -> (NetSurface, Sides) raise NetworkError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror NetworkError {
+  NoSurface(Refusal)
+  Fault(String)
+}
+
+// Types and methods
+pub(all) struct Condition {
+  continuity : Continuity
+  face : (@values.Vec3, @values.Vec3) -> FaceFrame?
+  strength : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Continuity {
+  G0
+  G1
+  G2
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CurveId {
+  family : Family
+  index : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FaceFrame {
+  normal : @values.Vec3
+  outward : @values.Vec3
+  form : (Double, Double, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Family {
+  U
+  V
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Fitted {
+  Curve(CurveId)
+  CrossTangent(CurveId)
+}
+
+pub(all) struct NetCurve {
+  point : (Double) -> @values.Vec3?
+  is_point : Bool
+  sharpest_joint : (@values.Vec3, Double)?
+  joints : Array[Double]
+}
+pub fn NetCurve::of_point(@values.Vec3) -> Self
+pub fn NetCurve::plain((Double) -> @values.Vec3?) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NetSurface {
+  u_degree : Int32
+  v_degree : Int32
+  u_knots : Array[Double]
+  v_knots : Array[Double]
+  points : Array[Array[@values.Vec3]]
+}
+
+pub(all) struct NetworkCurve {
+  curve : NetCurve
+  condition : Condition?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Refusal {
+  TooManyPieces(curve~ : CurveId)
+  NotEvaluated(curve~ : CurveId)
+  PointMoves(curve~ : CurveId)
+  PointConditioned(curve~ : CurveId)
+  StrengthOutOfRange(curve~ : CurveId, strength~ : Double)
+  NoLength(curve~ : CurveId)
+  Miss(a~ : CurveId, b~ : CurveId, gap~ : Double, at~ : @values.Vec3, tol~ : Double)
+  CrossTwice(a~ : CurveId, b~ : CurveId)
+  NotFitted(what~ : Fitted, off~ : Double, joint~ : (@values.Vec3, Double)?)
+  CrossedOutOfOrder(curve~ : CurveId)
+  TooManyCurves
+  ClosedBothWays(u~ : CurveId, v~ : CurveId)
+  ClosedAndOpen(closed~ : CurveId, open~ : CurveId)
+  ClosedConditioned(curve~ : CurveId)
+  ConditionsBothWays
+  CurvatureBothWays
+  CreasedCorner(u~ : CurveId, v~ : CurveId, degrees~ : Double)
+  CornerNotFitted(u~ : CurveId, v~ : CurveId, off~ : Double)
+  TooFewCurves
+  OneCurve
+  PointMisplaced
+  OutOfOrder(curve~ : CurveId)
+  MeetAtEnd(a~ : CurveId, b~ : CurveId)
+  PointInside(curve~ : CurveId)
+  ConditionInside(curve~ : CurveId)
+  MustStartOn(v~ : CurveId, u~ : CurveId)
+  NoDirection(v~ : CurveId, u~ : CurveId)
+  LeavesFace(v~ : CurveId, u~ : CurveId, continuity~ : Continuity, degrees~ : Double)
+  LeansOffFace(curve~ : CurveId, boundary~ : CurveId, degrees~ : Double, strength~ : Double)
+  TurnsBack(v~ : CurveId, u~ : CurveId)
+  CurvatureOff(v~ : CurveId, u~ : CurveId, got~ : Double, want~ : Double)
+  TangentTurnsBack(curve~ : CurveId)
+  StrengthFolds(curve~ : CurveId, strength~ : Double, largest~ : Double)
+  StrengthNotProved(curve~ : CurveId, strength~ : Double, largest~ : Double)
+  FaceNotEvaluated(curve~ : CurveId, at~ : @values.Vec3)
+  FaceNoNormal(curve~ : CurveId)
+  AlongNormal(curve~ : CurveId)
+  NoOutward(curve~ : CurveId)
+  CrossEndAndPartway
+  CrossOppositeEnds(curve~ : CurveId)
+  CrossOutOfOrder
+  SamePlace
+  OnEachOther(a~ : CurveId, b~ : CurveId)
+  FitFailed(what~ : Fitted?, failure~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Sides {
+  closed : Bool
+  u_ends : (CurveId, CurveId)
+  v_ends : (CurveId, CurveId)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tolerances {
+  cross : Double
+  fit : Double
+}
+
+// Type aliases
+
+// Traits

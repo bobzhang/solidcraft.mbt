@@ -42,6 +42,10 @@ fn FaceMap::point(self : FaceMap, s : Srf, q : @values.Vec2) -> @values.Vec3? {
       let v = if first { q.y } else { q.x }
       Some(w.lift({ x: w.r * self.angle_at(q).x, y: w.l * (v - w.lo), }))
     }
+    Fan(w, first~, v0~, v1~) => {
+      let (t, v) = if first { (q.x, q.y) } else { (q.y, q.x) }
+      Some(w.over(w.b.at(t).0, (v - v0) / (v1 - v0)))
+    }
     Unknown => None
   }
 }

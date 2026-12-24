@@ -168,8 +168,7 @@ fn Run::align_motion(self : Run, f : Feature) -> Placement raise Failure {
   let to_held = to_plane is Some(_) || to_frame is Some(_)
   // Designs of before format 90 are marked so when they are opened
   // (`align-flip-against-plane-or-frame`).
-  let moves_only = is_on(fields, "flip_moves_only") ||
-    (self.document.format < 90 && (from_held || to_held))
+  let moves_only = is_on(fields, "flip_moves_only")
   let derive_way = flip && !moves_only
   let ways = match (from_normal, to_normal) {
     (Some(a), Some(b)) => Some((a, b))

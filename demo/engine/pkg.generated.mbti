@@ -6,6 +6,8 @@ pub fn add(String) -> String
 
 pub fn cells(String) -> String
 
+pub fn chosen() -> String
+
 pub fn delete_step(Int32) -> String
 
 pub fn export_file(String, String) -> String

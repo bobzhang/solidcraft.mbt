@@ -651,6 +651,9 @@ fn Net::nearest_from(
       y = f
       z = g
     }
+    // (at a pole one of the parameters moves nothing)
+    let hs = hs || !(x > 0.0)
+    let ht = ht || !(z > 0.0)
     let (ds, dt) = if hs && ht {
       (0.0, 0.0)
     } else if hs {
@@ -691,10 +694,11 @@ fn Net::nearest_from(
 }
 
 ///|
-fn Net::foot(self : Net, p : @values.Vec3) -> NetFoot {
-  if self.last.val is Some((q, f)) && q == p {
-    return f
-  }
+/// The patch nearest `p`, the point of its square and the distance.
+fn Net::closest(
+  self : Net,
+  p : @values.Vec3,
+) -> (Int32, Double, Double, Double) {
   let mut first = 0
   let mut near = inf
   for i, c in self.cells {
@@ -720,6 +724,16 @@ fn Net::foot(self : Net, p : @values.Vec3) -> NetFoot {
       see(i)
     }
   }
+  (at.0, at.1, at.2, best)
+}
+
+///|
+fn Net::foot(self : Net, p : @values.Vec3) -> NetFoot {
+  if self.last.val is Some((q, f)) && q == p {
+    return f
+  }
+  let (i, s, t, best) = self.closest(p)
+  let at = (i, s, t)
   let patch = self.patches[at.0]
   let j = patch.jet(at.1, at.2)
   let u = patch.u0 + at.1 * (patch.u1 - patch.u0)

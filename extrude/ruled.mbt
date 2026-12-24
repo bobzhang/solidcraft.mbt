@@ -12,7 +12,7 @@ priv struct Ruled {
   /// The control points at the top.
   high : Array[HPoint]
   /// The curve in nearly straight stretches, to look for feet in.
-  leaves : Array[Leaf]
+  leaves : Array[Reach]
   swapped : Bool
 }
 
@@ -33,7 +33,7 @@ fn Ruled::new(curve : Nurb, dir : Vec3, height : Double) -> Ruled {
   let curve = { ..curve, points: lifted(low), }
   {
     curve,
-    leaves: curve.leaves(),
+    leaves: curve.reaches(),
     dir,
     v: { lo: 0.0, hi: height, },
     high: top,
@@ -96,6 +96,26 @@ fn Ruled::eval(self : Ruled, u : Double, v : Double) -> Vec3 {
 priv struct Leaf {
   span : Span
   points : Array[HPoint]
+}
+
+///|
+/// A stretch as `nearest` looks at it.
+priv struct Reach {
+  span : Span
+  /// The box of its control points.
+  hull : Bounds
+  ends : (Vec3, Vec3)
+}
+
+///|
+fn Nurb::reaches(self : Nurb) -> Array[Reach] {
+  self
+  .leaves()
+  .map(leaf => {
+    span: leaf.span,
+    hull: Bounds::of(leaf.points.map(q => divided(q, self.rational))),
+    ends: (self.eval(leaf.span.lo), self.eval(leaf.span.hi)),
+  })
 }
 
 ///|
@@ -169,15 +189,14 @@ fn Leaf::flat(self : Leaf, rational : Bool, high : Double) -> Bool {
 ///|
 /// The parameter of the curve's point nearest to `p`, found stretch by stretch from the
 /// foot on the chord, the middle and the ends (`global_point_solve`).
-fn Nurb::nearest(self : Nurb, leaves : Array[Leaf], p : Vec3) -> Double {
+fn Nurb::nearest(self : Nurb, leaves : Array[Reach], p : Vec3) -> Double {
   let mut best = self.span().lo
   let mut far = @double.infinity
   for leaf in leaves {
-    let points = leaf.points.map(q => divided(q, self.rational))
-    if Bounds::of(points).distance(p) > far + 1.0e-7 {
+    if leaf.hull.distance(p) > far + 1.0e-7 {
       continue
     }
-    let (a, b) = (self.eval(leaf.span.lo), self.eval(leaf.span.hi))
+    let (a, b) = leaf.ends
     let long = (b - a).dot(b - a)
     let t = if long > 1.0e-24 {
       fmax(0.0, fmin(1.0, (p - a).dot(b - a) / long))

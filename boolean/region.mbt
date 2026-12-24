@@ -10,6 +10,8 @@ priv struct Seg {
   ta : Double
   tb : Double
   sag : Double
+  /// Twice the signed area between the chord and the curve.
+  bow : Double
   /// Which of the loop's strands it is on.
   on : Int32
 }
@@ -47,11 +49,21 @@ fn seg(
   on : Int32,
 ) -> Seg {
   if crv is Line(_, _) && s is Plane(..) {
-    return { a, b, crv, ta, tb, sag: 0.0, on, }
+    return { a, b, crv, ta, tb, sag: 0.0, bow: 0.0, on, }
   }
   let tm = 0.5 * (ta + tb)
   let m = chart_at(s, crv, tm, s.angles_of((a + b).scale(0.5)), tb)
-  { a, b, crv, ta, tb, sag: 2.0 * to_segment(m, a, b) + 1.0e-12, on, }
+  {
+    a,
+    b,
+    crv,
+    ta,
+    tb,
+    sag: 2.0 * to_segment(m, a, b) + 1.0e-12,
+    // (as a parabola's: 4/3 of the triangle)
+    bow: 4.0 / 3.0 * (m - a).cross(b - a),
+    on,
+  }
 }
 
 ///|
@@ -67,7 +79,9 @@ fn to_segment(p : @values.Vec2, a : @values.Vec2, b : @values.Vec2) -> Double {
 /// The stations with more between them where the curve passes an axis so near that its angle
 /// turns fast.
 fn near_axis(s : Srf, crv : Crv, st : Array[Double]) -> Array[Double] {
-  guard s is (Sphere(a, ..) | Cone(a, ..) | Spun({ a, .. })) else { return st }
+  guard s is (Sphere(a, ..) | Cone(a, ..) | Spun({ a, .. }) | Cap({ a, .. })) else {
+    return st
+  }
   let angle = (t : Double) => {
     let (x, y, _) = a.in_frame(crv.at(t))
     if x * x + y * y > 1.0e-14 {
@@ -102,6 +116,41 @@ fn near_axis(s : Srf, crv : Crv, st : Array[Double]) -> Array[Double] {
   }
   for i in 1..<st.length() {
     visit(st[i - 1], angle(st[i - 1]), st[i], angle(st[i]), 0)
+  }
+  if s is Cap(w) && !w.kinks.is_empty() {
+    // and where it passes from one curve of the outline to the next
+    let all = [out[0]]
+    for i in 1..<out.length() {
+      let (a, b) = (out[i - 1], out[i])
+      let ts = []
+      if (angle(a), angle(b)) is (Some(x), Some(y)) {
+        let y = near_angle(y, x)
+        for k in w.kinks {
+          let th = near_angle(w.angle(k), 0.5 * (x + y))
+          if (x - th) * (y - th) < 0.0 &&
+            dmin((x - th).abs(), (y - th).abs()) > 1.0e-9 {
+            let mut lo = a
+            let mut hi = b
+            for _ in 0..<60 {
+              let m = 0.5 * (lo + hi)
+              let z = near_angle(angle(m).unwrap_or(x), th)
+              if (z - th) * (x - th) > 0.0 {
+                lo = m
+              } else {
+                hi = m
+              }
+            }
+            ts.push(0.5 * (lo + hi))
+          }
+        }
+      }
+      ts.sort()
+      for t in ts {
+        all.push(t)
+      }
+      all.push(b)
+    }
+    return all
   }
   out
 }
@@ -238,7 +287,8 @@ fn loop_path(
 
 ///|
 /// Twice the signed area the segments enclose, a turn of the chart closed along it, and how
-/// far the end lies from the start.
+/// far the end lies from the start. (The curves' bows count: a strip between two curves may be
+/// narrower than their chords are off.)
 fn path_area(path : Array[Seg]) -> (Double, @values.Vec2) {
   if path.is_empty() {
     return (0.0, @values.vec2_zero)
@@ -251,7 +301,7 @@ fn path_area(path : Array[Seg]) -> (Double, @values.Vec2) {
     let a = x.a - o
     let b = x.b - o
     sum += prev.cross(a)
-    sum += a.cross(b)
+    sum += a.cross(b) + x.bow
     prev = b
   }
   let end = path[path.length() - 1].b

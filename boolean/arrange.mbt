@@ -31,7 +31,7 @@ fn Work::across(
           ((r - 1.0) * r / l, g.scale(1.0 / l))
         }
       }
-    (Torus(_, ..) | Net(_) | Spun(_), _) =>
+    (Torus(_, ..) | Net(_) | Spun(_) | Cap(_), _) =>
       p => {
         let t = g.crv.nearest(p, g.t0, g.t1).0
         let (c, d, _) = g.crv.ders(t)
@@ -181,6 +181,11 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
     // where a touch is so flat that its middle is uncertain, a vertex there says where
     let mut at = (t, p)
     let mut least = 0.05
+    if e.crv is Spline(_) && self.touch_of(k, f, p) is Some(q) {
+      at = (e.crv.nearest(q, e.t0, e.t1).0, q)
+      least = 0.0
+    }
+    let sure = least == 0.0
     for c in e.cuts {
       let q = self.verts[c.1]
       let d = q.dist(p)
@@ -189,7 +194,7 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
         at = (c.0, q)
       }
     }
-    if at.0 == t {
+    if at.0 == t && !sure {
       for l in f.loops {
         for u in l {
           let g = self.edges[u.edge]
@@ -214,6 +219,53 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
 }
 
 ///|
+/// Where the edge `k`, the crossing of two faces, touches the face `f` near `p`, when one of
+/// the two touches it along a line there: that line meets the other of the two at a place that
+/// is known far better than the flat touch of the traced edge.
+fn Work::touch_of(
+  self : Work,
+  k : Int32,
+  f : Fac,
+  p : @values.Vec3,
+) -> @values.Vec3? {
+  let e = self.edges[k]
+  guard e.faces is [a, b, ..] else { return None }
+  let (a, b) = (self.faces[a], self.faces[b])
+  let region = Box::new()
+  region.add(p - @values.vec3(0.1, 0.1, 0.1))
+  region.add(p + @values.vec3(0.1, 0.1, 0.1))
+  let mut found = None
+  let mut least = 0.05
+  for pair in [(a.srf, b.srf), (b.srf, a.srf)] {
+    let (s, o) = pair
+    if s.grad(p).cross(f.srf.grad(p)).len() > 0.05 {
+      continue
+    }
+    let lines = sections(s, f.srf, region, [], self.eps) catch { _ => [] }
+    for x in lines {
+      if !x.tangent {
+        continue
+      }
+      let ts = curve_surface(x.crv, x.t0, x.t1, o, self.eps) catch {
+        _ => At([])
+      }
+      guard ts is At(ts) else { continue }
+      for t in ts {
+        let q = x.crv.at(t)
+        let d = q.dist(p)
+        if d < least &&
+          f.srf.dist(q).abs() <= self.eps &&
+          e.crv.nearest(q, e.t0, e.t1).1 <= self.eps {
+          least = d
+          found = Some(q)
+        }
+      }
+    }
+  }
+  found
+}
+
+///|
 /// How far off the place may be where an edge crosses what has the unit normal `n` there: at
 /// a flat angle it is only as good as the two are over the sine of the angle.
 fn Work::unsure(self : Work, e : Edg, t : Double, n : @values.Vec3) -> Double {
@@ -232,7 +284,7 @@ fn Work::cross(
   through : Bool,
 ) -> Unit {
   let f = self.faces[i]
-  let slack = if through && f.srf is (Net(_) | Wall(_) | Spun(_)) {
+  let slack = if through && f.srf is (Net(_) | Wall(_) | Spun(_) | Cap(_)) {
     self.unsure(self.edges[k], t, f.srf.grad(p))
   } else {
     0.0
@@ -377,6 +429,47 @@ fn Work::vertices_on(self : Work, f : Fac) -> Array[Int32] {
 }
 
 ///|
+/// Tells each face which corners of its own body lie inside it: a body may touch itself, and
+/// the crossings drawn there are cut at them.
+fn Work::own_corners(self : Work, region : Box, near : Array[Bool]) -> Unit {
+  let eps = self.eps
+  let corners : Array[Array[Int32]] = [[], []]
+  let seen : Map[(Int32, Int32), Bool] = Map([])
+  for e in self.edges {
+    for v in [e.v0, e.v1, ..e.cuts.map(c => c.1)] {
+      if !seen.contains((v, e.op)) && region.holds(self.verts[v], eps) {
+        seen[(v, e.op)] = true
+        corners[e.op].push(v)
+      }
+    }
+  }
+  for i, f in self.faces {
+    if !near[i] || f.srf is Other(_) {
+      continue
+    }
+    for v in corners[f.op] {
+      let p = self.verts[v]
+      if f.box.holds(p, eps) &&
+        !f.inside.contains(v) &&
+        !f.loops
+        .iter()
+        .any(l => {
+          l
+          .iter()
+          .any(u => {
+            let e = self.edges[u.edge]
+            e.v0 == v || e.v1 == v || e.cuts.iter().any(c => c.1 == v)
+          })
+        }) &&
+        f.srf.dist(p).abs() <= eps &&
+        self.place(f, p) is In {
+        f.inside.push(v)
+      }
+    }
+  }
+}
+
+///|
 /// Draws into each face the other operand's edges that run in it, and the curves in which
 /// two faces cross.
 fn Work::cut_faces(
@@ -385,14 +478,16 @@ fn Work::cut_faces(
   let eps = self.eps
   let region = self.boxes[0].common(self.boxes[1], eps)
   let near = self.faces.map(f => f.box.meets(region, eps))
-  // the edges' arcs inside faces
+  // the edges' arcs inside faces (one of both bodies may still lie inside a face, of a body
+  // that touches itself there)
   for arc in self.arcs.copy() {
-    if (arc.on_a && arc.on_b) || !arc.box.meets(region, eps) {
+    if !arc.box.meets(region, eps) {
       continue
     }
+    let shared = arc.on_a && arc.on_b
     let op = if arc.on_a { 0 } else { 1 }
     for i, f in self.faces {
-      if f.op == op ||
+      if (f.op == op && !shared) ||
         !near[i] ||
         f.srf is Other(_) ||
         !f.box.meets(arc.box, eps) {
@@ -408,14 +503,17 @@ fn Work::cut_faces(
       }
       if lies && self.place(f, arc.middle()) is In {
         f.drawn.push(arc.id)
-        if op == 0 {
-          arc.on_b = true
-        } else {
-          arc.on_a = true
+        for v in [arc.v0, arc.v1] {
+          if !f.inside.contains(v) {
+            f.inside.push(v)
+          }
         }
+        arc.on_a = true
+        arc.on_b = true
       }
     }
   }
+  self.own_corners(region, near)
   // the faces' crossings
   let same = []
   let on : Map[Int32, Array[Int32]] = Map([])
@@ -438,8 +536,8 @@ fn Work::cut_faces(
       }
       // (such a pair's surfaces may also touch on the curve they share)
       if (
-          f.srf is (Net(_) | Wall(_) | Spun(_)) ||
-          g.srf is (Net(_) | Wall(_) | Spun(_))
+          f.srf is (Net(_) | Wall(_) | Spun(_) | Cap(_)) ||
+          g.srf is (Net(_) | Wall(_) | Spun(_) | Cap(_))
         ) &&
         !(f.srf is Plane(..) || g.srf is Plane(..)) &&
         self.meets_in_a_plane(f, g) {
@@ -452,7 +550,7 @@ fn Work::cut_faces(
         continue
       }
       let rim = (f : Fac, g : Fac) => {
-        f.srf is (Net(_) | Spun(_)) &&
+        f.srf is (Net(_) | Spun(_) | Cap(_)) &&
         g.srf is Plane(..) &&
         ({
           let rows = net_rows(f.rec)
@@ -654,7 +752,7 @@ fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
     }
     for k, one in [f, g] {
       let other = if k == 0 { g } else { f }
-      guard one.srf is (Other(_) | Net(_) | Wall(_) | Spun(_)) &&
+      guard one.srf is (Other(_) | Net(_) | Wall(_) | Spun(_) | Cap(_)) &&
         !grids[k].is_empty() else {
         continue
       }
@@ -699,7 +797,8 @@ fn stands_on(rows : Array[Array[Double]], eps : Double) -> Bool {
 ///|
 /// Points whose hull holds a face: its net's, else its box's corners.
 fn points_of(f : Fac, rows : Array[Array[@values.Vec3]]) -> Array[@values.Vec3] {
-  if f.srf is (Other(_) | Net(_) | Wall(_) | Spun(_)) && !rows.is_empty() {
+  if f.srf is (Other(_) | Net(_) | Wall(_) | Spun(_) | Cap(_)) &&
+    !rows.is_empty() {
     return rows.flatten()
   }
   let out = []
@@ -822,6 +921,12 @@ fn Work::draw(
     let (t1, v1) = marks[k]
     if v0 == v1 && !(marks.length() == 2 && t1 - t0 > 0.5 * (s.t1 - s.t0)) {
       continue
+    }
+    let (p, q) = (self.verts[v0], self.verts[v1])
+    if v0 != v1 &&
+      p.dist(q) <= 2.0 * eps &&
+      s.crv.at(t0).dist(s.crv.at(t1)) <= eps {
+      self.near.push((p + q).scale(0.5))
     }
     let crv = if s.closed && t1 > s.t1 {
       match s.crv {

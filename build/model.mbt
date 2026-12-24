@@ -474,7 +474,7 @@ let keep_to_their_bodies : Array[String] = [
   "fillet", "chamfer", "vertex_chamfer", "shell", "dome", "draft", "parting_draft",
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
   "tab_slot", "surface_trim", "surface_fillet", "surface_extend", "stitch", "unstitch",
-  "repair", "mesh_convert", "mesh_reduce", "surface_match",
+  "repair", "mesh_convert", "mesh_reduce", "surface_match", "surface_network",
 ]
 
 ///|
@@ -672,6 +672,10 @@ fn Feature::bodies_named(self : Feature) -> Array[String] {
     if self.fields.get(name) is Some(Object({ "body": String(s), .. })) {
       out.push(s)
     }
+  }
+  // It joins the body of its first curve on one.
+  if self.kind == "surface_network" && network_bodies(self) is [first, ..] {
+    out.push(first)
   }
   out
 }

@@ -600,3 +600,90 @@ test "a face that lies wholly inside the one it merges with is told of too" {
   // the top beside the post and the bottom
   assert_eq(two.length(), 2)
 }
+
+///|
+test "a cone's skin a fiftieth thick, cut by a block" {
+  // the plane's cuts are bent strips narrower than the chords of their sides are off
+  let from = at(2.73, -2.93, 2.1)
+  let outer = @primitives.make_cone(from, still.z, 12.21, 3.18, 21.57).brep
+  let inner = @primitives.make_cone(from, still.z, 12.19, 3.16, 21.57).brep
+  let block = block(at(6.38, -7.7, 4.05), at(5.16, 12.25, 4.49))
+  let volume = (a : @brep.Brep) => {
+    @boolean.measure(run(as_body(a), block, Intersection)).0
+  }
+  let skin = run(as_body(outer), as_body(inner), Difference)
+  assert_near(volume(skin), volume(outer) - volume(inner), 1.0e-7)
+}
+
+///|
+test "a hollow ball with a thin wall, cut flat near its top" {
+  // two circles 0.014 apart: chords across the outer one reach into the inner one
+  let middle = at(-3.0, 2.7, -1.0)
+  let ball = (r : Double) => as_body(@primitives.make_sphere(middle, r).brep)
+  let shell = run(ball(5.58), ball(5.575), Difference)
+  let cap = block(at(-12.0, -8.0, 3.85), at(20.0, 20.0, 10.0))
+  let below = @boolean.measure(run(as_body(shell), cap, Difference)).0
+  let above = @boolean.measure(run(as_body(shell), cap, Intersection)).0
+  // a cap of height h: pi h^2 (3 r - h) / 3
+  let part = (r : Double) => {
+    let h = r - 4.85
+    PI * h * h * (3.0 * r - h) / 3.0
+  }
+  assert_near(above, part(5.58) - part(5.575), 1.0e-9)
+  assert_near(above + below, @boolean.measure(shell).0, 1.0e-9)
+}
+
+///|
+test "blocks and rods on one grid, where edges lie along the lines rods touch in" {
+  let (x, y, z) = (still.x, still.y, still.z)
+  let all = (first : Body, steps : Array[(@boolean.Op, Body)]) => {
+    let mut b = first
+    for s in steps {
+      b = as_body(run(b, s.1, s.0))
+    }
+    b
+  }
+  let pairs : Array[(Body, Body)] = [
+    // a rod touches the block above in a line, and a third has its edge there
+    (
+      all(rod(at(2.0, 1.0, 1.0), x, 1.0, 2.0), [
+        (Union, block(at(1.0, 2.0, 0.0), at(4.0, 3.0, 2.0))),
+      ]),
+      all(block(at(3.0, 2.0, 3.0), at(3.0, 2.0, 2.0)), [
+        (Union, block(at(0.0, 2.0, 0.0), at(4.0, 2.0, 1.0))),
+        (Union, block(at(2.0, 3.0, 1.0), at(2.0, 2.0, 2.0))),
+      ]),
+    ),
+    // walls that touch flatter than any circle does
+    (
+      all(rod(at(3.0, 3.0, 5.0), y, 3.0, 5.0), [
+        (Union, block(at(2.0, 0.0, 3.0), at(4.0, 1.0, 2.0))),
+        (Union, rod(at(4.0, 5.0, 1.0), z, 1.0, 5.0)),
+        (Difference, block(at(4.0, 2.0, 0.0), at(2.0, 3.0, 1.0))),
+      ]),
+      all(block(at(3.0, 4.0, 2.0), at(3.0, 1.0, 2.0)), [
+        (Difference, block(at(4.0, 3.0, 3.0), at(1.0, 3.0, 4.0))),
+        (Difference, rod(at(1.0, 3.0, 2.0), y, 3.0, 5.0)),
+      ]),
+    ),
+    (
+      all(rod(at(5.0, 5.0, 5.0), y, 3.0, 4.0), [
+        (Union, rod(at(4.0, 2.0, 5.0), x, 1.0, 1.0)),
+      ]),
+      all(block(at(3.0, 3.0, 1.0), at(2.0, 1.0, 2.0)), [
+        (Union, rod(at(4.0, 4.0, 2.0), z, 1.0, 5.0)),
+        (Union, rod(at(1.0, 4.0, 3.0), y, 3.0, 2.0)),
+      ]),
+    ),
+  ]
+  for p in pairs {
+    let v = (a : @brep.Brep) => @boolean.measure(a).0
+    let (a, b) = p
+    let (one, two) = (v(a.brep), v(b.brep))
+    let both = v(run(a, b, Union))
+    let common = v(run(a, b, Intersection))
+    let rest = v(run(a, b, Difference))
+    assert_near(both + common, one + two, 1.0e-8 * (one + two))
+    assert_near(rest + common, one, 1.0e-8 * one)
+  }
+}

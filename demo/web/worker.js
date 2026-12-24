@@ -114,7 +114,7 @@ async function handle(data) {
     try {
       const { bodies, features } = JSON.parse(engine.state());
       const changed = collect(bodies, b => revisions.get(b.key) === b.revision, new Map(drawn));
-      postMessage({ type: "tried", id: data.id, bodies, meshes: changed, note: data.feature ? features.at(-1)?.note : "" }, buffers(changed));
+      postMessage({ type: "tried", id: data.id, bodies, meshes: changed, note: data.feature ? features.at(-1)?.note : "", chosen: data.feature ? engine.chosen() : "" }, buffers(changed));
     } finally { engine.untry(); }
   } else if (data.type === "sketch") {
     let error = "";

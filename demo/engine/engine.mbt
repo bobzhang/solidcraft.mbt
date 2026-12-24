@@ -73,7 +73,9 @@ pub fn open(length : Int32, name : String) -> String {
   session.val = Some({
     model,
     name,
-    units: units_of(model.design),
+    units: model.design.units() catch {
+      _ => "mm"
+    },
     undo: [],
     redo: [],
     shown: [],

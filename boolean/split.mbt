@@ -56,6 +56,7 @@ fn turn_frame(
     Cone(a, k~, ..) if !(a.turn(p) is Some((rho, _)) && rho > 1.0e-7) =>
       // the apex, seen along the axis
       a.z.scale(if k > 0.0 { -sign } else { sign })
+    Cap(w) if w.foot(p).x <= 1.0e-7 => w.a.z.scale(sign)
     Spun(w) if w.foot(p).rho <= 1.0e-7 =>
       w.a.z.scale(if w.foot(p).n.dot(w.a.z) < 0.0 { -sign } else { sign })
     _ => s.grad(p).scale(sign)
@@ -80,12 +81,14 @@ fn Arc::leave(
 
 ///|
 /// Angles nearer than this are the same direction; how the arcs part farther on decides
-/// then.
-const SAME_WAY : Double = 1.0e-6
+/// then. (Where two curves only touch, the vertex is known along them to no better than the
+/// root of the tolerance, and so are their directions there.)
+const SAME_WAY : Double = 1.0e-3
 
 ///|
 /// Which of two arcs that leave a vertex the same way (at `angle`) turns off farther to the
-/// left: positive when `a` does, 0 when they don't part.
+/// left: positive when `a` does, 0 when they don't part. An arc may start beside its vertex, by
+/// the tolerance: they have parted where they are farther apart than they started.
 fn parting(
   a : Arc,
   a_start : Bool,
@@ -97,23 +100,27 @@ fn parting(
 ) -> Double {
   let (s, c) = @det.sin_cos(angle)
   let left = along(y.scale(c), -s, x)
-  // the point a length on, against the vertex
+  // how far to the left the point a length on is
   let step = (q : Arc, start : Bool, l : Double) => {
     let t = if start { q.t0 } else { q.t1 }
-    let (p, d, _) = q.crv.ders(t)
+    let (_, d, _) = q.crv.ders(t)
     let to = if start { q.t1 } else { q.t0 }
     let dt = dmin(l / d.len(), 0.5 * (to - t).abs())
-    (q.crv.at(if start { t + dt } else { t - dt }) - p).dot(left)
+    q.crv.at(if start { t + dt } else { t - dt }).dot(left)
   }
   let reach = dmin(a.box.diagonal(), b.box.diagonal())
+  let apart = 3.0 * (step(a, a_start, 0.0) - step(b, b_start, 0.0)).abs()
+  // (a traced curve tells no more than it is good for)
+  let traced = a.crv is Spline(_) || b.crv is Spline(_)
+  let sure = dmax(if traced { 1.0e-6 } else { 1.0e-7 * reach }, apart)
   let mut gap = 0.0
-  for f in [0.003, 0.01, 0.03, 0.1, 0.3] {
+  for f in [0.003, 0.01, 0.03, 0.1, 0.3, 0.6] {
     gap = step(a, a_start, f * reach) - step(b, b_start, f * reach)
-    if gap.abs() > 1.0e-7 * reach {
+    if gap.abs() > sure {
       return gap
     }
   }
-  if gap.abs() > 1.0e-9 * reach {
+  if gap.abs() > dmax(if traced { 2.0e-7 } else { 1.0e-9 * reach }, apart) {
     gap
   } else {
     0.0
@@ -335,7 +342,10 @@ fn Work::regions(
   for h in holes {
     let mut best = -1
     let mut least = inf
-    let q = h.1[0].a + (h.1[0].b - h.1[0].a).scale(0.5)
+    // a point of the hole's edge itself: its chord's middle may lie past an edge beside it
+    let s = h.1[0]
+    let near = f.srf.angles_of((s.a + s.b).scale(0.5))
+    let q = chart_at(f.srf, s.crv, 0.5 * (s.ta + s.tb), near, s.tb)
     for i, o in outer {
       // (a region on the other side of one of the hole's arcs lies in the hole)
       let beside = h.0.iter().any(x => o.1.iter().any(y => x.arc == y.arc))

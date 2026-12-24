@@ -91,7 +91,7 @@ fn Work::hulls(
         } else {
           round[0].0 + TAU - round[round.length() - 1].0
         }
-        if gap < SAME_WAY {
+        if gap < 1.0e-6 {
           found = true
         }
       }
@@ -108,7 +108,7 @@ fn Work::hulls(
       let (a, w) = round[i]
       let (b, v) = round[(i + 1) % n]
       let gap = if i + 1 < n { b - a } else { b + TAU - a }
-      if gap < SAME_WAY {
+      if gap < 1.0e-6 {
         raise Ambiguous(
           "faces run together along the edge through \{show_point(arc.middle())}",
         )
@@ -147,7 +147,7 @@ fn Work::hulls(
           box.join(self.arcs[h.arc].box)
         }
       }
-      if self.faces[s.face].srf is (Sphere(_, ..) | Spun(_) | Other(_)) {
+      if self.faces[s.face].srf is (Sphere(_, ..) | Spun(_) | Cap(_) | Other(_)) {
         box.join(self.faces[s.face].box)
       }
     }

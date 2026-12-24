@@ -23,7 +23,37 @@ pub fn boolean(
   if !(eps <= 1.0e-2) {
     raise BadOperand("its tolerance is too coarse to work with")
   }
-  let work = Work::new(eps, a.faces.length())
+  let near = []
+  attempt(a, b, op, eps, near) catch {
+    Ambiguous(_) as e if !near.is_empty() => {
+      // points that one crossing can't tell apart made two vertices: with one for each such
+      // pair, half way, from the start
+      for _ in 0..<4 {
+        let known = near.length()
+        return attempt(a, b, op, eps, near) catch {
+          _ => if near.length() == known { break } else { continue }
+        }
+      }
+      raise e
+    }
+    e => raise e
+  }
+}
+
+///|
+/// The operation, with vertices at the points `near` from the start; adds to them the points
+/// half way between vertices that a crossing can't tell apart.
+fn attempt(
+  a : @brep.Brep,
+  b : @brep.Brep,
+  op : Op,
+  eps : Double,
+  near : Array[@values.Vec3],
+) -> Result raise BooleanError {
+  let work = Work::new(eps, a.faces.length(), near~)
+  for p in near {
+    work.vertex(p) |> ignore
+  }
   work.read(a, 0)
   work.read(b, 1)
   work.cut_edges()

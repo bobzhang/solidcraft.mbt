@@ -75,6 +75,7 @@ fn sections(
     (Cylinder(_, ..), Plane(..)) => plane_cylinder(b, a, region, eps)
     (Plane(..), Cone(_, ..)) => plane_cone(a, b, region, known, eps)
     (Cone(_, ..), Plane(..)) => plane_cone(b, a, region, known, eps)
+    (Cap(w), s) | (s, Cap(w)) => w.sections(s, region, known, eps)
     (Spun(w), s) | (s, Spun(w)) => w.sections(s, region, known, eps)
     (Plane(..), Sphere(_, ..)) => plane_sphere(a, b, eps)
     (Sphere(_, ..), Plane(..)) => plane_sphere(b, a, eps)
@@ -337,8 +338,10 @@ fn cylinders(
   if gap >= r + s - eps {
     return []
   }
-  if (r - s).abs() <= 1.0e-8 && gap <= 1.0e-8 {
+  if (r - s).abs() + gap <= 2.0e-6 {
+    // (as near to both as a traced curve)
     let o = (pa + pb).scale(0.5)
+    let r = 0.5 * (r + s)
     let x = unit_or_z(w)
     let out = []
     // the axes' bisectors: each square to one ellipse's plane
@@ -746,6 +749,7 @@ fn Srf::patches(self : Srf, region : Box) -> Array[Coords]? raise BooleanError {
     Wall(w) => Some(w.patches(region))
     Net(w) => Some(w.patches.map(p => p.at))
     Spun(w) => Some(w.skin.patches.map(p => p.at))
+    Cap(w) => Some(w.skin.patches.map(p => p.at))
     _ => None
   }
 }
@@ -758,6 +762,7 @@ fn Srf::roundness(self : Srf, patches : Array[Coords]?) -> Double {
     Torus(_, big~, r~) => dmin(r, big - r)
     Net(w) => w.round
     Spun(w) => w.round
+    Cap(w) => w.round
     Wall(_) => {
       let mut round = inf
       for at in patches.unwrap_or([]) {
@@ -782,21 +787,22 @@ fn searched(
   known : Array[@values.Vec3],
   eps : Double,
   tips~ : Array[Node] = [],
+  still~ : Array[(@values.Vec3, Double)] = [],
 ) -> Array[Section] raise BooleanError {
   let (pa, pb) = (a.patches(region), b.patches(region))
   let (ra, rb) = (a.roundness(pa), b.roundness(pb))
   let small = clamp(0.1 * dmin(ra, rb), 1.0e-3, 1.0)
   // (the thinner of two tori gives the patches)
   let ringed = (s : Srf) => s is Torus(_, ..)
-  let bent = (s : Srf) => s is (Wall(_) | Net(_) | Spun(_))
+  let bent = (s : Srf) => s is (Wall(_) | Net(_) | Spun(_) | Cap(_))
   let found = match (pa, pb) {
     (Some(p), Some(q)) if bent(a) && bent(b) =>
-      paired(a, p, b, q, region, small, eps)
+      paired(a, p, b, q, region, small, eps, still~)
     // (one without an equation has to give the patches)
     (_, Some(q)) if bent(b) ||
       (ringed(b) && !bent(a) && !(ringed(a) && ra <= rb)) =>
-      search(b, q, a, region, small, eps)
-    (Some(p), _) => search(a, p, b, region, small, eps)
+      search(b, q, a, region, small, eps, still~)
+    (Some(p), _) => search(a, p, b, region, small, eps, still~)
     _ => raise NotCovered("the \{a.name()} meets the \{b.name()}")
   }
   // the lines between a net's patches along which they touch. (An open net's outer ones are
@@ -826,6 +832,25 @@ fn searched(
             turn > 4.0 || (r.at > lo && r.at < hi),
           ),
         )
+      }
+    (Cap(w), _) | (_, Cap(w)) =>
+      // (a cap's are on its outline, an edge)
+      if !found.rims.is_empty() && w.outline(1.0, w.a.o) is Some(c) {
+        for r in found.rims {
+          touches.push(
+            (
+              {
+                crv: Spline(c),
+                t0: r.lo,
+                t1: r.hi,
+                closed: false,
+                tangent: true,
+                traced: false,
+              },
+              false,
+            ),
+          )
+        }
       }
     _ => ()
   }
@@ -862,6 +887,7 @@ fn searched(
     seeds,
     nodes,
     eps,
+    still~,
   ) +
   touches.filter(s => s.1).map(s => s.0)
 }

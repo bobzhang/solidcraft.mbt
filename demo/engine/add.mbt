@@ -19,7 +19,7 @@ pub fn add(text : String) -> String {
   changed(s => {
     let before = s.model.design.copy()
     let known = s.shown.map(b => b.name)
-    let step = add_step(s, text)
+    let (step, text) = add_decided(s, text)
     // The design keeps the names of all the bodies a step makes, so that they stay as they are
     // when an earlier step changes. How many there are shows only once it is built.
     s.model.set_marker(s.model.features().length())
@@ -27,7 +27,7 @@ pub fn add(text : String) -> String {
       .bodies()
       .filter(b => b.component == 0 && !known.contains(b.name))
       .map(b => b.name)
-    if made.length() > 1 &&
+    if (made.length() > 1 || (step.kind == "pattern" && !made.is_empty())) &&
       names_made(step) is Some(kept) &&
       kept < made.length() {
       s.model.design.restore(before)
@@ -50,6 +50,7 @@ fn names_made(step : @design.NewFeature) -> Int32? {
     | "thicken"
     | "split"
     | "sheet_base"
+    | "pattern"
     | "boundary_fill") else {
     return None
   }
@@ -66,7 +67,7 @@ fn names_made(step : @design.NewFeature) -> Int32? {
 /// page to show it: `untry` takes it out again.
 #export_name("try_step")
 pub fn try_step(text : String) -> String {
-  tried(s => add_step(s, text) |> ignore)
+  tried(s => add_decided(s, text) |> ignore)
 }
 
 ///|
@@ -117,6 +118,18 @@ fn add_step(
   text : String,
   names~ : Array[String] = [],
 ) -> @design.NewFeature raise {
+  let feature = step_for(s, text, names~)
+  put_step(s, feature)
+  feature
+}
+
+///|
+/// The feature `text` describes, for the design as it is built.
+fn step_for(
+  s : Session,
+  text : String,
+  names~ : Array[String] = [],
+) -> @design.NewFeature raise {
   guard @json.parse(text)
     is Object(
       {
@@ -134,14 +147,19 @@ fn add_step(
   if !names.is_empty() {
     feature.fields["body_names"] = Json::array(names.map(n => Json::string(n)))
   }
-  let before = s.model.features().length()
-  s.model.design.add_feature(feature) |> ignore
+  feature
+}
+
+///|
+/// Add `feature` to the design and build it.
+fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
+  let id = s.model.design.add_feature(feature)
   s.model.update()
   // A feature that does not work is not kept: the tool says why.
-  if s.model.features().get(before) is Some(made) {
+  if s.model.features().iter().find_first(f => f.id == id) is Some(made) {
     match made.outcome {
       Failed(why) =>
-        if kind == "combine" && why.to_lower().contains("unknown body") {
+        if feature.kind == "combine" && why.to_lower().contains("unknown body") {
           raise Unfit(
             "This port can't combine with a further place of the same part yet.",
           )
@@ -152,7 +170,6 @@ fn add_step(
       _ => ()
     }
   }
-  feature
 }
 
 ///|
@@ -188,15 +205,19 @@ fn new_feature(
       inputs = 3
     }
     "cylinder" => {
-      take(["radius", "height", "base"])
+      take(["height", "base"])
+      fields["radius"] = radius_of(s, given, "radius", "diameter")
       inputs = 2
     }
     "cone" => {
-      take(["radius", "top_radius", "height", "base"])
+      take(["height", "base"])
+      fields["radius"] = radius_of(s, given, "radius", "diameter")
+      fields["top_radius"] = radius_of(s, given, "top_radius", "top_diameter")
       inputs = 3
     }
     "sphere" => {
-      take(["radius", "center"])
+      take(["center"])
+      fields["radius"] = radius_of(s, given, "radius", "diameter")
       inputs = 1
     }
     "torus" => {
@@ -210,10 +231,7 @@ fn new_feature(
         raise Unfit("The design has no such sketch.")
       }
       fields["sketch"] = Json::number(sketch.id.to_double())
-      fields["profiles"] = match given.get("points") {
-        Some(Array([_, ..]) as points) => { "type": "points", "points": points }
-        _ => { "type": "drawn_material" }
-      }
+      fields["profiles"] = regions_taken(s, sketch, given, "drawn_material")
       if kind == "extrude" {
         fields["extent"] = {
           "convention": "total_distance",
@@ -304,10 +322,7 @@ fn new_feature(
     "emboss" => {
       let sketch = sketch_in(s, typed(given, "sketch"))
       fields["sketch"] = Json::number(sketch.id.to_double())
-      fields["profiles"] = match given.get("points") {
-        Some(Array([_, ..]) as points) => { "type": "points", "points": points }
-        _ => { "type": "drawn_material" }
-      }
+      fields["profiles"] = regions_taken(s, sketch, given, "drawn_material")
       fields["depth"] = Json::string(typed(given, "depth"))
       inputs = 1
       if typed(given, "way") == "sunk" {
@@ -328,8 +343,8 @@ fn new_feature(
       let sketch = sketch_in(s, typed(given, "sketch"))
       fields["sketch"] = Json::number(sketch.id.to_double())
       match given.get("points") {
-        Some(Array([_, ..]) as points) =>
-          fields["profiles"] = { "type": "points", "points": points }
+        Some(Array([_, ..])) =>
+          fields["profiles"] = regions_taken(s, sketch, given, "all")
         _ => fields["curves"] = path_in(s, sketch)
       }
       fields["whole_curves"] = true
@@ -380,17 +395,19 @@ fn new_feature(
         fields["operation"] = "new_body"
         bodies = picked.length()
       } else {
-        fields["tolerance"] = Json::string(typed(given, "tolerance"))
+        fields["tolerance"] = Json::string(
+          match typed(given, "tolerance") {
+            "" => "0"
+            tolerance => tolerance
+          },
+        )
       }
       inputs = 1
     }
     "sheet_base" => {
       let sketch = sketch_in(s, typed(given, "sketch"))
       fields["sketch"] = Json::number(sketch.id.to_double())
-      fields["profiles"] = match given.get("points") {
-        Some(Array([_, ..]) as points) => { "type": "points", "points": points }
-        _ => { "type": "all" }
-      }
+      fields["profiles"] = regions_taken(s, sketch, given, "all")
       fields["rule"] = Json::string(sheet_rule(s, given))
       bodies = 1
     }
@@ -436,10 +453,7 @@ fn new_feature(
         raise Unfit("The section and the path need a sketch each.")
       }
       fields["sketch"] = Json::number(sketch.id.to_double())
-      fields["profiles"] = match given.get("points") {
-        Some(Array([_, ..]) as points) => { "type": "points", "points": points }
-        _ => { "type": "all" }
-      }
+      fields["profiles"] = regions_taken(s, sketch, given, "all")
       fields["path_sketch"] = Json::number(along.id.to_double())
       fields["path"] = path_in(s, along)
       fields["whole_curves"] = true
@@ -543,8 +557,10 @@ fn new_feature(
       inputs = 2
       if typed(given, "what") == "groove" {
         fields["groove"] = true
-        fields["gap"] = Json::string(typed(given, "gap"))
-        inputs = 3
+        if typed(given, "gap") != "" {
+          take(["gap"])
+          inputs = 3
+        }
       }
       if typed(given, "side") == "outside" {
         fields["outside"] = true
@@ -591,16 +607,17 @@ fn new_feature(
       fields["slot_plates"] = Json::array(slots.mapi((i, b) => plate(i + 2, b)))
       fields["next_plate_key"] = Json::number((slots.length() + 2).to_double())
       fields["plate_face_history"] = true
-      take(["count", "tab_width", "clearance"])
-      inputs = 3
+      for name in ["count", "tab_width", "clearance"] {
+        if typed(given, name) != "" {
+          take([name])
+          inputs += 1
+        }
+      }
     }
     "cell_grid" => {
       let sketch = sketch_in(s, typed(given, "sketch"))
       fields["sketch"] = Json::number(sketch.id.to_double())
-      fields["profiles"] = match given.get("points") {
-        Some(Array([_, ..]) as points) => { "type": "points", "points": points }
-        _ => { "type": "drawn_material" }
-      }
+      fields["profiles"] = regions_taken(s, sketch, given, "drawn_material")
       take(["mode", "shape", "size", "web", "angle", "clip", "direction"])
       inputs = 3
       let own = match typed(given, "shape") {
@@ -633,15 +650,10 @@ fn new_feature(
     "living_hinge" => {
       let sketch = sketch_in(s, typed(given, "sketch"))
       fields["sketch"] = Json::number(sketch.id.to_double())
+      fields["profiles"] = regions_taken(s, sketch, given, "drawn_material")
       let points = match given.get("points") {
-        Some(Array([_, ..] as points)) => {
-          fields["profiles"] = { "type": "points", "points": points }
-          points
-        }
-        _ => {
-          fields["profiles"] = { "type": "drawn_material" }
-          []
-        }
+        Some(Array(points)) => points
+        _ => []
       }
       let (plane, area) = hinge_area(s, sketch, points)
       take([
@@ -841,6 +853,27 @@ fn new_feature(
     }
   }
   { kind, title, fields, inputs, bodies, }
+}
+
+///|
+/// A radius as the dialogs of SolidCraft keep it: half of the diameter as typed.
+fn radius_of(
+  s : Session,
+  given : Map[String, Json],
+  radius : String,
+  diameter : String,
+) -> Json {
+  let typed_ = typed(given, diameter)
+  if typed_ == "" {
+    return Json::string(typed(given, radius))
+  }
+  let text = in_units(s, @expr.without_formula_marker(typed_)).trim()
+  let text = if @expr.is_bare_number(text.to_owned()) {
+    "\{text} \{s.units}"
+  } else {
+    text.to_owned()
+  }
+  Json::string("(\{text}) / 2")
 }
 
 ///|
@@ -1614,6 +1647,9 @@ fn body_step(
     "scale" => {
       fields["factor"] = text("factor")
       fields["origin"] = [0, 0, 0]
+      if typed(given, "about") == "centre" {
+        fields["about"] = { "type": "centre" }
+      }
       1
     }
     "mirror" => {

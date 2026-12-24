@@ -40,6 +40,9 @@ priv struct ThreadAsk {
   hand : String
   starts : Int32
   modeled : Bool
+  /// A modelled thread of a design of before format 77 is cut into its wall as it was drawn, with
+  /// the basic groove.
+  as_drawn : Bool
   tip : String
   angle : Double?
   depth : Double?
@@ -229,9 +232,6 @@ fn Run::thread_ask(self : Run, f : Feature) -> ThreadAsk raise Failure {
     }
     Some(series)
   }
-  if is_on(fields, "face_as_drawn") && (modeled || series is None) {
-    raise NotCovered("a thread of an older design")
-  }
   let designation = match field(fields, "designation") {
     None => None
     Some(String(text)) => {
@@ -261,6 +261,7 @@ fn Run::thread_ask(self : Run, f : Feature) -> ThreadAsk raise Failure {
     hand: f.text("hand", "right"),
     starts,
     modeled,
+    as_drawn: is_on(fields, "face_as_drawn"),
     tip,
     angle: given("chamfer_angle", Angle),
     depth: given("chamfer_depth", Length),
@@ -659,6 +660,64 @@ fn WallEnds::start_side(
 }
 
 ///|
+/// The coarse metric sizes and tap drills an automatic size was picked from before format 77
+/// (`fit_saved_metric` of `crates/doc/src/thread_forms.rs`).
+let saved_metric : Array[(Double, Double)] = [
+  (1.6, 1.25),
+  (2.0, 1.6),
+  (2.5, 2.1),
+  (3.0, 2.5),
+  (4.0, 3.3),
+  (5.0, 4.2),
+  (6.0, 5.0),
+  (8.0, 6.8),
+  (10.0, 8.5),
+  (12.0, 10.3),
+  (14.0, 12.0),
+  (16.0, 14.0),
+  (18.0, 15.5),
+  (20.0, 17.5),
+  (22.0, 19.5),
+  (24.0, 21.0),
+  (27.0, 24.0),
+  (30.0, 26.5),
+  (36.0, 32.0),
+  (42.0, 37.5),
+  (48.0, 43.0),
+  (56.0, 50.5),
+]
+
+///|
+fn fit_saved_metric(
+  diameter : Double,
+  internal : Bool,
+  by_drill : Bool,
+) -> @threads.Thread? raise @threads.Unread {
+  if !diameter.is_finite() || diameter <= 0.0 {
+    return None
+  }
+  if internal && !by_drill {
+    for size in saved_metric {
+      if (size.0 - diameter).abs() <= 0.01 * diameter + 0.03 {
+        return Some(@threads.read("M\{size.0}"))
+      }
+    }
+  }
+  let mut best : (Double, Double)? = None
+  for size in saved_metric {
+    let off = ((if internal { size.1 } else { size.0 }) - diameter).abs()
+    if !(best is Some(b) && b.0 <= off) {
+      best = Some((off, size.0))
+    }
+  }
+  match best {
+    Some((off, major)) if off <= 0.15 * diameter =>
+      Some(@threads.read("M\{major}"))
+    _ => None
+  }
+}
+
+///|
 /// The thread itself: the one named, or the size of its series that fits the wall.
 fn ThreadAsk::thread(
   self : ThreadAsk,
@@ -670,12 +729,18 @@ fn ThreadAsk::thread(
     Some(text) => @threads.read(text) catch { e => raise thread_failure(e) }
     None => {
       let series = self.series.unwrap_or(Coarse)
-      let found = @threads.fit(
-        series,
-        dia,
-        internal=wall.internal,
-        by_drill=self.by_drill,
-      ) catch {
+      let found = try {
+        if self.as_drawn && series is Coarse {
+          fit_saved_metric(dia, wall.internal, self.by_drill)
+        } else {
+          @threads.fit(
+            series,
+            dia,
+            internal=wall.internal,
+            by_drill=self.by_drill,
+          )
+        }
+      } catch {
         e => raise thread_failure(e)
       }
       guard found is Some(found) else {
@@ -794,7 +859,7 @@ fn Run::thread_on(
   let (thread, class, left, starts) = ask.thread(wall)
   let internal = wall.internal
   let basic = thread.groove(internal~)
-  let groove = if ask.modeled {
+  let groove = if ask.modeled && !ask.as_drawn {
     thread.modelled_groove(internal~, class) catch {
       e => raise thread_failure(e)
     }
@@ -818,6 +883,11 @@ fn Run::thread_on(
   }
   if !fits {
     raise ask.misfit(wall, thread, groove)
+  }
+  if ask.as_drawn && (groove.crest_r - wall.radius).abs() > 1.0e-5 {
+    raise NotCovered(
+      "a modelled thread of an older design on a wall not of the thread's size",
+    )
   }
   let pitch = thread.pitch
   let sized = if ask.modeled { groove.crest_r } else { wall.radius }

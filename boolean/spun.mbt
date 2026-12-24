@@ -22,6 +22,8 @@ priv struct Spun {
   round : Double
   /// The integrals of the profile up to parameters, for areas and volumes.
   sums : Array[(Double, Turned3)]
+  /// The stations of a short profile, for its nearest points.
+  stops : (Array[Double], Array[@values.Vec3])?
   last : Ref[(@values.Vec3, SpunFoot)?]
 }
 
@@ -322,6 +324,7 @@ fn Spun::new(
     skin,
     round,
     sums,
+    stops: prof.stops(lo, hi),
     last: { val: None, },
   })
 }
@@ -369,7 +372,10 @@ fn Spun::foot(self : Spun, p : @values.Vec3) -> SpunFoot {
   let (x, y, z) = self.a.in_frame(p)
   let rho = @det.hypot(x, y)
   let q = @values.vec3(rho, 0.0, z)
-  let (v, far) = self.prof.nearest(q, self.lo, self.hi)
+  let (v, far) = match self.stops {
+    Some((st, at)) => self.prof.nearest_by_chords(q, st, at)
+    None => self.prof.nearest(q, self.lo, self.hi)
+  }
   let (c, d, e) = self.prof.ders(v)
   let speed = d.len()
   let (tx, tz) = (d.x / speed, d.z / speed)

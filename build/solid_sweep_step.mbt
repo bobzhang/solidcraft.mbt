@@ -14,6 +14,7 @@ let solid_sweep_fields : Array[String] = [
 fn Run::solid_sweep_step(self : Run, f : Feature) -> Unit raise Failure {
   for name, value in f.fields {
     if !solid_sweep_fields.contains(name) &&
+      !is_format_mark(name) &&
       !(value is (Null | False | Array([]))) {
       raise NotCovered("a solid sweep with `\{name}`")
     }

@@ -191,6 +191,7 @@ fn Run::surface_loft_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   for name, value in f.fields {
     if !surface_loft_fields.contains(name) &&
+      !is_format_mark(name) &&
       !(value is (Null | False | Array([]))) {
       raise Failure::NotCovered("a surface loft with `\{name}`")
     }
@@ -219,7 +220,7 @@ fn Run::surface_loft_step(self : Run, f : Feature) -> Unit raise Failure {
       .iter()
       .all(d => d.1 is Flat(segs) && @loft.chain_spans_plane(segs))
     // The step to format 81 keeps the ends older designs were made with.
-    if self.document.format < 81 || is_on(f.fields, "sampled_ends") || !spans {
+    if is_on(f.fields, "sampled_ends") || !spans {
       if !in_space &&
         drawn.length() == 2 &&
         orders is ((0, 1) | (1, 0)) &&
@@ -236,19 +237,13 @@ fn Run::surface_loft_step(self : Run, f : Feature) -> Unit raise Failure {
   if flat &&
     !rails &&
     in_space &&
-    (match f.fields.get("sampled_sections") {
-      Some(Null) | None => self.document.format < 95
-      Some(x) => x is True
-    }) &&
+    is_on(f.fields, "sampled_sections") &&
     !drawn.iter().any(d => d.1.closes()) {
     self.blended_loft(f, sections, orders, crown)
     return
   }
   // The step to format 99 keeps saved lofts along three or more rails leaning off them.
-  let leaning = match f.fields.get("rails_leaning") {
-    Some(Null) | None => self.document.format < 99
-    Some(x) => x is True
-  }
+  let leaning = is_on(f.fields, "rails_leaning")
   let start = match drawn.get(0) {
     Some((ss, Flat([first, ..]))) => ss.plane.to_world(first.start())
     Some((_, Space([first, ..], _))) => first.start()
@@ -328,6 +323,7 @@ fn Run::loft_from_edges(
   }
   for name, value in f.fields {
     if !surface_loft_fields.contains(name) &&
+      !is_format_mark(name) &&
       name != "connectors" &&
       !(value is (Null | False | Array([]))) {
       raise Failure::NotCovered("a surface loft with `\{name}`")

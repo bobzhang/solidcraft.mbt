@@ -324,11 +324,12 @@ fn settled(
 
 ///|
 /// Cells a search may look at.
-const CELLS : Int32 = 200000
+const CELLS : Int32 = 100000
 
 ///|
 /// Points on every branch of the crossing of `a`, given by its patches, with `b` in the
-/// region. `small` is a length over which neither surface turns much.
+/// region. `small` is a length over which neither surface turns much. At the points `still`
+/// they touch in a way that is known already, out to a distance.
 fn search(
   a : Srf,
   patches : Array[Coords],
@@ -336,6 +337,7 @@ fn search(
   region : Box,
   small : Double,
   eps : Double,
+  still~ : Array[(@values.Vec3, Double)] = [],
 ) -> Found raise BooleanError {
   let seeds = []
   let nodes : Array[Node] = []
@@ -343,13 +345,58 @@ fn search(
   let rims : Array[Rim] = []
   let mut past = 0.0
   let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
+  // (a cap's as those of its patches)
+  let skin = match a {
+    Net(w) => Some(w)
+    Cap(w) => Some(w.skin)
+    _ => None
+  }
+  // they touch along a side of the cell and are apart but there
+  let rim_of = (cell : Cell) => {
+    guard skin is Some(w) &&
+      b.steep(cell.at.w.c.fold(init=inf, (m, x) => dmin(x, m))) is Some(k) &&
+      cell.f.rim(k * FIT * eps) is Some((second, high, sign)) else {
+      return None
+    }
+    let (f, g) = (
+      w.foot(cell.at.on_side(second, high, 0.0)),
+      w.foot(cell.at.on_side(second, high, 1.0)),
+    )
+    if a is Cap(_) && !(second && f.v < 1.0e-9) {
+      // (a cap's only on the rim)
+      None
+    } else if second {
+      Some(
+        (
+          { second, at: f.v, lo: dmin(f.u, g.u), hi: dmax(f.u, g.u), sign, } :
+          Rim),
+      )
+    } else {
+      Some({ second, at: f.u, lo: dmin(f.v, g.v), hi: dmax(f.v, g.v), sign, })
+    }
+  }
   let todo : Array[Cell] = []
   for p in patches {
     if p.box().meets(region, eps) {
       guard b.equation(p) is Some(f) else {
         raise NotCovered("the \{a.name()} meets the \{b.name()}")
       }
-      todo.push({ at: p, f, })
+      let cell : Cell = { at: p, f, }
+      if a is Cap(_) {
+        // (past the ends of what they share of the rim they may part at no angle: a crossing
+        // that goes on from there is found further off)
+        let mut low = cell
+        for _ in 0..<8 {
+          if rim_of(low) is Some(_) {
+            for t in [0.0, 1.0] {
+              dots.push((p.on_side(true, false, t), 1.0e-3))
+            }
+            break
+          }
+          low = { at: low.at.halves(true).0, f: low.f.halves(true).0, }
+        }
+      }
+      todo.push(cell)
     }
   }
   let mut seen = 0
@@ -369,21 +416,8 @@ fn search(
     if !box.meets(region, eps) {
       continue
     }
-    if a is Net(w) &&
-      b.steep(cell.at.w.c.fold(init=inf, (m, x) => dmin(x, m))) is Some(k) &&
-      cell.f.rim(k * FIT * eps) is Some((second, high, sign)) {
-      // they touch along that side and are apart but there
-      let (f, g) = (
-        w.foot(cell.at.on_side(second, high, 0.0)),
-        w.foot(cell.at.on_side(second, high, 1.0)),
-      )
-      rims.push(
-        if second {
-          { second, at: f.v, lo: dmin(f.u, g.u), hi: dmax(f.u, g.u), sign, }
-        } else {
-          { second, at: f.u, lo: dmin(f.v, g.v), hi: dmax(f.v, g.v), sign, }
-        },
-      )
+    if rim_of(cell) is Some(r) {
+      rims.push(r)
       continue
     }
     let size = box.diagonal()
@@ -416,6 +450,9 @@ fn search(
           let (l, _) = cell.at.halves(false)
           l.on_side(false, true, 0.5)
         }
+        if still.any(p => p.0.dist(mid) <= 1.5 * size) {
+          continue
+        }
         if settled(a, b, mid, size, small, nodes, dots, eps) {
           continue
         }
@@ -429,7 +466,7 @@ fn search(
     todo.push({ at: g, f, })
   }
   seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
-  let rims = if a is Net(w) { joined_rims(rims, w) } else { rims }
+  let rims = if skin is Some(w) { joined_rims(rims, w) } else { rims }
   { seeds, nodes, past, rims, }
 }
 
@@ -440,8 +477,10 @@ priv struct Leaf {
   box : Box
   size : Double
   /// The cone its normals lie in.
-  axis : @values.Vec3
-  wide : Double
+  mut axis : @values.Vec3
+  mut wide : Double
+  /// Whether that is as narrow as it gets.
+  mut sharp : Bool
   mut kids : (Leaf, Leaf)?
   /// Where its sides meet the other surface.
   mut sides : Array[@values.Vec3]?
@@ -468,8 +507,36 @@ fn Leaf::new(at : Coords) -> Leaf {
     size: box.diagonal(),
     axis: unit_or_z(n),
     wide,
+    sharp: false,
     kids: None,
     sides: None,
+  }
+}
+
+///|
+/// The normals' cone from the normals' own coefficients: near a pole the lines of a patch turn
+/// about its normal without the normal turning with them, which their cones can't tell.
+fn Leaf::sharpen(self : Leaf) -> Unit {
+  if self.sharp {
+    return
+  }
+  self.sharp = true
+  let at = self.at
+  let by = (second : Bool) => {
+    let dw = at.w.slope(second)
+    let one = (x : Bern) => x.slope(second).mul(at.w).mix(1.0, x.mul(dw), -1.0)
+    (one(at.x), one(at.y), one(at.z))
+  }
+  let ((ux, uy, uz), (vx, vy, vz)) = (by(false), by(true))
+  let x = uy.mul(vz).mix(1.0, uz.mul(vy), -1.0)
+  let y = uz.mul(vx).mix(1.0, ux.mul(vz), -1.0)
+  let z = ux.mul(vy).mix(1.0, uy.mul(vx), -1.0)
+  let (axis, wide) = cone_of(
+    Array::makei(x.c.length(), i => @values.vec3(x.c[i], y.c[i], z.c[i])),
+  )
+  if wide < self.wide {
+    self.axis = axis
+    self.wide = wide
   }
 }
 
@@ -557,30 +624,23 @@ fn paired(
   region : Box,
   small : Double,
   eps : Double,
+  still~ : Array[(@values.Vec3, Double)] = [],
 ) -> Found raise BooleanError {
   let seeds = []
   let nodes : Array[Node] = []
   let dots = []
   let mut past = 0.0
   let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
+  let poles = a is Cap(_) || b is Cap(_)
   let near = (p : Array[Coords]) => {
     p.map(Leaf::new).filter(l => l.box.meets(region, eps))
   }
   let (la, lb) = (near(pa), near(pb))
-  let todo = []
-  for x in la {
-    for y in lb {
-      todo.push((x, y))
-    }
-  }
+  let todo = meeting(la, lb, eps)
+  // (nets of many patches have many neighbours)
+  let most = CELLS + 20 * (la.length() + lb.length())
   let mut seen = 0
   while todo.pop() is Some((x, y)) {
-    seen += 1
-    if seen > CELLS {
-      raise NotCovered(
-        "the \{a.name()} and the \{b.name()} touch along a curve, or nearly",
-      )
-    }
     if !x.box.meets(y.box, eps) ||
       !x.box.meets(region, eps) ||
       !y.box.meets(region, eps) ||
@@ -588,11 +648,31 @@ fn paired(
       (y.wide < 1.0 && x.apart(y, y.axis, eps)) {
       continue
     }
+    seen += 1
+    if seen > most {
+      raise NotCovered(
+        "the \{a.name()} and the \{b.name()} touch along a curve, or nearly",
+      )
+    }
     let size = dmax(x.size, y.size)
     if size <= wide {
-      let turn = @det.atan2(x.axis.cross(y.axis).len(), x.axis.dot(y.axis))
-      let both = x.wide + y.wide + 1.0e-6
-      if turn > both && PI - turn > both {
+      let differ = () => {
+        let turn = @det.atan2(x.axis.cross(y.axis).len(), x.axis.dot(y.axis))
+        let both = x.wide + y.wide + 1.0e-6
+        turn > both && PI - turn > both
+      }
+      let clear = differ() ||
+        (
+          poles &&
+          size < 0.1 * wide &&
+          !(x.sharp && y.sharp) &&
+          ({
+            x.sharpen()
+            y.sharpen()
+            differ()
+          })
+        )
+      if clear {
         past = dmax(size, past)
         for l in [(x, b), (y, a)] {
           for p in l.0.ends(l.1, eps) {
@@ -605,16 +685,11 @@ fn paired(
       }
       if size < small {
         let (l, _) = x.at.halves(false)
-        if settled(
-            a,
-            b,
-            l.on_side(false, true, 0.5),
-            size,
-            small,
-            nodes,
-            dots,
-            eps,
-          ) {
+        let mid = l.on_side(false, true, 0.5)
+        if still.any(p => p.0.dist(mid) <= 1.5 * size) {
+          continue
+        }
+        if settled(a, b, mid, size, small, nodes, dots, eps) {
           continue
         }
       }
@@ -629,8 +704,89 @@ fn paired(
       todo.push((x, h))
     }
   }
+  let seeds = once(seeds)
   seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
   { seeds, nodes, past, rims: [], }
+}
+
+///|
+/// The pairs whose boxes meet, by a sweep along x, in the order of the first and the second.
+fn meeting(
+  la : Array[Leaf],
+  lb : Array[Leaf],
+  eps : Double,
+) -> Array[(Leaf, Leaf)] {
+  let order = Array::makei(lb.length(), i => i)
+  stable_sort(order, (i, j) => lb[i].box.x0.compare(lb[j].box.x0))
+  let wide = lb.fold(init=0.0, (m, y) => dmax(y.box.x1 - y.box.x0, m))
+  let out = []
+  for x in la {
+    // the first that may reach as far as this one
+    let mut lo = 0
+    let mut hi = order.length()
+    while lo < hi {
+      let m = (lo + hi) / 2
+      if lb[order[m]].box.x0 + wide < x.box.x0 - eps {
+        lo = m + 1
+      } else {
+        hi = m
+      }
+    }
+    let with_ = []
+    for k in lo..<order.length() {
+      let y = lb[order[k]]
+      if y.box.x0 > x.box.x1 + eps {
+        break
+      }
+      if x.box.meets(y.box, eps) {
+        with_.push(order[k])
+      }
+    }
+    with_.sort()
+    for j in with_ {
+      out.push((x, lb[j]))
+    }
+  }
+  out
+}
+
+///|
+/// The points without those that lie on an earlier one: neighbours share their sides.
+fn once(ps : Array[@values.Vec3]) -> Array[@values.Vec3] {
+  // (along a line askew to everything)
+  let key = ps.map(p => 0.61 * p.x + 0.53 * p.y + 0.58 * p.z)
+  let order = Array::makei(ps.length(), i => i)
+  order.sort_by((i, j) => {
+    let c = key[i].compare(key[j])
+    if c != 0 {
+      c
+    } else {
+      i.compare(j)
+    }
+  })
+  let extra = Array::make(ps.length(), false)
+  for k, i in order {
+    for l in (k + 1)..<order.length() {
+      let j = order[l]
+      if !(key[j] - key[i] <= 1.0e-9) {
+        break
+      }
+      if !extra[i] && !extra[j] && ps[i].dist(ps[j]) <= 1.0e-9 {
+        if i < j {
+          extra[j] = true
+        } else {
+          extra[i] = true
+        }
+      }
+    }
+  }
+  let out = []
+  for i, p in ps {
+    if !extra[i] {
+      out.push(p)
+    }
+  }
+  out
 }
 
 ///|

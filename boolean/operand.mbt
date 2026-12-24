@@ -199,12 +199,18 @@ priv struct Work {
   seams : Array[RunOn]
   /// Where faces of the two touch along a curve.
   touches : Array[Touch]
+  /// Points half way between two vertices that lie at one point of a crossing.
+  near : Array[@values.Vec3]
   /// The first face of the second operand.
   split : Int32
 }
 
 ///|
-fn Work::new(eps : Double, split : Int32) -> Work {
+fn Work::new(
+  eps : Double,
+  split : Int32,
+  near~ : Array[@values.Vec3] = [],
+) -> Work {
   {
     eps,
     verts: [],
@@ -216,6 +222,7 @@ fn Work::new(eps : Double, split : Int32) -> Work {
     pierced: [],
     seams: [],
     touches: [],
+    near,
     split,
   }
 }
@@ -426,7 +433,7 @@ fn Work::read(
         ring.add(a.o + d)
         box.join(ring.common(hull, 0.0))
       }
-      Net(_) | Spun(_) | Other(_) => net_box(f, box)
+      Net(_) | Spun(_) | Cap(_) | Other(_) => net_box(f, box)
       _ =>
         for v in points {
           box.add(self.verts[v])

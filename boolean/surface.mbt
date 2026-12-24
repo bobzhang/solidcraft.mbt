@@ -23,6 +23,7 @@ priv enum Srf {
   /// Any other free-form surface.
   Net(Net)
   Spun(Spun)
+  Cap(Cap)
   /// Anything else, by the name of its kind: carried along where nothing meets it.
   Other(String)
 }
@@ -62,7 +63,7 @@ fn Srf::name(self : Srf) -> String {
     Cone(_, ..) => "cone"
     Sphere(_, ..) => "sphere"
     Torus(_, ..) => "torus"
-    Wall(_) | Net(_) | Spun(_) => "spline surface"
+    Wall(_) | Net(_) | Spun(_) | Cap(_) => "spline surface"
     Other(s) => s
   }
 }
@@ -88,6 +89,7 @@ fn Srf::dist(self : Srf, p : @values.Vec3) -> Double {
     Wall(w) => w.foot(p).off
     Net(w) => w.foot(p).off
     Spun(w) => w.foot(p).off
+    Cap(w) => w.foot(p).off
     Other(_) => inf
   }
 }
@@ -127,6 +129,7 @@ fn Srf::grad(self : Srf, p : @values.Vec3) -> @values.Vec3 {
     Wall(w) => w.foot(p).n
     Net(w) => w.grad(p)
     Spun(w) => w.foot(p).n
+    Cap(w) => w.foot(p).n
     Other(_) => @values.vec3_z
   }
 }
@@ -173,6 +176,7 @@ fn Srf::chart(
     }
     Net(w) => w.chart(p, near)
     Spun(w) => w.chart(p, near)
+    Cap(w) => w.chart(p, near)
     Other(_) => @values.vec2_zero
   }
 }
@@ -187,6 +191,7 @@ fn Srf::angle_of(self : Srf, u : Double) -> Double {
     Wall(w) => u / w.rho
     Net(w) => u / w.rho.x
     Spun(w) => u / w.r
+    Cap(w) => u / w.r
     Plane(..) | Other(_) => 0.0
   }
 }
@@ -210,6 +215,7 @@ fn Srf::turned(self : Srf, q : @values.Vec2, by : @values.Vec2) -> @values.Vec2 
     Wall(w) => { x: q.x + by.x * w.rho, y: q.y, }
     Net(w) => { x: q.x + by.x * w.rho.x, y: q.y + by.y * w.rho.y, }
     Spun(w) => { x: q.x + by.x * w.r, y: q.y, }
+    Cap(w) => { x: q.x + by.x * w.r, y: q.y, }
     Cone(_, ..) => { x: q.x + by.x, y: q.y, }
     Plane(..) | Other(_) => q
   }
@@ -234,6 +240,7 @@ fn Srf::lift(self : Srf, q : @values.Vec2) -> @values.Vec3 {
     Wall(w) => along(w.flat.at(w.at_angle(q.x / w.rho)).0, q.y, w.z)
     Net(w) => w.lift(q)
     Spun(w) => w.lift(q)
+    Cap(w) => w.lift(q)
     Other(_) => @values.vec3_zero
   }
 }
@@ -248,7 +255,8 @@ fn Srf::turns(self : Srf) -> Bool {
     | Torus(_, ..)
     | Wall(_)
     | Net(_)
-    | Spun(_) => true
+    | Spun(_)
+    | Cap(_) => true
     Plane(..) | Other(_) => false
   }
 }
@@ -258,6 +266,7 @@ fn Srf::axis(self : Srf) -> Axis? {
   match self {
     Cylinder(a, ..) | Cone(a, ..) | Sphere(a, ..) | Torus(a, ..) => Some(a)
     Spun(w) => Some(w.a)
+    Cap(w) => Some(w.a)
     Plane(..) | Wall(_) | Net(_) | Other(_) => None
   }
 }
@@ -367,6 +376,13 @@ fn same_surface(
       here.add(at + @values.vec3(h, h, h))
       v.same(w, here, eps)
     }
+    (Cap(v), Cap(w)) => {
+      let here = Box::new()
+      let h = 0.5 * size
+      here.add(at - @values.vec3(h, h, h))
+      here.add(at + @values.vec3(h, h, h))
+      v.same(w, here, eps)
+    }
     (Spun(v), Spun(w)) => {
       let here = Box::new()
       let h = 0.5 * size
@@ -401,6 +417,9 @@ priv enum FaceMap {
   Ruled(Wall, first~ : Bool, v0~ : Double, v1~ : Double, rise~ : Double)
   /// A net's own parameters.
   Direct(Net)
+  /// A cap's outline on one parameter (`first`: u), its profile on the other, from `v0` on the
+  /// outline to `v1` at the apex.
+  Fan(Cap, first~ : Bool, v0~ : Double, v1~ : Double)
   /// The turn on one parameter (`first`: u), a spun profile's own on the other.
   Turning(first~ : Bool, spans~ : Array[ArcSpan])
   Unknown
@@ -505,6 +524,9 @@ fn netted(
   }
   guard data is Some((uk, vk, rows)) else { return other }
   if (read_spun(data) catch { _ => None }) is Some(found) {
+    return found
+  }
+  if (read_cap(data) catch { _ => None }) is Some(found) {
     return found
   }
   let net = Net::new(uk, vk, rows) catch { _ => None }
@@ -707,6 +729,7 @@ fn FaceMap::angles(self : FaceMap) -> ((Double, Double), (Double, Double)) {
     Ruled(w, ..) => ((0.0, w.turn), (0.0, 0.0))
     Direct(w) => ((0.0, w.turn.x), (0.0, w.turn.y))
     Turning(spans~, ..) => (over(spans), (0.0, 0.0))
+    Fan(w, ..) => (w.range(), (0.0, 0.0))
     Flat(_, _, _) | Unknown => ((-PI, PI), (0.0, 0.0))
   }
 }
@@ -724,6 +747,8 @@ fn FaceMap::angle_at(self : FaceMap, uv : @values.Vec2) -> @values.Vec2 {
     Ruled(w, first~, ..) =>
       { x: w.angle(if first { uv.x } else { uv.y }), y: 0.0, }
     Direct(w) => w.angles(uv.x, uv.y)
+    Fan(w, first~, ..) =>
+      { x: w.angle(if first { uv.x } else { uv.y }), y: 0.0, }
     Turning(first~, spans~) =>
       { x: spans_angle(spans, if first { uv.x } else { uv.y }), y: 0.0, }
     Flat(_, _, _) | Unknown => @values.vec2_zero
@@ -807,6 +832,20 @@ fn FaceMap::param(
       let dth = if f.rho > 1.0e-9 * w.r { t.dot(d) / f.rho } else { 0.0 }
       let up = along(e.scale(f.d.dot(f.out)), f.d.dot(w.a.z), w.a.z)
       order(first, u, f.v, du * dth, up.dot(d) / f.speed)
+    }
+    Fan(w, first~, v0~, v1~) => {
+      let (t, _) = w.at_angle(th.x)
+      let s = clamp(w.chart(p, th).y / w.l, 0.0, 1.0)
+      let (b, b1, _) = w.b.at(t)
+      let (q, m, _) = w.mer.up(s)
+      let u = w.raised(b1)
+      let v = along(w.raised(b).scale(m.x), m.z, w.a.z)
+      let (e, f, g) = (u.dot(u), u.dot(v), v.dot(v))
+      let (x, y) = (d.dot(u), d.dot(v))
+      let det = e * g - f * f
+      let dt = if q.x > 1.0e-9 { (x * g - y * f) / det / q.x } else { 0.0 }
+      let k = v1 - v0
+      order(first, t, v0 + s * k, dt, (e * y - f * x) / det * k)
     }
     Unknown => (@values.vec2_zero, @values.vec2_zero)
   }

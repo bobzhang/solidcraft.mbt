@@ -100,11 +100,8 @@ fn Run::guides_of(
 ) -> Guides raise Failure {
   let rails = list_in(f.fields, "rails")
   let line = field(f.fields, "centerline")
-  // Designs before format 99 lean where they don't say (`format/v99/loft-rails-leaning.rs`).
-  let leaning = match field(f.fields, "rails_leaning") {
-    None => self.document.format < 99
-    Some(said) => said is True
-  }
+  // Designs before format 99 are marked so when they are opened (`loft-rails-leaning`).
+  let leaning = is_on(f.fields, "rails_leaning")
   let fit : @loft.RailFit = match field(f.fields, "rail_fit") {
     _ if rails.length() > 2 && leaning => LeaningWarp
     None | Some(String("scale")) => Scale

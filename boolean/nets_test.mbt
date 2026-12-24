@@ -758,3 +758,50 @@ test "a modelled thread cut, bored and joined, as the app has it" {
     assert_true(agree(body))
   }
 }
+
+///|
+test "a thin wall between two lofts of many patches, open at both ends" {
+  // (two nets of hundreds of patches, side by side all over)
+  let loft = (less : Double, over : Double) => {
+    let n = 40
+    let m = 10
+    @loft.loft(
+      Array::makei(m, k => {
+        let z = -over +
+          (12.0 + 2.0 * over) * k.to_double() / (m - 1).to_double()
+        let p = Array::makei(n, i => {
+          let th = 2.0 * PI * i.to_double() / n.to_double()
+          let r = 9.0 * (1.0 + 0.1 * @det.cos(3.0 * th + 0.05 * z)) - less
+          let (s, c) = @det.sin_cos(th)
+          ({ x: r * c, y: r * s, } : @values.Vec2)
+        })
+        // a cubic through the points, with the tangents of their neighbours
+        let segs = Array::makei(n, i => {
+          let (o, a) = (p[(i + n - 1) % n], p[i])
+          let (b, q) = (p[(i + 1) % n], p[(i + 2) % n])
+          @values.Seg2::Cubic(
+            p0=a,
+            p1={ x: a.x + (b.x - o.x) / 6.0, y: a.y + (b.y - o.y) / 6.0, },
+            p2={ x: b.x - (q.x - a.x) / 6.0, y: b.y - (q.y - a.y) / 6.0, },
+            p3=b,
+          )
+        })
+        @loft.Profile::new(
+          { origin: at(0.0, 0.0, z), x: still.x, y: still.y, },
+          { outer: { segs, }, holes: [], },
+        )
+      }),
+    ).brep
+  }
+  let whole = as_body(loft(0.0, 0.0))
+  for less in [0.5] {
+    let core = as_body(loft(less, 1.0))
+    let wall = run(whole, core, Difference)
+    let plug = run(whole, core, Intersection)
+    let v = (a : @brep.Brep) => @boolean.measure(a).0
+    assert_near(v(wall) + v(plug), v(whole.brep), 1.0e-7 * v(whole.brep))
+    // (its mean height by its girth, nearly)
+    assert_near(v(wall), 12.0 * less * PI * (18.0 - less), 0.05 * v(wall))
+    assert_eq(wall.shells.length(), 1)
+  }
+}

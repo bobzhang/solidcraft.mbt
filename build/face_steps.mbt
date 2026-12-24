@@ -42,16 +42,15 @@ priv enum FaceLookup {
 }
 
 ///|
-fn FaceFinder::new(run : Run, f : Feature) -> FaceFinder raise Failure {
+fn FaceFinder::new(run : Run, f : Feature) -> FaceFinder {
   { run, f, tables: Map([]), plain: run.plain_names(f), }
 }
 
 ///|
 /// Whether a step's face names were saved before a copy could split the faces they name: designs
 /// of before format 76 are marked so when they are opened (`plain-face-names`).
-fn Run::plain_names(self : Run, f : Feature) -> Bool raise Failure {
-  is_on(f.fields, "plain_face_names") ||
-  (self.document.format < 76 && !f.names("face_names").is_empty())
+fn Run::plain_names(_ : Run, f : Feature) -> Bool {
+  is_on(f.fields, "plain_face_names")
 }
 
 ///|
@@ -515,6 +514,11 @@ fn Run::picked_faces(
     (Some(b), _) => b
     (None, [(b, _, p), ..]) => {
       // Of bodies that touch there the original takes the first.
+      if self.first_box(f, p) is Some(first) && first != b {
+        raise NotCovered(
+          "telling which body an older design's face is picked on",
+        )
+      }
       if self.bodies.length() > 1 {
         for other in 0..<b {
           let near = face_distances(finder.table(other).brep, p)
@@ -555,6 +559,41 @@ fn Run::picked_faces(
 }
 
 ///|
+/// The body a pick without one took in designs of before format 92 (`v92/box-pick-first-body`):
+/// of those whose boxes are nearest the point, the first. None for the steps of newer ones.
+fn Run::first_box(
+  self : Run,
+  f : Feature,
+  p : @values.Vec3,
+) -> Int32? raise Failure {
+  let marked = list_in(self.document.root, "first_box_picks").any(id => {
+    whole(Some(id)) == Some(f.id)
+  })
+  if !marked || self.bodies.length() < 2 {
+    return None
+  }
+  let mut best = (@double.infinity, 0)
+  for i, body in self.bodies {
+    guard body.shape.brep is Some(brep) else {
+      raise NotCovered("telling which body a face is picked on")
+    }
+    let box = curve_box(brep)
+    let out = (x : Double, lo : Double, hi : Double) => {
+      fmax(fmax(lo - x, x - hi), 0.0)
+    }
+    let gap = @values.vec3(
+      out(p.x, box.lo.x, box.hi.x),
+      out(p.y, box.lo.y, box.hi.y),
+      out(p.z, box.lo.z, box.hi.z),
+    ).len()
+    if gap < best.0 {
+      best = (gap, i)
+    }
+  }
+  Some(best.1)
+}
+
+///|
 /// The body whose skin is nearest a point; of bodies as near, the first.
 fn Run::body_nearest(
   self : Run,
@@ -584,7 +623,20 @@ fn Run::body_nearest(
   if best.0 > on_reach(finder.table(best.1).size) {
     raise NotCovered("telling which body a face is picked on")
   }
-  best.1
+  // The boxes here hold round walls loosely: only a body of flat faces is taken by its box.
+  match self.first_box(finder.f, p) {
+    Some(first) if first != best.1 =>
+      if finder.table(first).brep.faces.all(face => {
+          flat_side(face.surface) is Some(_)
+        }) {
+        first
+      } else {
+        raise NotCovered(
+          "telling which body an older design's face is picked on",
+        )
+      }
+    _ => best.1
+  }
 }
 
 ///|
@@ -631,9 +683,8 @@ fn FaceFinder::whole_pieces(
   name : String,
 ) -> Array[(Int32, Int32)]? raise Failure {
   if self.plain ||
-    is_on(self.f.fields, "piece_face_names") ||
     // so marked when a design of before format 99 is opened
-    (self.f.kind == "offset_face" && self.run.document.format < 99) ||
+    is_on(self.f.fields, "piece_face_names") ||
     name.has_prefix("?") {
     return None
   }
@@ -1121,9 +1172,6 @@ fn Run::split_face_step(self : Run, f : Feature) -> Unit raise Failure {
   if !list_in(f.fields, "wires").is_empty() {
     raise NotCovered("splitting faces along 3D curves")
   }
-  if is_on(f.fields, "drawn_polylines") {
-    raise NotCovered("splitting faces along curves drawn as polylines")
-  }
   let targets : Array[PickedFaces] = []
   if owners.is_empty() {
     let names = names[:points.length().min(names.length())].to_owned()
@@ -1322,6 +1370,15 @@ fn Run::face_splitter(
           curves.push(segs)
         }
       }
+    }
+    // Lines and arcs were cut along as they are.
+    if is_on(f.fields, "drawn_polylines") &&
+      !ss.sketch.curves.all(c => {
+        c.construction || c.kind is (Line(..) | Circle(..) | Arc(..))
+      }) {
+      raise NotCovered(
+        "splitting faces along the free-form curves of an older design",
+      )
     }
     let curves = if is_on(f.fields, "loops") {
       joined_curves(curves)

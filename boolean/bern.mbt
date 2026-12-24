@@ -345,6 +345,6 @@ fn Srf::equation(self : Srf, p : Coords) -> Bern? {
       let s = flat.mix(1.0, z.mul(z), 1.0).mix(1.0, w, (big - r) * (big + r))
       Some(s.mul(s).mix(1.0, flat.mul(w), -4.0 * big * big))
     }
-    Wall(_) | Net(_) | Spun(_) | Other(_) => None
+    Wall(_) | Net(_) | Spun(_) | Cap(_) | Other(_) => None
   }
 }

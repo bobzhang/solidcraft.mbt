@@ -309,23 +309,7 @@ fn copies_from(
 }
 
 ///|
-/// The length unit of the design: a new parameter without one gets it.
-fn units_of(design : @design.Design) -> String {
-  let name = "unit_of_this_design"
-  try {
-    let probe = design.copy()
-    probe.set_parameter(name, "1 mm") |> ignore
-    match probe.parameters().iter().find_first(p => p.name == name) {
-      Some(p) => @expr.length_unit_or_mm(p.unit)
-      None => "mm"
-    }
-  } catch {
-    _ => "mm"
-  }
-}
-
-///|
-/// Its millimetres.
+/// The millimetres of the design's unit.
 fn unit_size(s : Session) -> Double {
   match @expr.unit_info(s.units) {
     Some((_, scale)) => scale

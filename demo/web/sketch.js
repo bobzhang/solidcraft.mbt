@@ -120,7 +120,7 @@ export class Sketcher {
   }
   /** The sketch length of a pixel. */
   px() { const [, h] = this.size(); return (2 * this.view.cam.halfHeight()) / Math.max(h, 1); }
-  grid() { const p = this.px() * 11, d = 10 ** Math.floor(Math.log10(p)); return p / d <= 1 ? d : p / d <= 2 ? 2 * d : p / d <= 5 ? 5 * d : 10 * d; }
+  grid() { const p = this.px() * 11 / this.unitSize, d = 10 ** Math.floor(Math.log10(p)) * this.unitSize, q = this.px() * 11 / d; return q <= 1 ? d : q <= 2 ? 2 * d : q <= 5 ? 5 * d : 10 * d; }
 
   /** What the pointer is on: a point, a curve, a round place of the grid, or in line with `from`. */
   find(cx, cy, { from, exact, skip, lines } = {}) {

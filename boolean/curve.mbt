@@ -25,8 +25,8 @@ priv struct SplineCrv {
   knots : Array[Double]
   ctrl : Array[@geom.HPoint]
   rational : Bool
-  /// Scratch for the basis functions.
-  ders : FixedArray[FixedArray[Double]]
+  /// Scratch for the points of a span.
+  work : FixedArray[Double]
 }
 
 ///|
@@ -42,13 +42,7 @@ fn SplineCrv::new(
   if !(knots[p] < knots[ctrl.length()]) {
     return None
   }
-  Some({
-    p,
-    knots,
-    ctrl,
-    rational,
-    ders: FixedArray::makei(3, _ => FixedArray::make(@nurbs.W, 0.0)),
-  })
+  Some({ p, knots, ctrl, rational, work: FixedArray::make(4 * @nurbs.W, 0.0), })
 }
 
 ///|
@@ -79,35 +73,61 @@ fn SplineCrv::at(
   while a > self.p && self.knots[a] >= self.knots[a + 1] {
     a -= 1
   }
-  @nurbs.basis_ders_upto(self.knots, a, self.p, t, 2, self.ders) |> ignore
-  let h = [@geom.hpoint_zero, @geom.hpoint_zero, @geom.hpoint_zero]
-  for k in 0..<3 {
-    if k > self.p {
-      break
-    }
-    let mut x = 0.0
-    let mut y = 0.0
-    let mut z = 0.0
-    let mut w = 0.0
-    for j in 0..<(self.p + 1) {
-      let c = self.ctrl[a - self.p + j]
-      let d = self.ders[k][j]
-      x += d * c.x
-      y += d * c.y
-      z += d * c.z
-      w += d * c.w
-    }
-    h[k] = { x, y, z, w, }
+  // de Boor's triangle in place, its last two rows giving the derivatives
+  let (u, q, p) = (self.knots, self.work, self.p)
+  for j in 0..<(p + 1) {
+    let c = self.ctrl[a - p + j]
+    q[4 * j] = c.x
+    q[4 * j + 1] = c.y
+    q[4 * j + 2] = c.z
+    q[4 * j + 3] = c.w
   }
+  let at = (j : Int32) => {
+    (
+      { x: q[4 * j], y: q[4 * j + 1], z: q[4 * j + 2], w: q[4 * j + 3], } :
+      @geom.HPoint)
+  }
+  let less = (a : @geom.HPoint, b : @geom.HPoint, k : Double) => {
+    (
+      {
+        x: (a.x - b.x) * k,
+        y: (a.y - b.y) * k,
+        z: (a.z - b.z) * k,
+        w: (a.w - b.w) * k,
+      } : @geom.HPoint)
+  }
+  let n = p.to_double()
+  let wide = u[a + 1] - u[a]
+  let mut h1 = @geom.hpoint_zero
+  let mut h2 = @geom.hpoint_zero
+  for r in 1..<(p + 1) {
+    if r == p - 1 {
+      let (d, e, f) = (at(0), at(1), at(2))
+      let x = less(f, e, 1.0 / (u[a + 2] - u[a]))
+      let y = less(e, d, 1.0 / (u[a + 1] - u[a - 1]))
+      h2 = less(x, y, n * (n - 1.0) / wide)
+    }
+    if r == p {
+      h1 = less(at(1), at(0), n / wide)
+    }
+    for j in 0..<(p + 1 - r) {
+      let lo = u[a - p + r + j]
+      let hi = u[a + 1 + j]
+      let k = (t - lo) / (hi - lo)
+      let l = (hi - t) / (hi - lo)
+      for i in (4 * j)..<(4 * j + 4) {
+        q[i] = l * q[i] + k * q[i + 4]
+      }
+    }
+  }
+  let h = (at(0), h1, h2)
   if !self.rational {
-    return (h[0].xyz(), h[1].xyz(), h[2].xyz())
+    return (h.0.xyz(), h.1.xyz(), h.2.xyz())
   }
-  let w = h[0].w
-  let c = h[0].xyz().scale(1.0 / w)
-  let d1 = along(h[1].xyz(), -h[1].w, c).scale(1.0 / w)
-  let d2 = along(along(h[2].xyz(), -2.0 * h[1].w, d1), -h[2].w, c).scale(
-    1.0 / w,
-  )
+  let w = h.0.w
+  let c = h.0.xyz().scale(1.0 / w)
+  let d1 = along(h.1.xyz(), -h.1.w, c).scale(1.0 / w)
+  let d2 = along(along(h.2.xyz(), -2.0 * h.1.w, d1), -h.2.w, c).scale(1.0 / w)
   (c, d1, d2)
 }
 
@@ -252,6 +272,9 @@ fn Crv::nearest(
     }
     _ => {
       // the nearest station, then Newton on (C - p)·C' inside its neighbours
+      if self.stops(t0, t1) is Some((st, at)) {
+        return self.nearest_by_chords(p, st, at)
+      }
       let st = self.stations(t0, t1, 32, per_span=8)
       let mut best = 0
       let mut least = inf
@@ -262,11 +285,6 @@ fn Crv::nearest(
           least = d
           best = i
         }
-      }
-      if self is Spline(s) && s.ctrl.length() <= 40 {
-        // few and long stretches: the nearest point may lie by another station than the
-        // nearest one, so the stretches whose chords are nearest are searched
-        return self.nearest_by_chords(p, st, at)
       }
       let refine = (best : Int32) => {
         let mut lo = st[if best > 0 { best - 1 } else { 0 }]
@@ -313,6 +331,23 @@ fn Crv::nearest(
       }
       found
     }
+  }
+}
+
+///|
+/// The stations of a spline of few and long stretches and its points there: the nearest point
+/// may lie by another station than the nearest one, so the stretches whose chords are nearest
+/// are searched.
+fn Crv::stops(
+  self : Crv,
+  t0 : Double,
+  t1 : Double,
+) -> (Array[Double], Array[@values.Vec3])? {
+  if self is Spline(s) && s.ctrl.length() <= 40 {
+    let st = self.stations(t0, t1, 32, per_span=8)
+    Some((st, st.map(t => self.at(t))))
+  } else {
+    None
   }
 }
 

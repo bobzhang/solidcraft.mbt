@@ -27,6 +27,9 @@ fn curve_surface(
   if s is Spun(w) {
     return w.curve(c, t0, t1, eps)
   }
+  if s is Cap(w) {
+    return w.curve(c, t0, t1, eps)
+  }
   if s is Torus(_, ..) {
     match curve_equation(c, t0, t1, s, eps) {
       Some(m) => return m
@@ -143,7 +146,38 @@ fn curve_field(
     a = b
     fa = fb
   }
-  At(one_touch(c, out, t => value(t).0, t => value(t).1, eps, wide))
+  let met = one_touch(c, out, t => value(t).0, t => value(t).1, eps, wide)
+  At(met.map(t => at_an_end(c, t, t0, t1, t => value(t).0, eps, wide)))
+}
+
+///|
+/// Where the curve stays within the tolerance from a meeting on to an end of the piece, that
+/// end: it ends in the middle of a touch.
+fn at_an_end(
+  c : Crv,
+  t : Double,
+  t0 : Double,
+  t1 : Double,
+  value : (Double) -> Double,
+  eps : Double,
+  wide : Double,
+) -> Double {
+  for end in [t0, t1] {
+    if (end - t).abs() > 0.5 * (t1 - t0) || c.at(end).dist(c.at(t)) > wide {
+      continue
+    }
+    let mut most = 0.0
+    for k in 1..<17 {
+      most = dmax(most, value(t + (end - t) * k.to_double() / 16.0).abs())
+      if most > eps {
+        break
+      }
+    }
+    if most <= eps {
+      return end
+    }
+  }
+  t
 }
 
 ///|

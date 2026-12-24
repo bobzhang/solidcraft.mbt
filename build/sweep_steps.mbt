@@ -137,7 +137,9 @@ fn swept_roles(
 ///|
 fn Run::sweep_step(self : Run, f : Feature) -> Unit raise Failure {
   for name, value in f.fields {
-    if !sweep_fields.contains(name) && !(value is (Null | False | Array([]))) {
+    if !sweep_fields.contains(name) &&
+      !is_format_mark(name) &&
+      !(value is (Null | False | Array([]))) {
       raise NotCovered("a sweep with `\{name}`")
     }
   }
@@ -256,7 +258,9 @@ fn Run::pipe_step(self : Run, f : Feature) -> Unit raise Failure {
     None
   }
   for name, value in f.fields {
-    if !pipe_fields.contains(name) && !(value is (Null | False | Array([]))) {
+    if !pipe_fields.contains(name) &&
+      !is_format_mark(name) &&
+      !(value is (Null | False | Array([]))) {
       raise NotCovered("a pipe with `\{name}`")
     }
   }

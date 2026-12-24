@@ -140,6 +140,7 @@ fn Document::read(
   design : @design.Design,
 ) -> Document raise @design.DesignError {
   let root = root_of(design)
+  design.take_steps(root)
   let features = []
   let index = Map([])
   for i, item in list_in(root, "features") {
@@ -331,12 +332,32 @@ fn Document::val(
   ) catch {
     why =>
       match failed {
-        Some((name, why)) => raise Invalid("parameter `\{name}`: \{why}")
-        None => raise Expression(why.message())
+        Some((name, why)) => {
+          self.check_unit_words()
+          raise Invalid("parameter `\{name}`: \{why}")
+        }
+        None => {
+          self.check_unit_words()
+          raise Expression(why.message())
+        }
       }
   }
   value.to_kind(kind, defaults~) catch {
-    why => raise Expression(why.message())
+    why => {
+      self.check_unit_words()
+      raise Expression(why.message())
+    }
+  }
+}
+
+///|
+/// An older design may have parameters with names that are units now, which the original gives
+/// other names: an expression that fails there isn't the design's fault.
+fn Document::check_unit_words(self : Document) -> Unit raise Failure {
+  if list_in(self.root, "unit_word_params") is [String(word), ..] {
+    raise NotCovered(
+      "an expression of an older design with a parameter called `\{word}`, a unit now,",
+    )
   }
 }
 

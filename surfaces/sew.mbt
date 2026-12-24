@@ -43,6 +43,15 @@ fn nearest_on(
     _ => ()
   }
   marks.sort()
+  // a mark a rounding error from the next would hide the least distance on its other side
+  let hair = 1.0e-9 * (b - a)
+  let apart = []
+  for t in marks {
+    if !(apart.last() is Some(before) && t - before <= hair) {
+      apart.push(t)
+    }
+  }
+  let marks = apart
   let mut best = (a, @double.infinity)
   let dist = marks.map(t => curve_at(c, t).0.dist(p))
   for i, d in dist {
@@ -419,7 +428,9 @@ fn course(
     let r = if back { 1.0 - s } else { s }
     let q = curve_at(cb, b0 + (b1 - b0) * r).0
     if p.dist(q) > tol {
-      if nearest_on(cb, b.interval, p).1 > tol {
+      // either way: a piece hardly longer than `tol` is all near the ends of any other
+      if nearest_on(cb, b.interval, p).1 > tol ||
+        nearest_on(ca, a.interval, q).1 > tol {
         return Apart
       }
       even = false
@@ -430,6 +441,131 @@ fn course(
   } else {
     Uneven
   }
+}
+
+///|
+/// How near a trim drawn anew is to the old one at the points it should pass (mm).
+const RERATE_NEAR : Double = 1.0e-6
+
+///|
+/// The most spans a trim is drawn anew in.
+const RERATE_SPANS : Int32 = 4096
+
+///|
+/// The trim `trim` on `surface` of the edge `old`, for the edge `new`, which runs the same
+/// course at another rate (backwards when `back`): a cubic spline through the points of the
+/// old trim beside those of the new edge. With it, how far it is from the new edge. Two closed
+/// edges may start a little apart: the old one is slid along itself to start where the new one
+/// does.
+fn rerated(
+  trim : @brep.Curve2,
+  surface : @brep.Surface,
+  old : NEdge,
+  new : NEdge,
+  back : Bool,
+) -> (@brep.Curve2, Double) raise SurfacesError {
+  let (a, b) = new.interval
+  let (c, d) = old.interval
+  let period = d - c
+  let (cn, co) = (new.parameters(), old.parameters())
+  let closed = old.ends.0 == old.ends.1
+  // how far on from `want` the parameter of the old edge nearest the new one's point is
+  let slide = (t : Double, want : Double) => {
+    let s = nearest_on(co, (c, d), curve_at(cn, t).0).0
+    let mut off = s - want
+    if closed {
+      if off > 0.5 * period {
+        off -= period
+      } else if off < -0.5 * period {
+        off += period
+      }
+    }
+    off
+  }
+  let (first, last) = if back { (d, c) } else { (c, d) }
+  let (off_a, off_b) = (slide(a, first), slide(b, last))
+  let old_at = (t : Double) => {
+    if t <= a {
+      return first
+    }
+    if t >= b {
+      return last
+    }
+    let x = (t - a) / (b - a)
+    let even = first + (last - first) * x
+    let s = nearest_on(co, (c, d), curve_at(cn, t).0).0
+    let mut s = s - (off_a + (off_b - off_a) * x)
+    if closed && x < 0.25 && (s - first).abs() > 0.5 * period {
+      s = if s > first { s - period } else { s + period }
+    } else if closed && x > 0.75 && (s - last).abs() > 0.5 * period {
+      s = if s > last { s - period } else { s + period }
+    }
+    if !((s - even).abs() <= 0.5 * period) {
+      raise NotCovered("sewing edges that run at very different rates")
+    }
+    fmin(fmax(s, c), d)
+  }
+  let place = (t : Double) => pcurve_at(trim, old_at(t)).0
+  let inner = match cn {
+    Spline(knots~, ..) | RationalSpline(knots~, ..) =>
+      distinct(knots).filter(k => k > a && k < b)
+    _ => []
+  }
+  // spans still to be drawn, the first last
+  let ends = [a, ..inner, b]
+  let left = []
+  for i in 1..<ends.length() {
+    left.push((at(ends, i - 1), at(ends, i)))
+  }
+  left.rev_in_place()
+  let knots = [a, a, a, a]
+  let points = [place(a)]
+  let mut spans = 0
+  let mut far = 0.0
+  while left.pop() is Some((t0, t1)) {
+    let p = Array::makei(4, k => {
+      place(if k == 3 { t1 } else { t0 + (t1 - t0) * k.to_double() / 3.0 })
+    })
+    // the Bezier controls of the cubic through the four
+    let q1 = (p[0].scale(-5.0) +
+    p[1].scale(18.0) -
+    p[2].scale(9.0) +
+    p[3].scale(2.0)).scale(1.0 / 6.0)
+    let q2 = (p[0].scale(2.0) -
+    p[1].scale(9.0) +
+    p[2].scale(18.0) -
+    p[3].scale(5.0)).scale(1.0 / 6.0)
+    let mut good = true
+    for x in [1.0 / 6.0, 0.5, 5.0 / 6.0] {
+      let y = 1.0 - x
+      let q = p[0].scale(y * y * y) +
+        q1.scale(3.0 * y * y * x) +
+        q2.scale(3.0 * y * x * x) +
+        p[3].scale(x * x * x)
+      let t = t0 + (t1 - t0) * x
+      let want = place(t)
+      let on = surface_at(surface, q.x, q.y).0
+      if on.dist(surface_at(surface, want.x, want.y).0) > RERATE_NEAR {
+        good = false
+        break
+      }
+      far = fmax(far, on.dist(curve_at(cn, t).0))
+    }
+    let mid = 0.5 * (t0 + t1)
+    if !good && mid > t0 && mid < t1 {
+      spans += 1
+      if spans > RERATE_SPANS {
+        raise NotCovered("sewing edges that run at very different rates")
+      }
+      left.push((mid, t1))
+      left.push((t0, mid))
+      continue
+    }
+    points.append([q1, q2, p[3]])
+    knots.append([t1, t1, t1])
+  }
+  knots.push(b)
+  (Spline(knots~, points~), far)
 }
 
 ///|
@@ -457,10 +593,21 @@ fn Net::replace_edge(
               match f.surface {
                 Plane(origin~, u_axis~, v_axis~) =>
                   form.on_plane(origin, u_axis, v_axis)
-                _ =>
-                  raise NotCovered(
-                    "sewing curved faces whose edges run at different rates",
+                _ => {
+                  let (trim, off) = rerated(
+                    u.pcurve,
+                    f.parameters(),
+                    old,
+                    at(self.edges, keep),
+                    back,
                   )
+                  let edge = at(self.edges, keep)
+                  put(self.edges, keep, {
+                    ..edge,
+                    tolerance: fmax(edge.tolerance, off),
+                  })
+                  trim
+                }
               }
           }
           { edge: keep, forward: u.forward != back, pcurve, }

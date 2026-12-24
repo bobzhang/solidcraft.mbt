@@ -200,7 +200,9 @@ fn Run::loft_step(self : Run, f : Feature) -> Unit raise Failure {
     sections.push(section)
   }
   for name, value in f.fields {
-    if !loft_fields.contains(name) && !(value is (Null | False | Array([]))) {
+    if !loft_fields.contains(name) &&
+      !is_format_mark(name) &&
+      !(value is (Null | False | Array([]))) {
       raise NotCovered("a loft with `\{name}`")
     }
   }

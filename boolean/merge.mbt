@@ -469,7 +469,11 @@ fn Work::merge_edges(
       .any(u => {
         let f = self.faces[sheets[u.0].face]
         // nor on the end of an axis, where the seam and every angle meet
-        let pole = f.srf is (Sphere(x, ..) | Cone(x, ..) | Spun({ a: x, .. })) &&
+        let pole = f.srf
+          is (Sphere(x, ..)
+          | Cone(x, ..)
+          | Spun({ a: x, .. })
+          | Cap({ a: x, .. })) &&
           !(x.turn(self.verts[v]) is Some((rho, _)) && rho > self.eps)
         pole || (f.srf.turns() && self.on_seam(f, self.verts[v]))
       }) {

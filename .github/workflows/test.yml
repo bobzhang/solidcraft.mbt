@@ -1,9 +1,9 @@
 name: Tests
 
-# The whole test suite on the four backends, each in three parts side by side.
+# The whole test suite on the four backends, each in five parts side by side.
 on:
   push:
-    branches: [main, next]
+    branches: [main, next, "try/**"]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [wasm-gc, js, wasm, native]
-        part: [build, solids, rest]
+        part: [build, sketches, cuts, walls, rest]
     name: ${{ matrix.target }} ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v5

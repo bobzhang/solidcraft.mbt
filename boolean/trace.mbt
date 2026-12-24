@@ -85,7 +85,7 @@ fn span_bound(s : Srf, c : FixedArray[@values.Vec3]) -> Double {
       }
       most(f.c) / (7.0 * big * r * rho)
     }
-    Wall(_) | Net(_) | Spun(_) => {
+    Wall(_) | Net(_) | Spun(_) | Cap(_) => {
       // (no form to bound it by: the farthest of points along it, and half as much again)
       let mut m = 0.0
       for k in 1..<8 {
@@ -204,6 +204,7 @@ fn Srf::bend(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Double {
       }
     Net(w) => w.bend(p, d)
     Spun(w) => w.bend(p, d)
+    Cap(w) => w.bend(p, d)
     Wall(w) => {
       let f = w.foot(p)
       let (_, d1, d2) = w.flat.at(f.u)
@@ -281,6 +282,7 @@ fn Srf::beyond(self : Srf, p : @values.Vec3) -> Bool {
   match self {
     Net(w) => w.beyond(p)
     Spun(w) => w.beyond(p)
+    Cap(w) => w.foot(p).past > 1.0e-3
     _ => false
   }
 }
@@ -289,6 +291,9 @@ fn Srf::beyond(self : Srf, p : @values.Vec3) -> Bool {
 /// Whether the way `d` from a point leads out over an open end of a net.
 fn Srf::leaves(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Bool {
   let step = 1.0e-2
+  if self is Cap(w) {
+    return w.foot(along(p, step, d)).past > 1.0e-2 * step
+  }
   if self is Spun(w) {
     return w.foot(along(p, step, d)).past.abs() > 1.0e-2 * step
   }
@@ -579,7 +584,49 @@ fn Srf::form_along(
         x * x + y * y - rho * rho,
       )
     }
-    Torus(_, ..) | Wall(_) | Net(_) | Spun(_) | Other(_) => (0.0, 0.0, 1.0)
+    Torus(_, ..) | Wall(_) | Net(_) | Spun(_) | Cap(_) | Other(_) =>
+      (0.0, 0.0, 1.0)
+  }
+}
+
+///|
+/// Two surfaces that all but touch, by less than a traced curve may be off, with one of them
+/// moved so that they do: near such a place their true crossing turns too sharply to follow.
+fn nudged(a : Srf, b : Srf) -> (Srf, Srf) {
+  let slight = (x : Double) => x.abs() > 1.0e-12 && x.abs() <= FIT * 2.0e-5
+  match (a, b) {
+    (Cylinder(p, r~), Cylinder(q, r=s)) => {
+      let w = p.z.cross(q.z)
+      let ww = w.dot(w)
+      if ww < 1.0e-12 {
+        return (a, b)
+      }
+      let n = w.scale(1.0 / ww.sqrt())
+      let gap = (q.o - p.o).dot(n)
+      for x in [r, -r] {
+        for y in [s, -s] {
+          if slight(gap + y - x) {
+            return (a, Cylinder({ ..q, o: along(q.o, x - gap - y, n), }, r=s))
+          }
+        }
+      }
+      (a, b)
+    }
+    (o, Sphere(c, r~)) | (Sphere(c, r~), o) => {
+      let far = o.dist(c.o)
+      let off = far.abs() - r
+      if !slight(off) {
+        return (a, b)
+      }
+      let shift = if far > 0.0 { -off } else { off }
+      let ball : Srf = Sphere({ ..c, o: along(c.o, shift, o.grad(c.o)), }, r~)
+      if a is Sphere(_, ..) {
+        (ball, b)
+      } else {
+        (a, ball)
+      }
+    }
+    _ => (a, b)
   }
 }
 
@@ -593,6 +640,7 @@ fn traced(
   known : Array[@values.Vec3],
   eps : Double,
 ) -> Array[Section] raise BooleanError {
+  let (a, b) = nudged(a, b)
   // the ruled one: a cylinder before a cone, the thinner of two cylinders
   let (g, s) = match (a, b) {
     (Wall(_), _) => (a, b)
@@ -689,6 +737,7 @@ fn trace_all(
   seeds : Array[@values.Vec3],
   nodes : Array[Node],
   eps : Double,
+  still~ : Array[(@values.Vec3, Double)] = [],
 ) -> Array[Section] raise BooleanError {
   let fit = FIT * eps
   let out = []
@@ -763,6 +812,15 @@ fn trace_all(
   for n in nodes {
     for j, s in seeds {
       if s.dist(n.p) < 1.0e-3 {
+        taken[j] = true
+      }
+    }
+  }
+  // (about a point where they touch, and that its node tells in full, the two are within the
+  // tolerance of each other for a while, and any meeting found there is on no other branch)
+  for q in still {
+    for j, s in seeds {
+      if s.dist(q.0) < q.1 {
         taken[j] = true
       }
     }

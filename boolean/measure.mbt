@@ -108,6 +108,38 @@ fn loop_measure(
         )
       }
     }
+    Cap(w) => {
+      // as below, the pole's part by the angles between the curves of the outline
+      let v = w.a.o - o
+      let top = w.l
+      for i, g in path {
+        let from = if i > 0 { path[i - 1].b } else { path[path.length() - 1].b }
+        for part in [(from, g.a, g.a.y), (g.a, g.b, top)] {
+          let (p, q, y) = part
+          if (p.x - q.x).abs() / w.r > 1.0e-12 {
+            let (x, a) = w.swath(v, p.x / w.r, q.x / w.r, y)
+            add((-x, -a))
+          }
+        }
+        if (g.a.x - g.b.x).abs() / w.r < 1.0e-12 && g.sag < 1.0e-9 {
+          // up a meridian
+          continue
+        }
+        add(
+          integral(g.ta, g.tb, t => {
+            let (p, d, _) = g.crv.ders(t)
+            guard w.a.turn(p) is Some((rho, e)) else { return (0.0, 0.0) }
+            let dth = d.dot(e) / rho
+            if dth == 0.0 {
+              return (0.0, 0.0)
+            }
+            let q = w.chart(p, s.angles_of(g.a))
+            let (x, y) = w.strip(v, q.x / w.r, q.y, top)
+            (x * dth, y * dth)
+          }),
+        )
+      }
+    }
     Other(_) => {
       // a fan of flat triangles: enough to tell a shell's sense
       let c = path[0].crv.at(path[0].ta)

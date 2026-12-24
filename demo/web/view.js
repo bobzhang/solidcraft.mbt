@@ -775,8 +775,8 @@ export class View {
   }
 
   #grid(VP, theme, h) {
-    const gl = this.gl, hh = this.cam.halfHeight(), level = Math.floor(Math.log10(Math.max(hh / 10, 1e-9)) + 1e-12);
-    const minor = 10 ** level, major = minor * 10, px = minor / ((2 * hh) / Math.max(h, 1));
+    const gl = this.gl, hh = this.cam.halfHeight(), unit = this.unit || 1, level = Math.floor(Math.log10(Math.max(hh / unit / 10, 1e-9)) + 1e-12);
+    const minor = 10 ** level * unit, major = minor * 10, px = minor / ((2 * hh) / Math.max(h, 1));
     const f = Math.min(Math.max((px - 2) / 2, 0), 1), slant = Math.max(Math.abs(this.cam.back()[2]), 0.25);
     const reach = Math.ceil((hh * 3) / slant / major) * major, [r, u] = this.cam.basis();
     // The middle of the grid is where the view's axis meets the ground, kept near the target.

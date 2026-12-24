@@ -7,13 +7,14 @@ let surface_sweep_fields : Array[String] = [
   "id", "name", "type", "suppressed", "component", "body_names", "requested_body_names",
   "param_names", "name_kept_by", "sketch", "profiles", "curves", "path_sketch", "path",
   "path_body", "path_edges", "orientation", "twist", "scale", "rails", "rail_fit",
-  "stays_surface", "whole_curves",
+  "stays_surface", "whole_curves", "spline_as_samples",
 ]
 
 ///|
 fn Run::surface_sweep_step(self : Run, f : Feature) -> Unit raise Failure {
   for name, value in f.fields {
     if !surface_sweep_fields.contains(name) &&
+      !is_format_mark(name) &&
       !(value is (Null | False | Array([]))) {
       raise NotCovered("a surface sweep with `\{name}`")
     }
@@ -46,6 +47,10 @@ fn Run::surface_sweep_step(self : Run, f : Feature) -> Unit raise Failure {
         profile=ss.plane,
       )
     }
+  }
+  if is_on(f.fields, "spline_as_samples") &&
+    !route.spans().all(s => s is Line(..)) {
+    raise NotCovered("a surface swept along a 3D curve by an older design")
   }
   let control = self.sweep_control(f, route, start)
   guard control is Some(control) &&

@@ -448,7 +448,11 @@ fn wall_other(
   }
   match s {
     Cylinder(_, ..) | Cone(_, ..) | Sphere(_, ..) =>
-      traced(Wall(w), s, region, known, eps)
+      traced(Wall(w), s, region, known, eps) catch {
+        // (where they touch on the way, the search finds the point and the ways on)
+        NotCovered(_) => searched(Wall(w), s, region, known, eps)
+        e => raise e
+      }
     _ => searched(Wall(w), s, region, known, eps)
   }
 }
