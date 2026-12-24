@@ -3,7 +3,7 @@ name: Tests
 # The whole test suite on the four backends, each in five parts side by side.
 on:
   push:
-    branches: [main, next, "try/**"]
+    branches: [main, next]
   workflow_dispatch:
 
 permissions:

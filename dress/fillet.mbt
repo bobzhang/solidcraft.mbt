@@ -556,7 +556,8 @@ pub(all) enum ChamferSide {
 
 ///|
 /// The body with the picked edges cut flat. `distance` is taken along the face that faces up
-/// most (down most with `flip`), the face the edge runs forward on where both do alike.
+/// most (down most with `flip`); where both do alike, along the one the edge runs back on, the
+/// other with `flip`.
 pub fn chamfer(
   body : @brep.Brep,
   picks : EdgePicks,
@@ -585,23 +586,11 @@ pub fn chamfer(
   let draft = Draft::hollow(body)
   let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
-  let up = if flip { -1.0 } else { 1.0 }
   let cuts : Array[(Int32, Int32, Cut)] = []
-  // the face that faces up most, the one the edge runs forward on where both do alike; along a
-  // chain it stays on one side
   let firsts = if side is Equal {
     edges.map(_ => -1)
   } else {
-    first_faces(draft, edges.map(e => e.1), edge => {
-      let (along, against) = draft.edge_faces(edge)
-      let na = draft.normal_of(along, edge)
-      let nb = draft.normal_of(against, edge)
-      if nb.z * up > na.z * up + 1.0e-9 {
-        against
-      } else {
-        along
-      }
-    })
+    first_faces(draft, edges.map(e => e.1), flip)
   }
   for i, e in edges {
     let (pick, edge) = e

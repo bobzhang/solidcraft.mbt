@@ -188,61 +188,6 @@ fn chain_of(
 }
 
 ///|
-/// The first face of each edge's chamfer: `own` of the edge, but along a chain of `edges` the
-/// one its earliest edge has.
-fn first_faces(
-  draft : Draft,
-  edges : Array[Int32],
-  own : (Int32) -> Int32 raise DressError,
-) -> Array[Int32] raise DressError {
-  let out : Array[Int32?] = edges.map(_ => None)
-  for start in 0..<edges.length() {
-    if at(out, start) is Some(_) {
-      continue
-    }
-    out[start] = Some(own(at(edges, start)))
-    let queue = [start]
-    let mut next = 0
-    while queue.get(next) is Some(k) {
-      next += 1
-      let e = at(edges, k)
-      guard at(out, k) is Some(first) else { continue }
-      let ends = at(draft.edges, e).ends
-      for j, f in edges {
-        if at(out, j) is Some(_) {
-          continue
-        }
-        let other = at(draft.edges, f).ends
-        for v in [ends.0, ends.1] {
-          if (other.0 == v || other.1 == v) &&
-            at(out, j) is None &&
-            draft.turn_at(e, f, v) < CHAIN_ANGLE {
-            let faces = draft.edge_faces(f)
-            let between = shared(draft.edge_faces(e), faces)
-            out[j] = Some(
-              if between == first {
-                between
-              } else if faces.0 == between {
-                faces.1
-              } else {
-                faces.0
-              },
-            )
-            queue.push(j)
-          }
-        }
-      }
-    }
-  }
-  let found : Array[Int32] = []
-  for f in out {
-    guard f is Some(f) else { raise Broken("a chamfer without its first face") }
-    found.push(f)
-  }
-  found
-}
-
-///|
 /// The rational quadratic arc `angle` round from `x` towards `y`, in quarters or less, over
 /// [0, 1].
 fn arc_net(
