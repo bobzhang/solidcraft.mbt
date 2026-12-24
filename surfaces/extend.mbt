@@ -363,6 +363,7 @@ fn Net::way_out(self : Net, edge : Int32) -> Way raise SurfacesError {
         raise NotCovered("extending a wall past a slanted edge")
       }
     }
+    Bent(_) => raise NotCovered("extending a spline surface")
   }
 }
 
@@ -607,6 +608,7 @@ fn Net::fitted(
         { ..f, surface: g, nurbs: None, domain: g_box, loops, from, }
       }
     }
+    Bent(_) => raise NotCovered("extending a spline surface")
   }
 }
 

@@ -62,6 +62,7 @@ priv enum Kept {
   Unsure(Array[Tool])
   One(Shape)
   Read(@step.Import)
+  Frame(FrameBuilt)
 }
 
 ///|
@@ -139,6 +140,17 @@ priv struct Run {
   sources : Map[UInt64, Source]
   /// The construction planes, axes and points so far.
   constructs : Map[UInt64, Construct]
+  /// The members of the frames so far, by their lines.
+  frames : Map[UInt64, Array[String]]
+  /// Each member's body as its frame or a trim left it (`ModelState::frame_members`).
+  frame_members : Array[FrameRecord]
+  /// The members that follow paths, as an End Cap takes them.
+  frame_paths : Array[PathMember]
+  /// Round tubes with a cope.
+  coped : Array[CopedMember]
+  /// Each frame as built, a list for one whose groups are built apart; and those that can't be rebuilt.
+  frame_builds : Map[UInt64, Array[FrameBuilt]]
+  frames_left : Set[UInt64]
   /// What the moves so far moved: their places in the timeline, and how.
   moves : Array[(Int32, Placement, Array[String])]
   /// The bodies the step split, and how many names it has given pieces of them.
@@ -161,8 +173,12 @@ priv struct Run {
   /// In a design with captured positions and joints, the first step made with the parts where they
   /// are now.
   mut posed_from : Int32
-  /// Whether a step looked at where more than one component stands.
-  mut across : Bool
+  /// Whether captured positions and joints put the parts where it can't be worked out.
+  mut astray : Bool
+  /// In a design with both, the parts as its file has them, and as they stand at each marker
+  /// asked for.
+  mut filed : Array[Occurrence]?
+  settled_at : Map[Int32, Settled?]
 }
 
 ///|

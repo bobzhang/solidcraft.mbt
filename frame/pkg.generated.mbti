@@ -1,0 +1,692 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/frame"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/set",
+}
+
+// Values
+pub const AXIS_SNAP : Double = 1.0e-7
+
+pub const CORNER_TOL : Double = 0.001
+
+pub const IN_LINE_DEG : Double = 0.01
+
+pub const LAST : Int32 = 2147483647
+
+pub const MAX_GAP : Double = 1000.0
+
+pub const MAX_MEMBERS : Int32 = 1000
+
+pub const MAX_PLATE_HOLES : Int32 = 64
+
+pub const MAX_PROFILE_SIZE : Double = 10000.0
+
+pub const MAX_REACH : Double = 1.0e6
+
+pub const MAX_SIZE_NAME : Int32 = 64
+
+pub const MIN_INTERIOR_DEG : Double = 5.0
+
+pub const MIN_SINE : Double = 1.0e-3
+
+pub const PLATE_TOL : Double = 1.0e-6
+
+pub fn along(@values.Plane, Array[@values.Region2], @values.Vec3) -> (@values.Plane, Array[@values.Region2], Bool)
+
+pub fn anchor_point(Array[@values.Region2], Anchor) -> @values.Vec2
+
+pub fn angled_butt_cuts(Corner, Int32, Int32, Array[Member], Double) -> Array[(Int32, Bool, Cut)]
+
+pub fn arc_box(@values.Vec3, @values.Vec3, Double) -> Box3
+
+pub fn auto_ends(Array[Member], Array[@values.Region2], (Int32, @values.Vec3) -> @values.Plane, Plan, DrawnLines, Bool, Double) -> (CornerEnds, Array[Fit]) raise FrameError
+
+pub fn away(Array[Member], (Int32, Bool)) -> @values.Vec3?
+
+pub fn box_corners(Array[@values.Region2]) -> Array[Array[@values.Vec2]]
+
+pub fn cap_chamfered(@values.Loop2, Double) -> @values.Loop2 raise FrameError
+
+pub fn cap_inset(@values.Loop2, Double) -> @values.Loop2 raise FrameError
+
+pub fn cap_outline(@values.Loop2) -> @values.Loop2
+
+pub fn check_bend_clearance(Array[StockPiece], @values.Region2, @values.Vec2, Double) -> Unit raise PathRefusal
+
+pub fn check_end_plate(PlateNums) -> Unit raise FrameError
+
+pub fn checked_gap(Double, String) -> Double raise FrameError
+
+pub fn clearance(Double) -> Double
+
+pub fn closest_on_segments(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> (@values.Vec3, @values.Vec3)
+
+pub fn cope_gap_moves(Array[@values.Vec3], Double) -> Array[@values.Vec3]
+
+pub fn corner_cuts(CornerType, Bool, Double, Corner, Array[Member], (Int32) -> Double, (Int32, @values.Vec3) -> @values.Plane, Array[@values.Region2], @values.Vec3?, Array[Int32]) -> (Array[(Int32, Bool, Cut)], (Int32, Int32)?) raise FrameError
+
+pub fn corner_ends(Array[Member], Array[@values.Region2], (Int32, @values.Vec3) -> @values.Plane, Finish, Array[Override], Array[Int32], DrawnLines, Plan?, Bool) -> (CornerEnds, Array[Fit]) raise FrameError
+
+pub fn corner_error(@values.Vec3, String) -> FrameError
+
+pub fn cut_pieces(Plan) -> Array[Bool]
+
+pub fn dist_to_seg(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn end_at(Corner, Int32) -> (Int32, Bool) raise FrameError
+
+pub fn end_plate_checks(PlateNums, PlateNums?, Array[HoleAt], Double, Array[Array[@values.Vec2]]) -> Array[PlateCheck]
+
+pub fn end_plate_region(PlateNums, Array[HoleAt]) -> @values.Region2 raise FrameError
+
+pub fn ends_cross(Double, Double, Double) -> Bool
+
+pub fn extension(@values.Plane, Array[@values.Region2], @values.Vec3, @values.Vec3, Cut) -> Double?
+
+pub fn filled_outline(Array[@values.Region2]) -> Array[@values.Region2]
+
+pub fn find_corners(Array[Member]) -> Array[Corner]
+
+pub fn find_crowded(Array[Member]) -> Array[(@values.Vec3, Array[(Int32, Bool)])]
+
+pub fn find_size(String) -> StandardSize?
+
+pub fn first_runs_through(Array[Member], Corner, (Int32) -> Double, @values.Vec3?, Array[Int32]) -> Bool
+
+pub fn group_axes(@values.Vec3, @values.Vec3, Double) -> (@values.Vec3, @values.Vec3)?
+
+pub fn inside_corner_arcs(@values.Loop2) -> Array[Bool]
+
+pub fn interior(Array[Member], Corner) -> Double
+
+pub fn is_open(Array[@values.Region2]) -> Bool
+
+pub fn joints(Array[Member], DrawnLines, Plan?, Plan?) -> @set.Set[(Int32, Int32)]
+
+pub fn later_pieces(Array[Piece], Array[Member]) -> Array[(Int32, Int32)?]
+
+pub fn line_box(@values.Vec3, @values.Vec3, Double) -> Box3
+
+pub fn member_axes(@values.Vec3, Double, UpAxis) -> (@values.Vec3, @values.Vec3)?
+
+pub fn member_lines(Array[Member], Plan?) -> Array[String]
+
+pub fn mirrored(@values.Region2) -> @values.Region2
+
+pub fn misfit(EndVariant, EndVariant) -> String?
+
+pub fn offset_loop(@values.Loop2, Double) -> @values.Loop2 raise FrameError
+
+pub fn orient_stock(Array[StockPiece]) -> Array[StockPiece] raise PathRefusal
+
+pub fn overlap_overrides(CornerType, Array[Member], Array[(@values.Vec3, @values.Vec3)?], Array[Override]) -> Array[Int32]
+
+pub fn overrides(CornerType, Array[Member], DrawnLines, Array[CornerRecord], Double) -> Array[Override]
+
+pub fn pieced(Array[Member], DrawnLines, Plan?) -> (Array[Member], DrawnLines) raise FrameError
+
+pub fn placed(@values.Region2, @values.Vec2, @values.Vec2, Double) -> @values.Region2
+
+pub fn placer(Array[(@values.Vec3, @values.Vec3)], Array[@values.Vec2]) -> (Int32, @values.Vec3) -> @values.Plane
+
+pub fn plain(Double) -> String
+
+pub fn plan(Array[Member], Array[(@values.Vec3, @values.Vec3)?], Array[Int32], (Int32, Int32) -> Bool, Array[Override]) -> Plan raise FrameError
+
+pub fn planned(Array[Member], Array[(@values.Vec3, @values.Vec3)?], Array[Int32], (Int32, Int32) -> Bool, Array[Override]) -> (Plan, Array[Bool])
+
+pub fn plans(CornerType, Array[Member], DrawnLines, Array[Override]) -> (Plan?, Plan?) raise FrameError
+
+pub fn profile_bounds(Array[@values.Region2]) -> (@values.Vec2, @values.Vec2)?
+
+pub fn profile_dimensions(String) -> (Array[String], Array[String])?
+
+pub fn ranks(Array[Member], Array[(@values.Vec3, @values.Vec3)?], Array[Int32]) -> Array[Rank]
+
+pub fn reach(@values.Plane, Array[@values.Region2], @values.Vec3, @values.Vec3) -> Double
+
+pub fn reach_through_box(@values.Vec3, @values.Vec3, Array[Array[@values.Vec3]], Array[@values.Vec3]) -> Double?
+
+pub fn reach_through_rounds(@values.Vec3, @values.Vec3, Array[Array[@values.Vec3]], Array[(@values.Vec3, @values.Vec3, Double)], Double) -> Double raise FrameError
+
+pub fn region_reach_lower(@values.Region2, @values.Vec2, @geom.Ivl, @geom.Ivl) -> Double?
+
+pub fn rounded_polygon(Array[@values.Vec2], Array[Double]) -> @values.Loop2 raise FrameError
+
+pub fn seamed(@values.Region2, Double) -> @values.Region2
+
+pub fn section(@values.Region2) -> Section
+
+pub fn section_axes(Array[Member], Array[(@values.Vec3, @values.Vec3)?], Plan?, Array[Double], Array[Double], UpAxis) -> (Array[(@values.Vec3, @values.Vec3)], Array[(@values.Vec3, @values.Vec3)?]) raise FrameError
+
+pub fn section_plane((@values.Vec3, @values.Vec3), @values.Vec2, @values.Vec3) -> @values.Plane
+
+pub fn section_reach(Array[@values.Region2], @values.Vec2) -> Double
+
+pub fn seg_dist(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> Double
+
+pub fn segment_length(Array[Member]) -> (Int32) -> Double
+
+pub fn sharpened(@values.Loop2, Double) -> @values.Loop2
+
+pub fn short(Double) -> String
+
+pub fn slot_ends(HoleAt, Double) -> (@values.Vec2, @values.Vec2)
+
+pub fn squared_outline(Array[@values.Region2]) -> Array[@values.Region2]
+
+pub fn stage_fits(Array[Member], DrawnLines, Plan?) -> (Array[Corner], Array[Fit])
+
+pub fn standard_sizes() -> Array[StandardSize]
+
+pub fn stock_section_plane(StockPiece, @values.Vec2, Double) -> @values.Plane raise PathRefusal
+
+pub fn stock_terminal_planes(Array[StockPiece], @values.Vec2, Double) -> (@values.Plane, @values.Plane) raise PathRefusal
+
+pub fn symmetric_about(Profile?, TiltAxis) -> Bool
+
+pub fn table(Double) -> Joint
+
+pub fn tees(Array[Member], DrawnLines, Plan?, @set.Set[(Int32, Bool)]) -> Array[Fit]
+
+pub fn terminal_at(@values.Vec3, @values.Vec3, @values.Vec3, Double, Bool) -> Terminal raise FrameError
+
+pub fn tilt_of(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> (Double, TiltAxis, Int32) raise FrameError
+
+pub fn to_degrees(Double) -> Double
+
+pub fn to_radians(Double) -> Double
+
+pub let too_many_pieces : String
+
+pub fn turned_at(@values.Vec2, @values.Vec2, Double) -> @values.Vec2
+
+pub fn unjointed_ends(CornerType, Array[Member], Plan?, DrawnLines) -> Array[(Int32, Bool, Bool)]
+
+pub fn within_profile_size(Double) -> Bool
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror FrameError {
+  Invalid(String)
+  NotCovered(String)
+}
+
+pub(all) suberror MemberRefused {
+  MemberRefused(MemberRefusal)
+}
+
+pub(all) suberror PathRefusal {
+  Line
+  Arc
+  Frame
+  Connection(Int32)
+  Tangency(Int32)
+  Closed
+  Bend(Int32)
+  Profile
+  Count
+}
+pub fn PathRefusal::words(Self) -> String
+
+pub(all) suberror TrimRefused {
+  TrimRefused(TrimRefusal)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Anchor {
+  Origin
+  Center
+  Centroid
+  TopLeft
+  Top
+  TopRight
+  Left
+  Right
+  BottomLeft
+  Bottom
+  BottomRight
+}
+pub fn Anchor::named(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AutoCorner {
+  point : @values.Vec3
+  long : (Int32, Bool)
+  short : (Int32, Bool)
+  angle_deg : Double
+  joint : Joint
+  kind : CornerType
+  flip : Bool
+  overridden : Bool
+  gap : Double?
+  coped : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Box3 {
+  min : @values.Vec3
+  max : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChainCorner {
+  a : (Int32, Bool)
+  b : (Int32, Bool)
+  kind : CornerType
+  flip : Bool
+  overridden : Bool
+  gap : Double?
+  coped : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CheckLevel {
+  Fine
+  Info
+  Warn
+  Err
+}
+
+pub(all) struct Cope {
+  t : Int32
+  u : Int32
+  point : @values.Vec3
+  n : @values.Vec3
+  gap : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CopeFit {
+  origin : @values.Vec3
+  depth : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CopeRefusal {
+  OffAxis(Double)
+  Smaller(mate_diameter~ : Double, tube_diameter~ : Double)
+  Parallel(Double)
+  PastTerminal
+  MateEnd
+  MateCope
+  MeetsOther
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CopeTemplate {
+  points : Array[(Double, Double)]
+  seam_direction : @values.Vec3
+  circumference : Double
+  outer_diameter : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Corner {
+  point : @values.Vec3
+  ends : ((Int32, Bool), (Int32, Bool))
+}
+
+pub(all) struct CornerEnds {
+  ends : Array[Array[CutEnd?]]
+  copes : Array[Cope]
+}
+
+pub(all) struct CornerRecord {
+  lines : Array[String]
+  kind : CornerType
+  gap : Double?
+  coped : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CornerType {
+  Plain
+  Auto
+  Mitre
+  Butt
+  CopedButt
+}
+pub fn CornerType::coped(Self, Bool) -> Self
+pub fn CornerType::flips(Self) -> Bool
+pub fn CornerType::is_none(Self) -> Bool
+pub fn CornerType::named(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Cut {
+  origin : @values.Vec3
+  normal : @values.Vec3
+}
+
+pub(all) struct CutEnd {
+  cut : Cut?
+  ext : Double
+  cap : Bool
+  keeps : Bool
+}
+
+pub(all) struct DrawnLines {
+  planes : Array[(@values.Vec3, @values.Vec3)?]
+  sketch_x : @values.Vec3?
+  drawn : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EndPlane {
+  origin : @values.Vec3
+  normal : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EndVariant {
+  profile : Profile?
+  tilt : Double
+  axis : TiltAxis
+  sign : Int32?
+}
+
+pub(all) struct Finish {
+  kind : CornerType
+  flip : Bool
+  gap : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Fit {
+  who : Int32
+  at_start : Bool
+  against : Array[Int32]
+  gap : Double?
+  coped : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HoleAt {
+  x : Double
+  y : Double
+  vertical : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Joint {
+  AngledButt
+  Mitred
+  Butted
+  Free
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Mate {
+  origin : @values.Vec3
+  axis : @values.Vec3
+  radius : Double
+  length : Double
+  coped_start : Double
+  coped_end : Double
+}
+pub fn Mate::ok(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Member {
+  id : String
+  a : @values.Vec3
+  b : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MemberAxis {
+  centre : @values.Vec3
+  t0 : Double
+  t1 : Double
+  length : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MemberExtent {
+  from : Double
+  to : Double
+  cut : (Bool, Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MemberRefusal {
+  Degenerate
+  RunsAlong
+  WrongWay
+  TooFar
+  EndsCross
+  FacesAway
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MemberSide {
+  Right
+  Left
+  Top
+  Bottom
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MovedEnd {
+  Nearer
+  Start
+  End
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Override {
+  members : Array[String]
+  corner : CornerType
+  flip : Bool
+  gap : Double
+  coped : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Piece {
+  parent : Int32
+  from : Double
+  to : Double
+  id : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Plan {
+  pieces : Array[Piece]
+  crossings : Array[@values.Vec3]
+  crossing_overrides : Array[Int32]
+  ranks : Array[Rank]
+  corners : Array[AutoCorner]
+  fits : Array[Fit]
+  chained : Array[ChainCorner]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlateCheck {
+  level : CheckLevel
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlateNums {
+  x0 : Double
+  x1 : Double
+  y0 : Double
+  y1 : Double
+  t : Double
+  hole : Double
+  slot : Double
+  limit : Double
+  corner : Double
+  top : Double
+  bottom : Double
+  hole_top : Double
+  hole_bottom : Double
+}
+
+type PointGrid
+pub fn PointGrid::near(Self, @values.Vec3) -> Array[Int32]
+pub fn PointGrid::of(Array[@values.Vec3]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Profile {
+  Bar(width~ : Double, height~ : Double, corner_radius~ : Double?)
+  RoundBar(diameter~ : Double)
+  RectTube(width~ : Double, height~ : Double, wall~ : Double, outer_radius~ : Double?, inner_radius~ : Double?)
+  RoundTube(diameter~ : Double, wall~ : Double)
+  Angle(width~ : Double, height~ : Double, thickness~ : Double, root_radius~ : Double?, toe_radius~ : Double?)
+  Channel(height~ : Double, width~ : Double, web~ : Double, flange~ : Double, root_radius~ : Double?, toe_radius~ : Double?, flange_slope~ : Double?)
+  IBeam(height~ : Double, width~ : Double, web~ : Double, flange~ : Double, root_radius~ : Double?)
+}
+pub fn Profile::description(Self) -> String
+pub fn Profile::filled(Self) -> Self
+pub fn Profile::of(String, Map[String, Double]) -> Self raise FrameError
+pub fn Profile::origin(Self) -> @values.Vec2
+pub fn Profile::region(Self) -> @values.Region2 raise FrameError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Rank {
+  who : Int32
+  group : Int32
+  outer : Bool
+  reverse : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RunOn {
+  which : Int32
+  cut : EndPlane
+  keep : @values.Vec3
+  past : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Section {
+  area : Double
+  centroid : @values.Vec2
+  ixx : Double
+  iyy : Double
+  ixy : Double
+  width : Double
+  height : Double
+}
+
+type SegmentIndex
+pub fn SegmentIndex::near(Self, @values.Vec3) -> Array[Int32]
+pub fn SegmentIndex::of(Array[Member]) -> Self
+
+pub(all) struct StandardSize {
+  family : String
+  name : String
+  kind : String
+  profile : Profile
+  area : Double
+  additional : Bool
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub struct StockPiece {
+  a : @values.Vec3
+  b : @values.Vec3
+  t0 : @values.Vec3
+  t1 : @values.Vec3
+  span : @geom.PathSpan
+}
+pub fn StockPiece::arc(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> Self raise PathRefusal
+pub fn StockPiece::line(@values.Vec3, @values.Vec3) -> Self raise PathRefusal
+pub fn StockPiece::line_length(Self) -> Double?
+pub fn StockPiece::planar(@values.Plane, @values.Seg2) -> Self raise PathRefusal
+pub fn StockPiece::retained_line(@values.Vec3, @values.Vec3, (Double, Double)) -> Self raise PathRefusal
+pub fn StockPiece::reversed(Self) -> Self
+pub fn StockPiece::spatial_arc(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> Self raise PathRefusal
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StraightMember {
+  frame : @values.Plane
+  dir : @values.Vec3
+  length : Double
+  lo : @values.Vec2
+  hi : @values.Vec2
+}
+pub fn StraightMember::along(@values.Plane, @values.Vec3, @values.Vec3, @values.Vec2, @values.Vec2) -> Self raise MemberRefused
+pub fn StraightMember::axis(Self, (@values.Plane?, @values.Plane?)) -> MemberAxis raise MemberRefused
+pub fn StraightMember::butt(Self, MemberAxis, MovedEnd, Self, MemberAxis, MemberSide?, Double) -> (Int32, EndPlane)? raise MemberRefused
+pub fn StraightMember::extent(Self, (@values.Plane?, @values.Plane?)) -> MemberExtent raise MemberRefused
+pub fn StraightMember::from_parts(@values.Plane, @values.Vec3, Double, @values.Vec2, @values.Vec2) -> Self raise MemberRefused
+pub fn StraightMember::run_on(Self, (@values.Plane?, @values.Plane?), MovedEnd, @values.Vec3, @values.Vec3, @values.Vec2) -> RunOn raise MemberRefused
+pub fn StraightMember::to_line(Self, MemberAxis, MovedEnd, @values.Vec3, @values.Vec3, Double) -> (Int32, EndPlane)? raise MemberRefused
+pub fn StraightMember::to_plane(Self, MemberAxis, MovedEnd, @values.Plane, Double) -> (Int32, EndPlane)?
+pub fn StraightMember::to_point(Self, MemberAxis, MovedEnd, @values.Vec3, Double) -> (Int32, EndPlane)?
+pub fn StraightMember::trim(Self, (@values.Plane?, @values.Plane?), MovedEnd, Array[TrimTarget], Double) -> (EndPlane?, EndPlane?) raise TrimRefused
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TemplateRefusal {
+  TooManySegments
+  OutsideDepth
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Terminal {
+  origin : @values.Vec3
+  axis : @values.Vec3
+  x : @values.Vec3
+  y : @values.Vec3
+  length : Double
+}
+pub fn Terminal::fit(Self, Double, Mate, Array[Box3]) -> Result[CopeFit, CopeRefusal] raise FrameError
+pub fn Terminal::ok(Self) -> Bool
+pub fn Terminal::template(Self, Double, Array[(@values.Vec3, Double)], Double, Double, Double, Int32) -> Result[CopeTemplate, TemplateRefusal] raise FrameError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TiltAxis {
+  X
+  Y
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TrimRefusal {
+  Member(target~ : Int32?, why~ : MemberRefusal)
+  SameEnd(first~ : Int32, second~ : Int32, end~ : Int32)
+  MeetsNone
+}
+
+pub(all) enum TrimTarget {
+  Side(target~ : StraightMember, ends~ : (@values.Plane?, @values.Plane?), side~ : MemberSide?)
+  ToPlane(@values.Plane)
+  ToPoint(@values.Vec3)
+  ToLine(at~ : @values.Vec3, along~ : @values.Vec3)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum UpAxis {
+  X
+  NegX
+  Y
+  NegY
+  Z
+  NegZ
+}
+pub fn UpAxis::across(Self) -> @values.Vec3
+pub fn UpAxis::named(String) -> Self?
+pub fn UpAxis::up(Self) -> @values.Vec3
+
+// Type aliases
+pub type Axes = (@values.Vec3, @values.Vec3)
+
+pub type CornerCuts = (Array[(Int32, Bool, Cut)], (Int32, Int32)?)
+
+pub type End = (Int32, Bool)
+
+pub type MemberEnds = (@values.Plane?, @values.Plane?)
+
+pub type MemberPlane = (@values.Vec3, @values.Vec3)?
+
+pub type Placer = (Int32, @values.Vec3) -> @values.Plane
+
+// Traits

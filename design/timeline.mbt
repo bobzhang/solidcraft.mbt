@@ -208,7 +208,7 @@ fn Edits::thin_object(
 /// record for its bodies. Gives the ids of all that went, `id` first.
 ///
 /// Refused for what takes more with it than this port knows of: imported files, forms,
-/// captured positions, patterns of components and sheet metal flanges. Configurations keep a
+/// patterns of components and sheet metal flanges. Configurations keep a
 /// column that suppresses it, as in SolidCraft, and say that it is gone when a row is applied.
 pub fn Design::delete_feature(
   self : Design,
@@ -239,14 +239,7 @@ pub fn Design::delete_feature(
       continue
     }
     match (kind_of(f), fields.get("occurrences")) {
-      (
-        "import"
-        | "mesh_import"
-        | "form"
-        | "capture_position"
-        | "sheet_flange" as kind,
-        _,
-      ) =>
+      ("import" | "mesh_import" | "form" | "sheet_flange" as kind, _) =>
         raise Invalid(
           "a feature of the type `\{kind}` can't be deleted here yet",
         )
@@ -257,6 +250,16 @@ pub fn Design::delete_feature(
     places.push(i)
     if !own {
       gone.push(whole(fields.get("id")).unwrap_or(0))
+    }
+  }
+  let captures = places.any(i => kind_of(features[i]) == "capture_position")
+  if captures && root.get("assembly") is Some(Object(assembly)) {
+    if list_at(assembly, "joints").any(j => {
+        j is Object(j) && j.contains("starts_at")
+      }) {
+      raise Invalid(
+        "a joint of the design begins later in the timeline: a captured position can't be deleted here yet",
+      )
     }
   }
   let edits = self.edits()
@@ -314,6 +317,72 @@ pub fn Design::delete_feature(
   }
   for i, _ in list_at(root, "timeline_groups") {
     edits.thin_list([Key("timeline_groups"), At(i), Key("features")], of_gone)
+  }
+  // A part no other step captured stands where it was made, and a joint is at what it was.
+  if captures {
+    let still = Set([])
+    let held = Set([])
+    for i, f in features {
+      if !places.contains(i) &&
+        kind_of(f) == "capture_position" &&
+        f is Object(f) {
+        for step in list_at(f, "moves") {
+          if step is Object(step) && whole(step.get("occurrence")) is Some(id) {
+            still.insert(id)
+          }
+        }
+        for step in list_at(f, "joints") {
+          if step is Object(step) && whole(step.get("joint")) is Some(id) {
+            held.insert(id)
+          }
+        }
+      }
+    }
+    let joints = match root.get("assembly") {
+      Some(Object(assembly)) => list_at(assembly, "joints")
+      _ => []
+    }
+    for i, j in joints {
+      guard j is Object(j) &&
+        whole(j.get("id")) is Some(id) &&
+        !held.contains(id) &&
+        j.get("base_values") is Some(base) else {
+        continue
+      }
+      let at : Array[@inputs.Step] = [Key("assembly"), Key("joints"), At(i)]
+      edits.set_field(at, "values", base)
+      // What drove it before the first captured position drives it again.
+      let driven = list_at(j, "base_exprs").copy()
+      while driven.last() is Some(Null) {
+        driven.pop() |> ignore
+      }
+      let exprs = match j.get("exprs") {
+        Some(Object(exprs)) => exprs.copy()
+        _ => Map([])
+      }
+      if driven.is_empty() {
+        exprs.remove("values")
+      } else {
+        exprs["values"] = Json::array(driven)
+      }
+      if !exprs.is_empty() {
+        edits.set_field(at, "exprs", Json::object(exprs))
+      }
+      edits.thin_object(at, name => {
+        name is ("base_values" | "base_exprs" | "captured") ||
+        (name == "exprs" && exprs.is_empty())
+      })
+    }
+    for i, o in list_at(root, "occurrences") {
+      if o is Object({ "base_transform": Array(_) as base, "id": id, .. }) &&
+        whole(Some(id)) is Some(id) &&
+        !still.contains(id) {
+        edits.set_field([Key("occurrences"), At(i)], "transform", base)
+        edits.thin_object([Key("occurrences"), At(i)], name => {
+          name == "base_transform"
+        })
+      }
+    }
   }
   edits.thin_object([Key("plane_extents")], name => {
     gone.any(id => id.to_string() == name)

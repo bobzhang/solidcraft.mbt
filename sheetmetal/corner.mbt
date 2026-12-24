@@ -98,14 +98,18 @@ fn nearest_points(
 
 ///|
 /// Closes the corners bend `j` makes with the bends made before it. The corners it leaves open,
-/// on the outside of a bend, come back. The sheet is changed in place.
+/// on the outside of a bend, come back. The sheet is changed in place. `open_in`: the joints a
+/// converted body has, of which only the corners it left open are closed. `gap`: the rule's when
+/// none is given.
 fn Sheet::close_corners(
   self : Sheet,
   j : Int32,
+  open_in? : Array[Joint],
+  gap? : Double,
 ) -> Array[@values.Vec3] raise SheetError {
   let rule = self.rule
   let t = rule.thickness
-  let gap = rule.gap
+  let gap = gap.unwrap_or(rule.gap)
   let places = self.places()
   let reach_of = (b : Bend) => (b.radius + t) * @det.tan(b.angle / 2.0)
   let hem = (b : Bend) => b.datum is AtTangents && b.angle >= PI - 1.0e-9
@@ -202,6 +206,13 @@ fn Sheet::close_corners(
       ) {
       continue
     }
+    if open_in is Some(own) &&
+      (
+        meets_joint(own, f, at_f, (j, k), reach) ||
+        meets_joint(own, w, at_w, (j, k), reach)
+      ) {
+      continue
+    }
     let bridged = match bridged {
       Some(m) => {
         guard self.bend(m) is Some((mj, mb)) else { continue }
@@ -261,7 +272,7 @@ fn Sheet::close_corners(
     }
     let rf = at(self.panels, f).region
     let rw = at(self.panels, w).region
-    if bridged is Some((m, _, _)) && parts(mf, on_f, e1) {
+    if bridged is Some((m, _, _)) && open_in is None && parts(mf, on_f, e1) {
       guard self.bend(m) is Some((_, mb)) else { continue }
       let back = reach_of(mb)
       let cut = (e : Double, len : Double) => {
@@ -288,8 +299,14 @@ fn Sheet::close_corners(
       open.push(placed(at(places, p), c1, 0.0))
       continue
     }
+    let (rf, rw) = if open_in is None {
+      (rf, rw)
+    } else {
+      (fill_bites(rf, at_f, reach), fill_bites(rw, at_w, reach))
+    }
     let band = if !across &&
       side_q < 0.0 &&
+      open_in is None &&
       (parts(mf, on_f, e1) || parts(mw, on_w, e2)) {
       0.0
     } else {
@@ -337,6 +354,9 @@ fn Sheet::close_corners(
     }
     self.set_region(f, step_back(moved_f, mf, inward(mf, on_f, e1), cut_f))
     self.set_region(w, step_back(moved_w, mw, inward(mw, on_w, e2), cut_w))
+    if open_in is Some(_) {
+      self.set_region(p, fill_bites(at(self.panels, p).region, c1, reach))
+    }
     self.to_corner(j, s1, e1)
     self.to_corner(k, s2, e2)
     if bridged is Some((m, along, end)) {

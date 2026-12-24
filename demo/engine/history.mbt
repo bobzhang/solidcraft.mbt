@@ -557,7 +557,30 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
           text_of(extent.get("direction"))
         },
       )
-      if ["to", "to2", "to_next", "through_all2"]
+      if extent.get("to") is Some(at) &&
+        kind == "extrude" &&
+        !["to2", "to_ref", "from", "from_ref", "through_all2"]
+        .iter()
+        .any(name => extent.contains(name)) {
+        put("extent", "to")
+        let named = list_of(fields.get("face_names")).get(0)
+        match face_again(s, "", Some(at), text_of(named)) {
+          Some(found) => values["up_to"] = found
+          None => {
+            values["up_to"] = Json::null()
+            form.lost.push("up_to")
+          }
+        }
+        put("to_offset", text_or(extent.get("to_offset"), "0 mm"))
+        put(
+          "beyond",
+          if extent.get("extend_to_face") is Some(True) {
+            "yes"
+          } else {
+            "no"
+          },
+        )
+      } else if ["to", "to2", "to_next", "through_all2"]
         .iter()
         .any(name => extent.contains(name)) {
         choice("extent", "")
@@ -887,6 +910,7 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
       put("thickness", thickness)
       put("bend_radius", bend)
     }
+    "sheet_tab" => regions()
     "sheet_flange" | "sheet_hem" => {
       edges()
       put("side", if is_set("flip") { "other" } else { "one" })
@@ -918,6 +942,33 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
     }
     "split" => {
       bodies([fields.get("body").unwrap_or(Json::null())])
+      for more in ["plane_trim", "tool_plane", "tool_sheet", "curves", "extend"] {
+        if fields.contains(more) {
+          raise not_here("It is split in a way the tool lacks.")
+        }
+      }
+      if fields.get("tool") is Some(tool) {
+        put("along", "face")
+        let tool = object_of(Some(tool))
+        match
+          face_again(
+            s,
+            text_of(tool.get("body")),
+            tool.get("point"),
+            text_of(list_of(fields.get("face_names")).get(0)),
+          ) {
+          Some(found) => values["tool"] = found
+          None => {
+            values["tool"] = Json::null()
+            form.lost.push("tool")
+          }
+        }
+      } else if fields.get("sketch") is Some(id) {
+        put("along", "line")
+        put("path_sketch", id_said(Some(id)))
+      } else {
+        put("along", "plane")
+      }
       match fields.get("plane") {
         Some(Object({ "type": String("offset"), "base": base, .. } as plane)) => {
           choice("plane", plane_name(Some(base)))
@@ -954,14 +1005,20 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
       }
     }
     "mirror" | "pattern" => {
-      if list_of(fields.get("features")) is [_, ..] ||
-        list_of(fields.get("faces")) is [_, ..] ||
-        list_of(fields.get("bodies")) is [] {
-        raise not_here(
-          "This step copies other steps or faces, and the tool only bodies.",
-        )
+      let steps = list_of(fields.get("features"))
+      if list_of(fields.get("faces")) is [_, ..] ||
+        (steps is [] && list_of(fields.get("bodies")) is []) {
+        raise not_here("This step copies faces or components.")
       }
-      bodies(list_of(fields.get("bodies")))
+      if steps is [_, ..] {
+        put("what", "steps")
+        values["steps"] = Json::array(
+          steps.map(id => Json::string(id_said(Some(id)))),
+        )
+      } else {
+        put("what", "bodies")
+        bodies(list_of(fields.get("bodies")))
+      }
       if kind == "mirror" {
         choice("plane", plane_name(fields.get("plane")))
       } else {
@@ -986,6 +1043,22 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
             } else {
               put("count2", "1")
             }
+          }
+          "path" => {
+            if pattern.contains("path_body") ||
+              pattern.contains("start") ||
+              pattern.contains("start_fraction") ||
+              pattern.get("straight_spacing") is Some(True) {
+              raise not_here("It follows edges, or starts along the path.")
+            }
+            let on = (name : String) => pattern.get(name) is Some(True)
+            put("shape", "path")
+            put("path_sketch", id_said(pattern.get("path_sketch")))
+            put("count", own("count"))
+            put("spacing", own("spacing"))
+            put("over", if on("extent") { "whole" } else { "each" })
+            put("way", if on("flip") { "other" } else { "one" })
+            put("turning", if on("orient") { "path" } else { "same" })
           }
           _ => raise not_here("The tool has no pattern of this shape yet.")
         }
@@ -1018,7 +1091,11 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
     "construction_axis" | "construction_point" =>
       def_form(s, kind, fields, form)
     "sketch" => raise Unfit("Open the sketch to change it.")
-    _ => raise not_here("There is no tool for this kind of step yet.")
+    _ =>
+      if !surface_form(s, kind, fields, form) &&
+        !fitting_form(s, kind, fields, form) {
+        raise not_here("There is no tool for this kind of step yet.")
+      }
   }
   if kind
     is ("box"
@@ -1285,6 +1362,16 @@ fn fields_of_pick(name : String) -> Array[String] {
       [
         "bodies", "body", "target", "tools", "tab_plates", "slot_plates", "placements",
       ]
+    "on_edges" => ["edges", "edge_names", "body", "target"]
+    "on_faces" | "surface" => ["faces", "body"]
+    "keep" => ["keep", "body"]
+    "keep_with" => ["keep_with", "with"]
+    "tool" => ["tool", "plane", "face_names"]
+    "from" | "to" | "edge" => [name]
+    "over" => ["covering", "body"]
+    "up_to" => ["extent", "face_names"]
+    "under" => ["covered"]
+    "a" | "b" => [name, "face_names"]
     _ => ["plane", "def"]
   }
 }
@@ -1438,7 +1525,8 @@ fn remake(s : Session, index : Int32, text : String) -> Unit raise {
       | "thicken"
       | "cell_grid"
       | "stitch") ||
-      fields.get("operation") == Some("new_body")
+      fields.get("operation") == Some("new_body") ||
+      fields.get("new_body") is Some(True)
     ) {
     let names = names.copy()
     for i, name in made {

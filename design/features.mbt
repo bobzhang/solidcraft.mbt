@@ -30,7 +30,8 @@ fn number_after(prefix : String, name : String) -> Int32 {
 }
 
 ///|
-/// Add a feature after the last one, and give the id it got. Refused for a design a
+/// Add a feature after the last one, or at the marker of a history rolled back, and give the id
+/// it got. Refused for a design a
 /// later version saved, and when the design is full.
 pub fn Design::add_feature(
   self : Design,
@@ -126,7 +127,27 @@ pub fn Design::add_feature(
         ("next_id", Json::number((id + 1).to_double())),
       ])
   }
-  self.become(self.with_text(spliced(self.text, edits.changes)))
+  let made = self.with_text(spliced(self.text, edits.changes))
+  let history = made.history()
+  // With the history rolled back it goes where the marker stands, into the folder open there.
+  if history.marker is Some(marker) && marker < features.length() {
+    let folder = history.folder_at(marker)
+    history.order = [
+      ..history.order[:marker],
+      id,
+      ..history.order[marker:features.length()],
+    ]
+    if folder is Some(folder) {
+      folder.features.push(id)
+      history.sort_folders()
+    }
+    made.take_history(history)
+    let edits = made.edits()
+    edits.set_field([], "marker", Json::number((marker + 1).to_double()))
+    self.become(made.with_edits(edits))
+  } else {
+    self.become(made)
+  }
   id
 }
 

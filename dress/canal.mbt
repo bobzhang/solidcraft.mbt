@@ -197,7 +197,16 @@ fn Draft::canal(
   }
   // an edge that is one of the wall's straight lines has the wall curve away from it
   let (by_v, by_u) = (by_v && !kept(p => p.x), by_u && !kept(p => p.y))
-  let swapped = if by_u || by_v {
+  // an edge that runs up a cone nearly as its lines do has the round cross them: by height
+  let line = if by_u { su } else { sv }
+  let steep = by_u != by_v &&
+    cut is Round(_) &&
+    face.surface is Cone(..) &&
+    unit_of(line).dot(unit_of(way)).abs() > 0.9
+  let (swapped_up, by_v, by_u) = (by_v, by_v && !steep, by_u && !steep)
+  let swapped = if steep {
+    swapped_up
+  } else if by_u || by_v {
     by_u
   } else if kept(p => p.y) {
     false
@@ -229,10 +238,55 @@ fn Draft::canal(
     (at(us, 0), at(us, us.length() - 1))
   }
   // a round wall goes on past its ends, as the blend may
-  let surface = if face.surface is (Cylinder(..) | Cone(..)) && by_u != by_v {
+  let surface = if face.surface is (Cylinder(..) | Cone(..)) &&
+    (by_u != by_v || steep) {
     let more = 0.25 * (whole.1 - whole.0)
-    let longer = (whole.0 - more, whole.1 + more)
+    let longer = match (face.surface, cut) {
+      (Cone(frame~, radius_at_origin~, half_angle~), Round(r)) if steep => {
+        // the round's ends lie as far past the wall's as it is wide, short of the cone's tip
+        let axis = frame.x_axis.cross(frame.y_axis)
+        let wide = (t : Double) => {
+          let (p, _, _) = if swapped {
+            surface_at(surface, uv.x, t)
+          } else {
+            surface_at(surface, t, uv.y)
+          }
+          radius_at_origin + (p - frame.origin).dot(axis) * @det.tan(half_angle)
+        }
+        let (a, b) = (wide(whole.0), wide(whole.1))
+        let slope = (b - a) / (whole.1 - whole.0)
+        let far = fmax(more, r / line.len())
+        let room = (at_ : Double, way : Double) => {
+          if slope * way < 0.0 {
+            fmin(far, 0.75 * at_ / slope.abs())
+          } else {
+            far
+          }
+        }
+        (whole.0 - room(a, -1.0), whole.1 + room(b, 1.0))
+      }
+      _ => (whole.0 - more, whole.1 + more)
+    }
     let ((u0, u1), (v0, v1)) = face.domain
+    // (and to its sides, where it isn't closed)
+    let wider = (lo : Double, hi : Double, size : Double) => {
+      let (p, q) = if swapped {
+        (surface_at(surface, lo, uv.y).0, surface_at(surface, hi, uv.y).0)
+      } else {
+        (surface_at(surface, uv.x, lo).0, surface_at(surface, uv.x, hi).0)
+      }
+      if cut is Round(r) && steep && (p - q).len() > 1.0e-6 {
+        let more = fmin(r / size, 0.25 * (hi - lo))
+        (lo - more, hi + more)
+      } else {
+        (lo, hi)
+      }
+    }
+    let ((u0, u1), (v0, v1)) = if swapped {
+      (wider(u0, u1, su.len()), (v0, v1))
+    } else {
+      ((u0, u1), wider(v0, v1, sv.len()))
+    }
     let on = if swapped {
       face.over_domain((u0, u1), longer)
     } else {

@@ -14,21 +14,55 @@ fn blend_seam_away(
   let no = () => NotCovered("a wall whose seam stays where it is")
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
-  let mut wall : Int32? = None
+  // walls beside the edges, then those whose seam comes down on the end of one
+  let walls : Array[Int32] = []
+  let ends : Array[Int32] = []
   for c in cuts {
-    guard at(draft.edges, c.1).curve is Circle(..) else { continue }
     let (a, b) = draft.edge_faces(c.1)
-    for f in [a, b] {
-      if at(draft.faces, f).surface is Cylinder(..) {
-        wall = Some(wall.unwrap_or(f))
+    if at(draft.edges, c.1).curve is Circle(..) {
+      for f in [a, b] {
+        if at(draft.faces, f).surface is Cylinder(..) && !walls.contains(f) {
+          walls.push(f)
+        }
       }
     }
+    let (v, w) = at(draft.edges, c.1).ends
+    ends.push(v)
+    ends.push(w)
   }
-  guard wall is Some(wall) else { raise no() }
-  let run = cuts.filter(c => at(draft.edges, c.1).curve is Circle(..))
-  guard draft.unseamed(wall, run.map(c => c.1)) is Some((moved, gone)) else {
-    raise no()
+  for k, f in draft.faces {
+    if f.surface is Cylinder(..) &&
+      !walls.contains(k) &&
+      f.own_seam() is Some(q) &&
+      (ends.contains(q.start(draft)) || ends.contains(q.end(draft))) {
+      walls.push(k)
+    }
   }
+  let mut found : (Draft, Map[Int32, Int32])? = None
+  let mut from = -1
+  for wall in walls {
+    // the edges its seam is to stay away from
+    let run : Array[Int32] = []
+    for l in at(draft.faces, wall).loops {
+      for q in l {
+        let e = at(draft.edges, q.edge)
+        if e.curve is Circle(..) &&
+          (
+            cuts.iter().any(c => c.1 == q.edge) ||
+            ends.contains(e.ends.0) ||
+            ends.contains(e.ends.1)
+          ) {
+          run.push(q.edge)
+        }
+      }
+    }
+    if !run.is_empty() && draft.unseamed(wall, run) is Some(moved) {
+      found = Some(moved)
+      from = wall
+      break
+    }
+  }
+  guard found is Some((moved, gone)) else { raise no() }
   // the same body still
   let base = moved.checked(v => (v - before).abs() <= 1.0e-9 * before.abs())
   let now = Draft::hollow(base.body)
@@ -48,7 +82,6 @@ fn blend_seam_away(
       picked.push(c.1)
     }
   }
-  guard here.length() < cuts.length() else { raise no() }
   let made = blend(base.body, here)
   let faces = made.faces.map(f => {
     match f {
@@ -62,7 +95,60 @@ fn blend_seam_away(
       other => other
     }
   })
-  { ..made, faces, warning, }
+  let made = { ..made, faces, warning, }
+  // back where it was, where that comes on corners the body has
+  let back = seam_back(draft, from, made) catch { _ => return made }
+  let less = Some(
+    @counts.merged(back.body).edges < @counts.merged(made.body).edges,
+  ) catch {
+    _ => None
+  }
+  if less == Some(true) {
+    back
+  } else {
+    made
+  }
+}
+
+///|
+/// A use of the edge at which a face closes on itself.
+fn DFace::own_seam(self : DFace) -> DUse? {
+  let seen : Array[Int32] = []
+  for l in self.loops {
+    for q in l {
+      if seen.contains(q.edge) {
+        return Some(q)
+      }
+      seen.push(q.edge)
+    }
+  }
+  None
+}
+
+///|
+/// `made` with the seam of `before`'s wall `wall` where that has it.
+fn seam_back(
+  before : Draft,
+  wall : Int32,
+  made : Dressed,
+) -> Dressed raise DressError {
+  let no = () => NotCovered("a seam that isn't put back")
+  guard at(before.faces, wall).own_seam() is Some(q) else { raise no() }
+  let place = before.use_ends(q).0.x
+  let after = Draft::hollow(made.body)
+  let surface = at(before.faces, wall).surface
+  guard after.faces.iter().filter(f => f.surface == surface).count() == 1 &&
+    place_of(after.faces, f => f.surface == surface) is Some(k) &&
+    after.unseamed(k, [], place~) is Some((back, _)) else {
+    raise no()
+  }
+  let (volume, _) = after.measure()
+  let back = back.checked(v => (v - volume).abs() <= 1.0e-9 * volume.abs())
+  let faces = back.faces.map(f => {
+    guard f is Operand(i) else { raise no() }
+    at(made.faces, i)
+  })
+  { ..made, body: back.body, faces, }
 }
 
 ///|

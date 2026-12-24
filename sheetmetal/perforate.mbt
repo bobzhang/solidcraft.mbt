@@ -401,18 +401,16 @@ fn Sheet::reader(
   let back = at(flat.places, self.laid).inverse()
   r => {
     let flip = (l : @values.Loop2) => {
+      let f = (p : @values.Vec2) => v2(p.x, -p.y)
       let segs = l.segs.map(s => {
         match s {
-          Line(a~, b~) =>
-            (Line(a=v2(a.x, -a.y), b=v2(b.x, -b.y)) : @values.Seg2)
+          Line(a~, b~) => (Line(a=f(a), b=f(b)) : @values.Seg2)
           Arc(center~, radius~, start~, sweep~) =>
-            Arc(
-              center=v2(center.x, -center.y),
-              radius~,
-              start=-start,
-              sweep=-sweep,
-            )
-          s => s
+            Arc(center=f(center), radius~, start=-start, sweep=-sweep)
+          Cubic(p0~, p1~, p2~, p3~) =>
+            Cubic(p0=f(p0), p1=f(p1), p2=f(p2), p3=f(p3))
+          Conic(a~, apex~, b~, w~) => Conic(a=f(a), apex=f(apex), b=f(b), w~)
+          Bezier(ps) => Bezier(ps.map(f))
         }
       })
       ({ segs, } : @values.Loop2)

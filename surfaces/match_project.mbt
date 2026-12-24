@@ -16,6 +16,9 @@ priv struct Finder {
   surface : @brep.Surface
   box : ((Double, Double), (Double, Double))
   starts : Array[(@values.Vec3, @values.Vec2)]
+  /// The box the control points lie in: the surface does not leave it.
+  low : @values.Vec3
+  high : @values.Vec3
 }
 
 ///|
@@ -56,7 +59,13 @@ fn Finder::of(surface : @brep.Surface) -> Finder raise SurfacesError {
   let (u_knots, v_knots, nu, nv) = match surface {
     Plane(..) | PlaneThrough(..) => {
       let far = @double.infinity
-      return { surface, box: ((-far, far), (-far, far)), starts: [], }
+      return {
+        surface,
+        box: ((-far, far), (-far, far)),
+        starts: [],
+        low: v3(-far, -far, -far),
+        high: v3(far, far, far),
+      }
     }
     Spline(u_knots~, v_knots~, points~) =>
       (u_knots, v_knots, points.length(), at(points, 0).length())
@@ -87,7 +96,57 @@ fn Finder::of(surface : @brep.Surface) -> Finder raise SurfacesError {
       starts.push((surface_at(surface, u, v).0, v2(u, v)))
     }
   }
-  { surface, box: ((a, b), (c, d)), starts, }
+  let (low, high) = box_of(control_points(surface))
+  { surface, box: ((a, b), (c, d)), starts, low, high, }
+}
+
+///|
+/// The control points of a spline surface (none of another).
+fn control_points(surface : @brep.Surface) -> Array[@values.Vec3] {
+  match surface {
+    Spline(points~, ..) => points.flatten()
+    RationalSpline(homogeneous~, ..) => homogeneous.flatten().map(plain)
+    _ => []
+  }
+}
+
+///|
+fn box_of(points : Array[@values.Vec3]) -> (@values.Vec3, @values.Vec3) {
+  let inf = @double.infinity
+  let mut lo = v3(inf, inf, inf)
+  let mut hi = -lo
+  for p in points {
+    lo = v3(fmin(lo.x, p.x), fmin(lo.y, p.y), fmin(lo.z, p.z))
+    hi = v3(fmax(hi.x, p.x), fmax(hi.y, p.y), fmax(hi.z, p.z))
+  }
+  (lo, hi)
+}
+
+///|
+/// How far `p` is outside the surface's box.
+fn Finder::outside(self : Finder, p : @values.Vec3) -> Double {
+  let gap = (x : Double, a : Double, b : Double) => {
+    fmax(fmax(a - x, x - b), 0.0)
+  }
+  v3(
+    gap(p.x, self.low.x, self.high.x),
+    gap(p.y, self.low.y, self.high.y),
+    gap(p.z, self.low.z, self.high.z),
+  ).len()
+}
+
+///|
+/// The surface at `q`, running straight on past its sides: a curve that only touches a side is
+/// then followed in one go.
+fn Finder::run_on(
+  self : Finder,
+  q : @values.Vec2,
+) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise SurfacesError {
+  let ((a, b), (c, d)) = self.box
+  let u = fmin(fmax(q.x, a), b)
+  let v = fmin(fmax(q.y, c), d)
+  let (p, su, sv) = surface_at(self.surface, u, v)
+  (p + su.scale(q.x - u) + sv.scale(q.y - v), su, sv)
 }
 
 ///|

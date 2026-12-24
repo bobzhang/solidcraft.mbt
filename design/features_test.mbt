@@ -182,3 +182,61 @@ test "the missing occurrences are written with the ids they are read with" {
     assert_eq(design.save(), before)
   }
 }
+
+///|
+test "with the history rolled back a feature goes to the marker" {
+  let design = @design.Design::open(
+    @utf8.encode(
+      "{\"format\":\"solidcraft/99\",\"name\":\"t\",\"units\":\"mm\",\"next_id\":9,\"marker\":1,\"params\":[],\"features\":[" +
+      "{\"id\":1,\"name\":\"Remove1\",\"type\":\"remove\",\"bodies\":[]},{\"id\":2,\"name\":\"Remove2\",\"type\":\"remove\",\"bodies\":[]}]," +
+      "\"timeline_groups\":[{\"id\":5,\"name\":\"Group1\",\"features\":[1,2]}]}",
+    ),
+  )
+  let stands = () => {
+    let history = design.history()
+    "\{history.order.map(id => id.to_string()).join(" ")} at \{design.rolled_to().map(n => n.to_string()).unwrap_or("the end")}"
+  }
+  let add = () => {
+    design.add_feature({
+      kind: "remove",
+      title: "Remove",
+      fields: Map([]),
+      inputs: 0,
+      bodies: 0,
+    })
+    |> ignore
+  }
+  add()
+  inspect(
+    stands(),
+    content=(
+      #|1 9 2 at 2
+    ),
+  )
+  assert_true(
+    @utf8.decode(design.save()).contains("\"features\": [1, 9, 2]") ||
+    @utf8.decode(design.save()).contains("\"features\":[1,9,2]"),
+  )
+  design.roll_to(3)
+  inspect(
+    stands(),
+    content=(
+      #|1 9 2 at the end
+    ),
+  )
+  add()
+  inspect(
+    stands(),
+    content=(
+      #|1 9 2 10 at the end
+    ),
+  )
+  design.roll_to(0)
+  add()
+  inspect(
+    stands(),
+    content=(
+      #|11 1 9 2 10 at 1
+    ),
+  )
+}

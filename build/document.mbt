@@ -49,6 +49,17 @@ priv struct Document {
   /// Why the other parameters have none.
   errors : Map[String, String]
   root : Map[String, Json]
+  /// Where flexible occurrences show their parts at the marker, when that is not as in `root`.
+  mut poses : Array[@joints.PlacedPose]?
+}
+
+///|
+/// What the links keep of their designs, and where flexible occurrences show their parts.
+fn Document::linked(
+  self : Document,
+) -> (Array[@joints.LinkTree], Array[@joints.PlacedPose]) raise @joints.JointError {
+  let (trees, poses) = @joints.read_linked(self.root)
+  (trees, self.poses.unwrap_or(poses))
 }
 
 ///|
@@ -223,6 +234,7 @@ fn Document::read(
     values,
     errors,
     root,
+    poses: None,
   }
 }
 

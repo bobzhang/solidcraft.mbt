@@ -114,3 +114,38 @@ test "a wedge between two boxes is there or the pair is refused" {
     content="0 0 0 2 0 0 0 0 0 3 3 3 3 3",
   )
 }
+
+///|
+/// Two boxes side by side, one turned by next to nothing about the middle of the edge they
+/// share: their long sides agree along the short edge between them and part by more than the
+/// tolerance farther on. Joined to one flat face, its far edges would lie beside it.
+test "sides that part farther on stay two faces" {
+  let low = block(at(0.0, 0.0, 0.0), at(37.1, 57.2, 4.5))
+  let got = []
+  for lean in [2.0e-5, 2.73e-5, 5.0e-5] {
+    let (s, c) = @det.sin_cos(-lean)
+    let beside = block(at(-46.5, -28.6, 0.0), at(46.5, 57.2, 4.5)).moved({
+      x: still.x,
+      y: @values.vec3(0.0, c, s),
+      z: @values.vec3(0.0, -s, c),
+      at: at(0.0, 28.6, 4.5),
+    })
+    let r = @boolean.boolean(low.brep, beside.brep, Union) catch {
+      _ => {
+        got.push("refused")
+        continue
+      }
+    }
+    guard r.body is Some(b) else { fail("nothing left") }
+    // read again, as the next step would
+    let (v, _) = @boolean.measure(b)
+    assert_near(v, (37.1 + 46.5) * 57.2 * 4.5, 1.0e-6)
+    got.push(counts(b))
+  }
+  debug_inspect(
+    got,
+    content=(
+      #|["12 27 17 1 1", "12 27 17 1 1", "12 27 17 1 1"]
+    ),
+  )
+}

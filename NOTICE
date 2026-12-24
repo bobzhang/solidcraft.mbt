@@ -12,7 +12,7 @@ SolidCraft's branding, icons or other artwork is included.
 1. From SolidCraft's own crates: union_find/, linalg/, sketch/, sketchedit/, regions/,
    expr/, design/, components/, configs/, timeline/, joints/, limits/, inputs/, uses/, paramtext/, jsontext/, meshio/, bezier_spans in fit/,
    the path and name checks in zip/, and the corner normals in mesh/; build/, dims/,
-   sheetmetal/, thin/, counts/ and what between/ measures; the rules and messages of
+   sheetmetal/, frame/, thin/, counts/ and what between/ measures; the rules and messages of
    features in dress/, faces/ and surfaces/; and whole files in step/. The sketches in
    sketch/real_sketches_test.mbt and sketch/by_parameters_test.mbt, the design in
    design/fixtures_test.mbt and the features in inputs/saved_test.mbt are from its
@@ -31,7 +31,7 @@ SolidCraft's branding, icons or other artwork is included.
 2. From solidcore, SolidCraft's geometry kernel: values/, numerics/, geom/,
    profile/, nurbs/, the rest of fit/ and of mesh/, the interface of det/, brep/,
    extrude/, primitives/, tess/, loft/, network/, threads/, the rest of step/, and the ported parts of
-   dress/ and boolean/.
+   dress/ and boolean/, and of frame/ (offset, outlines and stock).
    The comment at the top of each file says what it follows or that it is new.
    Some of the STEP files in the tests of step/ are from SolidCraft's repository, some
    from the step-conformance corpus in it (CC0).

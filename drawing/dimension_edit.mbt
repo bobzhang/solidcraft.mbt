@@ -1,0 +1,670 @@
+// Picking edges, corners and centres on a view, and the dimensions made of them. What is saved is
+// as crates/engine/src/cmd/drawing_dimension.rs saves it: edges by name, never the point picked.
+
+///|
+/// How near to a line or a corner on paper a pick must be, in millimetres.
+const PICK_MM : Double = 1.5
+
+///|
+/// How many steps a curve is looked at in.
+const PICK_STEPS : Int32 = 24
+
+///|
+/// The most edges that name a corner.
+const MAX_CORNER_EDGES : Int32 = 16
+
+///|
+/// What was picked on a view.
+pub struct Picked {
+  priv what : PickedPart
+  /// Where it is on the sheet: a corner's one point, or an edge's line.
+  line : Array[Vec2]
+  /// `corner`, `centre`, `edge` or `circle`.
+  kind : String
+}
+
+///|
+priv enum PickedPart {
+  /// A corner or a centre.
+  Point(ModelPoint)
+  /// A straight edge, or a round one seen edge-on, with the points its two ends are at when
+  /// they are corners.
+  Straight(ModelEdge, Array[(ModelPoint, Vec2)])
+  /// A circle or an arc seen face-on, and whether it runs half round or more.
+  Round(ModelEdge, wide~ : Bool)
+  /// Another curve.
+  Curved
+}
+
+///|
+/// The corners of a body's edges: each point with the edges that end there.
+fn corners_of(named : @build.NamedEdges) -> Array[(Vec3, Array[Int32])] {
+  let out : Array[(Vec3, Array[Int32])] = []
+  for i in 0..<named.count() {
+    guard named.ends(i) is Some((a, b)) else { continue }
+    for p in [a, b] {
+      match out.iter().find_first(c => c.0.dist(p) <= point_tolerance(p)) {
+        Some((_, edges)) => if !edges.contains(i) { edges.push(i) }
+        None => out.push((p, [i]))
+      }
+    }
+  }
+  out
+}
+
+///|
+fn ModelPoint::to_json(self : ModelPoint) -> Json {
+  let fields = body_fields(self.body, self.feature)
+  fields["edges"] = Json::array(self.edges.map(e => Json::string(e)))
+  if self.centre {
+    fields["centre"] = true
+  }
+  match self.end {
+    Some(Midpoint) => fields["end_of_first"] = "midpoint"
+    Some(Alone) => fields["end_of_first"] = "alone"
+    _ => ()
+  }
+  with_path(fields, self.path)
+}
+
+///|
+fn ModelEdge::to_json(self : ModelEdge) -> Json {
+  let fields = body_fields(self.body, self.feature)
+  fields["name"] = Json::string(self.name)
+  with_path(fields, self.path)
+}
+
+///|
+fn body_fields(body : String, feature : UInt64) -> Map[String, Json] {
+  Map([
+    ("body", Json::string(body)),
+    ("origin_feature", number(feature.to_double())),
+  ])
+}
+
+///|
+fn with_path(fields : Map[String, Json], path : Array[UInt64]) -> Json {
+  if !path.is_empty() {
+    fields["path"] = Json::array(path.map(id => number(id.to_double())))
+  }
+  Json::object(fields)
+}
+
+///|
+fn Way::to_json(self : Way) -> Json {
+  match self {
+    Horizontal => "horizontal"
+    Vertical => "vertical"
+    Aligned => "aligned"
+    Along(v) => { "along": [number(v.x), number(v.y)] }
+  }
+}
+
+///|
+/// What is picked at `at` on the sheet: the corner or centre there before the line there, and of
+/// several the one nearest to the eye. None where the view draws nothing.
+pub fn Drawing::pick(
+  self : Drawing,
+  view : UInt64,
+  at : Vec2,
+  bodies : Bodies,
+) -> Picked? raise DrawingError {
+  let resolved = self.resolve(view)
+  no_cut(resolved)
+  let bodies = self.source_bodies(resolved, () => Ok(bodies))
+  let centre = self.view_centre(view)
+  let frame = bodies.view_frame(resolved, centre)
+  let eye = resolved.basis.x.cross(resolved.basis.y)
+  let (tol, near) = (PICK_MM, at - centre)
+  // A hidden line that isn't drawn can't be picked, nor a corner of such lines alone.
+  let drawn = bodies.picture(resolved).items
+  if !drawn
+    .iter()
+    .any(item => {
+      item is Stroke(path~, ..) &&
+      path.iter().any(seg => distance_to_line(near, seg.polyline(0.05)) <= tol)
+    }) {
+    return None
+  }
+  let mut best : (Double, Picked)? = None
+  // Within a twentieth of a millimetre the one nearer to the eye wins.
+  let offer = (
+    distance : Double,
+    depth : Double,
+    rank : Double,
+    made : () -> Picked?,
+  ) => {
+    if distance > tol {
+      return
+    }
+    let score = rank * 1.0e12 + (distance / 0.05).floor() * 1.0e8 - depth
+    if !(best is Some((least, _)) && score >= least) && made() is Some(picked) {
+      best = Some((score, picked))
+    }
+  }
+  for part in bodies.parts {
+    let named = bodies.named(part) catch { _ => continue }
+    let place = (p : Vec3) => part.place.point(p)
+    let corners = corners_of(named)
+    let point_of = (edges : Array[Int32]) => {
+      (
+        {
+          body: part.name,
+          feature: part.feature,
+          edges: edges.map(i => named.name(i)),
+          path: part.path,
+          centre: false,
+          end: None,
+        } : ModelPoint)
+    }
+    let edge_of = (i : Int32) => {
+      (
+        {
+          body: part.name,
+          feature: part.feature,
+          name: named.name(i),
+          path: part.path,
+        } : ModelEdge)
+    }
+    for corner in corners {
+      let (p, edges) = corner
+      let here = frame.to_paper(place(p))
+      if edges.length() >= 2 && edges.length() <= MAX_CORNER_EDGES {
+        offer(here.dist(at), place(p).dot(eye), 0.0, () => {
+          Some({ what: Point(point_of(edges)), line: [here], kind: "corner", })
+        })
+      }
+    }
+    for i in 0..<named.count() {
+      let points = named.points(i, PICK_STEPS).map(place)
+      guard points is [first, .., last] else { continue }
+      let line = points.map(p => frame.to_paper(p))
+      let flat = points.all(p => {
+        (p - first).dot(eye).abs() <= fmax(named.size() * 1.0e-7, 1.0e-9)
+      })
+      let round = if flat && !named.is_line(i) { named.round(i) } else { None }
+      if round is Some(circle) {
+        let middle = frame.to_paper(place(circle.center))
+        offer(middle.dist(at), place(circle.center).dot(eye), 0.0, () => {
+          Some({
+            what: Point({ ..point_of([i]), centre: true, }),
+            line: [middle],
+            kind: "centre",
+          })
+        })
+      }
+      // A line seen end-on is a point.
+      if line.all(p => p.dist(line[0]) <= SAME_POINT_MM) {
+        continue
+      }
+      let depth = nearest_depth(at, line, points.map(p => p.dot(eye)))
+      offer(distance_to_line(at, line), depth, 1.0, () => {
+        let edge = edge_of(i)
+        match round {
+          Some(circle) =>
+            Some({
+              what: Round(edge, wide=circle.angle >= PI - 1.0e-9),
+              line,
+              kind: "circle",
+            })
+          None =>
+            if straight_on_paper(line) is Some((from, to)) &&
+              (named.is_line(i) || named.round(i) is Some(_)) {
+              let ends = []
+              for p in [first, last] {
+                if corners
+                  .iter()
+                  .find_first(c => place(c.0).dist(p) <= point_tolerance(p))
+                  is Some((_, edges)) &&
+                  edges.length() >= 2 &&
+                  edges.length() <= MAX_CORNER_EDGES {
+                  ends.push((point_of(edges), frame.to_paper(p)))
+                }
+              }
+              Some({
+                what: Straight(edge, ends),
+                line: [from, to],
+                kind: "edge",
+              })
+            } else {
+              Some({ what: Curved, line, kind: "curve", })
+            }
+        }
+      })
+    }
+  }
+  best.map(found => found.1)
+}
+
+///|
+fn distance_to_line(p : Vec2, line : Array[Vec2]) -> Double {
+  let mut least = @double.infinity
+  for i in 1..<line.length() {
+    let (a, b) = (line[i - 1], line[i])
+    let ab = b - a
+    let len2 = ab.dot(ab)
+    let t = if len2 > 0.0 {
+      fmax(0.0, fmin(1.0, (p - a).dot(ab) / len2))
+    } else {
+      0.0
+    }
+    least = fmin(least, p.dist(a + ab.scale(t)))
+  }
+  least
+}
+
+///|
+/// How near to the eye the line is where it passes `p`.
+fn nearest_depth(
+  p : Vec2,
+  line : Array[Vec2],
+  depths : Array[Double],
+) -> Double {
+  let mut least = @double.infinity
+  let mut depth = 0.0
+  for i in 1..<line.length() {
+    let far = distance_to_line(p, [line[i - 1], line[i]])
+    let here = fmax(depths[i - 1], depths[i])
+    if far < least {
+      least = far
+      depth = here
+    }
+  }
+  depth
+}
+
+///|
+/// The two ends of a line that is straight on paper.
+fn straight_on_paper(line : Array[Vec2]) -> (Vec2, Vec2)? {
+  let farthest = (from : Vec2) => {
+    line
+    .iter()
+    .fold(init=from, (far, p) => {
+      if p.dist(from) > far.dist(from) {
+        p
+      } else {
+        far
+      }
+    })
+  }
+  let a = farthest(line[0])
+  let b = farthest(a)
+  if line.all(p => {
+      distance_to_line(p, [a, b]) <= SAME_POINT_MM * (1.0 + a.dist(b))
+    }) {
+    Some((a, b))
+  } else {
+    None
+  }
+}
+
+///|
+/// What a dimension of `picks` measures, or what else to pick.
+fn measures_of(picks : Array[Picked], way : Way) -> Measures raise DrawingError {
+  let length_between = (a : Vec2, b : Vec2) => {
+    // Across two parallel lines: square to them on the view.
+    match (b - a).normalized() {
+      Some(u) =>
+        if u.x.abs() <= SAME_ANGLE {
+          Horizontal
+        } else if u.y.abs() <= SAME_ANGLE {
+          Vertical
+        } else {
+          Along(u.perp())
+        }
+      None => Aligned
+    }
+  }
+  match picks.map(p => (p.what, p.line)) {
+    [] => raise Invalid("pick an edge, or two corners")
+    [(Straight(edge, _), _)] => Length(edge, way, as_model=false)
+    [(Round(edge, wide~), _)] => Radial(edge, diameter=wide)
+    [(Point(_), _)] => raise Invalid("pick what the distance goes to as well")
+    [(Curved, _), ..] | [_, (Curved, _), ..] =>
+      raise Invalid(
+        "that edge is neither straight nor a circle in this view: pick its corners",
+      )
+    [(Straight(a, ends_a), line_a), (Straight(b, ends_b), line_b)] => {
+      guard (line_a[line_a.length() - 1] - line_a[0]).normalized() is Some(u) &&
+        (line_b[line_b.length() - 1] - line_b[0]).normalized() is Some(v) else {
+        raise Invalid("an edge has no length in this view")
+      }
+      if u.perp().dot(v).abs() > 1.0e-6 {
+        return Angle(a, b, as_model=false, other_side=false)
+      }
+      guard ends_a is [(p, _), ..] && ends_b is [(q, _), ..] else {
+        raise Invalid("those edges end at no corner: pick corners")
+      }
+      Linear(
+        p,
+        q,
+        length_between(line_a[0], line_a[line_a.length() - 1]),
+        as_model=false,
+      )
+    }
+    [first, second] => {
+      let mut across : Way? = None
+      let point = (one : (PickedPart, Array[Vec2])) => {
+        match one {
+          (Point(p), _) => p
+          (Round(edge, ..), _) =>
+            (
+              {
+                body: edge.body,
+                feature: edge.feature,
+                edges: [edge.name],
+                path: edge.path,
+                centre: true,
+                end: None,
+              } : ModelPoint)
+          (Straight(_, ends), line) => {
+            across = Some(length_between(line[0], line[line.length() - 1]))
+            guard ends is [(p, _), ..] else {
+              raise Invalid("that edge ends at no corner: pick a corner")
+            }
+            p
+          }
+          _ => raise Invalid("pick corners")
+        }
+      }
+      let (a, b) = (point(first), point(second))
+      Linear(a, b, across.unwrap_or(way), as_model=false)
+    }
+    _ => raise Invalid("a dimension is of one or two things")
+  }
+}
+
+///|
+fn Measures::to_json(self : Measures) -> Json {
+  let reading = (as_model : Bool) => {
+    Json::string(if as_model { "true" } else { "projected" })
+  }
+  match self {
+    Linear(a, b, way, as_model~) =>
+      {
+        "linear": {
+          "a": a.to_json(),
+          "b": b.to_json(),
+          "direction": way.to_json(),
+          "reading": reading(as_model),
+        },
+      }
+    Length(edge, way, as_model~) =>
+      {
+        "length": {
+          "edge": edge.to_json(),
+          "direction": way.to_json(),
+          "reading": reading(as_model),
+        },
+      }
+    Angle(a, b, as_model~, other_side~) => {
+      let fields : Map[String, Json] = Map([
+        ("a", a.to_json()),
+        ("b", b.to_json()),
+        ("reading", reading(as_model)),
+      ])
+      if other_side {
+        fields["other_side"] = true
+      }
+      { "angle": Json::object(fields) }
+    }
+    Radial(edge, diameter~) => {
+      let fields : Map[String, Json] = Map([("edge", edge.to_json())])
+      if diameter {
+        fields["diameter"] = true
+      }
+      { "radial": Json::object(fields) }
+    }
+    Chain(points, way) =>
+      {
+        "chain": {
+          "points": Json::array(points.map(p => p.to_json())),
+          "direction": way.to_json(),
+        },
+      }
+    Baseline(origin, targets, way) =>
+      {
+        "baseline": {
+          "origin": origin.to_json(),
+          "targets": Json::array(targets.map(p => p.to_json())),
+          "direction": way.to_json(),
+        },
+      }
+  }
+}
+
+///|
+/// Where a dimension's line and text are when a person puts them at `at`, from the view's centre
+/// before its turn: its offset, and its text's place unless that is the middle of the line.
+fn Measures::placed(
+  self : Measures,
+  on : Array[Vec2],
+  at : Vec2,
+) -> (Double, Vec2?) {
+  match (self, on) {
+    (Linear(_, _, way, ..) | Length(_, way, ..), [a, b]) => {
+      guard LineCoords::forward(way, b - a) is Some(coords) else {
+        return (10.0, None)
+      }
+      let middle = (a + b).scale(0.5)
+      let beside = coords.along(at - middle)
+      let offset = coords.across(at - middle)
+      // Near the middle the text stays there.
+      let half = coords.along(b - a).abs() * 0.5
+      (
+        offset,
+        if beside.abs() <= fmax(half * 0.5, 2.0) {
+          None
+        } else {
+          Some(at)
+        },
+      )
+    }
+    (Angle(_, _, ..), [a0, a1, b0, b1]) =>
+      match crossing_of(a0, a1, b0, b1) {
+        Some(vertex) => (at.dist(vertex), Some(at))
+        None => (10.0, None)
+      }
+    (Radial(_, ..), [centre, start, ..]) =>
+      (at.dist(centre) - centre.dist(start), Some(at))
+    _ => (10.0, None)
+  }
+}
+
+///|
+/// How a new dimension is told to be: which way it measures, and where its line goes on the sheet.
+pub(all) struct NewDimension {
+  /// `aligned`, `horizontal` or `vertical`.
+  direction : String
+  at : Vec2?
+  /// Of a circle: its diameter or its radius, or as it comes.
+  diameter : Bool?
+  /// Of two lines: the other angle between them.
+  other_side : Bool
+  decimals : Int32
+}
+
+///|
+pub fn NewDimension::usual() -> NewDimension {
+  {
+    direction: "aligned",
+    at: None,
+    diameter: None,
+    other_side: false,
+    decimals: 2,
+  }
+}
+
+///|
+/// The drawing with a dimension of what was picked on `view`, and its id. What the view can't
+/// measure is refused as when it is drawn.
+pub fn Drawing::add_dimension(
+  self : Drawing,
+  view : UInt64,
+  picks : Array[Picked],
+  how : NewDimension,
+  bodies : Bodies,
+  ids : IdSource,
+) -> (Drawing, UInt64) raise DrawingError {
+  require(
+    how.decimals >= 0 && how.decimals <= 6,
+    "a dimension shows at most 6 decimals",
+  )
+  let way : Way = match how.direction {
+    "horizontal" => Horizontal
+    "vertical" => Vertical
+    "aligned" => Aligned
+    other => raise Invalid("there is no direction `\{other}`")
+  }
+  let kind = match measures_of(picks, way) {
+    Radial(edge, diameter~) =>
+      Measures::Radial(edge, diameter=how.diameter.unwrap_or(diameter))
+    Angle(a, b, as_model~, ..) =>
+      Angle(a, b, as_model~, other_side=how.other_side)
+    other => other
+  }
+  let id = self.new_id(ids)
+  let record : Map[String, Json] = Map([
+    ("id", id_json(id)),
+    ("view", id_json(view)),
+    ("kind", kind.to_json()),
+    ("offset_mm", 10),
+    ("text", "centred"),
+    ("decimals", number(how.decimals.to_double())),
+  ])
+  let resolved = self.resolve(view)
+  no_cut(resolved)
+  let bodies = self.source_bodies(resolved, () => Ok(bodies))
+  let found = bodies.measured_as_named(
+    Dimension::read(Json::object(record)),
+    resolved,
+  )
+  record["last_good"] = number(found.value)
+  if how.at is Some(at) {
+    self.put_line(record, kind, found, resolved, bodies, at)
+  }
+  // Read again as it will be: edges of like names must be told apart by the value just saved.
+  ignore(bodies.measured(Dimension::read(Json::object(record)), resolved))
+  let next = self.with_fields([
+    (
+      "dimensions",
+      sorted_records([..self.stored("dimensions"), Json::object(record)]),
+    ),
+  ])
+  (next, id)
+}
+
+///|
+fn Drawing::put_line(
+  self : Drawing,
+  record : Map[String, Json],
+  kind : Measures,
+  found : Measured,
+  view : ResolvedView,
+  bodies : Bodies,
+  at : Vec2,
+) -> Unit raise DrawingError {
+  let (sin, cos) = turn_sin_cos(view.rotation)
+  let turn : Turn = { sin, cos, }
+  let frame = bodies.view_frame(view, vec2(0.0, 0.0))
+  let on = found.points.map(p => turn.back(frame.to_paper(p)))
+  let centre = match decode_id_of(record, "view") {
+    Some(id) => self.view_centre(id)
+    None => vec2(0.0, 0.0)
+  }
+  let (offset, text) = kind.placed(on, turn.back(at - centre))
+  require(is_paper_coordinate(offset), "a dimension's offset is on paper")
+  record["offset_mm"] = number(offset)
+  record["text"] = match text {
+    Some(at) => { "at": [number(at.x), number(at.y)] }
+    None => "centred"
+  }
+}
+
+///|
+fn decode_id_of(record : Map[String, Json], key : String) -> UInt64? {
+  match record.get(key) {
+    Some(String(text)) => decode_id(text)
+    _ => None
+  }
+}
+
+///|
+/// The drawing with dimension `id`'s record as `change` leaves it.
+fn Drawing::changed_dimension(
+  self : Drawing,
+  id : UInt64,
+  change : (Map[String, Json]) -> Unit raise DrawingError,
+) -> Drawing raise DrawingError {
+  let mut found = false
+  let items = self.stored("dimensions")
+  for i, item in items {
+    if stored_id(item) == Some(id) && item is Object(fields) {
+      let fields = fields.copy()
+      change(fields)
+      ignore(Dimension::read(Json::object(fields)))
+      items[i] = Json::object(fields)
+      found = true
+    }
+  }
+  if !found {
+    raise Invalid("no dimension \{encode_id(id)}")
+  }
+  self.with_fields([("dimensions", Json::array(items))])
+}
+
+///|
+/// The drawing with dimension `id`'s line, arc or leader put at `at` on the sheet.
+pub fn Drawing::move_dimension(
+  self : Drawing,
+  id : UInt64,
+  at : Vec2,
+  bodies : Bodies,
+) -> Drawing raise DrawingError {
+  self.changed_dimension(id, record => {
+    let d = Dimension::read(Json::object(record))
+    if d.kind is (Chain(_, _) | Baseline(_, _, _)) {
+      raise NotYet("moving a chain or a set of dimensions")
+    }
+    let resolved = self.resolve(d.view)
+    no_cut(resolved)
+    let bodies = self.source_bodies(resolved, () => Ok(bodies))
+    let found = bodies.measured(d, resolved)
+    self.put_line(record, d.kind, found, resolved, bodies, at)
+  })
+}
+
+///|
+/// The drawing with dimension `id` shown to `decimals`, and with `text` for its own: in it
+/// `{value}` is the measured number, and an empty one shows the number alone.
+pub fn Drawing::set_dimension(
+  self : Drawing,
+  id : UInt64,
+  decimals? : Int32,
+  text? : String,
+) -> Drawing raise DrawingError {
+  self.changed_dimension(id, record => {
+    if decimals is Some(decimals) {
+      record["decimals"] = number(decimals.to_double())
+    }
+    match text {
+      Some("") => record.remove("override_text")
+      Some(text) => record["override_text"] = Json::string(text)
+      None => ()
+    }
+  })
+}
+
+///|
+/// The drawing without dimension `id`.
+pub fn Drawing::remove_dimension(
+  self : Drawing,
+  id : UInt64,
+) -> Drawing raise DrawingError {
+  let items = self.stored("dimensions")
+  let kept = items.filter(item => stored_id(item) != Some(id))
+  if kept.length() == items.length() {
+    raise Invalid("no dimension \{encode_id(id)}")
+  }
+  self.with_fields([("dimensions", Json::array(kept))])
+}

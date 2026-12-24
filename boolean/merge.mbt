@@ -91,6 +91,33 @@ fn Work::on_seam(self : Work, f : Fac, p : @values.Vec3) -> Bool {
 }
 
 ///|
+/// Whether a sheet's whole boundary lies on a surface, as near as a body's edges may lie by its
+/// faces: two faces tilted by next to nothing are one along the edge between them and part far
+/// from it. (A net or a wall ends where its face does, so this tells nothing of those.)
+fn Work::reaches(self : Work, s : Sheet, srf : Srf) -> Bool {
+  if !(srf
+    is (Plane(..)
+    | Cylinder(_, ..)
+    | Cone(_, ..)
+    | Sphere(_, ..)
+    | Torus(_, ..))) {
+    return true
+  }
+  s.loops
+  .iter()
+  .all(l => {
+    l
+    .iter()
+    .all(h => {
+      let a = self.arcs[h.arc]
+      [a.t0, 0.5 * (a.t0 + a.t1), a.t1]
+      .iter()
+      .all(t => srf.dist(a.crv.at(t)).abs() <= 2.0 * self.eps)
+    })
+  })
+}
+
+///|
 /// Joins faces over the edges where the bodies met on one surface.
 fn Work::merge_faces(
   self : Work,
@@ -126,6 +153,10 @@ fn Work::merge_faces(
         continue
       }
       guard same_surface(f.srf, g.srf, p, a.box.diagonal(), self.eps) is Some(_) else {
+        continue
+      }
+      if !self.reaches(s, g.srf) || !self.reaches(t, f.srf) {
+        // one where they meet, but not all over
         continue
       }
       let n = f.outward(p).scale(if s.forward == f.out { 1.0 } else { -1.0 })

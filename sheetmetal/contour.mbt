@@ -200,6 +200,7 @@ pub fn contour(
     loose: [],
     laid: 0,
     flat_place: None,
+    roots: [],
     beads: [],
     perforations: [],
     unfolded: false,

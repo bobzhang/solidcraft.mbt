@@ -168,6 +168,23 @@ fn edge_distance(edge : @brep.Edge, p : @values.Vec3) -> Double {
   if edge.curve is Line(..) {
     return segment_distance(p, curve_point(edge, t0), curve_point(edge, t1))
   }
+  (nearest_on_edge(edge, p) - p).len()
+}
+
+///|
+/// The point of an edge nearest `p`, as `edge_distance` finds it.
+fn nearest_on_edge(edge : @brep.Edge, p : @values.Vec3) -> @values.Vec3 {
+  let (t0, t1) = edge.interval
+  if edge.curve is Line(..) {
+    let a = curve_point(edge, t0)
+    let along = curve_point(edge, t1) - a
+    let l = along.dot(along)
+    return if l > 0.0 {
+      a + along.scale(fmin(fmax((p - a).dot(along) / l, 0.0), 1.0))
+    } else {
+      a
+    }
+  }
   let steps = 128
   let step = (t1 - t0) / steps.to_double()
   let mut best = @double.infinity
@@ -193,7 +210,12 @@ fn edge_distance(edge : @brep.Edge, p : @values.Vec3) -> Double {
       lo = a
     }
   }
-  fmin(best, (curve_point(edge, (lo + hi) * 0.5) - p).len())
+  let last = curve_point(edge, (lo + hi) * 0.5)
+  if (last - p).len() < best {
+    last
+  } else {
+    curve_point(edge, at)
+  }
 }
 
 ///|

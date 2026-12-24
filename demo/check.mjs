@@ -285,5 +285,31 @@ if (!names.length) {
   console.log(wrong.length ? `drawings differ: ${wrong.join("; ")}` : "drawings: made beside the page's engine, they come in as one step and never over a newer change");
   if (wrong.length) failed++;
 }
+// An arm turning on a plate follows it, undo puts both back, and trying the joint changes nothing. Where the joints can't be solved, it is said.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); };
+  const box = (id, component, size, body, d) => ({ type: "box", id, name: `Box${id}`, suppressed: false, component, corner: [0, 0, 0], length: size[0], width: size[1], height: size[2], operation: "new_body", body_names: [body], param_names: [0, 1, 2].map(i => `d${d + i}`) });
+  const hole = (id, component, x, y, d) => ({ type: "cylinder", id, name: `Cylinder${id}`, suppressed: false, component, base: [x, y, -1], axis: [0, 0, 1], radius: "5", height: "20", operation: "cut", name_kept_by: [], param_names: [`d${d}`, `d${d + 1}`] });
+  const design = { format: "solidcraft/98", name: "arm", units: "mm", next_id: 101, params: [], features: [box(1, 1, ["60", "40", "10"], "Plate", 1), hole(2, 1, 20, 20, 4), box(3, 2, ["50", "20", "8"], "Arm", 6), hole(4, 2, 10, 10, 9)],
+    components: [{ id: 1, name: "Plate" }, { id: 2, name: "Arm" }],
+    occurrences: [{"id": 51, "component": 1, "parent": 0, "name": "Plate:1", "transform": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], "grounded": true}, {"id": 52, "component": 2, "parent": 0, "name": "Arm:1", "transform": [[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, 0], [30, 10, 18, 1]]}],
+    assembly: { joints: [{"id": 100, "name": "Revolute Joint1", "kind": "revolute", "a": {"occurrence": 52, "snap": {"type": "circle_center", "pick": [10, 10, 8], "face": "F4:side", "end": "F3:+z", "x": [0, 1, 0]}}, "b": {"occurrence": 51, "snap": {"type": "circle_center", "pick": [20, 20, 10], "face": "F2:side", "end": "F1:+z", "x": [0, 1, 0]}}, "values": [0], "limits": [null], "offset": 0, "offset_xy": [0, 0], "angle": 0}] } };
+  const start = async design => {
+    const e = (await WebAssembly.instantiate(module, {})).exports, b = Buffer.from(JSON.stringify(design)); e.reserve(b.length); new Uint8Array(e.memory.buffer, 0, b.length).set(b);
+    check("the arm opens", e.open(b.length, "arm") === ""); e.state();
+    const file = () => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); };
+    return { e, file, up: () => JSON.parse(file()).occurrences[1].transform[3][2], why: () => JSON.parse(e.state()).unsettled };
+  };
+  const { e, file, up, why } = await start(design), was = file(), at = up();
+  check("trying to turn it", e.joint_try_drive(100, 0, "40") === ""); e.untry(); check("a try leaves nothing", file() === was);
+  check("the plate gets thicker", e.set("d3", "15") === ""); check("the arm goes along", near(up(), at + 5) && why() === ""); e.undo(); check("undo puts it back", file() === was);
+  const captured = { ...design, features: [...design.features, { type: "capture_position", id: 60, name: "Capture1", suppressed: false, moves: [] }] };
+  const posed = await start(captured);
+  posed.e.set("d3", "15"); check("the arm goes along after a captured position", near(posed.up(), at + 5) && posed.why() === ""); posed.e.undo(); check("and back", posed.up() === at);
+  const held = await start({ ...captured, assembly: { ...design.assembly, joints: design.assembly.joints.map(j => ({ ...j, starts_at: 60 })) } });
+  held.e.set("d3", "15"); check("why the arm stays is said", held.up() === at && held.why() !== ""); held.e.undo(); check("and no longer after undo", held.why() === "");
+  console.log(wrong.length ? `joints differ: ${wrong.join("; ")}` : "joints: a part follows what it is joined to, and undo puts it back");
+  if (wrong.length) failed++;
+}
 console.log(failed ? `${failed} settings differ` : "all agree");
 process.exitCode = failed ? 1 : 0;

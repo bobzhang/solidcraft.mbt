@@ -142,6 +142,8 @@ priv struct NearFace {
   mesh : Tree
   box : Box
   edges : Array[Int32]
+  /// The curves of `edges`.
+  rim : Array[@brep.Edge]
 }
 
 ///|
@@ -204,6 +206,7 @@ fn NearBody::of(brep : @brep.Brep, work : Ref[Int32]) -> NearBody raise Failure 
       mesh: Tree::of(corners[i], work),
       box: box_of(points.iter()).grown(slack),
       edges: edges[i],
+      rim: edges[i].filter_map(e => brep.edges.get(e)),
     }
   })
   { brep, faces, slack, }
@@ -238,6 +241,46 @@ fn from_triangle(
 /// Whether the point is on the face, as well as its mesh tells.
 fn NearFace::holds(self : NearFace, p : @values.Vec3, slack : Double) -> Bool {
   self.mesh.holds(p, slack)
+}
+
+///|
+/// Whether a point of the face's surface is on the face or within `reach` of it. Beside a
+/// curved edge the mesh doesn't tell: there it is asked further off, straight away from the
+/// edge.
+fn NearFace::covers(
+  self : NearFace,
+  p : @values.Vec3,
+  slack : Double,
+  reach : Double,
+) -> Bool {
+  if !self.holds(p, slack + reach) {
+    return false
+  }
+  guard self.surface is Some(surface) else { return true }
+  let reach = reach + slack * 1.0e-4
+  let mut off = @double.infinity
+  let mut at = p
+  for edge in self.rim {
+    if edge_reach(edge.curve, p) < off {
+      let q = nearest_on_edge(edge, p)
+      let d = (q - p).len()
+      if d < off {
+        off = d
+        at = q
+      }
+    }
+  }
+  if off <= reach || off > 4.0 * (slack + reach) {
+    return true
+  }
+  for times in [4.0, 8.0, 16.0] {
+    let step = times * (slack + reach)
+    if surface.nearest(at + (p - at).scale(step / off)) is Some((q, _)) &&
+      self.rim.all(edge => edge_distance(edge, q) > 2.0 * slack) {
+      return self.holds(q, slack)
+    }
+  }
+  true
 }
 
 ///|
@@ -304,7 +347,7 @@ fn edge_reaches(
   let near = (t : Double) => {
     surface.nearest(curve_point(edge, t)) is Some((q, d)) &&
     d <= reach &&
-    face.holds(q, slack + reach)
+    face.covers(q, slack, reach)
   }
   let gaps = Array::makei(n + 1, k => gap(at(k)))
   for k, g in gaps {
@@ -414,8 +457,8 @@ fn bulge_reaches(
     if s[0].0 <= reach &&
       own.nearest(at(s[0].1, s[0].2)) is Some((q, _)) &&
       far.nearest(q) is Some((r, _)) &&
-      round.holds(q, slack) &&
-      other.holds(r, slack + reach) {
+      round.covers(q, slack, reach) &&
+      other.covers(r, slack, reach) {
       return true
     }
   }
@@ -445,7 +488,7 @@ fn reaches(a : NearBody, b : NearBody, reach : Double) -> Bool raise Failure {
     of.brep.vertices.any(v => {
       surface.nearest(v.point) is Some((q, d)) &&
       d <= reach &&
-      face.holds(q, slack + reach)
+      face.covers(q, slack, reach)
     })
   }
   let edges_reach = (

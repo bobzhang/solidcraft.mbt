@@ -26,14 +26,30 @@ extend @values.Vec3 with @geom.Vec3Geom::{
 extend @values.Seg2 with @profile.Seg2Geom::{
   bounds,
   check,
+  closest_param,
   end,
   length,
+  part,
   point_at,
   polyline,
+  reversed,
   similar,
+  split_at,
   split_half,
   start,
 }
+
+///|
+extend @values.Loop2 with @profile.Loop2Geom::{
+  ccw,
+  contains,
+  polyline,
+  reversed,
+  signed_area,
+}
+
+///|
+extend @values.Region2 with @profile.Region2Geom::{inradius}
 
 ///|
 using @values {
@@ -140,4 +156,13 @@ fn signum(v : Double) -> Double {
 fn from_angle(angle : Double) -> Vec2 {
   let (sin, cos) = @det.sin_cos(angle)
   vec2(cos, sin)
+}
+
+///|
+fn imin(a : Int32, b : Int32) -> Int32 {
+  if a < b {
+    a
+  } else {
+    b
+  }
 }

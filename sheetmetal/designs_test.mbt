@@ -401,11 +401,11 @@ fn disc(x : Double, y : Double, r : Double) -> @values.Region2 {
 ///|
 test "sheet-converted-keys-0.66.0" {
   let (b, names) = box(100.0, 60.0, 2.0)
-  let m = @sheetmetal.convert(
+  let m = @sheetmetal.from_faces(
     rule(2.0, 2.0),
     b,
     names,
-    p3(50.0, 30.0, 2.0),
+    Picked([p3(50.0, 30.0, 2.0)]),
     feature="F2",
   )
   check(m, 12000.0, 12640.0, [6, 12, 8], [6, 12, 8])
@@ -450,10 +450,11 @@ test "sheet-recognize-drilled-bar-before-35292" {
       n
     }
   })
-  let m = @sheetmetal.recognize(
+  let m = @sheetmetal.from_faces(
     rule(20.0, 31.25, k=0.504),
     now,
     names,
+    whole_side,
     feature="F4",
   )
   check(m, 62631.5222401, 14292.5326846, [8, 16, 12], [10, 24, 16])
@@ -472,10 +473,11 @@ test "sheet-recognize-turned-plate-0.62.0" {
       0.0,
       2.0,
     ).brep
-  let m = @sheetmetal.recognize(
+  let m = @sheetmetal.from_faces(
     rule(2.5, 2.5),
     b,
     side_names(b, "F1"),
+    whole_side,
     feature="F3",
   )
   check(m, 15000.0, 12800.0, [6, 12, 8], [6, 12, 8])
@@ -489,7 +491,13 @@ test "sheet-recognize-turned-plate-0.62.0" {
 ///|
 test "sheet-slot-equal-halves-0.62.0" {
   let (b, names) = box(20.0, 10.0, 1.0)
-  let m = @sheetmetal.recognize(rule(1.0, 1.0), b, names, feature="F2")
+  let m = @sheetmetal.from_faces(
+    rule(1.0, 1.0),
+    b,
+    names,
+    whole_side,
+    feature="F2",
+  )
   let c = cut(
     m,
     {
@@ -687,7 +695,13 @@ test "stud-length-beside-parameter-0.62.0" {
   // the stud itself is no part of the body: only its hole is
   let (b, names) = box(100.0, 60.0, 2.0)
   let r = rule(2.0, 2.0, gap=0.5)
-  let m = @sheetmetal.convert(r, b, names, p3(50.0, 30.0, 2.0), feature="F2")
+  let m = @sheetmetal.from_faces(
+    r,
+    b,
+    names,
+    Picked([p3(50.0, 30.0, 2.0)]),
+    feature="F2",
+  )
   let c = cut(
     m,
     {
@@ -1395,3 +1409,7 @@ test "a pocket's panel" {
   assert_true(said(rect(40.0, -5.0, 60.0, 30.0), 1.0, 3.0) != "0")
   assert_true(said(rect(40.0, -5.0, 60.0, 5.0), 15.0, 30.0) == "1")
 }
+
+///|
+/// Recognize with no face picked and none skipped.
+let whole_side : @sheetmetal.Faces = OneSide(face=None, skip=[])

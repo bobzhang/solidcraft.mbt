@@ -62,6 +62,8 @@ pub(all) struct Solution {
   ran_out : Bool
   /// Copies of a component pattern that a joint places.
   jointed_copies : @sorted_set.SortedSet[UInt64]
+  /// Copies of the parts inside flexible occurrences of linked subassemblies.
+  placed : Array[PlacedCopy]
 }
 
 ///|
@@ -69,7 +71,8 @@ pub(all) struct Solution {
 pub fn Solution::reaches(self : Solution, occurrence : UInt64) -> Bool {
   occurrence == 0 ||
   self.world.contains(occurrence) ||
-  self.fixed.contains(occurrence)
+  self.fixed.contains(occurrence) ||
+  self.placed.iter().any(c => c.occurrence == occurrence)
 }
 
 ///|
@@ -88,23 +91,13 @@ pub fn Solution::grounded_placements(self : Solution) -> Solution {
       world[occ] = m
     }
   }
-  { ..self, world, }
+  let placed = self.placed.filter(c => !self.ungrounded.contains(c.occurrence))
+  { ..self, world, placed, }
 }
 
 ///|
 /// How an error about a placement out of range starts.
 const WOULD_PLACE : String = "it would place occurrence "
-
-///|
-/// What this package can't solve yet, `None` when it can solve it all.
-pub fn Assembly::not_covered(self : Assembly) -> String? {
-  if self.rest.get("poses") is Some(Array([_, ..])) {
-    return Some(
-      "This port can't solve joints inside flexible linked subassemblies yet",
-    )
-  }
-  None
-}
 
 ///|
 /// The rigid joints the design's rigid groups stand for: one for each occurrence they hold
@@ -118,7 +111,7 @@ pub fn Setting::rigid_group_joints(
     return out
   }
   let taken : Ids = SortedSet(assembly.joints.map(j => j.id))
-  let index = Index::of(self.parts)
+  let index = Index::of(self)
   let held : Ids = SortedSet([])
   let mut next = @uint64.MAX_VALUE
   for group in assembly.rigid_groups {
@@ -232,11 +225,31 @@ pub fn Setting::solve(
   held~ : Held = nothing_held(),
   count~ : Bool = true,
 ) -> Solution raise JointError {
-  if assembly.not_covered() is Some(why) {
-    raise NotCovered(why)
-  }
   self.check_origins(assembly)
-  let held_contents = self.rigid_group_joints(assembly)
+  match self.expand(assembly) {
+    Some(x) => {
+      let sol = self.solve_as_given(assembly, x.assembly, held, count, x.start)
+      x.fold(self, sol)
+    }
+    None =>
+      self.kept_dof(
+        self.solve_as_given(assembly, assembly, held, count, no_start),
+        [],
+      )
+  }
+}
+
+///|
+/// The solve for the joints of `assembly`: the design's own, or what `expand` made of them.
+fn Setting::solve_as_given(
+  self : Setting,
+  design : Assembly,
+  assembly : Assembly,
+  held : Held,
+  count : Bool,
+  start : Start,
+) -> Solution {
+  let held_contents = self.rigid_group_joints(design)
   let finder : Finder = { setting: self, found: Map([]), }
   let collapsed = collapse(finder, assembly, held, held_contents)
   let solved = match collapsed {
@@ -245,11 +258,11 @@ pub fn Setting::solve(
   }
   let errors = []
   let own = Set([])
-  for j in assembly.joints {
+  for j in design.joints {
     own.insert(j.id)
   }
   let vals = solved.joint_values()
-  let built = build(self, solved, held_contents, vals, finder, errors)
+  let built = build(self, solved, held_contents, vals, finder, errors, start)
   let sol = self.solve_built(
     solved, own, held_contents, built, vals, errors, held, count,
   )
@@ -280,7 +293,7 @@ fn Setting::solve_built(
     }
   }
   let mut placed = placed
-  let index = Index::of(self.parts)
+  let index = Index::of(self)
   let mut closed : Closed = {
     moved: SortedMap([]),
     stuck: SortedSet([]),
@@ -385,6 +398,7 @@ fn Setting::solve_built(
     ungrounded: afloat,
     ran_out: closed.ran_out,
     jointed_copies,
+    placed: [],
   }
 }
 
@@ -562,12 +576,15 @@ pub fn placement_moved(a : Mat, b : Mat) -> Bool {
 /// (`write_joint_solution`).
 pub(all) struct Written {
   transforms : Array[(UInt64, Mat)]
+  /// The poses of flexible occurrences, all of them, where one changed; the assembly has them too.
+  poses : Array[PlacedPose]?
   assembly : Assembly
 }
 
 ///|
 pub fn Written::is_empty(self : Written, before : Assembly) -> Bool {
   self.transforms.is_empty() &&
+  self.poses is None &&
   physical_equal(self.assembly.joints, before.joints)
 }
 
@@ -653,5 +670,12 @@ pub fn Setting::write(
       transforms.push((occ, transform))
     }
   }
-  { transforms, assembly, }
+  let written = { transforms, poses: None, assembly, }
+  match self.moved(written).posed(sol.placed) {
+    Some(poses) => {
+      let poses = Some(poses)
+      { ..written, poses, assembly: assembly.posed(poses), }
+    }
+    None => written
+  }
 }

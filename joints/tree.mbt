@@ -250,6 +250,7 @@ fn build(
   vals : Values,
   finder : Finder,
   errors : Array[Report],
+  start : Start,
 ) -> Built {
   let joints = []
   for j in [..assembly.joints, ..held_contents] {
@@ -257,7 +258,7 @@ fn build(
       joints.push(j)
     }
   }
-  let index = Index::of(setting.parts)
+  let index = Index::of(setting)
   let frames : @sorted_map.SortedMap[UInt64, Frames] = SortedMap([])
   for j in joints {
     if !(in_range(j.offset_x) && in_range(j.offset_y)) {
@@ -347,8 +348,13 @@ fn build(
     if group.iter().any(o => placed.contains(o) || seeds.contains(o)) {
       continue
     }
-    for occ in ends[nth:] {
-      if group.contains(occ) && index.by_id.contains(occ) {
+    let ends = match start.anchor {
+      Some(o) if group.contains(o) => [o]
+      _ => ends[nth:].to_owned()
+    }
+    for occ in ends {
+      if group.contains(occ) &&
+        (index.by_id.contains(occ) || start.anchor == Some(occ)) {
         placed[occ] = index.world(occ)
         dof[occ] = 0
         if !(keep_first && nth == 0) {
@@ -445,7 +451,10 @@ fn build(
   }
   // With a plane or an axis among the joints, what is grounded is followed to the end before
   // the root: the joint to the datum then closes a loop.
-  let datum = joints.iter().any(j => j.a.snap.is_datum() || j.b.snap.is_datum())
+  let datum = match start.datum {
+    Some(datum) => datum
+    None => joints.iter().any(j => j.a.snap.is_datum() || j.b.snap.is_datum())
+  }
   let starts = placed.keys()
   if datum {
     for occ in starts {

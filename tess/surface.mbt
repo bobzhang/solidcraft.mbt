@@ -666,38 +666,47 @@ fn EvalSurface::pole(
   if (first && (x - lo).abs() <= near) || (last && (x - hi).abs() <= near) {
     return true
   }
-  reach > 0.0 && n.row_size(d, x.within(lo, hi)) <= reach
+  reach > 0.0 && n.row_within(d, x.within(lo, hi), reach)
 }
 
 ///|
-/// The size of the box round the control points of the iso-line along `d` at `x` of
-/// the other parameter.
-fn NurbsForm::row_size(self : NurbsForm, d : Int32, x : Double) -> Double {
+/// Whether the box round the control points of the iso-line along `d` at `x` of the other
+/// parameter is no larger than `reach`. Most are larger after two points.
+fn NurbsForm::row_within(
+  self : NurbsForm,
+  d : Int32,
+  x : Double,
+  reach : Double,
+) -> Bool {
   let (nu, nv) = self.count
-  let (degree, knots, across, along) = if d == 0 {
-    (self.degree.1, self.knots.1, nv, nu)
+  let (degree, knots, across, along, basis) = if d == 0 {
+    (self.degree.1, self.knots.1, nv, nu, self.basis.1)
   } else {
-    (self.degree.0, self.knots.0, nu, nv)
+    (self.degree.0, self.knots.0, nu, nv, self.basis.0)
   }
-  let span = @nurbs.span_of(knots, degree, across, x)
-  guard @nurbs.basis_ders(knots, span, degree, x) is Some((basis, _)) else {
-    return inf
+  if !basis.move_to(knots, degree, across, x) {
+    return false
+  }
+  let first = basis.span - degree
+  if first < 0 || basis.span >= across {
+    return false
   }
   let bounds = Bounds::new()
   for i in 0..<along {
     let mut sum = @geom.hpoint_zero
-    for k, w in basis {
-      let j = span - degree + k
-      if j < 0 || j >= across {
-        return inf
-      }
+    for k in 0..<(degree + 1) {
+      let w = basis.values[k]
+      let j = first + k
       let at = if d == 0 { j * nu + i } else { i * nu + j }
       sum = sum + self.ctrl[at].scale(w)
     }
-    guard cartesian(sum) is Some(p) else { return inf }
+    guard cartesian(sum) is Some(p) else { return false }
     bounds.add(p)
+    if !(bounds.diagonal() <= reach) {
+      return false
+    }
   }
-  bounds.diagonal()
+  along > 0 || inf <= reach
 }
 
 ///|

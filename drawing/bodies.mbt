@@ -15,6 +15,11 @@ pub struct Bodies {
   priv doubtful : Map[String, Array[Int32]]
   priv chosen : Map[String, Int32]
   priv unit : String
+  /// Of bodies that are cut: which faces of each the cut made.
+  priv caps : Array[Array[Int32]]
+  /// The bodies as each cut leaves them, and each body alone.
+  priv cuts : Map[String, Bodies]
+  priv cut_parts : Map[String, CutPart]
 }
 
 ///|
@@ -101,6 +106,9 @@ pub fn Bodies::of(
     names: Map([]),
     doubtful: Map([]),
     chosen: Map([]),
+    caps: [],
+    cuts: Map([]),
+    cut_parts: Map([]),
     unit: match root.get("units") {
       Some(String(unit)) => unit
       _ => "mm"

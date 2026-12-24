@@ -162,7 +162,7 @@ pub fn Setting::drive_to(
   let run = if hold {
     {
       placed: {
-        written: { transforms: [], assembly, },
+        written: { transforms: [], poses: None, assembly, },
         solution: self.solve(assembly, count=false),
       },
       stopped_by_loop: None,
@@ -171,10 +171,7 @@ pub fn Setting::drive_to(
     self.drive(assembly, id, j.clamped(asked), driven)
   }
   let after = run.placed.written.assembly
-  let moved = !hold &&
-    run.placed.written.transforms
-    .iter()
-    .any(t => self.parts.iter().any(p => p.id == t.0 && p.transform != t.1))
+  let moved = !hold && self.moves(run.placed.written)
   let out = {
     placed: run.placed,
     joint: id,
@@ -184,8 +181,14 @@ pub fn Setting::drive_to(
     reason: None,
     warnings: [],
   }
+  // Said of the design as the drive left it, not of its last solve on the way.
+  let solution = if run.stopped_by_loop is Some(_) {
+    self.moved(run.placed.written).solve(after, count=false)
+  } else {
+    run.placed.solution
+  }
   let mut reason = None
-  if self.cannot_move(after, run.placed.solution, id) is Some((why, loose)) {
+  if self.cannot_move(after, solution, id) is Some((why, loose)) {
     if loose {
       return { ..out, reason: Some(why), }
     }

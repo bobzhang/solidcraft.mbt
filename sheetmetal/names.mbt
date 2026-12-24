@@ -58,6 +58,17 @@ fn Sheet::rim(
   b : @values.Vec2,
 ) -> String? raise SheetError {
   let small = self.rule.thickness * 1.0e-3
+  if at(self.panels, i).made is Taken(edges) {
+    // The body's own edges, before what the bend that leads here says of its sides.
+    let (m, d) = (a.lerp2(b, 0.5), b - a)
+    for e in edges {
+      if e.0 is Line(a=p, b=q) &&
+        on_edge(e.0, m, small) &&
+        d.cross2(q - p).abs() <= 1.0e-6 * a.dist2(b) * p.dist2(q) {
+        return Some(e.1)
+      }
+    }
+  }
   guard self.bend_of_panel(i) is Some((an, (lo, hi))) else {
     guard at(self.panels, i).made is Drawn(curves) else { return None }
     for c in curves {

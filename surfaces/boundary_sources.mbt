@@ -437,9 +437,7 @@ fn bnet_faces(
       }
       points.push(q)
     }
-    read.push(
-      (s, points, { surface: s.surface, box: bnet_box(s.surface), starts: [], }),
-    )
+    read.push((s, points, bnet_finder(s.surface)))
   }
   (at, tangent) => {
     let mut best = (@double.infinity, v3(0.0, 0.0, 0.0), 0.0)
@@ -535,4 +533,11 @@ fn bnet_frame(
   } else {
     None
   }
+}
+
+///|
+/// A finder that is only refined from places known already.
+fn bnet_finder(surface : @brep.Surface) -> Finder raise SurfacesError {
+  let (low, high) = box_of(control_points(surface))
+  { surface, box: bnet_box(surface), starts: [], low, high, }
 }

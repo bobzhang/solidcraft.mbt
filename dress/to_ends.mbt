@@ -500,6 +500,10 @@ fn blend_to_ends(
   solid.validate_built() catch {
     e => raise Broken(e.to_string())
   }
+  let (solid, faces) = with_whole_cones(solid, faces) catch {
+    // (in pieces it is right too)
+    _ => (solid, faces)
+  }
   { body: solid, faces, warning, }
 }
 

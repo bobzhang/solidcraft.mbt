@@ -35,7 +35,7 @@ pub fn bend_deduction(angle~ : Double, radius~ : Double, thickness~ : Double, k_
 
 pub fn contour(Rule, @values.Plane, Array[@values.Seg2], distance~ : Double, radius? : Double, orientation? : Orientation, symmetric? : Bool, flip? : Bool, reverse? : Bool, feature~ : String, keys~ : Array[String]) -> Made raise SheetError
 
-pub fn convert(Rule, @brep.Brep, Array[String], @values.Vec3, feature~ : String) -> Made raise SheetError
+pub fn from_faces(Rule, @brep.Brep, Array[String], Faces, bends? : Array[@values.Vec3], outward? : Bool, feature~ : String) -> Made raise SheetError
 
 pub fn k_of_allowance(allowance~ : Double, radius~ : Double, thickness~ : Double) -> Double
 
@@ -48,8 +48,6 @@ pub fn neutral_radius(radius~ : Double, thickness~ : Double, k_factor~ : Double)
 pub fn outside_setback(angle~ : Double, radius~ : Double, thickness~ : Double) -> Double
 
 pub fn prisms_of(@brep.Brep, Array[String]) -> Array[Prism] raise SheetError
-
-pub fn recognize(Rule, @brep.Brep, Array[String], face? : @values.Vec3, feature~ : String) -> Made raise SheetError
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -84,6 +82,12 @@ pub(all) enum CornerRelief {
   Tear
   Round
   Rectangular
+}
+
+pub(all) enum Faces {
+  AllBut(Array[@values.Vec3])
+  Picked(Array[@values.Vec3])
+  OneSide(face~ : @values.Vec3?, skip~ : Array[@values.Vec3])
 }
 
 pub(all) struct FlangeEdge {

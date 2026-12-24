@@ -111,6 +111,7 @@ pub fn base(
     loose: [],
     laid: 0,
     flat_place: None,
+    roots: [],
     beads: [],
     perforations: [],
     unfolded: false,
@@ -128,7 +129,8 @@ fn Sheet::built_whole(
   notes : Array[String],
 ) -> Made raise SheetError {
   let made = self.built(feature, notes)
-  guard made.body.shells.length() <= 1 + self.loose.length() else {
+  guard made.body.shells.length() <=
+    1 + self.roots.length() + self.loose.length() else {
     raise NotCovered("a bend that leaves a loose piece of the panel beside it")
   }
   made

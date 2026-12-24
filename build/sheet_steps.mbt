@@ -974,6 +974,40 @@ fn Run::sheet_for(self : Run, body : String?, fits : (Metal) -> Bool) -> Int32? 
 }
 
 ///|
+/// Of the pieces a fold left of a named edge, the one whose faces only round walls tell apart:
+/// SolidCraft 0.70.0 has no name for a round wall a fold turned, so there the piece beside it
+/// keeps the whole edge's name. It finds none of the others again, wherever the pick lies.
+fn EdgeTable::turned_piece(self : EdgeTable, name : String) -> Int32? {
+  let ways = ways_to_split(name)
+  let cands = []
+  for i, sides in self.sides {
+    if sides is [a, b] &&
+      self.between(ways, a, b) is Some(level) &&
+      level.exactly() {
+      cands.push(i)
+    }
+  }
+  if cands.length() < 2 {
+    return None
+  }
+  let round = (wall : String) => {
+    self.faces.search_by(f => f.name == wall) is Some(i) &&
+    self.brep.faces.get(i) is Some({ surface: Cylinder(..), .. })
+  }
+  let told = cands.filter(i => {
+    self.sides[i].all(f => {
+      let (_, around, _) = split_piece(self.faces[f].name)
+      !around.is_empty() && around.all(round)
+    })
+  })
+  if told is [i] {
+    Some(i)
+  } else {
+    None
+  }
+}
+
+///|
 /// Where the edge `name` of a sheet's body lies now, for a pick at `near`: the points to look for
 /// a free edge at, first its middle (`named_edge_at`). `None` where the name finds none.
 fn named_edge(
@@ -991,9 +1025,12 @@ fn named_edge(
           [hit.point]
         },
       )
-    Gone => None
+    Gone => table.turned_piece(name).map(e => [table.middle(e)])
     Pieces(_) | Unsure =>
-      raise NotCovered("finding the edge `\{elided(name)}` again")
+      match table.turned_piece(name) {
+        Some(e) => Some([table.middle(e)])
+        None => raise NotCovered("finding the edge `\{elided(name)}` again")
+      }
   }
 }
 
@@ -1473,23 +1510,33 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
   guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
   let (rule_name, rule) = self.rule_of(f)
   let what = if recognize { "recognising a sheet" } else { "a conversion" }
+  let shared = ["body", "rule", "bends", "edge_names", "face_names"]
   f.only(
     what,
-    if recognize {
-      ["body", "face", "face_names", "rule"]
-    } else {
-      ["body", "face", "face_names", "rule", "direction", "keep_body"]
-    },
+    shared +
+    (match f.kind {
+      "sheet_recognize" => ["face", "skip"]
+      "sheet_convert" => ["face", "faces", "direction", "keep_body"]
+      _ => ["skip", "direction", "keep_body"]
+    }),
   )
-  if !recognize && f.text("direction", "") == "outside" {
-    raise NotCovered("a conversion with engravings outside")
-  }
   let was = self.bodies[i]
   guard was.shape.brep is Some(brep) else {
     raise NotCovered("`\{name}`, which this step works on,")
   }
-  if was.is_surface() {
-    raise NotCovered("\{what} of a surface")
+  let points = (name : String) => {
+    list_in(f.fields, name).map(json => {
+      let at = match json {
+        Object(own) => own.get("point")
+        at => Some(at)
+      }
+      guard at is Some(at) && points_in(Some([at])) is Some([p]) else {
+        raise Failure::Invalid(
+          "damaged design: `\{name}` is not a list of points",
+        )
+      }
+      p
+    })
   }
   let face = match field(f.fields, "face") {
     Some(json) => {
@@ -1500,6 +1547,33 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
     }
     None => None
   }
+  let edges = f.names("edge_names")
+  let table = EdgeTable::of(was.shape)
+  let bends = points("bends").mapi((k, p) => {
+    match (edges.get(k), table) {
+      (None | Some(""), _) | (_, None) => p
+      (Some(name), Some(table)) =>
+        match table.locate(name, p) {
+          One(hit) => hit.point
+          Gone => raise reselect(f, name)
+          _ =>
+            raise Failure::NotCovered(
+              "finding the edge `\{elided(name)}` again",
+            )
+        }
+    }
+  })
+  let faces : @sheetmetal.Faces = match f.kind {
+    "sheet_recognize" => OneSide(face~, skip=points("skip"))
+    "sheet_convert" => {
+      guard face is Some(face) else {
+        raise Invalid("damaged design: a conversion of no face")
+      }
+      Picked([face] + points("faces"))
+    }
+    _ => AllBut(points("skip"))
+  }
+  let outward = !recognize && f.text("direction", "") == "outside"
   // The original looks the face up where it was picked, not by its name.
   let names = was.shape.faces.map(n => n.name)
   let own = if recognize {
@@ -1512,19 +1586,28 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
       self.unique_name(asked)
     }
   }
-  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{face.map_or("", vec_key)}"
+  let list = (of : Array[@values.Vec3]) => of.map(vec_key).join(";")
+  let picked = match faces {
+    AllBut(skip) => "but \{list(skip)}"
+    Picked(of) => "of \{list(of)}"
+    OneSide(face~, skip~) => "side \{face.map_or("", vec_key)} \{list(skip)}"
+  }
+  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}"
   let born = (self.at, 0)
   let shape = self.sheet_kept(f, key, own, s => Metal::of(s, rule_name, born), () => {
-    if recognize {
-      @sheetmetal.recognize(rule, brep, names, face?, feature="F\{f.id}")
-    } else {
-      guard face is Some(face) else {
-        raise @sheetmetal.SheetError::NotCovered("a conversion of no face")
-      }
-      @sheetmetal.convert(rule, brep, names, face, feature="F\{f.id}")
-    }
+    @sheetmetal.from_faces(
+      rule,
+      brep,
+      names,
+      faces,
+      bends~,
+      outward~,
+      feature="F\{f.id}",
+    )
   })
   self.change(i, shape)
+  // (what was a surface is metal now)
+  self.bodies[i] = { ..self.bodies[i], sheet: false, }
   if recognize {
     return
   }

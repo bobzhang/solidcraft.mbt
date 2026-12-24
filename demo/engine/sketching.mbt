@@ -136,11 +136,12 @@ fn plane_of(s : Session, plane : Json) -> @values.Plane raise {
   untry()
   let before = s.model.design.copy()
   let found : Result[@values.Plane, String] = try {
-    s.model.design.add_sketch(plane, among=new_in_active(s)) |> ignore
+    let id = s.model.design.add_sketch(plane, among=new_in_active(s))
     s.model.update()
-    match s.model.features()[s.model.features().length() - 1].outcome {
-      Sketch(plane~, ..) => Ok(plane)
-      Failed(why) => Err(why)
+    match
+      s.model.features().iter().find_first(f => f.id == id).map(f => f.outcome) {
+      Some(Sketch(plane~, ..)) => Ok(plane)
+      Some(Failed(why)) => Err(why)
       _ => Err("The sketch can't lie there.")
     }
   } catch {

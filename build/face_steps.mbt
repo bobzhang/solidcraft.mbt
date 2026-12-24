@@ -775,8 +775,17 @@ fn edited_names(
 /// are taken together.
 fn divided_faces(faces : Array[FaceName]) -> Array[Int32] {
   let out = []
+  // Thickening a sheet forgets the lines its faces were split along. A name of a wall at a
+  // sheet's free edge (`F6:blend(N~2)`) tells that the pieces `N` were thickened.
+  let thickened = (name : String) => {
+    faces.any(f => {
+      f.name.has_prefix("F") &&
+      f.name.split_once(":") is Some((_, rest)) &&
+      rest.has_prefix("blend(\{name}~")
+    })
+  }
   for i, face in faces {
-    if !piece_roles(face.name).is_empty() {
+    if !piece_roles(face.name).is_empty() && !thickened(face.name) {
       out.push(i)
     }
   }
@@ -1256,6 +1265,12 @@ fn Run::split_face_step(self : Run, f : Feature) -> Unit raise Failure {
           tool,
           apart=divided_faces(target.shape.faces),
         ) catch {
+          // spline and turned surfaces are cut as sheets are trimmed
+          Unsupported(_)
+          | Refused("the tool does not cross the selected faces") =>
+            @surfaces.split_faces(brep, picked.faces, tool) catch {
+              e => raise sheet_failure(e, "splitting faces")
+            }
           e => raise faces_failure(e, "splitting faces:")
         }
         let faces = split_names(

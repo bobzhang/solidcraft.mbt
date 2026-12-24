@@ -728,6 +728,19 @@ fn blend_all(
       e => raise e
     }
   }
+  let before = (b, c) => {
+    before(b, c) catch {
+      e if !styled && (e.is_at_a_valley() || e.is_too_large()) =>
+        blend_valley(b, c, warning, before) catch {
+          _ => raise e
+        }
+      NotCovered(why) as e if !styled && why.contains(FOUR_FACES) =>
+        blend_in_layer(b, c, warning, before) catch {
+          _ => raise e
+        }
+      e => raise e
+    }
+  }
   let blend = (b, c) => {
     before(b, c) catch {
       e if !styled && (e.is_too_large() || e.is_hidden() || e.is_a_corner()) =>

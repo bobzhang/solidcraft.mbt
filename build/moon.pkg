@@ -9,6 +9,7 @@ import {
   "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/faces",
+  "bobzhang/solidcraft/frame",
   "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/limits",

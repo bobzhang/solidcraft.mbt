@@ -162,7 +162,9 @@ pub fn fillet(
     // of picks found again elsewhere the original may leave one out
     Refused(why) if warning != "" &&
       why.contains("one blend runs inside the band") => raise too_large()
-    NotCovered(_) as e if edges.iter().any(e => draft.between_walls(e.1)) =>
+    // (a chain along one flat face too, whose walls run on into each other)
+    NotCovered(why) as e if why == BETWEEN_CURVED ||
+      edges.iter().any(e => draft.between_walls(e.1)) =>
       blend_rolling(body, edges, radius, warning, tangent_chain) catch {
         _ => raise e
       }
@@ -737,6 +739,17 @@ fn DressError::is_a_corner(self : DressError) -> Bool {
     why.contains("a blend that ends where other than three faces meet") ||
     why.contains("two blends of unlike shape at one corner") ||
     why.contains("three chamfers at one corner")
+  )
+}
+
+///|
+/// Whether a valley's end is another matter than the ends of ridges.
+fn DressError::is_at_a_valley(self : DressError) -> Bool {
+  self is NotCovered(why) &&
+  (
+    why.contains("a ridge and a valley blended to one corner") ||
+    why.contains("a blend along an arc that ends at a slanted face") ||
+    why.contains("a blend that ends where its edge runs on smoothly")
   )
 }
 

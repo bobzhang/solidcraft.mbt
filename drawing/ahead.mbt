@@ -16,6 +16,15 @@ pub fn Bodies::ahead(self : Bodies, view? : ResolvedView) -> String? {
       }
     }
     guard view is Some(view) else { return None }
+    if view.cut is Some(cut) && self.caps.is_empty() {
+      for i in 0..<count {
+        if !self.cut_parts.contains("\{i};\{cut.key()}") {
+          ignore(self.cut_part(i, cut))
+          return Some("Cutting \{of(i)}")
+        }
+      }
+      return self.cut(cut).ahead(view~)
+    }
     if self.drawn.get(view.key()) is Some(_) {
       return None
     }

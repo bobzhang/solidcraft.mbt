@@ -122,6 +122,29 @@ fn outward(
       None
     }
   }
+  let by_net = () => {
+    match (face.parameters(), uv()) {
+      (Spline(u_knots~, v_knots~, points~), Some(at)) =>
+        net_normal(
+          u_knots,
+          v_knots,
+          points.map(row => row.map(q => (q, 1.0))),
+          at.x,
+          at.y,
+        )
+      (RationalSpline(u_knots~, v_knots~, homogeneous~), Some(at)) =>
+        net_normal(
+          u_knots,
+          v_knots,
+          homogeneous.map(row => {
+            row.map(h => (@values.vec3(h.x, h.y, h.z), h.w))
+          }),
+          at.x,
+          at.y,
+        )
+      _ => None
+    }
+  }
   let normal = match face.surface {
     Plane(..) | PlaneThrough(..) =>
       flat_side(face.surface).bind(side => side.1.normalized())
@@ -141,28 +164,12 @@ fn outward(
       .normalized()
       .bind(n => (out - n.scale(major_radius) + axis.scale(h)).normalized())
     }
-    _ =>
-      match (face.parameters(), uv()) {
-        (Spline(u_knots~, v_knots~, points~), Some(at)) =>
-          net_normal(
-            u_knots,
-            v_knots,
-            points.map(row => row.map(q => (q, 1.0))),
-            at.x,
-            at.y,
-          )
-        (RationalSpline(u_knots~, v_knots~, homogeneous~), Some(at)) =>
-          net_normal(
-            u_knots,
-            v_knots,
-            homogeneous.map(row => {
-              row.map(h => (@values.vec3(h.x, h.y, h.z), h.w))
-            }),
-            at.x,
-            at.y,
-          )
-        _ => None
-      }
+    _ => by_net()
+  }
+  // (`forward` is by the face's own parameters, whose normal may be the other way)
+  let normal = match (normal, by_net()) {
+    (Some(n), Some(m)) if n.dot(m) < 0.0 => Some(-n)
+    _ => normal
   }
   normal.map(n => if forward { n } else { -n })
 }

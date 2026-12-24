@@ -80,8 +80,11 @@ pub enum ViewKind {
   Pictorial(UInt64, Double, Double, Axonometry)
   Auxiliary(UInt64, Vec2)
   Looking(UInt64, Vec3)
-  Section(UInt64)
-  Detail(UInt64)
+  /// Cut along a line across its parent.
+  Section(UInt64, CuttingLine)
+  /// A region of its parent, in the coordinates of its plane, and whether its outline is drawn
+  /// round the detail itself.
+  Detail(UInt64, Region, Bool)
   /// A body's flat pattern.
   Flat(UInt64)
 }
@@ -95,8 +98,8 @@ pub fn ViewKind::parent(self : ViewKind) -> UInt64? {
     | Pictorial(parent, _, _, _)
     | Auxiliary(parent, _)
     | Looking(parent, _)
-    | Section(parent)
-    | Detail(parent) => Some(parent)
+    | Section(parent, _)
+    | Detail(parent, _, _) => Some(parent)
   }
 }
 
@@ -107,8 +110,8 @@ pub fn ViewKind::name(self : ViewKind) -> String {
     Projected(_, _) => "projected"
     Pictorial(_, _, _, _) => "pictorial"
     Auxiliary(_, _) | Looking(_, _) => "auxiliary"
-    Section(_) => "section"
-    Detail(_) => "detail"
+    Section(_, _) => "section"
+    Detail(_, _, _) => "detail"
     Flat(_) => "flat"
   }
 }
@@ -718,11 +721,15 @@ fn read_kind(json : Json) -> ViewKind raise DrawingError {
     }
     "section" => {
       only(["parent", "line"])
-      Section(id("parent"))
+      Section(id("parent"), CuttingLine::read(needed(inner, "line")))
     }
     "detail" => {
       only(["parent", "boundary", "border"])
-      Detail(id("parent"))
+      let border = match given(inner, "border") {
+        Some(json) => as_bool(json, "border")
+        None => false
+      }
+      Detail(id("parent"), read_region(needed(inner, "boundary")), border)
     }
     "flat" => {
       only(["source", "body", "turn"])
@@ -811,8 +818,10 @@ fn read_view(json : Json) -> View raise DrawingError {
     own_not_yet.push("broken views")
   }
   match kind {
-    Section(_) => not_yet.push("section views")
-    Detail(_) => not_yet.push("detail views")
+    Section(_, { kind: Half, .. }) => not_yet.push("half section views")
+    Section(_, { kind: Offset, .. }) =>
+      not_yet.push("section views along a stepped line")
+    Section(_, { kind: Aligned, .. }) => not_yet.push("aligned section views")
     Flat(_) => not_yet.push("views of a flat pattern")
     _ => ()
   }
@@ -1029,7 +1038,7 @@ fn Drawing::can_project_from(
     "not supported yet: a view made from a flat pattern view",
   )
   require(
-    !(chain[0].kind is Detail(_)),
+    !(chain[0].kind is Detail(_, _, _)),
     "not supported yet: a view made from a detail view",
   )
 }
@@ -1146,7 +1155,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
         apart, "a view looking along a reference is placed at a point: it isn't lined up with its parent",
       )
     }
-    Section(parent) => {
+    Section(parent, _) => {
       ignore(self.chain(view.id))
       self.can_project_from(parent)
       unturned(parent)
@@ -1154,7 +1163,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
         apart, "a section view is placed at a point: it has no side to line up on",
       )
     }
-    Detail(parent) => {
+    Detail(parent, region, _) => {
       ignore(self.chain(view.id))
       self.can_project_from(parent)
       unturned(parent)
@@ -1162,6 +1171,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
       require(
         apart, "a detail view is placed at a point: it isn't lined up with its parent",
       )
+      ignore(region.checked())
     }
   }
 }
@@ -1184,6 +1194,10 @@ pub struct ResolvedView {
   tangent_edges : Bool
   line_group : LineGroup
   rotation : Double
+  /// The region a detail view shows, on its plane, and whether its outline is drawn round it.
+  detail : (Region, Bool)?
+  /// The cut of a section view and of a detail of one.
+  priv cut : Cut?
 }
 
 ///|
@@ -1234,6 +1248,7 @@ pub fn Drawing::resolve(
     raise Invalid("view \{encode_id(id)} has no base view")
   }
   let mut basis = start
+  let mut cut = None
   for i = chain.length() - 2; i >= 0; i = i - 1 {
     basis = match chain[i].kind {
       Projected(_, side) => projected_basis(basis, side, self.projection)
@@ -1241,10 +1256,21 @@ pub fn Drawing::resolve(
         pictorial_basis(basis, right, up, self.projection, axonometry)
       Auxiliary(_, toward) => auxiliary_basis(basis, toward, self.projection)
       Looking(_, look) => looking_basis(basis, look)
-      Base(_, _) | Section(_) | Detail(_) | Flat(_) => basis
+      Section(_, line) => {
+        // Views projected from it show their parts whole.
+        if i == 0 || (i == 1 && chain[0].kind is Detail(_, _, _)) {
+          cut = Some({ line, plane: line.first_plane(basis), })
+        }
+        line.basis(basis)
+      }
+      Base(_, _) | Detail(_, _, _) | Flat(_) => basis
     }
   }
   let scale = self.scale_of(id)
+  let detail = match chain[0].kind {
+    Detail(_, region, border) => Some((region.checked(), border))
+    _ => None
+  }
   let line_group = match chain.iter().filter_map(v => v.line_group).head() {
     Some(group) => group
     None =>
@@ -1266,6 +1292,8 @@ pub fn Drawing::resolve(
     tangent_edges,
     line_group,
     rotation: chain[0].rotation,
+    detail,
+    cut,
   }
 }
 
@@ -1312,7 +1340,7 @@ fn View::needs_letter(self : View) -> Bool {
   (self.rotation != 0.0 && !(self.kind is Flat(_))) ||
   (match self.kind {
     Projected(_, _) => self.place is At(_)
-    Section(_) | Auxiliary(_, _) | Looking(_, _) | Detail(_) => true
+    Section(_, _) | Auxiliary(_, _) | Looking(_, _) | Detail(_, _, _) => true
     Base(_, _) | Pictorial(_, _, _, _) | Flat(_) => false
   })
 }
@@ -1334,7 +1362,7 @@ fn Drawing::label_text(self : Drawing, id : UInt64) -> String? {
       "\{words} \{what}"
     }
   }
-  let section = view.kind is Section(_)
+  let section = view.kind is Section(_, _)
   let named = if section {
     "\{label.letter}-\{label.letter}"
   } else {
@@ -1543,18 +1571,6 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
       sheet == id
     }) {
     out.push("automatic centre marks")
-  }
-  for view in self.views {
-    // The mark on the view it is cut or taken from.
-    if view.kind.parent() is Some(parent) &&
-      self.view(parent) is Some(parent) &&
-      parent.sheet == id {
-      match view.kind {
-        Section(_) => out.push("the cutting line of a section view")
-        Detail(_) => out.push("the outline of a detail view")
-        _ => ()
-      }
-    }
   }
   out
 }

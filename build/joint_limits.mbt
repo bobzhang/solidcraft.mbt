@@ -28,7 +28,10 @@ pub fn Model::sweep_joint(
     self.change_joints((setting, assembly, _) => {
       let written = {
         ..written,
-        assembly: { ..assembly, joints: written.assembly.joints, },
+        assembly: {
+          ..assembly.posed(written.poses),
+          joints: written.assembly.joints,
+        },
       }
       let solution = setting.moved(written).solve(written.assembly, count=false)
       (swept, { written, solution, }, false, [])

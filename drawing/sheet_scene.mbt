@@ -40,9 +40,21 @@ pub struct SheetPicture {
   views : Array[ShownView]
   /// What is on the sheet that this port doesn't draw, in words.
   missing : Array[String]
+  dimensions : Array[ShownDimension]
   /// The wide line of each view's line group, by its id, and that of the sheet.
   priv wide : Map[UInt64, Double]
   priv sheet_wide : Double
+}
+
+///|
+/// A dimension that is drawn: its view, the box round it, its decimals and its own text, "" when
+/// it shows its number alone.
+pub struct ShownDimension {
+  id : UInt64
+  view : UInt64
+  box : Aabb2
+  decimals : Int32
+  text : String
 }
 
 ///|
@@ -175,6 +187,7 @@ pub fn Drawing::picture(
   }
   // The boxes of each view's dimensions, which its label keeps clear of.
   let beside : Map[UInt64, Array[Aabb2]] = Map([])
+  let shown_dimensions = []
   for one in self.dimensions_on(id) {
     let (view, read) = one
     // One on a view that isn't drawn goes with it.
@@ -185,6 +198,7 @@ pub fn Drawing::picture(
     }
     let made = try {
       let d = read.unwrap_or_error()
+      no_cut(resolved)
       let bodies = self.source_bodies(resolved, bodies)
       let items = self.dimension_items(
         d,
@@ -194,16 +208,24 @@ pub fn Drawing::picture(
         lettering,
       )
       let centre = self.view_centre(view)
-      (d.id, items.filter_map(item => moved(item, centre)), centre)
+      (d, items.filter_map(item => moved(item, centre)), centre)
     } catch {
       e => {
         missing.push("a dimension (\{e.message()})")
         continue
       }
     }
-    let (id, items, centre) = made
-    let group = { object: id, kind: Dimension, items, }
-    let box = shifted(group.bounds(), -centre)
+    let (d, items, centre) = made
+    let group = { object: d.id, kind: Dimension, items, }
+    let whole = group.bounds()
+    shown_dimensions.push({
+      id: d.id,
+      view,
+      box: whole,
+      decimals: d.decimals,
+      text: d.override_text.unwrap_or(""),
+    })
+    let box = shifted(whole, -centre)
     match beside.get(view) {
       Some(boxes) => boxes.push(box)
       None => beside[view] = [box]
@@ -250,6 +272,74 @@ pub fn Drawing::picture(
       }
     }
   }
+  // Every view is placed by now: the outline and the letter of each detail on its parent.
+  for view in self.views {
+    guard view.kind is Detail(parent, region, _) &&
+      on_views.get(parent) is Some((on, _)) &&
+      self.label_text(view.id) is Some(_) &&
+      view.label is Some({ show_letter: true, letter, .. }) else {
+      continue
+    }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let mark = try {
+      let drawn = self.resolve(view.id)
+      let frame = self.source_bodies(on, bodies).view_frame(on, vec2(0.0, 0.0))
+      guard detail_mark(frame, region.checked(), drawn.scale)
+        is Some((outline, anchor)) else {
+        continue
+      }
+      let cap = self.label_cap()
+      let set = lettering.text(letter, cap)
+      let out = from_angle(PI / 4.0)
+      let at = anchor + vec2(out.x * set.half.x, out.y * set.half.y)
+      let items = set
+        .placed(cap, vec2(0.0, 0.0), vec2(1.0, 0.0))
+        .filter_map(item => moved(item, at))
+      let line = Item::Stroke(
+        path=outline.path(),
+        closed=true,
+        width=drawn.line_group.narrow(),
+        pattern=None,
+      )
+      [line, ..items]
+    } catch {
+      e => {
+        missing.push("the outline of a detail view (\{e.message()})")
+        continue
+      }
+    }
+    let centre = self.view_centre(parent)
+    let items = mark.filter_map(item => moved(item, centre))
+    join({ object: view.id, kind: ViewLabel, items, })
+  }
+  // Each section's cutting line, with an arrow and its letter at the ends.
+  for view in self.views {
+    guard view.kind is Section(parent, line) &&
+      on_views.get(parent) is Some((on, _)) &&
+      view.label is Some({ shown: true, show_letter: true, letter, .. }) else {
+      continue
+    }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let mark = try {
+      let drawn = self.resolve(view.id)
+      let frame = self.source_bodies(on, bodies).view_frame(on, vec2(0.0, 0.0))
+      line.mark(frame, drawn.line_group, letter, self.label_cap(), lettering)
+    } catch {
+      e => {
+        missing.push("the cutting line of a section view (\{e.message()})")
+        continue
+      }
+    }
+    let centre = self.view_centre(parent)
+    let items = mark.filter_map(item => moved(item, centre))
+    join({ object: view.id, kind: ViewLabel, items, })
+  }
   if unset {
     missing.push("its texts, as the drawing fonts aren't loaded")
   }
@@ -267,6 +357,7 @@ pub fn Drawing::picture(
     scene,
     views: shown,
     missing,
+    dimensions: shown_dimensions,
     wide,
     sheet_wide: sheet.line_group.unwrap_or(self.line_group).wide(),
   }
@@ -283,7 +374,11 @@ fn Drawing::source_bodies(
     is Some({ path: None, .. }) else {
     raise NotYet("a view of another design's file")
   }
-  bodies().unwrap_or_error()
+  let bodies = bodies().unwrap_or_error()
+  match view.cut {
+    Some(cut) => bodies.cut(cut)
+    None => bodies
+  }
 }
 
 ///|
@@ -374,9 +469,34 @@ pub fn Bodies::boundary(
   self : Bodies,
   view : ResolvedView,
 ) -> Aabb2 raise DrawingError {
-  let basis = view.drawn()
-  let frame = self.frame(basis, view.scale, vec2(0.0, 0.0))
-  frame.boundary(self.measure(basis))
+  self.view_frame(view, vec2(0.0, 0.0)).boundary(self.shown_box(view))
+}
+
+///|
+/// The frame a view is drawn through, its middle at `at` on paper: the middle of the bodies, or
+/// of a detail's region.
+fn Bodies::view_frame(
+  self : Bodies,
+  view : ResolvedView,
+  at : Vec2,
+) -> ViewFrame raise DrawingError {
+  match view.detail {
+    Some((region, _)) =>
+      ViewFrame::new(view.basis, view.scale, region.centre(), at)
+    None => self.frame(view.drawn(), view.scale, at)
+  }
+}
+
+///|
+/// The box on its plane of what a view shows.
+fn Bodies::shown_box(
+  self : Bodies,
+  view : ResolvedView,
+) -> Aabb2 raise DrawingError {
+  match view.detail {
+    Some((region, _)) => region.bounds()
+    None => self.measure(view.drawn())
+  }
 }
 
 ///|
@@ -391,6 +511,10 @@ fn ResolvedView::key(self : ResolvedView) -> String {
     self.hidden.to_string(),
     self.tangent_edges.to_string(),
     self.line_group.name(),
+    match self.detail {
+      Some((region, border)) => "\{region.to_json().stringify()} \{border}"
+      None => ""
+    },
   ].join(";")
 }
 
@@ -425,7 +549,7 @@ fn Bodies::draw(
   self : Bodies,
   view : ResolvedView,
 ) -> ViewPicture raise DrawingError {
-  let frame = self.frame(view.drawn(), view.scale, vec2(0.0, 0.0))
+  let frame = self.view_frame(view, vec2(0.0, 0.0))
   let chord = view.chord()
   let lines = view_lines(
     self.bodies,
@@ -434,7 +558,26 @@ fn Bodies::draw(
     tangent_edges=view.tangent_edges,
     chord~,
   )
-  let items = lines.strokes(view.line_group).map(stroke => stroke.0)
+  let all = self.hatching(frame, view.line_group)
+  all.append(lines.strokes(view.line_group).map(stroke => stroke.0))
+  let items = match view.detail {
+    None => all
+    Some((region, border)) => {
+      let window = region.mapped(frame.map)
+      let cut = window.cut(all)
+      if border {
+        cut.push(
+          Stroke(
+            path=window.path(),
+            closed=true,
+            width=view.line_group.narrow(),
+            pattern=None,
+          ),
+        )
+      }
+      cut
+    }
+  }
   { items, boundary: self.boundary(view), }
 }
 

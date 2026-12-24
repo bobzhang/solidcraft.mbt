@@ -25,11 +25,13 @@ fn rim_loop(pieces : Array[RimPiece]) -> @values.Loop2 {
 fn rim_reversed(pieces : Array[RimPiece]) -> Array[RimPiece] {
   let out = []
   for k = pieces.length() - 1; k >= 0; k = k - 1 {
-    let seg = match pieces[k].seg {
-      Line(a~, b~) => @values.Seg2::Line(a=b, b=a)
+    let seg : @values.Seg2 = match pieces[k].seg {
+      Line(a~, b~) => Line(a=b, b=a)
       Arc(center~, radius~, start~, sweep~) =>
         Arc(center~, radius~, start=start + sweep, sweep=-sweep)
-      other => other
+      Cubic(p0~, p1~, p2~, p3~) => Cubic(p0=p3, p1=p2, p2=p1, p3=p0)
+      Conic(a~, apex~, b~, w~) => Conic(a=b, apex~, b=a, w~)
+      Bezier(points) => Bezier(points.rev())
     }
     out.push({ ..pieces[k], seg, })
   }

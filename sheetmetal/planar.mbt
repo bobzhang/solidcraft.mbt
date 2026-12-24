@@ -715,3 +715,96 @@ fn on_grid(r : @values.Region2) -> @values.Region2 {
   }
   { outer: l(r.outer), holes: r.holes.map(l), }
 }
+
+///|
+/// The two halves of a polynomial on the Bernstein basis.
+fn split_in_two(q : Array[Double]) -> (Array[Double], Array[Double]) {
+  let mut row = q
+  let near = []
+  let far = []
+  while row.length() > 0 {
+    let from = row
+    near.push(from[0])
+    far.push(from[from.length() - 1])
+    row = from[1:].to_owned().mapi((i, x) => (from[i] + x) / 2.0)
+  }
+  (near, far.rev())
+}
+
+///|
+/// Where a cubic, a conic or a curve of a higher degree crosses the line through `a` along `u`:
+/// its way off the line is a polynomial (for a conic, once its weight is taken out) whose control
+/// values hold it, halved until each crossing is alone.
+fn curve_crossings(
+  c : @values.Seg2,
+  a : @values.Vec2,
+  u : @values.Vec2,
+) -> Array[Double] raise SheetError {
+  let away = (p : @values.Vec2) => (p - a).cross2(u)
+  let off = match c {
+    Cubic(p0~, p1~, p2~, p3~) => [p0, p1, p2, p3].map(away)
+    Conic(a=p, apex~, b=q, w~) => [away(p), away(apex) * w, away(q)]
+    Bezier(ps) => ps.map(away)
+    _ => return []
+  }
+  let out = []
+  let todo = [(off, 0.0, 1.0)]
+  let mut looked = 0
+  while todo.pop() is Some((q, t0, t1)) {
+    looked += 1
+    guard looked < 4096 else {
+      raise NotCovered("a cut that runs along a bend's slanted end")
+    }
+    guard (q.get(0), q.last()) is (Some(first), Some(last)) else { return out }
+    let lo = q.fold(init=first, fmin)
+    let hi = q.fold(init=first, fmax)
+    if lo > SAME || hi < -SAME {
+      continue
+    }
+    if t1 - t0 <= 1.0e-13 || (lo >= -1.0e-12 && hi <= 1.0e-12) {
+      out.push((t0 + t1) / 2.0)
+      continue
+    }
+    // one crossing and no turning back: straight to it
+    let steps = q[1:].to_owned().mapi((i, x) => x - q[i])
+    let rises = steps.all(d => d > 0.0)
+    if rises || steps.all(d => d < 0.0) {
+      if (first < 0.0) == (last < 0.0) {
+        // only an end within reach of the line
+        if first.abs() <= SAME {
+          out.push(t0)
+        } else if last.abs() <= SAME {
+          out.push(t1)
+        }
+        continue
+      }
+      let mut x0 = t0
+      let mut x1 = t1
+      for _ in 0..<60 {
+        let m = (x0 + x1) / 2.0
+        if (away(c.point_at(m)) < 0.0) == rises {
+          x0 = m
+        } else {
+          x1 = m
+        }
+      }
+      out.push((x0 + x1) / 2.0)
+      continue
+    }
+    let (near, far) = split_in_two(q)
+    let tm = (t0 + t1) / 2.0
+    todo.push((far, tm, t1))
+    todo.push((near, t0, tm))
+  }
+  out
+}
+
+///|
+/// The points of those crossings.
+fn curve_on_line(
+  c : @values.Seg2,
+  a : @values.Vec2,
+  u : @values.Vec2,
+) -> Array[@values.Vec2] raise SheetError {
+  curve_crossings(c, a, u).map(t => c.point_at(t))
+}

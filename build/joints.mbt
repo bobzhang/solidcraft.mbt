@@ -74,6 +74,7 @@ fn Model::seats(self : Model) -> Seats {
 ///|
 fn Seats::setting(self : Seats) -> @joints.Setting raise @joints.JointError {
   let document = self.run.document
+  let (trees, poses) = document.linked()
   let grounded : Set[UInt64] = Set([])
   for item in list_in(document.root, "occurrences") {
     if item is Object({ "grounded": True, "id": id, .. }) &&
@@ -115,6 +116,8 @@ fn Seats::setting(self : Seats) -> @joints.Setting raise @joints.JointError {
     copies: Map([]),
     images: Map([]),
     inactive,
+    trees,
+    poses,
     eval: (e, kind) => document.val(e, kind) catch { e => raise e.for_joint() },
     frame: (setting, o) => {
       if o.snap.is_datum() ||
@@ -229,6 +232,42 @@ pub fn Model::joint_origin(
   let seats = self.seats()
   seats.picked(setting, occurrence, component, inverse, pick, either_way) catch {
     e => raise e.for_joint()
+  }
+}
+
+///|
+fn Model::origin_on_copy(
+  self : Model,
+  setting : @joints.Setting,
+  path : Array[UInt64],
+  pick : PartPick,
+  either_way~ : Bool = false,
+) -> @joints.Origin raise @joints.JointError {
+  setting.on_copy(path, (part, carry) => {
+    self.joint_origin(setting, part, pick.carried(carry), either_way~)
+  })
+}
+
+///|
+fn PartPick::carried(self : PartPick, m : @joints.Mat) -> PartPick {
+  let point = (p : @values.Vec3?) => p.map(p => m.point(p))
+  let vector = (d : @values.Vec3?) => d.map(d => m.vector(d))
+  let turned = (x : PickedX?) => {
+    x.map(x => {
+      match x {
+        Towards(d) => PickedX::Towards(m.vector(d))
+        FaceAt(p) => FaceAt(m.point(p))
+      }
+    })
+  }
+  match self {
+    OnFace(p, x~) => OnFace(m.point(p), x=turned(x))
+    OnCircle(p, z~, x~) => OnCircle(m.point(p), z=vector(z), x=turned(x))
+    OnEdge(p, on~, corner~, z~) =>
+      OnEdge(m.point(p), on=point(on), corner=point(corner), z=vector(z))
+    Between(a, b) => Between(m.point(a), m.point(b))
+    OnSketchPoint(sketch, name, x~) => OnSketchPoint(sketch, name, x=turned(x))
+    OnConstruction(id, at~, x~) => OnConstruction(id, at=point(at), x=turned(x))
   }
 }
 
@@ -637,6 +676,8 @@ fn Seats::prism_ends(
 /// axis.
 pub(all) enum JointPick {
   Geometry(UInt64, PartPick)
+  /// On the part that a path of occurrences places, from the root down.
+  OnCopy(Array[UInt64], PartPick)
   Elsewhere(UInt64, @joints.Pick)
 }
 
@@ -649,6 +690,7 @@ pub fn Model::joint_side(
   let setting = self.joint_setting()
   match pick {
     Geometry(occurrence, pick) => self.joint_origin(setting, occurrence, pick)
+    OnCopy(path, pick) => self.origin_on_copy(setting, path, pick)
     Elsewhere(occurrence, pick) => setting.pick(occurrence, pick)
   }
 }
@@ -868,6 +910,8 @@ pub fn Model::constraint_side(
   match pick {
     Geometry(occurrence, pick) =>
       self.joint_origin(self.joint_setting(), occurrence, pick, either_way=true)
+    OnCopy(path, pick) =>
+      self.origin_on_copy(self.joint_setting(), path, pick, either_way=true)
     Elsewhere(_, _) => self.joint_side(pick)
   }
 }
@@ -955,7 +999,7 @@ pub fn Model::delete_link(
   index : Int32,
 ) -> @joints.Placed raise @joints.JointError {
   self.change_joints((setting, assembly, _) => {
-    let placed = setting.resolve(assembly.without_link(index))
+    let placed = setting.resolve(setting.without_link(assembly, index))
     (placed, placed, true, [])
   })
 }
@@ -967,6 +1011,10 @@ pub fn Model::solve_joints(
   self : Model,
 ) -> @joints.Placed? raise @joints.JointError {
   if list_in(object_in(self.run.document.root.get("assembly")), "joints").is_empty() {
+    return None
+  }
+  // Captured positions have them solved on the way (`stand`).
+  if self.run.document.has_captures() && !self.run.astray {
     return None
   }
   Some(

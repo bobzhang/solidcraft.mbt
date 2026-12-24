@@ -48,11 +48,17 @@ fn numbered_maker(name : String) -> String? {
   let (core, _) = instance_suffix(name)
   guard strip_piece(core).split_once(":face:") is Some((maker, place)) &&
     maker.strip_prefix("F") is Some(id) &&
-    all_digits(id) &&
     all_digits(place) else {
     return None
   }
-  Some(maker.to_owned())
+  if all_digits(id) {
+    return Some(maker.to_owned())
+  }
+  // a frame member's face has its member's id, and what cut it, before the number
+  guard id.split_once(":") is Some((step, _)) && all_digits(step) else {
+    return None
+  }
+  Some("F\{step}")
 }
 
 ///|

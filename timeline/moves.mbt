@@ -34,6 +34,9 @@ pub fn[T] changing(
 ) -> T raise Refused {
   let before = model.design.copy() catch { e => raise Refused(said(e)) }
   let marker = model.marker()
+  model.write_poses() catch {
+    e => raise Refused(said(e))
+  }
   change() catch {
     e => {
       try {

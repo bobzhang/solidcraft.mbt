@@ -20,6 +20,7 @@ const MIN_PAPER_STROKE_MM : Double = 1.0e-4
 pub struct Shape {
   brep : @brep.Brep
   joins : Array[@counts.EdgeJoin]
+  priv splits : ArrayView[Array[Vec3]]
   /// Prepared for views that hide tangent edges, and for those that show them.
   priv mut hiding : Result[@hlr.Prepared, Fallback]?
   priv mut showing : Result[@hlr.Prepared, Fallback]?
@@ -43,6 +44,7 @@ pub fn Shape::of(
   {
     brep,
     joins,
+    splits: split_lines,
     hiding: None,
     showing: None,
     mesh: None,

@@ -983,6 +983,16 @@ fn Sheet::apply_fold(
   } else {
     out
   }
+  let out = {
+    ..out,
+    roots: out.roots.map(r => {
+      if reached.contains(r.0) {
+        (r.0, r.1.then(now.inverse()).then(f.place()))
+      } else {
+        r
+      }
+    }),
+  }
   let out = if reached.contains(out.laid) {
     { ..out, flat_place: Some(laid), }
   } else {

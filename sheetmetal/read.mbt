@@ -36,7 +36,10 @@ fn charted_seg(
       } else {
         Arc(center=onto(center), radius~, start=turn + start, sweep~)
       }
-    s => s
+    Cubic(p0~, p1~, p2~, p3~) =>
+      Cubic(p0=onto(p0), p1=onto(p1), p2=onto(p2), p3=onto(p3))
+    Conic(a~, apex~, b~, w~) => Conic(a=onto(a), apex=onto(apex), b=onto(b), w~)
+    Bezier(ps) => Bezier(ps.map(onto))
   }
 }
 

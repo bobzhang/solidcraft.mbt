@@ -381,3 +381,66 @@ test "a bevel's end beside a slanted edge curves" {
     about(area, want, 1.0e-11)
   }
 }
+
+///|
+/// The curve a slanted end takes where the tangents beside it meet too near a foot hangs on how
+/// long the app's bevel is: from the farther of the seam's end and the two feet. The areas are
+/// what the released app (0.70.0) reports; past one of the faces it differs a little, which is
+/// said.
+test "a bevel's cubic end is the app's" {
+  let sheet = (
+    id : Int32,
+    name : String,
+    y : String,
+    l : Double,
+    r : Double,
+    lo : Double,
+    hi : Double,
+  ) => {
+    let at = (s : Double, w : Double, y : Double) => (w + s * y, y)
+    let p = [at(l, 0.0, lo), at(r, 12.0, lo), at(r, 12.0, hi), at(l, 0.0, hi)]
+    let line = (a : Int32, b : Int32) => (p[a].0, p[a].1, p[b].0, p[b].1)
+    [
+      drawn_on(id, "0,0,0", "1,0,0", y, [
+        line(0, 1),
+        line(1, 2),
+        line(2, 3),
+        line(3, 0),
+      ]),
+      "{\"id\":\{id + 1},\"name\":\"Patch\{id + 1}\",\"type\":\"patch\",\"sketch\":\{id},\"profiles\":{\"type\":\"all\"},\"body_names\":[\"\{name}\"]}",
+    ]
+  }
+  for
+    c in [
+      (0.29, 0.39, -0.28, -0.13, "3", 215.969868745, false),
+      (0.0, 0.39, -0.28, -0.13, "3", 201.934037191, false),
+      (0.5, 0.1, -0.4, -0.3, "3", 237.261122714, false),
+      (0.2, 0.6, -0.1, -0.5, "3", 168.882999328, false),
+      (0.29, 0.39, -0.28, -0.13, "3.2", 215.220169355, true),
+      (0.5, 0.1, -0.4, -0.3, "3.2", 236.423636413, true),
+    ] {
+    let (a0, a1, b0, b1, d, want, differs) = c
+    let at = 6.0 + 7.0 * (b0 + b1) / 2.0
+    let model = @build.Model::open(
+      design(
+        [
+          ..sheet(1, "A", "0,1,0", a0, a1, -10.0, 12.0),
+          ..sheet(
+            3, "B", "0,-0.756310380251,0.654212968936", b0, b1, -9.0, 11.0,
+          ),
+          seam_bevel(
+            5,
+            ("A", "\{6.0 - 7.0 * (a0 + a1) / 2.0},-7,0"),
+            ("B", "\{at},-5.294172661757,4.579490782552"),
+            "\"distance\":\"2.3\",\"distance2\":\"\{d}\",\"flip\":true,\"trim\":\"both\"",
+          ),
+        ],
+      ),
+    )
+    made(model, 4)
+    let (faces, area) = surface_of(model, "A")
+    assert_eq(faces, 3)
+    about(area, want, if differs { 1.0e-6 } else { 1.0e-11 })
+    assert_eq(!body(model, "A").not_final.is_empty(), differs)
+  }
+}

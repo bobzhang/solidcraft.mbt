@@ -169,6 +169,7 @@ fn Setting::edit_as(
   plain : Bool,
 ) -> Edited raise JointError {
   let saved = assembly.find_joint(id)
+  self.free_joint(assembly, id)
   if change.keep_in_place {
     for
       given in [
@@ -216,7 +217,7 @@ fn Setting::edit_as(
     match given {
       Some(o) => {
         ignore(self.origin_frame(o))
-        retain_alignment(o, saved)
+        retain_alignment(self.through_subassembly(o), saved)
       }
       None => saved
     }
@@ -224,7 +225,7 @@ fn Setting::edit_as(
   let a = side(change.a, saved.a)
   let b = side(change.b, saved.b)
   if sides {
-    self.check_sides(a, b)
+    self.check_sides(assembly, a, b)
     if saved.constraint is Some(Center) &&
       (
         !plain ||

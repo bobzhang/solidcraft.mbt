@@ -62,6 +62,25 @@ flat face; one that swings needs its `tip`.
 `Setting` gets the outlines (`outline`), the boxes of components (`bounds`) and their names from
 `build/`.
 
+## Flexible linked subassemblies
+
+A linked subassembly that is placed several times can be flexible in some of the places: each of
+those has its own copy of what is inside, moved by the joints of the linked design. The design
+keeps, per occurrence, which joints are its own (`links.*.tree.flexible`, read by `read_linked`
+into `Setting.trees`) and where its copies stand (`assembly.poses`, `Setting.poses`). The
+transforms of the occurrences stay as the linked design has them.
+
+- A solve works on an occurrence for each copy that moves (`Setting::expand`) and gives them back
+  in `Solution.placed`; `Written.poses` is what to save, `None` when nothing moved.
+- `Setting::path_world` and `Poses::in_parent` tell where a path of occurrences shows a part.
+- `pick_on` and `on_copy` make a side on one copy; a side that names only the part inside goes
+  through the first occurrence of the subassembly.
+- `edit`, `limits`, `delete` and the motion links refuse the linked design's own joints, in
+  SolidCraft's words. Driving them is allowed: the values are this design's.
+- A pose or a link that isn't sound is left out when the design is read, as SolidCraft does.
+
+Inserting, updating or breaking a link, and making an occurrence flexible or rigid, isn't here.
+
 ## Occurrences the file doesn't list
 
 A component without a listed occurrence gets one when the design is read, with the next free id.
@@ -71,5 +90,4 @@ joint may take the id of a part. `build/` does this in every joint change.
 
 ## What is refused
 
-Flexible linked components and origins that the `Setting` can't find are refused with a
-message (`NotCovered`), and then no part of the design is moved.
+Origins that the `Setting` can't find are refused with a message (`NotCovered`), and then no part of the design is moved.

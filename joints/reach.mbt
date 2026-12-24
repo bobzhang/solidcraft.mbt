@@ -20,6 +20,8 @@ pub(all) enum Scope {
 /// What a reach asks.
 pub(all) struct Target {
   occurrence : UInt64
+  /// The placement of it that is meant, occurrences from the root down; empty for its first.
+  path : Array[UInt64]
   /// The part's point, in the world where it is now, and where it goes.
   at : @values.Vec3
   to : @values.Vec3
@@ -39,7 +41,16 @@ pub fn Target::new(
   at : @values.Vec3,
   to : @values.Vec3,
 ) -> Target {
-  { occurrence, at, to, axis: None, joints: None, scope: Chain, from: [], }
+  {
+    occurrence,
+    path: [],
+    at,
+    to,
+    axis: None,
+    joints: None,
+    scope: Chain,
+    from: [],
+  }
 }
 
 ///|
@@ -78,6 +89,7 @@ pub(all) struct Reached {
 /// A target in the part's own coordinates.
 priv struct Aim {
   occurrence : UInt64
+  path : Array[UInt64]
   point : @values.Vec3
   to : @values.Vec3
   axis : (@values.Vec3, @values.Vec3)?
@@ -468,18 +480,32 @@ fn Setting::chase(
   r : Aim,
   carry : Carry?,
 ) -> Pose raise JointError {
-  if assembly.not_covered() is Some(why) {
-    raise NotCovered(why)
-  }
   self.check_origins(assembly)
   let held_contents = self.rigid_group_joints(assembly)
+  let expanded = self.expand(assembly)
+  let asked = r.occurrence
+  let (occurrence, carried) = self.stand_in(expanded, asked, r.path)
+  let r = if occurrence == asked {
+    r
+  } else {
+    {
+      ..r,
+      occurrence,
+      point: carried.point(r.point),
+      axis: r.axis.map(a => (carried.vector(a.0), a.1)),
+    }
+  }
+  let (assembly, start) = match expanded {
+    Some(x) => (x.assembly, x.start)
+    None => (assembly, no_start)
+  }
   let finder : Finder = { setting: self, found: Map([]), }
   let joined = match collapse(finder, assembly, nothing_held(), held_contents) {
     Some(c) => c.assembly
     None => assembly
   }
   let vals = joined.joint_values()
-  let built = build(self, joined, held_contents, vals, finder, [])
+  let built = build(self, joined, held_contents, vals, finder, [], start)
   let tree = built.tree
   if tree.fixed.contains(r.occurrence) {
     raise Invalid(
@@ -510,9 +536,18 @@ fn Setting::chase(
       None => None
     }
   }
-  let within = parent_of(r.occurrence).unwrap_or(0)
+  let within = parent_of(asked).unwrap_or(0)
   let sits_in = (o : Origin) => {
-    parent_of(o.part()) is Some(parent) && self.inside_component(parent, within)
+    // A side on a copy is on what that is a copy of.
+    let part = match expanded {
+      Some(x) =>
+        match x.copies.bodies.iter().find_first(b => b.id == o.part()) {
+          Some(b) => b.inner
+          None => o.part()
+        }
+      None => o.part()
+    }
+    parent_of(part) is Some(parent) && self.inside_component(parent, within)
   }
   let inside = (id : UInt64) => {
     within == 0 || (joined.joint(id) is Some(j) && sits_in(j.a) && sits_in(j.b))
@@ -865,6 +900,22 @@ fn Setting::chase(
 }
 
 ///|
+/// Where an occurrence is at the end of a path, or by its first places without one.
+fn Setting::shown_at(
+  self : Setting,
+  occurrence : UInt64,
+  path : Array[UInt64],
+) -> Mat raise JointError {
+  if path.is_empty() {
+    return self.world(occurrence)
+  }
+  match self.path_world(path) {
+    Some(m) if path.last() == Some(occurrence) => m
+    _ => raise Invalid("that occurrence path is not in the design")
+  }
+}
+
+///|
 /// Brings a point of a part as near as it goes to a target by moving the joints on its chain
 /// (`joint.reach`). With `carry` it is a frame of a drag: quicker, without what stopped it. What
 /// can't move is no error: `reason` says why.
@@ -886,7 +937,7 @@ pub fn Setting::reach(
   if self.images.contains(occurrence) {
     raise NotCovered("moving a part that a mirror places")
   }
-  let world = self.world(occurrence)
+  let world = self.shown_at(occurrence, target.path)
   guard world.inverse() is Some(inverse) else {
     raise Invalid("occurrence transform")
   }
@@ -940,6 +991,7 @@ pub fn Setting::reach(
   }
   let aim : Aim = {
     occurrence,
+    path: target.path,
     point,
     to: target.to,
     axis,
@@ -965,7 +1017,7 @@ pub fn Setting::reach(
   }
   let placed = self.resolve(after, count=carry is None)
   let now = self.moved(placed.written)
-  let t = now.world(occurrence)
+  let t = now.shown_at(occurrence, target.path)
   let got = t.point(point)
   let error = (got - target.to).len()
   let error_angle = match axis {
@@ -981,9 +1033,7 @@ pub fn Setting::reach(
     error,
     error_angle,
     reached: error <= REACH_TOL && error_angle.unwrap_or(0.0) <= REACH_TOL,
-    moved: placed.written.transforms
-    .iter()
-    .any(t => self.parts.iter().any(p => p.id == t.0 && p.transform != t.1)),
+    moved: self.moves(placed.written),
     joints: [
       ..pose.values.keys(),
       ..seeded.filter(id => !pose.values.contains(id)),

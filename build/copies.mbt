@@ -102,6 +102,28 @@ fn Run::copy_plan(
     if self.document.is_component_pattern(source) {
       raise NotCovered("copies of a pattern of components")
     }
+    if source.copies_its_bodies() && source.kind != "pattern" {
+      out.push(
+        (
+          source,
+          places
+          .mapi((k, place) => (k, place))
+          .filter_map(one => {
+            guard one.1 is Some(place) else { return None }
+            let copy : Copy = {
+              place,
+              instance: numbers.first + one.0 % numbers.width + 1,
+            }
+            Some(copy)
+          }),
+          places.length(),
+        ),
+      )
+      if depth > 0 {
+        nested[source.id] = within
+      }
+      continue
+    }
     if !(source.kind is ("pattern" | "mirror")) {
       let carried = self.motion_after(source, at, within)
       out.push(
@@ -369,7 +391,7 @@ fn Run::feature_copies(
     if copies.is_empty() {
       continue
     }
-    if source.kind == "pattern" {
+    if source.copies_its_bodies() {
       if copies.length() < total ||
         (plan.length() > 1 && plan.any(p => p.1.length() < p.2)) {
         raise NotCovered("copies of new bodies with some left out")
@@ -422,7 +444,19 @@ fn Run::feature_copies(
 }
 
 ///|
-/// Copies the bodies the pattern `source` copied, and the copies it made of them.
+/// Whether copies of the step are copies of its bodies as they are (`copies_bodies_per_body`).
+fn Feature::copies_its_bodies(self : Feature) -> Bool {
+  match self.kind {
+    "frame_member" => true
+    "move" => is_on(self.fields, "copy")
+    "pattern" => true
+    _ => false
+  }
+}
+
+///|
+/// Copies the bodies the pattern `source` copied, and the copies it made of them; of a frame or a moved
+/// copy, the bodies it made.
 fn Run::copy_bodies(
   self : Run,
   f : Feature,
@@ -434,9 +468,13 @@ fn Run::copy_bodies(
   if !list_in(source.fields, "placements").is_empty() {
     raise NotCovered("copies of placed bodies")
   }
-  let seeds = source
+  let seeds = if source.kind == "pattern" {
+    source
     .names("bodies")
     .filter_map(n => self.find(n).map(i => self.bodies[i]))
+  } else {
+    []
+  }
   let own = self.bodies.filter(b => b.feature == source.id)
   let named = Set([])
   let bodies = [..seeds, ..own].filter(b => {
@@ -445,7 +483,12 @@ fn Run::copy_bodies(
     new
   })
   if bodies.is_empty() {
-    raise Invalid("\{source.name} made no body to repeat")
+    let what = match source.kind {
+      "frame_member" => "member"
+      "pattern" => "body"
+      _ => "copy"
+    }
+    raise Invalid("\{source.name} made no \{what} to repeat")
   }
   if bodies.any(b => b.component != f.component) {
     raise NotCovered("copies of a feature of another component")

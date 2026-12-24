@@ -94,6 +94,8 @@ priv enum Source {
   Lined
   /// By a fold, from another panel: which, the fold, and its place among the fold's pieces.
   Parted(Int32, String, Int32)
+  /// From a body's face: each edge of its outline that keeps a wall, and the wall's role.
+  Taken(Array[(@values.Seg2, String)])
 }
 
 ///|
@@ -169,6 +171,8 @@ struct Sheet {
   laid : Int32
   /// Where that panel's chart lies in the flat, once a fold has turned the panel itself.
   flat_place : @geom.Rigid3?
+  /// The first panel of each further piece no bend joins to panel 0's, and where its chart lies.
+  roots : Array[(Int32, @geom.Rigid3)]
   beads : Array[Bead]
   perforations : Array[Perforation]
   unfolded : Bool
@@ -219,6 +223,7 @@ pub fn Sheet::moved(self : Sheet, by : @geom.Rigid3) -> Sheet {
   {
     ..self,
     place: self.place.then(by),
+    roots: self.roots.map(r => (r.0, r.1.then(by))),
     flat_place: self.flat_place.map(p => p.then(by)),
   }
 }
@@ -290,10 +295,10 @@ fn lifted(p : @values.Vec2, z : Double) -> @values.Vec3 {
 }
 
 ///|
-/// Where each panel's chart lies in space, folded. None is left out: every panel hangs from
-/// panel 0 by its bends.
+/// Where each panel's chart lies in space, folded. None is left out: every panel hangs by its
+/// bends from panel 0 or from the first of another piece.
 fn Sheet::places(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
-  self.spread(self.place, (from, j, forward) => {
+  self.spread([(0, self.place), ..self.roots], (from, j, forward) => {
     guard j.kind is Bent(bend) else {
       raise Broken("a panel hanging from a rip")
     }
@@ -318,9 +323,16 @@ fn v3(x : Double, y : Double, z : Double) -> @values.Vec3 {
 }
 
 ///|
-/// Where each panel's chart lies in the flat, panel 0's where it is.
+/// Where each panel's chart lies in the flat (`develop`), panel 0's where it is in a sheet of one
+/// piece. Of several pieces, the one the flat is laid out from keeps its place; one with a flat
+/// panel of its own in that plane lies where that panel does; the others lie to the right of
+/// those, side by side.
 fn Sheet::flat_places(self : Sheet) -> Array[@geom.Rigid2] raise SheetError {
-  self.spread(@geom.rigid2_identity, (from, j, forward) => {
+  let firsts = [(0, @geom.rigid2_identity)]
+  for r in self.roots {
+    firsts.push((r.0, @geom.rigid2_identity))
+  }
+  let places = self.spread(firsts, (from, j, forward) => {
     guard j.kind is Bent(bend) else {
       raise Broken("a panel hanging from a rip")
     }
@@ -333,18 +345,138 @@ fn Sheet::flat_places(self : Sheet) -> Array[@geom.Rigid2] raise SheetError {
     let step = if forward { b_in_a } else { b_in_a.inverse() }
     step.then(from)
   })
+  if !self.roots.is_empty() {
+    self.beside_each_other(places)
+  }
+  places
+}
+
+///|
+/// Of `among`, the panel with the most material, then the first by name.
+fn Sheet::most_material(
+  self : Sheet,
+  among : Array[Int32],
+) -> Int32? raise SheetError {
+  let mut best : (Double, String, Int32)? = None
+  for i in among {
+    let p = at(self.panels, i)
+    let (area, name) = (p.region.area(), p.name.0 + p.name.1)
+    if !(best is Some((a, n, _)) &&
+      (a > area || (a == area && !before(name, n)))) {
+      best = Some((area, name, i))
+    }
+  }
+  best.map(b => b.2)
+}
+
+///|
+/// Which piece of the sheet each panel is in: the first panel of that piece.
+fn Sheet::pieces_of(self : Sheet) -> Array[Int32] raise SheetError {
+  self.spread([(0, 0), ..self.roots.map(r => (r.0, r.0))], (from, _, _) => from)
+}
+
+///|
+/// Moves the pieces of a sheet of several, each laid out from its own first panel, to where they
+/// lie in the flat.
+fn Sheet::beside_each_other(
+  self : Sheet,
+  places : Array[@geom.Rigid2],
+) -> Unit raise SheetError {
+  let piece = self.pieces_of()
+  let folded = self.places()
+  let back = self.laid_place().inverse()
+  let frame = at(places, self.laid)
+  let reach = self.panels.fold(init=1.0, (r, p) => fmax(r, size_of(p.region)))
+  // Lays the piece of panel `i` so that `i` lies at `to` in the frame of the panel laid first.
+  let lay = (i : Int32, to : @geom.Rigid2) => {
+    let by = at(places, i).inverse().then(to).then(frame)
+    for k, p in piece {
+      if p == at(piece, i) {
+        put(places, k, at(places, k).then(by))
+      }
+    }
+  }
+  let box_in_frame = (first : Int32) => {
+    let corners = []
+    for k, p in piece {
+      if p == first {
+        let to = at(places, k).then(frame.inverse())
+        let r = carried(to, at(self.panels, k).region)
+        for s in r.outer.segs {
+          let (lo, hi) = seg_box(s)
+          corners.push(lo)
+          corners.push(hi)
+        }
+      }
+    }
+    box_of(corners)
+  }
+  let held = [at(piece, self.laid)]
+  let (lo, hi) = box_in_frame(held[0])
+  let mut lo = lo
+  let mut hi = hi
+  let rest = []
+  for first in [0, ..self.roots.map(r => r.0)] {
+    if first == held[0] {
+      continue
+    }
+    let anchored = []
+    for k, p in piece {
+      if p == first && at(self.panels, k).placed {
+        let m = at(folded, k).then(back)
+        if m.z.dist(@values.vec3_z) <= 1.0e-9 &&
+          m.shift.z.abs() <= 1.0e-9 * reach {
+          anchored.push(k)
+        }
+      }
+    }
+    match self.most_material(anchored) {
+      Some(k) => {
+        let m = at(folded, k).then(back)
+        guard v2(m.x.x, m.x.y).unit2() is Some(turn) else {
+          raise Broken("a panel in the flat's plane with no way")
+        }
+        lay(k, @geom.Rigid2::along_unit(turn, v2(m.shift.x, m.shift.y)))
+        let (l, h) = box_in_frame(first)
+        lo = v2(fmin(lo.x, l.x), fmin(lo.y, l.y))
+        hi = v2(fmax(hi.x, h.x), fmax(hi.y, h.y))
+      }
+      None => rest.push(first)
+    }
+  }
+  let gap = fmax(10.0 * self.rule.thickness, 5.0)
+  let mut x = hi.x + gap
+  while !rest.is_empty() {
+    let left = []
+    for k, p in piece {
+      if rest.contains(p) {
+        left.push(k)
+      }
+    }
+    guard self.most_material(left) is Some(k) else { break }
+    let first = at(piece, k)
+    lay(k, @geom.rigid2_identity)
+    let (l, h) = box_in_frame(first)
+    let to = @geom.rigid2_identity.then_shift(v2(x - l.x, lo.y - l.y))
+    lay(k, to)
+    x += h.x - l.x + gap
+    rest.retain(p => p != first)
+  }
 }
 
 ///|
 fn[P] Sheet::spread(
   self : Sheet,
-  first : P,
+  firsts : Array[(Int32, P)],
   next : (P, Joint, Bool) -> P raise SheetError,
 ) -> Array[P] raise SheetError {
   let found : Array[P?] = self.panels.map(_ => None)
   guard !found.is_empty() else { raise Broken("a sheet of no panels") }
-  found[0] = Some(first)
-  let queue = [0]
+  let queue = []
+  for f in firsts {
+    put(found, f.0, Some(f.1))
+    queue.push(f.0)
+  }
   let mut head = 0
   while head < queue.length() {
     let i = at(queue, head)

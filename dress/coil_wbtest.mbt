@@ -136,10 +136,11 @@ test "clockwise coils" {
 }
 
 ///|
-test "a length below nought is written with its sign and all its decimals" {
-  assert_eq(decimals(-4.25, 3), "-4.250")
-  assert_eq(decimals(-0.0625, 3), "-0.063")
-  assert_eq(decimals(-0.004, 3), "-0.004")
-  assert_eq(decimals(4.25, 3), "4.250")
-  assert_eq(decimals(0.0, 3), "0.000")
+test "decimals of a number below zero" {
+  let said = [-1.5, -0.5, -0.0125, -12.0, 0.0, 0.25, 7.0].map(x => {
+    decimals(x, 3)
+  })
+  assert_eq(said, [
+    "-1.500", "-0.500", "-0.013", "-12.000", "0.000", "0.250", "7.000",
+  ])
 }

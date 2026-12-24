@@ -103,6 +103,13 @@ fn Run::axis(self : Run, f : Feature) -> @values.Vec3 raise Failure {
 fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
   match f.kind {
     "sketch" => return self.sketch_step(f)
+    "frame_member" => self.frame_member_step(f)
+    "frame_member_turn" => self.frame_member_turn_step(f)
+    "frame_trim" => self.frame_trim_step(f)
+    "frame_end_cap" => self.frame_end_cap_step(f)
+    "frame_plate" => self.frame_plate_step(f)
+    "frame_cope" => self.frame_cope_step(f)
+    "frame_end_plate" => self.frame_end_plate_step(f)
     "extrude" => self.extrude_step(f)
     "box" => {
       let s = @values.vec3(
@@ -261,7 +268,8 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "sheet_hem" => self.sheet_hem_step(f)
     "sheet_unfold" => self.sheet_unfold_step(f)
     "sheet_perforate" => self.sheet_perforate_step(f)
-    "sheet_convert" | "sheet_recognize" => self.sheet_convert_step(f)
+    "sheet_convert" | "sheet_recognize" | "sheet_surface_convert" =>
+      self.sheet_convert_step(f)
     "remove" => {
       let names = self.inputs(f, "bodies", "body_features")
       if names.is_empty() {

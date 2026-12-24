@@ -516,13 +516,14 @@ pub fn coil(spec : CoilSpec) -> Dressed raise DressError {
 }
 
 ///|
-/// Three decimals or more of a length, for the messages.
+/// Three decimals or more of a length or a coordinate, for the messages.
 fn decimals(x : Double, places : Int32) -> String {
   let mut scale = 1.0
   for _ in 0..<places {
     scale *= 10.0
   }
   guard (x * scale).abs() < 9.0e15 else { return x.to_string() }
+  // (without its sign: the remainder of a negative number is negative)
   let n = (x * scale).abs().round().to_int64()
   let one = scale.to_int64()
   let part = (n % one).to_string()

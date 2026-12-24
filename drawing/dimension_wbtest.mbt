@@ -164,3 +164,61 @@ test "edges with like names are told apart by the saved value or not at all" {
   }
   assert_eq(gone, "edge `F9:side|F9:top` no longer exists")
 }
+
+///|
+test "a dimension is made of what is picked on a view" {
+  let (_, bodies) = bodies_of(drilled_box)
+  let ids = IdSource::seeded(5UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let sheet = d.sheets[0].id
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let (d, top) = d.add_base(
+    sheet,
+    Top,
+    Some(vec2(200.0, 150.0)),
+    settings,
+    bodies,
+    ids,
+  )
+  // The box is 40 by 30 round the view's middle; the hole's middle is at (15, 12) of it.
+  let at = (x : Double, y : Double) => vec2(180.0 + x, 135.0 + y)
+  let pick = (x : Double, y : Double) => d.pick(top, at(x, y), bodies).unwrap()
+  assert_eq(pick(20.0, 0.4).kind, "edge")
+  assert_eq(pick(0.3, 0.2).kind, "corner")
+  assert_eq(pick(20.2, 12.0).kind, "circle")
+  assert_true(d.pick(top, at(30.0, 20.0), bodies) is None)
+  let add = (picks : Array[Picked], how : NewDimension) => {
+    let (next, id) = d.add_dimension(top, picks, how, bodies, ids)
+    let (_, read) = next.dimensions_on(sheet)[0]
+    let made = read.unwrap_or_error()
+    assert_eq(made.id, id)
+    (next, made)
+  }
+  let usual = NewDimension::usual()
+  let (_, length) = add([pick(20.0, 0.0)], {
+    ..usual,
+    at: Some(at(21.0, -12.0)),
+  })
+  assert_eq(length.last_good, Some(40.0))
+  assert_eq(length.offset, -12.0)
+  assert_true(length.text is None)
+  let (_, hole) = add([pick(20.0, 12.0)], usual)
+  assert_true(hole.kind is Radial(_, diameter=true))
+  assert_true(near_to(hole.last_good.unwrap(), 10.0, 1.0e-9))
+  let (_, far) = add([pick(0.0, 0.0), pick(20.0, 12.0)], {
+    ..usual,
+    direction: "horizontal",
+  })
+  assert_true(near_to(far.last_good.unwrap(), 15.0, 1.0e-9))
+  let (_, wide) = add([pick(20.0, 0.0), pick(30.0, 30.0)], usual)
+  assert_eq(wide.last_good, Some(30.0))
+  let (sheeted, angle) = add([pick(20.0, 0.0), pick(0.0, 20.0)], usual)
+  assert_true(near_to(angle.last_good.unwrap(), PI / 2.0, 1.0e-12))
+  // It goes with its view, by itself, or is changed.
+  assert_eq(sheeted.remove_view(top).stored("dimensions").length(), 0)
+  assert_eq(sheeted.remove_dimension(angle.id).stored("dimensions").length(), 0)
+  let told = sheeted.set_dimension(angle.id, decimals=0, text="{value} typ.")
+  let (_, read) = told.dimensions_on(sheet)[0]
+  assert_eq(read.unwrap_or_error().override_text, Some("{value} typ."))
+  assert_true(fails(() => sheeted.set_dimension(angle.id, decimals=9)))
+}

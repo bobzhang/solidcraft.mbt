@@ -5,8 +5,10 @@ import {
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/timeline",
   "bobzhang/solidcraft/values",
+  "moonbitlang/core/string",
 }
 
 import {
+  "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
 } for "test"

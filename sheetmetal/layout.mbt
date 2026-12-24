@@ -159,6 +159,40 @@ fn obround(
 }
 
 ///|
+/// Where along a cubic, a conic or a curve of a higher degree its way runs square to `way`.
+fn square_to(s : @values.Seg2, way : @values.Vec2) -> Array[Double] {
+  let steps = (ps : Array[@values.Vec2]) => {
+    Array::makei(ps.length() - 1, i => (ps[i + 1] - ps[i]).dot2(way))
+  }
+  // its rate along `way`, or what has that one's sign, on the Bernstein basis
+  let rate = match s {
+    Cubic(p0~, p1~, p2~, p3~) => steps([p0, p1, p2, p3])
+    Bezier(ps) if ps.length() > 1 => steps(ps)
+    Conic(a~, apex~, b~, w~) => {
+      let (q1, q2) = ((apex - a).dot2(way), (b - a).dot2(way))
+      [w * q1, 0.5 * q2, w * (q2 - q1)]
+    }
+    _ => return []
+  }
+  let out = []
+  let todo = [(rate, 0.0, 1.0)]
+  while todo.pop() is Some((q, t0, t1)) {
+    if q.all(x => x > 0.0) || q.all(x => x < 0.0) || q.all(x => x == 0.0) {
+      continue
+    }
+    let tm = (t0 + t1) / 2.0
+    if t1 - t0 <= 1.0e-10 {
+      out.push(tm)
+      continue
+    }
+    let (near, far) = split_in_two(q)
+    todo.push((far, tm, t1))
+    todo.push((near, t0, tm))
+  }
+  out
+}
+
+///|
 /// Where along a bend a panel's outline lies between two lines along it: the least and the
 /// greatest.
 fn band_extent(
@@ -166,7 +200,7 @@ fn band_extent(
   frame : JointFrame,
   line : Double,
   depth : Double,
-) -> (Double, Double)? {
+) -> (Double, Double)? raise SheetError {
   let lo = fmin(line, line + depth) - EDGE_TOL
   let hi = fmax(line, line + depth) + EDGE_TOL
   let mut extent : (Double, Double)? = None
@@ -177,7 +211,13 @@ fn band_extent(
     }
   }
   for s in region.outer.segs {
-    for p in extremes(s, [frame.along]) {
+    // its points furthest along the bend and against it; a free curve's control points lie off it
+    let points = if s is (Line(..) | Arc(..)) {
+      extremes(s, [frame.along])
+    } else {
+      [s.start(), ..square_to(s, frame.along).map(t => s.point_at(t)), s.end()]
+    }
+    for p in points {
       let (u, v) = frame.coords(p)
       if v >= lo && v <= hi {
         take(u)
@@ -217,7 +257,12 @@ fn band_extent(
           }
         }
       }
-      _ => ()
+      _ =>
+        for level in [lo, hi] {
+          for p in curve_on_line(s, frame.at(0.0, level), frame.along) {
+            take(frame.coords(p).0)
+          }
+        }
     }
   }
   extent
@@ -714,18 +759,15 @@ fn RipSide::of(
 
 ///|
 /// The stretches of a loop that lie along a rip's edge: from which edge and how far along the
-/// rip, to which, and the line they are cut back to.
-fn RipSide::stretch(
+/// rip, to which. A cut out to the rip's line leaves the edge in several.
+fn RipSide::stretches(
   self : RipSide,
   segs : Array[@values.Seg2],
-) -> (Int32, Double, Int32, Double)? raise SheetError {
+) -> Array[(Int32, Double, Int32, Double)] raise SheetError {
   let off = (p : @values.Vec2) => (p - self.start).cross2(self.way).abs()
   let along = (p : @values.Vec2) => (p - self.start).dot2(self.way)
-  let mut found : (Int32, Double, Int32, Double)? = None
-  let mut runs = 0
-  let n = segs.length()
-  for k0 in 0..<n {
-    let s = segs[k0]
+  let runs : Array[(Int32, Double, Int32, Double)] = []
+  for k0, s in segs {
     guard s is Line(a~, b~) else { continue }
     if off(a) > EDGE_TOL || off(b) > EDGE_TOL || (b - a).dot2(self.way) <= 0.0 {
       continue
@@ -735,56 +777,90 @@ fn RipSide::stretch(
     if hi - lo <= EDGE_TOL {
       continue
     }
-    match found {
-      Some((k, s0, last, s1)) if last == k0 - 1 && (s1 - lo).abs() <= EDGE_TOL =>
-        found = Some((k, s0, k0, hi))
-      Some((k, s0, last, s1)) if k == 0 &&
-        k0 == n - 1 &&
-        (s0 - hi).abs() <= EDGE_TOL => found = Some((k0, lo, last, s1))
-      _ => {
-        runs += 1
-        found = Some((k0, lo, k0, hi))
+    match runs.last() {
+      Some((k, s0, last, s1)) if last == k0 - 1 && (s1 - lo).abs() <= EDGE_TOL => {
+        ignore(runs.pop())
+        runs.push((k, s0, k0, hi))
       }
+      _ => runs.push((k0, lo, k0, hi))
     }
   }
-  guard runs <= 1 else {
-    raise NotCovered("a mitred side that a cut leaves in stretches")
+  // the loop may start within a stretch
+  if runs.length() > 1 &&
+    (runs.get(0), runs.last())
+    is (Some((0, s0, last, s1)), Some((k, lo, end, hi))) &&
+    end == segs.length() - 1 &&
+    (s0 - hi).abs() <= EDGE_TOL {
+    ignore(runs.pop())
+    put(runs, 0, (k, lo, last, s1))
   }
-  found
+  runs
 }
 
 ///|
-/// A panel cut back by the rips along its edges: `cut_by_rips` of flat/layout.rs, for straight
-/// rips.
+/// A panel cut back by the rips along its edges, those of its holes too: `cut_by_rips` of
+/// flat/layout.rs, for straight rips.
 fn cut_by_rips(
   region : @values.Region2,
   sides : Array[RipSide],
 ) -> @values.Region2 raise SheetError {
-  let segs = region.outer.ccw().segs
-  let n = segs.length()
-  // each rip: where along the loop it starts and ends, and its line
-  let rips = []
+  let mut far = 1.0
+  for s in region.outer.segs {
+    far += s.length()
+  }
+  let loops = [region.outer.ccw().segs] +
+    region.holes.map(h => h.ccw().segs.rev().map(s => s.turned_back()))
+  let on : Array[Array[(Double, Double, @values.Seg2)]] = loops.map(_ => [])
   for side in sides {
-    guard side.stretch(segs) is Some((k, s0, l, s1)) else {
-      raise NotCovered("a rip that lies on no edge of its panel")
-    }
-    let place = (k : Int32, s : Double) => {
-      let g = at(segs, k)
-      let len = g.length()
-      let d = (g.start() - side.start).dot2(side.way)
-      k.to_double() + (s - d) / len
-    }
+    let mut any = false
     let inner = (s : Double) => {
       side.start + side.way.scale(s) + side.way.left().scale(side.cut)
     }
-    let cut : @values.Seg2 = Line(a=inner(s0), b=inner(s1))
-    rips.push((place(k, s0), place(l, s1), cut))
+    for l, segs in loops {
+      for run in side.stretches(segs) {
+        any = true
+        let (k, s0, m, s1) = run
+        let place = (k : Int32, s : Double) => {
+          let g = at(segs, k)
+          let d = (g.start() - side.start).dot2(side.way)
+          k.to_double() + (s - d) / g.length()
+        }
+        at(on, l).push(
+          (place(k, s0), place(m, s1), Line(a=inner(s0), b=inner(s1))),
+        )
+      }
+    }
+    guard any else {
+      raise NotCovered("a rip that lies on no edge of its panel")
+    }
   }
+  let mut out = region
+  for l, rips in on {
+    if rips.is_empty() {
+      continue
+    }
+    let new : @values.Loop2 = { segs: cut_loop(at(loops, l), rips, far), }
+    out = if l == 0 {
+      { ..out, outer: new, }
+    } else {
+      let holes = out.holes.copy()
+      put(holes, l - 1, new)
+      { ..out, holes, }
+    }
+  }
+  out
+}
+
+///|
+/// A loop with stretches of it replaced by the edges it is cut back to, joined to what lies
+/// between them.
+fn cut_loop(
+  segs : Array[@values.Seg2],
+  rips : Array[(Double, Double, @values.Seg2)],
+  far : Double,
+) -> Array[@values.Seg2] raise SheetError {
+  let n = segs.length()
   rips.sort_by((x, y) => x.0.compare(y.0))
-  let mut far = 1.0
-  for s in segs {
-    far += s.length()
-  }
   let stretches : Array[Array[@values.Seg2]] = []
   for i, r in rips {
     stretches.push([r.2])
@@ -813,7 +889,7 @@ fn cut_by_rips(
       put(all, k, Line(a=end, b~))
     }
   }
-  { outer: { segs: all, }, holes: region.holes, }
+  all
 }
 
 ///|

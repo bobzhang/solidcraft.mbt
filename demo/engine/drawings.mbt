@@ -15,8 +15,10 @@ fn bodies_to_draw(s : Session) -> @drawing.Bodies raise @drawing.DrawingError {
   if drawn_bodies.val is Some((of, bodies)) && of == key {
     return bodies
   }
+  // What was worked out of the bodies that stay is kept.
+  let before = drawn_bodies.val.map(kept => kept.1)
   drawn_bodies.val = None
-  let bodies = @drawing.Bodies::of(s.model)
+  let bodies = @drawing.Bodies::of(s.model, before?)
   drawn_bodies.val = Some((key, bodies))
   bodies
 }
@@ -218,6 +220,21 @@ fn asked_point(asked : Map[String, Json]) -> @values.Vec2? raise Unfit {
 }
 
 ///|
+/// The part of a view a detail shows, in millimetres on the sheet: `circle` as its centre and
+/// radius, `rectangle` as two opposite corners.
+fn asked_region(asked : Map[String, Json]) -> @drawing.Region raise Unfit {
+  match (asked.get("circle"), asked.get("rectangle")) {
+    (Some([Number(x, ..), Number(y, ..), Number(radius, ..)]), None) =>
+      Circle(centre={ x, y, }, radius~)
+    (
+      None,
+      Some([Number(x0, ..), Number(y0, ..), Number(x1, ..), Number(y1, ..)]),
+    ) => Rectangle(min={ x: x0, y: y0, }, max={ x: x1, y: y1, })
+    _ => raise Unfit("Say which part of the view the detail shows.")
+  }
+}
+
+///|
 fn asked_scale(
   asked : Map[String, Json],
 ) -> @drawing.Scale? raise @drawing.DrawingError {
@@ -371,6 +388,17 @@ pub fn drawing_do(text : String) -> String {
         }
         told(d.add_projected(parent, beside, at, bodies_to_draw(s), ids))
       }
+      "detail" =>
+        told(
+          d.add_detail(
+            view(),
+            asked_region(asked),
+            asked_point(asked),
+            asked_scale(asked),
+            bodies_to_draw(s),
+            ids,
+          ),
+        )
       "move" => {
         guard asked_point(asked) is Some(at) else {
           raise Unfit("That is no place on the sheet.")
@@ -378,6 +406,48 @@ pub fn drawing_do(text : String) -> String {
         d.move_view(view(), at, apart=asked.get("apart") is Some(True))
       }
       "set" => d.set_view(view(), asked_settings(asked))
+      "dimension" => {
+        let bodies = bodies_to_draw(s)
+        let picks = asked_picks(asked).map(at => {
+          guard d.pick(view(), at, bodies) is Some(picked) else {
+            raise Unfit("There is no line of the view there.")
+          }
+          picked
+        })
+        let usual = @drawing.NewDimension::usual()
+        let (next, id) = d.add_dimension(
+          view(),
+          picks,
+          {
+            direction: asked_text(asked, "direction").unwrap_or(usual.direction),
+            at: asked_point(asked),
+            diameter: match asked.get("diameter") {
+              Some(True) => Some(true)
+              Some(False) => Some(false)
+              _ => None
+            },
+            other_side: asked.get("other_side") is Some(True),
+            decimals: asked_whole(asked, "decimals").unwrap_or(usual.decimals),
+          },
+          bodies,
+          ids,
+        )
+        made["dimension"] = id_text(id)
+        next
+      }
+      "move_dimension" => {
+        guard asked_point(asked) is Some(at) else {
+          raise Unfit("That is no place on the sheet.")
+        }
+        d.move_dimension(asked_id(asked, "dimension"), at, bodies_to_draw(s))
+      }
+      "set_dimension" =>
+        d.set_dimension(
+          asked_id(asked, "dimension"),
+          decimals?=asked_whole(asked, "decimals"),
+          text?=asked_text(asked, "text"),
+        )
+      "remove_dimension" => d.remove_dimension(asked_id(asked, "dimension"))
       "remove" => d.remove_view(view())
       _ => raise Unfit("There is no such change of a drawing.")
     }
@@ -391,6 +461,122 @@ pub fn drawing_do(text : String) -> String {
   }
   made["error"] = Json::string(error)
   Json::object(made).stringify()
+}
+
+///|
+/// The points of `picks`, one or two, in millimetres on the sheet.
+fn asked_picks(asked : Map[String, Json]) -> Array[@values.Vec2] raise Unfit {
+  guard asked.get("picks") is Some(Array(items)) else {
+    raise Unfit("Nothing was picked.")
+  }
+  items.map(item => {
+    guard asked_point(Map([("at", item)])) is Some(at) else {
+      raise Unfit("That is no place on the sheet.")
+    }
+    at
+  })
+}
+
+///|
+/// A small whole number asked for.
+fn asked_whole(asked : Map[String, Json], key : String) -> Int32? {
+  match asked.get(key) {
+    Some(Number(n, ..)) if n.floor() == n && n.abs() <= 1000.0 =>
+      Some(n.to_int())
+    _ => None
+  }
+}
+
+///|
+/// What a click at `at` on `view` picks, asked as `{drawing, view, at}`: `{kind, line}` with
+/// `corner`, `centre`, `edge`, `circle` or `curve` and its points in millimetres from the lower
+/// left corner of the paper, or `{}` where nothing is.
+#export_name("drawing_pick")
+pub fn drawing_pick(text : String) -> String {
+  let found : Json = try {
+    guard session.val is Some(s) &&
+      @json.parse(text) is Object(asked) &&
+      asked_point(asked) is Some(at) else {
+      raise Unfit("Nothing was asked.")
+    }
+    let d = asked_drawing(s, asked)
+    match d.pick(asked_id(asked, "view"), at, bodies_to_draw(s)) {
+      Some(picked) =>
+        {
+          "kind": Json::string(picked.kind),
+          "line": Json::array(picked.line.map(on_paper)),
+        }
+      None => Json::object({})
+    }
+  } catch {
+    e => Json::object({ "error": Json::string(reason(e)) })
+  }
+  found.stringify()
+}
+
+///|
+/// `View 1 of 4: Meshing body ` of `View 1 of 4: Meshing body 7 of 69`.
+fn kind_of_step(step : String) -> String {
+  let words = match step.find(" body ") {
+    Some(at) => step[:at]
+    None => step[:]
+  }
+  words.to_owned()
+}
+
+///|
+/// Do the next short steps, `steps` at most, of what showing a sheet needs, asked as `{drawing,
+/// sheet, steps}`, or of what adding a view needs, asked as `{steps}`: `{text}`, the last thing
+/// done, or "" when nothing is left. The page calls it until then, so that it can tell how far the
+/// drawing is.
+#export_name("drawing_ahead")
+pub fn drawing_ahead(text : String) -> String {
+  let mut last = ""
+  try {
+    guard session.val is Some(s) && @json.parse(text) is Object(asked) else {
+      raise Unfit("Nothing was asked.")
+    }
+    let steps = match asked.get("steps") {
+      Some(Number(n, ..)) if n >= 1.0 && n <= 1000.0 => n.to_int()
+      _ => 1
+    }
+    let bodies = bodies_to_draw(s)
+    let views = if asked.get("sheet") is None {
+      []
+    } else {
+      let d = asked_drawing(s, asked)
+      let sheet = asked_sheet(d, asked)
+      // A view that can't be read is refused where the sheet is shown.
+      d.views
+      .filter(v => v.sheet == sheet)
+      .map(v => Some(d.resolve(v.id)) catch { _ => None })
+    }
+    for _ in 0..<steps {
+      let mut step = ""
+      if views.is_empty() {
+        step = bodies.ahead().unwrap_or("")
+      }
+      for i, view in views {
+        guard view is Some(view) else { continue }
+        if bodies.ahead(view~) is Some(done) {
+          step = "View \{i + 1} of \{views.length()}: \{done}"
+          break
+        }
+      }
+      if step == "" {
+        break
+      }
+      // Another kind of step may take far longer, so the page counts them anew.
+      let other = last != "" && kind_of_step(step) != kind_of_step(last)
+      last = step
+      if other {
+        break
+      }
+    }
+  } catch {
+    _ => ()
+  }
+  Json::object({ "text": Json::string(last) }).stringify()
 }
 
 ///|
@@ -458,6 +644,20 @@ pub fn drawing_show(text : String) -> String {
       "svg": Json::string(picture.scene.to_svg()),
       "size": on_paper(picture.scene.size),
       "views": Json::array(views),
+      "dimensions": Json::array(
+        picture.dimensions.map(d => {
+          let b = d.box
+          Json::object({
+            "id": id_text(d.id),
+            "view": id_text(d.view),
+            "decimals": number(Some(d.decimals.to_double())),
+            "text": Json::string(d.text),
+            "box": Json::array(
+              [b.min.x, b.min.y, b.max.x, b.max.y].map(x => number(Some(x))),
+            ),
+          })
+        }),
+      ),
       "missing": Json::array(picture.missing.map(w => Json::string(w))),
     })
   } catch {

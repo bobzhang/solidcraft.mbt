@@ -626,16 +626,15 @@ fn Net::skins(self : Net) -> Array[Skin] raise SurfacesError {
 fn Net::rows(self : Net) -> Map[Int32, Row] raise SurfacesError {
   let out : Map[Int32, Row] = Map([])
   for f in self.faces {
-    for u in f.whole_loop() {
-      if !out.contains(u.edge) {
-        let (a, b) = u.side(f)
-        out[u.edge] = side_row(
-          f.parameters(),
-          f.domain,
-          a,
-          b,
-          at(self.edges, u.edge).interval,
-        )
+    for l in f.loops {
+      for u in l {
+        if !out.contains(u.edge) {
+          out[u.edge] = u.row_on(
+            f,
+            f.parameters(),
+            at(self.edges, u.edge).interval,
+          )
+        }
       }
     }
   }
@@ -644,11 +643,14 @@ fn Net::rows(self : Net) -> Map[Int32, Row] raise SurfacesError {
 
 ///|
 /// The loop of a face that covers the whole of its net.
-fn NFace::whole_loop(self : NFace) -> Array[NUse] raise SurfacesError {
-  guard self.loops is [l] && l.length() == 4 else {
-    raise NotCovered("the offset of a trimmed spline surface")
+fn NFace::whole_loop(self : NFace) -> Array[NUse]? raise SurfacesError {
+  guard self.loops is [l] && l.length() == 4 else { return None }
+  for u in l {
+    if !u.is_side(self) {
+      return None
+    }
   }
-  l
+  Some(l)
 }
 
 ///|
@@ -659,7 +661,6 @@ fn Net::moved_skins(
   d : Double,
 ) -> (Net, Map[Int32, Row]) raise SurfacesError {
   let skins = self.skins()
-  let sides = self.faces.map(f => f.whole_loop().map(u => u.side(f)))
   let net = Net::new(self.tolerance)
   let vertices : Array[@brep.Vertex?] = self.vertices.map(_ => None)
   let edges : Array[NEdge?] = self.edges.map(_ => None)
@@ -667,9 +668,12 @@ fn Net::moved_skins(
   for i, f in self.faces {
     let skin = at(skins, i)
     let surface = skin.moved(d, fmin(self.tolerance, FIT_TOLERANCE))
-    for j, u in at(f.loops, 0) {
+    for u in f.loops.flatten() {
       let e = at(self.edges, u.edge)
-      let (a, b) = at(at(sides, i), j)
+      let (a, b) = (
+        pcurve_at(u.pcurve, e.interval.0).0,
+        pcurve_at(u.pcurve, e.interval.1).0,
+      )
       for end in [(e.ends.0, a), (e.ends.1, b)] {
         let (p, n, _) = skin.at(end.1.x, end.1.y)
         let point = p + n.scale(d)
@@ -685,7 +689,7 @@ fn Net::moved_skins(
             }
         }
       }
-      let row = side_row(surface, f.domain, a, b, e.interval)
+      let row = u.row_on(f, surface, e.interval)
       let curve = row.curve()
       match at(edges, u.edge) {
         None => {
@@ -763,6 +767,7 @@ fn Net::moved_skin(
     })
   })
   part.faces.push({ ..f, loops, })
+  let part = part.shrunk()
   part.none_meet([d])
   part.moved_skins(d).0
 }
@@ -819,7 +824,7 @@ fn thicken_skins(
   let number = net.edges.length()
   let d = if symmetric { thickness.abs() } else { thickness }
   for f in net.faces {
-    let l = f.whole_loop()
+    guard f.whole_loop() is Some(l) else { continue }
     if net.slit_between(l[0].edge, l[2].edge) ||
       net.slit_between(l[1].edge, l[3].edge) {
       // a blend between closed rims: the original's thickening fails on all of these, and does
@@ -837,13 +842,16 @@ fn thicken_skins(
   if d.abs() < least {
     raise NotCovered("thickening a spline surface by less than \{least} mm")
   }
+  let sheet = net
+  let net = net.shrunk()
   let (near, far) = if symmetric {
     net.none_meet([-d / 2.0, d / 2.0])
     (net.moved_skins(-d / 2.0), net.moved_skins(d / 2.0))
   } else {
     let made = net.moved_skins(d)
     net.none_meet([0.0, d])
-    ((net, net.rows()), made)
+    // The sheet's own faces stay as they were: pieces of one surface still share it.
+    ((sheet, net.rows()), made)
   }
   let base = near.0
   let out = Net::new(net.tolerance)
@@ -887,7 +895,7 @@ fn thicken_skins(
   }
   let ahead = d > 0.0
   for i, f in base.faces {
-    for u in at(f.loops, 0) {
+    for u in f.loops.flatten() {
       if at(count, u.edge) != 1 {
         continue
       }

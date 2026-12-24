@@ -101,6 +101,53 @@ pub fn Setting::moved(self : Setting, written : Written) -> Setting {
         None => p
       }
     }),
+    poses: written.poses.unwrap_or(self.poses),
+  }
+}
+
+///|
+/// Where each occurrence is in the world, and each copy with a pose (`positions`).
+fn Setting::places(self : Setting) -> Array[(String, Mat)] {
+  let index = Index::of(self)
+  let all = self.parts.map(p => (p.name, index.world(p.id)))
+  let name = (id : UInt64) => index.by_id.get(id).map_or("", p => p.name)
+  for pose in self.poses {
+    if index.by_id.get(pose.occurrence) is Some(top) &&
+      index.way_through(top, pose.through, pose.inner) is Some(way) {
+      let chain = index.chain(top.id) +
+        way.filter_map(id => index.by_id.get(id))
+      let ids = [pose.occurrence, ..pose.through, pose.inner]
+      all.push((ids.map(name).join("/"), index.along(chain)))
+    }
+  }
+  all
+}
+
+///|
+/// Whether something stands elsewhere than in this setting (`moved`).
+pub fn Setting::moves(self : Setting, written : Written) -> Bool {
+  if written.poses is None && written.transforms.is_empty() {
+    return false
+  }
+  let before = self.places()
+  let after = self.moved(written).places()
+  let far = (a : (String, Mat), b : (String, Mat)) => {
+    let (a, b) = (a.1.columns(), b.1.columns())
+    for i in 0..<4 {
+      for k in 0..<4 {
+        if (a[i][k] - b[i][k]).abs() > 1.0e-9 {
+          return true
+        }
+      }
+    }
+    false
+  }
+  let aligned = before.length() == after.length() &&
+    before.iter().zip(after.iter()).all(p => p.0.0 == p.1.0)
+  if aligned {
+    before.iter().zip(after.iter()).any(p => far(p.0, p.1))
+  } else {
+    after.iter().any(a => !before.iter().any(b => b.0 == a.0 && !far(b, a)))
   }
 }
 
@@ -133,13 +180,25 @@ pub fn Setting::cannot_move(
     }
   }
   let fixed = (o : UInt64) => o == 0 || sol.fixed.contains(o)
+  // What is inside a linked subassembly is held or joined through that one's occurrence.
+  let top = (o : UInt64) => {
+    match self.trees.iter().find_first(t => t.occurrences.contains(o)) {
+      Some(tree) =>
+        match self.parts.iter().find_first(p => p.component == tree.component) {
+          Some(p) => p.id
+          None => o
+        }
+      None => o
+    }
+  }
   let (a, b) = (j.a.occurrence, j.b.occurrence)
-  if fixed(a) && fixed(b) && a != b {
+  if fixed(top(a)) && fixed(top(b)) && a != b {
     return Some(
       ("both sides are held by grounded parts: \{name(a)}, \{name(b)}", false),
     )
   }
-  if sol.reaches_ground(a) || sol.reaches_ground(b) {
+  let a = top(a)
+  if sol.reaches_ground(a) || sol.reaches_ground(top(b)) {
     return None
   }
   Some(

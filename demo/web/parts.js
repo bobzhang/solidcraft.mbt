@@ -9,7 +9,12 @@
 //   icons:   { name: '<path d="…"/>' }   drawn in a square of 24, lines only
 //   render:  () => [nodes]      the panel at the side while the part is open (page.open)
 //   click:   hit => {}          a click in the 3D view while it is open
+//   grab:    hit => ({ move: point => {}, drop: () => {}, leave: () => {} }) or null
+//            the pointer went down on a body: takes hold of it instead of turning the view. `move`
+//            gets the pointer's place in the plane of the screen through the grabbed point; `drop`
+//            comes after a move, `leave` when there was none or a second finger came
 //   changed: opened => {}       the design is another now; `opened` when it is a new file
+//   back:    () => true         Esc was pressed: true when that ended something in it, and it stays open
 //   closed:  () => {}           it was left: by Esc, another tool, a sketch or page.close()
 //   about:   (feature, i) => [nodes]   more under the details of a step of the history
 //   tree:    () => [nodes]      more under the bodies in the browser
@@ -58,8 +63,10 @@
 // Files a part needs (a font, a table) are fetched when they are first needed, not before.
 // Names of elements begin with the part's name. A part never touches another one's.
 import components from "./parts/components.js";
+import configs from "./parts/configs.js";
 import drawings from "./parts/drawings.js";
 import history from "./parts/history.js";
+import joints from "./parts/joints.js";
 import timeline from "./parts/timeline.js";
 
-export const PARTS = [history, timeline, components, drawings];
+export const PARTS = [history, timeline, components, configs, joints, drawings];
