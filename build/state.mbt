@@ -630,9 +630,10 @@ fn Run::after_boolean(
       guard boolean_brep(brep, tool.brep, kind) is Some((made, origins)) else {
         return nothing
       }
+      let trace = shape.traced(f.id, tool.names, origins)
       let names = derived_names(
-        origins,
-        [shape.faces, tool.names],
+        trace.paths,
+        trace.sources,
         adjacent_faces(made),
         () => face_middles(made),
         self.document.format >= 29,
@@ -643,6 +644,7 @@ fn Run::after_boolean(
         self.names_in(body, names),
         same=!(kind is Intersect) && nothing_changed(brep, made, origins),
         origins~,
+        trace~,
       )
     },
   )

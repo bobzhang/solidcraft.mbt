@@ -100,7 +100,7 @@ pub fn Design::open(bytes : Bytes) -> Design raise DesignError {
   }
   let sketches = sketches_in(text, features)
   let newer = is_newer(format, changes)
-  {
+  let design : Design = {
     format,
     newer,
     sketches,
@@ -111,6 +111,11 @@ pub fn Design::open(bytes : Bytes) -> Design raise DesignError {
     edited: false,
     table: None,
   }
+  let words = unit_words(fields, format)
+  if !words.is_empty() {
+    design.free_unit_words(words)
+  }
+  design
 }
 
 ///|

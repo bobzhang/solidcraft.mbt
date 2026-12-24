@@ -25,6 +25,7 @@ fn renamed(
   old : String,
   new : String,
   is_text : Bool,
+  word : Bool,
 ) -> String {
   let text = place.text
   match place.reads {
@@ -36,6 +37,7 @@ fn renamed(
     // These are the curve's own, and the rule's own thickness.
     Curve if old == "step" || old == "t" => text
     RuleField(field) if old == "Thickness" && field != "thickness" => text
+    _ if word => @expr.rename_word(text, old, new)
     _ => @expr.rename_reference(text, old, new)
   }
 }

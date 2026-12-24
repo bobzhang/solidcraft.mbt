@@ -71,9 +71,13 @@ fn Design::with_edits(self : Design, edits : Edits) -> Design raise DesignError 
 
 ///|
 /// Raises for a design whose parameters can't be changed here.
-fn Design::check_open(self : Design, table : Table) -> Unit raise DesignError {
+fn Design::check_open(
+  self : Design,
+  table : Table,
+  units~ : Bool = true,
+) -> Unit raise DesignError {
   // Formats 70 and 78 rename the parameters that are called as a unit is now.
-  if self.format < 78 {
+  if units && self.format < 78 {
     for p in table.params {
       if @expr.is_reserved(p.name) {
         raise Invalid(
@@ -216,10 +220,13 @@ priv struct Draft {
 }
 
 ///|
-fn Design::draft(self : Design) -> Draft raise DesignError {
+fn Design::draft(
+  self : Design,
+  units~ : Bool = true,
+) -> Draft raise DesignError {
   self.settle()
   let table = self.table()
-  self.check_open(table)
+  self.check_open(table, units~)
   {
     design: self,
     table,
@@ -571,8 +578,17 @@ pub fn Design::set_comment(
   name : String,
   comment : String,
 ) -> Unit raise DesignError {
+  self.comment_on(name, comment, self.draft())
+}
+
+///|
+fn Design::comment_on(
+  self : Design,
+  name : String,
+  comment : String,
+  draft : Draft,
+) -> Unit raise DesignError {
   check_comment(Some(comment))
-  let draft = self.draft()
   let table = draft.table
   if table.param(name) is Some(i) {
     draft.edits.set_field(

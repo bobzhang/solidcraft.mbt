@@ -556,5 +556,5 @@ fn Run::cut_thread_ends(
 /// What tells a thread on its wall from any other.
 fn ThreadOn::key(self : ThreadOn) -> String {
   let g = self.groove
-  "\{vec_key(self.wall.origin)}|\{vec_key(self.wall.axis)}|\{bits(self.wall.radius)}|\{bits(self.start)}|\{bits(self.end)}|\{bits(g.crest_r)}|\{bits(g.root_r)}|\{bits(g.crest_flat)}|\{bits(g.pitch)}|\{bits(self.thread.major)}|\{self.starts}|\{self.left}|\{self.side}"
+  "\{vec_key(self.wall.origin)}|\{vec_key(self.wall.axis)}|\{bits(self.wall.radius)}|\{bits(self.start)}|\{bits(self.end)}|\{bits(self.cut_r)}|\{bits(g.crest_r)}|\{bits(g.root_r)}|\{bits(g.crest_flat)}|\{bits(g.pitch)}|\{bits(self.thread.major)}|\{self.starts}|\{self.left}|\{self.side}"
 }

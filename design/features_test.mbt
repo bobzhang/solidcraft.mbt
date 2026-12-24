@@ -109,3 +109,76 @@ test "a sketch drawn here is one SolidCraft would have saved" {
   design.write_sketch(0, sketch, Map([(k, "33")])) |> ignore
   inspect(design.sketch(0).sketch.points[1].pos.x, content="33")
 }
+
+///|
+/// The occurrences `take_steps` gives such components are not in the file, and what is added
+/// takes no id that SolidCraft could give them.
+test "a design with components that aren't placed is saved without occurrences" {
+  let text =
+    #|{"format": "solidcraft/99", "name": "D", "units": "mm", "next_id": 3, "params": [],
+    #|  "features": [{"id": 1, "name": "Box1", "type": "box", "suppressed": false, "corner": ["0", "0", "0"],
+    #|    "length": "3", "width": "4", "height": "5", "operation": "new_body", "body_names": ["Body1"], "component": 7}],
+    #|  "components": [{"id": 7, "name": "A", "parent": 0}]}
+  let design = @design.Design::open(@utf8.encode(text))
+  let read = () => {
+    guard @json.parse(@utf8.decode(design.save())) is Object(root) else {
+      fail("no object")
+    }
+    root
+  }
+  let root = read()
+  design.take_steps(root)
+  guard root.get("occurrences")
+    is Some(Array([Object({ "id": Number(8, ..), .. })])) else {
+    fail("no occurrence")
+  }
+  // past the component's id, which the count in the file is not
+  assert_eq(design.add_feature(a_box("30")), 8)
+  let root = read()
+  assert_true(root.get("occurrences") is None)
+  design.take_steps(root)
+  guard root.get("occurrences")
+    is Some(Array([Object({ "id": Number(9, ..), .. })])) else {
+    fail("an id used twice")
+  }
+}
+
+///|
+test "the missing occurrences are written with the ids they are read with" {
+  let read = (design : @design.Design) => {
+    guard @json.parse(@utf8.decode(design.save())) is Object(root) else {
+      fail("no object")
+    }
+    root
+  }
+  // One has a place; the second design has no list, and a name that takes an id of its own.
+  for
+    text in [
+      (
+        #|{"format": "solidcraft/99", "name": "D", "units": "mm", "next_id": 12, "params": [], "features": [],
+        #|  "components": [{"id": 7, "name": "A", "parent": 0}, {"id": 8, "name": "B", "parent": 7}],
+        #|  "occurrences": [{"id": 9, "component": 7, "parent": 0, "name": "A:1",
+        #|    "transform": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [5, 0, 0, 1]]}]}
+      ),
+      (
+        #|{"format": "solidcraft/84", "name": "D", "units": "mm", "next_id": 12, "params": [],
+        #|  "features": [{"id": 1, "name": "Turn", "type": "revolve", "axis": {"type": "construction", "name": "Gone"}}],
+        #|  "components": [{"id": 7, "name": "A", "parent": 0}, {"id": 8, "name": "B", "parent": 7}]}
+      ),
+    ] {
+    let design = @design.Design::open(@utf8.encode(text))
+    let shown = read(design)
+    design.take_steps(shown)
+    design.write_missing_occurrences()
+    let saved = read(design)
+    assert_eq(saved.get("occurrences"), shown.get("occurrences"))
+    assert_eq(saved.get("next_id"), shown.get("next_id"))
+    // and they are the same when it is read again, and written once
+    let again = read(@design.Design::open(design.save()))
+    design.take_steps(again)
+    assert_eq(again.get("occurrences"), shown.get("occurrences"))
+    let before = design.save()
+    design.write_missing_occurrences()
+    assert_eq(design.save(), before)
+  }
+}

@@ -22,13 +22,17 @@ pub(all) struct HlrBody {
 }
 
 ///|
-/// The body of a record, every surface taken as what its face is.
+/// The body of a record, every surface taken as what its face is; a blend's or a sweep's geometry is
+/// its spline form.
 pub fn HlrBody::of_brep(b : @brep.Brep) -> HlrBody {
   {
     vertices: b.vertices.map(v => v.point),
     edges: b.edges,
     faces: b.faces.map(f => {
-      surface: f.surface,
+      surface: match (f.surface, f.nurbs) {
+        (Blend(..) | Sweep(..), Some(form)) => form
+        (surface, _) => surface
+      },
       nurbs: f.nurbs,
       domain: f.domain,
       loops: f.loops,

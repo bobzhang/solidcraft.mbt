@@ -10,14 +10,14 @@ pub(all) enum WirePath {
     start~ : @values.Vec3,
     center~ : @values.Vec3,
     normal~ : @values.Vec3,
-    sweep~ : Double,
+    sweep~ : Double
   )
   /// A drawn control point spline, over [0, 1].
   Control(knots~ : Array[Double], points~ : Array[@values.Vec3])
   /// A spline drawn through points: a cubic for each span, and the points it is shown by.
   Fit(
     spans~ : Array[(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3)],
-    points~ : Array[@values.Vec3],
+    points~ : Array[@values.Vec3]
   )
   /// A curve of the model: record curves, each with its interval.
   Exact(Array[(Json, (Double, Double))])
