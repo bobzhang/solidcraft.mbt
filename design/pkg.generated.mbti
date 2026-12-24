@@ -33,6 +33,7 @@ pub fn Design::copy(Self) -> Self raise DesignError
 pub fn Design::delete_feature(Self, UInt64) -> Array[UInt64] raise DesignError
 pub fn Design::drawings(Self) -> Array[@json.Json] raise DesignError
 pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
+pub fn Design::feature_fields(Self, UInt64) -> Map[String, @json.Json] raise DesignError
 pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
 pub fn Design::is_edited(Self) -> Bool
 pub fn Design::kept_rounds(Self) -> Map[UInt64, KeptRound]
@@ -40,6 +41,7 @@ pub fn Design::open(Bytes) -> Self raise DesignError
 pub fn Design::parameter_users(Self, String) -> Array[String] raise DesignError
 pub fn Design::parameters(Self) -> Array[Parameter] raise DesignError
 pub fn Design::parameters_csv(Self) -> String raise DesignError
+pub fn Design::redefine_feature(Self, UInt64, NewFeature, give? : Array[String]) -> Unit raise DesignError
 pub fn Design::remove_parameter(Self, String) -> Unit raise DesignError
 pub fn Design::rename_feature(Self, UInt64, String) -> Unit raise DesignError
 pub fn Design::rename_parameter(Self, String, String) -> Int32 raise DesignError
@@ -52,6 +54,7 @@ pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
 pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
+pub fn Design::sheet_rule_sizes(Self, String) -> (String, String)? raise DesignError
 pub fn Design::sketch(Self, Int32) -> @sketch.Opened raise DesignError
 pub fn Design::solved(Self, Int32) -> @sketch.Sketch raise DesignError
 pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError

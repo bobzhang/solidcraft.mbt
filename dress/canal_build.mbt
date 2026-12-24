@@ -682,6 +682,13 @@ fn blend_canals_on(
       low = fmin(low, if a < -1.0e-12 { a - room } else { a })
       high = fmax(high, if b > 1.0 + 1.0e-12 { b + room } else { b })
     }
+    // (a piece that short is none to fit)
+    if low < 0.0 {
+      low = fmax(fmin(low, -0.03), fmin(least, low))
+    }
+    if high > 1.0 {
+      high = fmin(fmax(high, 1.03), fmax(most, high))
+    }
     let long = c.end - c.start
     let from = if low < 0.0 { c.start + long * low } else { c.start }
     let to = if high > 1.0 { c.start + long * high } else { c.end }
@@ -817,7 +824,7 @@ fn blend_canals_on(
     sides.push(mine)
   }
   // the rails
-  let rails : Array[((Double, Double), Int32, (Double, Double), Int32)] = []
+  let rails : Array[Array[CanalPart]] = []
   for k, c in canals {
     let rib = at(ribs, k)
     let ends = at(sides, k)
@@ -831,26 +838,7 @@ fn blend_canals_on(
       }
       (stop(a, 0), stop(b, 1))
     }
-    let rail = (points : Array[@values.Vec3], r : (Double, Double), ends) => {
-      guard r.1 - r.0 > 1.0e-6 else { raise too_large() }
-      draft.edge({
-        curve: clipped(Spline(knots=rib.knots, points~), r.0, r.1),
-        nurbs: None,
-        interval: r,
-        ends,
-        tolerance,
-      })
-    }
-    let rp = reach(0.0)
-    let rq = reach(1.0)
-    rails.push(
-      (
-        rp,
-        rail(rib.p, rp, (a.vertices.0, b.vertices.0)),
-        rq,
-        rail(rib.q, rq, (a.vertices.1, b.vertices.1)),
-      ),
-    )
+    rails.push(draft.stretches(c, rib, reach(0.0), reach(1.0), a, b, tolerance))
   }
   // the old faces
   let beside : Array[Int32] = [flat]
@@ -862,13 +850,16 @@ fn blend_canals_on(
         if place_of(picked, e => e == q.edge) is Some(k) {
           changed = true
           let c = at(canals, k)
-          let (_, on_flat, rq, on_wall) = at(rails, k)
+          let parts = if q.forward { at(rails, k) } else { at(rails, k).rev() }
           if i == c.flat {
-            out.push({
-              edge: on_flat,
-              forward: q.forward,
-              pcurve: plane_pcurve(f.surface, at(draft.edges, on_flat)),
-            })
+            for part in parts {
+              let on_flat = part.on_flat.1
+              out.push({
+                edge: on_flat,
+                forward: q.forward,
+                pcurve: plane_pcurve(f.surface, at(draft.edges, on_flat)),
+              })
+            }
           } else {
             let rib = at(ribs, k)
             let on_plane = f.surface is Plane(..)
@@ -885,15 +876,18 @@ fn blend_canals_on(
             if !beside.contains(i) {
               beside.push(i)
             }
-            out.push({
-              edge: on_wall,
-              forward: q.forward,
-              pcurve: if on_plane {
-                plane_pcurve(f.surface, at(draft.edges, on_wall))
-              } else {
-                recut(pcurve, rq)
-              },
-            })
+            for part in parts {
+              let (rq, on_wall) = part.on_wall
+              out.push({
+                edge: on_wall,
+                forward: q.forward,
+                pcurve: if on_plane {
+                  plane_pcurve(f.surface, at(draft.edges, on_wall))
+                } else {
+                  recut(pcurve, rq)
+                },
+              })
+            }
           }
         } else if trimmed.contains(q.edge) {
           changed = true
@@ -955,7 +949,6 @@ fn blend_canals_on(
   // the blends' own faces
   for k, c in canals {
     let rib = at(ribs, k)
-    let (rp, on_flat, rq, on_wall) = at(rails, k)
     let ends = at(sides, k)
     let middle = c.station(0.5 * (square(c, 0) + square(c, 1)))
     let along = {
@@ -1031,29 +1024,44 @@ fn blend_canals_on(
       }
       [use_]
     }
-    let a = rail(on_flat, rp, 0.0, from_flat)
-    let b = rail(on_wall, rq, 1.0, !from_flat)
-    let loop_ = if from_flat {
-      [a, ..across(1), b, ..across(0)]
-    } else {
-      [b, ..across(1), a, ..across(0)]
-    }
     let (pick, edge, _) = at(run, k)
-    draft.faces.push({
-      surface: RationalSpline(
-        u_knots=rib.knots,
-        v_knots=match c.cut {
-          Round(_) => [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
-          Flat(_, _) => [0.0, 0.0, 1.0, 1.0]
-        },
-        homogeneous=net,
-      ),
-      nurbs: None,
-      domain: ((0.0, 1.0), (0.0, 1.0)),
-      loops: [loop_],
-      forward: true,
-      from: Blend(edge~, pick~),
-    })
+    // a face for each part of it that doesn't turn, all on the one surface (they count as one)
+    for part in at(rails, k) {
+      let at_crease = (crease : (Double, Int32)?, j : Int32) => {
+        guard crease is Some((s, edge)) else { return across(j) }
+        let use_ : DUse = {
+          edge,
+          forward: (j == 1) == from_flat,
+          pcurve: straight2((0.0, 1.0), v2(s, x_of(0.0)), v2(s, x_of(1.0))),
+        }
+        [use_]
+      }
+      let a = rail(part.on_flat.1, part.on_flat.0, 0.0, from_flat)
+      let b = rail(part.on_wall.1, part.on_wall.0, 1.0, !from_flat)
+      let (low, high) = (at_crease(part.low, 0), at_crease(part.high, 1))
+      let loop_ = if from_flat {
+        [a, ..high, b, ..low]
+      } else {
+        [b, ..high, a, ..low]
+      }
+      let from = if part.low is Some((s, _)) { s } else { 0.0 }
+      let to = if part.high is Some((s, _)) { s } else { 1.0 }
+      draft.faces.push({
+        surface: RationalSpline(
+          u_knots=rib.knots,
+          v_knots=match c.cut {
+            Round(_) => [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+            Flat(_, _) => [0.0, 0.0, 1.0, 1.0]
+          },
+          homogeneous=net,
+        ),
+        nurbs: None,
+        domain: ((from, to), (0.0, 1.0)),
+        loops: [loop_],
+        forward: true,
+        from: Blend(edge~, pick~),
+      })
+    }
   }
   let expected = if first.convex { before - volume } else { before + volume }
   draft.check_clear([canal_taken(canals, ribs, beside)])

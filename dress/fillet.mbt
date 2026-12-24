@@ -373,6 +373,7 @@ fn blend_these(
   styled~ : Bool = false,
   curvature~ : Bool = false,
 ) -> Dressed raise DressError {
+  let body = with_lines_drawn(body, cuts)
   let draft = Draft::hollow(body)
   let straight : Array[(Int32, Int32, Cut)] = []
   let rims : Array[(Int32, Int32, Cut)] = []

@@ -694,7 +694,7 @@ fn FaceSurface::record(
 fn Work::record(
   self : Work,
   order : Array[Int32],
-  sheet~ : Bool = false,
+  sheet? : Bool = false,
 ) -> Solid raise LoftError {
   let edge_number = Array::make(self.edges.length(), -1)
   let old_edges : Array[Int32] = []

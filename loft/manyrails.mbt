@@ -182,7 +182,7 @@ fn straying_rows(
   wires : Array[Wire],
   rails : Array[Array[@values.Vec3]],
   tol : Double,
-  open~ : Bool = false,
+  open? : Bool = false,
 ) -> Array[Int32] raise LoftError {
   let pieces = skin.pieces([])
   let round = pieces.length() == 1 && !open

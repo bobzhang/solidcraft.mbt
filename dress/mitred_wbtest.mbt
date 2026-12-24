@@ -159,3 +159,33 @@ test "a chamfer along the slanted cut of a cone says so" {
   )
   assert_eq(made.warning, "")
 }
+
+///|
+/// A round bar with a flat key along it, cut off at 10 degrees. The blend of the key's edge ends
+/// on the round, whose own rim runs on around 335 degrees and is fitted again from there.
+test "a blend that ends on a long round" {
+  let a = 10.0 * PI / 180.0
+  let half = @det.atan2(3.0, 187.0.sqrt())
+  let (c, s) = (187.0.sqrt(), 3.0)
+  let segs : Array[@values.Seg2] = [
+    Arc(center=v2(0.0, 0.0), radius=14.0, start=half, sweep=2.0 * (PI - half)),
+    Line(a=v2(c, -s), b=v2(18.0, -s)),
+    Line(a=v2(18.0, -s), b=v2(18.0, s)),
+    Line(a=v2(18.0, s), b=v2(c, s)),
+  ]
+  let region : @values.Region2 = { outer: { segs, }, holes: [], }
+  let ground : @values.Plane = {
+    origin: v3(0.0, 0.0, 0.0),
+    x: v3(1.0, 0.0, 0.0),
+    y: v3(0.0, 1.0, 0.0),
+  }
+  let bar = @extrude.extrude_region(ground, region, 0.0, 70.0).brep
+  let x = v3(@det.cos(a), 0.0, @det.sin(a))
+  let top = slab(v3(0.0, 0.0, 30.0), x, v3(0.0, 1.0, 0.0), 150.0, 80.0)
+  let key = at_points([(16.0, -3.0, 30.0 + 16.0 * @det.tan(a))])
+  let made = fillet(less(bar, top), key, 0.8, tangent_chain=true).body
+  measures("key", made, 19280.6840523, measure(made).1, 1.0e-10)
+  measures("key", made, 19280.6840523, 4214.5954972, 1.0e-8)
+  // (the reference's count with pieces joined over a seam: this bar's round is in one)
+  assert_eq(sizes(made), (7, 15, 10))
+}

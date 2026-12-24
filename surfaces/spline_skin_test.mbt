@@ -149,6 +149,47 @@ test "a turned free-form wall moved and thickened" {
 }
 
 ///|
+/// The walls over a sheet's flat ends lie on planes, so a curve turned as two walls (as designs
+/// saved before `faced` do) shows one wall over each end of the turn, as the released app does
+/// (fuzz pack 487600: three walls, 14 faces in its kernel and 10 shown).
+test "the ends of two turned free-form walls, thickened" {
+  let halves = @surfaces.revolve_sheet(
+      @values.plane_xy,
+      [
+        [
+          Cubic(
+            p0=v(0.0, 0.0),
+            p1=v(2.5, 2.0),
+            p2=v(5.5, 3.0),
+            p3=v(8.625, 3.0),
+          ),
+          Cubic(
+            p0=v(8.625, 3.0),
+            p1=v(11.75, 3.0),
+            p2=v(15.0, 2.0),
+            p3=v(18.0, 0.0),
+          ),
+        ],
+      ],
+      v(0.0, -7.0),
+      v(1.0, 0.0),
+      0.0,
+      2.0,
+    ).body
+  assert_eq(halves.faces.length(), 2)
+  let made = @surfaces.thicken(halves, 1.0, false).body
+  made.validate()
+  let flat = made.faces.iter().filter(f => f.surface is Plane(..)).count()
+  assert_eq(flat, 4)
+  let shown = @counts.merged(made)
+  assert_eq((shown.faces, shown.edges, shown.vertices), (8, 18, 12))
+  assert_eq(
+    (made.faces.length(), made.edges.length(), made.vertices.length()),
+    (10, 20, 12),
+  )
+}
+
+///|
 test "free-form walls that aren't thickened" {
   // too thin for the fit to come out to a millionth
   for
