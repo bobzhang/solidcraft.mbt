@@ -50,6 +50,44 @@ pub fn history(String) -> String
 
 pub fn inputs(Int32) -> String
 
+pub fn joint_couple(String) -> String
+
+pub fn joint_delete(Double) -> String
+
+pub fn joint_drive(Double, Int32, String) -> String
+
+pub fn joint_edit(Double, String) -> String
+
+pub fn joint_group(String) -> String
+
+pub fn joint_let_go(String) -> String
+
+pub fn joint_limit(Double, Int32, String, String) -> String
+
+pub fn joint_list() -> String
+
+pub fn joint_make(String) -> String
+
+pub fn joint_reach(Double, Int32) -> String
+
+pub fn joint_rules(String, String) -> String
+
+pub fn joint_side(String) -> String
+
+pub fn joint_sweep(Double, Int32, String) -> String
+
+pub fn joint_try_couple(String) -> String
+
+pub fn joint_try_drive(Double, Int32, String) -> String
+
+pub fn joint_try_make(String) -> String
+
+pub fn joint_try_reach(String) -> String
+
+pub fn joint_try_sweep(Double, Int32, String) -> String
+
+pub fn joint_uncouple(Int32) -> String
+
 pub fn keep_view(String) -> String
 
 pub fn marker(Int32) -> Unit

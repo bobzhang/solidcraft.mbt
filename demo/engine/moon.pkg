@@ -13,6 +13,8 @@ import {
   "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/inputs",
+  "bobzhang/solidcraft/limits",
+  "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/build",

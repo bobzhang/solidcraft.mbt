@@ -88,7 +88,9 @@ fn Draft::end_face(self : Draft, face : Int32) -> EndFace raise DressError {
 
 ///|
 /// A curve of [0, 1] on the wall by the wall's parameters; `near`: a place on it by the curve's
-/// start, or by its middle where `inside`, in `domain`; `kinks`: where the curve isn't smooth.
+/// start, or by its middle where `inside`, in `domain`; `kinks`: where the curve isn't smooth;
+/// `short`: these may be near each other; `turning`: one that starts beside the seam may be
+/// counted from the seam's other side.
 fn Wall::trace(
   self : Wall,
   domain : ((Double, Double), (Double, Double)),
@@ -97,6 +99,8 @@ fn Wall::trace(
   inside~ : Bool = false,
   kinks~ : Array[Double] = [],
   pieces~ : Int32 = LEVEL_PIECES,
+  short~ : Bool = false,
+  turning~ : Bool = false,
 ) -> @brep.Curve2 raise DressError {
   let ((u0, u1), (v0, v1)) = domain
   // the nearest of places all over the wall
@@ -127,6 +131,36 @@ fn Wall::trace(
   }
   for k in 1..<=first {
     known[first - k] = self.foot_near(step(first - k), at(known, first - k + 1))
+  }
+  let turned = (value : (@values.Vec2) -> Double, r : (Double, Double)) => {
+    let mut low = @double.infinity
+    let mut high = -@double.infinity
+    for uv in known {
+      low = fmin(low, value(uv))
+      high = fmax(high, value(uv))
+    }
+    if low >= r.0 - 1.0e-9 && high <= r.1 + 1.0e-9 {
+      return 0.0
+    }
+    let turn = r.1 - r.0
+    ((0.5 * (low + high) - r.0) / turn).floor() * turn
+  }
+  let back = v2(
+    if turning && self.round_u {
+      turned(uv => uv.x, self.u)
+    } else {
+      0.0
+    },
+    if turning && self.round_v {
+      turned(uv => uv.y, self.v)
+    } else {
+      0.0
+    },
+  )
+  if back.x != 0.0 || back.y != 0.0 {
+    for i, uv in known {
+      known[i] = v2(uv.x - back.x, uv.y - back.y)
+    }
   }
   let foot = (x : Double) => {
     let y = fmin(fmax(x, 0.0), 1.0) * count.to_double()
@@ -187,6 +221,7 @@ fn Wall::trace(
     },
     breaks~,
     pieces~,
+    short~,
   )
   Spline(knots~, points=points.map(p => v2(p.x, p.y)))
 }
@@ -223,11 +258,12 @@ fn DFace::wider(self : DFace) -> DFace raise DressError {
 
 ///|
 /// The curve on this face of an edge that was cut back, or runs on past what the face had of it;
-/// `old`: that curve before.
+/// `old`: that curve before; `short`: also one of which little is new.
 fn DFace::recut_use(
   self : DFace,
   old : @brep.Curve2,
   e : DEdge,
+  short~ : Bool = false,
 ) -> @brep.Curve2 raise DressError {
   let (t0, t1) = e.interval
   let knots = pcurve_breaks(old)
@@ -244,6 +280,17 @@ fn DFace::recut_use(
     Spline(knots~, ..) | RationalSpline(knots~, ..) => distinct(knots)
     _ => []
   }
+  // (its slope is even across its own breaks: one next to an end or to another can go)
+  let near = if short { 2.0e-3 } else { 1.0e-6 }
+  let kinks : Array[Double] = []
+  for k in own {
+    let x = (k - t0) / (t1 - t0)
+    if x > near &&
+      x < 1.0 - near &&
+      (!short || x - kinks.last().unwrap_or(0.0) > near) {
+      kinks.push(x)
+    }
+  }
   guard self
     .wider()
     .wall()
@@ -254,9 +301,9 @@ fn DFace::recut_use(
       inside=true,
       // (it may run most of the way round the wall)
       pieces=4 * LEVEL_PIECES,
-      kinks=own
-        .map(k => (k - t0) / (t1 - t0))
-        .filter(x => x > 1.0e-6 && x < 1.0 - 1.0e-6),
+      kinks~,
+      short~,
+      turning=short,
     )
     is Spline(knots~, points~) else {
     raise Broken("a trace of another kind")

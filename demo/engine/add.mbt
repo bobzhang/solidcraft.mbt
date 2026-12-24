@@ -89,13 +89,25 @@ let stood : Ref[Int32] = Ref(0)
 
 ///|
 /// Make a change to be taken back; `to` is how much of the history shows with it.
-fn tried(change : (Session) -> Unit raise, to? : Int32) -> String {
+fn tried(
+  change : (Session) -> Unit raise,
+  to? : Int32,
+  solve~ : Bool = true,
+) -> String {
   untry()
   guard session.val is Some(s) else { return "No design is open." }
   stood.val = s.model.marker()
   let before = s.model.design.copy() catch { e => return reason(e) }
   s.tried = Some(before)
-  change(s) catch {
+  let unsettled = s.unsettled
+  try {
+    change(s)
+    // Up to a step in the middle of the history the parts stay where they are.
+    if solve && to is None {
+      settle_joints(s)
+      s.unsettled = unsettled
+    }
+  } catch {
     e => {
       let why = reason(e)
       untry()
