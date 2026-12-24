@@ -290,6 +290,15 @@ saved long ago can come out different without a word. Known so far, by the forma
 
 About 120 of the small designs above that differ are of this kind, made on purpose to find such cases.
 
+**Known faults of this version in new designs too.** All three are repaired in the working copy and come with
+the next versions.
+
+- Split Body, where one side of the split is left in several pieces: the pieces can get each other's names, the
+  body's own name included. The shapes are right, but a later step that names one of them can change the wrong
+  one.
+- A pattern of several bodies, when its count was changed after it was made: copies can get each other's names.
+- A base plate that uses the built-in sheet metal rule "Steel" comes out 2.5 mm thick; SolidCraft makes it 3 mm.
+
 **Limits to know of.**
 
 - Most small designs take well under a second. A few with patches or lofts across
