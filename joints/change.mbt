@@ -1,8 +1,9 @@
 // Changing a joint. Ported from `edit_joint` of `crates/engine/src/cmd/joints.rs`.
 
 ///|
-/// The joint with another kind (`apply_joint_kind_change`): what changes its unit goes.
-fn Joint::with_kind(self : Joint, kind : Kind) -> Joint {
+/// The joint with another kind (`apply_joint_kind_change`): what changes its unit goes, and,
+/// when it is changed as a plain joint, the constraint it was made as.
+fn Joint::with_kind(self : Joint, kind : Kind, plain : Bool) -> Joint {
   let was = self.kind
   let same = (i : Int32) => was.is_angle(i) == kind.is_angle(i)
   let n = kind.count()
@@ -24,7 +25,7 @@ fn Joint::with_kind(self : Joint, kind : Kind) -> Joint {
     }
   }
   let mut constraint = self.constraint
-  if kind != was {
+  if plain && kind != was {
     if constraint is Some(Tangent) {
       exprs = { ..exprs, offset: None, }
     }
@@ -155,6 +156,18 @@ pub fn Setting::edit(
   id : UInt64,
   change : Change,
 ) -> Edited raise JointError {
+  self.edit_as(assembly, id, change, true)
+}
+
+///|
+/// The change itself; not `plain`, the joint stays the constraint it is, whatever its kind.
+fn Setting::edit_as(
+  self : Setting,
+  assembly : Assembly,
+  id : UInt64,
+  change : Change,
+  plain : Bool,
+) -> Edited raise JointError {
   let saved = assembly.find_joint(id)
   if change.keep_in_place {
     for
@@ -193,8 +206,9 @@ pub fn Setting::edit(
     }
     None =>
       match change.kind {
-        Some(kind) => assembly.name_for_kind(saved, kind).unwrap_or(saved.name)
-        None => saved.name
+        Some(kind) if plain =>
+          assembly.name_for_kind(saved, kind).unwrap_or(saved.name)
+        _ => saved.name
       }
   }
   let sides = change.a is Some(_) || change.b is Some(_)
@@ -211,6 +225,14 @@ pub fn Setting::edit(
   let b = side(change.b, saved.b)
   if sides {
     self.check_sides(a, b)
+    if saved.constraint is Some(Center) &&
+      (
+        !plain ||
+        change.kind is None ||
+        (change.kind is Some(kind) && kind == saved.kind)
+      ) {
+      ignore(Constraint::Center.kept(a, b))
+    }
   }
   let mut assembly = assembly
   if change.kind is Some(kind) && kind != saved.kind {
@@ -221,7 +243,7 @@ pub fn Setting::edit(
   }
   let mut j = { ..saved, a, b, name, }
   if change.kind is Some(kind) {
-    j = j.with_kind(kind)
+    j = j.with_kind(kind, plain)
   }
   if change.keep_in_place {
     return self.edit_in_place(assembly, saved, j, change)

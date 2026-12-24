@@ -30,6 +30,14 @@ pub(all) struct Setting {
   frame : (Setting, Origin) -> Mat raise JointError
   /// The radius of the round face an origin is on.
   radius : (Origin) -> Double raise JointError
+  /// Component names.
+  names : Map[UInt64, String]
+  /// The component a sketch is in.
+  sketch_owner : (UInt64) -> UInt64 raise JointError
+  /// A cam's outline on a component, as that has it, and its size. The frame's z is the cam's axis.
+  outline : (UInt64, CamProfile, Mat) -> (Array[@values.Vec3], Double) raise JointError
+  /// The box round a component's bodies, empty without any.
+  bounds : (UInt64) -> @geom.Aabb3 raise JointError
   /// The size of a component's largest body.
   size : (UInt64) -> Double
   /// The end of a component's round face centred at a point of it.
@@ -327,6 +335,18 @@ pub fn Setting::origin_frame(
   } else {
     self.inside_transform(o).times(on_part)
   }
+}
+
+///|
+/// The points a joint turns its parts about, in the world: A's origin with the joint's lateral
+/// offsets, and B's.
+pub fn Setting::pivots(
+  self : Setting,
+  j : Joint,
+) -> (@values.Vec3, @values.Vec3) raise JointError {
+  let at = (o : Origin) => self.world(o.occurrence).times(self.origin_frame(o))
+  let origin = @values.vec3(0.0, 0.0, 0.0)
+  (j.offset_frame_a(at(j.a)).point(origin), at(j.b).point(origin))
 }
 
 ///|

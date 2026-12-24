@@ -83,13 +83,13 @@ pub fn Beside::of_offset(@values.Vec2) -> Self?
 
 pub struct Bodies {
   bodies : Array[ViewBody]
-  points : Array[Array[@values.Vec3]]
   // private fields
 }
+pub fn Bodies::ahead(Self, view? : ResolvedView) -> String?
 pub fn Bodies::boundary(Self, ResolvedView) -> @geom.Aabb2 raise DrawingError
 pub fn Bodies::frame(Self, @values.Plane, Scale, @values.Vec2) -> ViewFrame raise DrawingError
-pub fn Bodies::measure(Self, @values.Plane) -> @geom.Aabb2
-pub fn Bodies::of(@build.Model) -> Self raise DrawingError
+pub fn Bodies::measure(Self, @values.Plane) -> @geom.Aabb2 raise DrawingError
+pub fn Bodies::of(@build.Model, before? : Self) -> Self raise DrawingError
 
 #derive(Eq, @debug.Debug)
 pub(all) struct BorderProfile {
@@ -167,6 +167,14 @@ pub fn Drawing::sheet(Self, UInt64) -> Sheet?
 pub fn Drawing::to_json(Self) -> @json.Json
 pub fn Drawing::view(Self, UInt64) -> View?
 pub fn Drawing::view_centre(Self, UInt64) -> @values.Vec2 raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Fallback {
+  Unsupported
+  Unread
+  InFront
+  Refused
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Field {
@@ -545,7 +553,10 @@ pub struct ViewLines {
   lines : Array[ViewLine]
   covered : Int32
   uncertain : Int32
+  from_mesh : Array[Fallback?]
+  split_edges : Int32
 }
+pub fn ViewLines::provenance(Self) -> String
 pub fn ViewLines::strokes(Self, LineGroup) -> Array[(Item, Int32)]
 
 pub struct ViewPiece {

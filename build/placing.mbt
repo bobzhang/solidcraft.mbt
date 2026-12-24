@@ -93,10 +93,19 @@ fn Run::align_frame(
   json : Json,
 ) -> (@values.Vec3, @values.Vec3) raise Failure {
   let (kind, fields) = reference(Some(json))
+  if kind == "origin" {
+    let m = self.frame_as_designed(fields.get("origin").unwrap_or(Json::null())) catch {
+      e => raise from_joint(e)
+    }
+    guard m.axis(2).normalized() is Some(z) && m.axis(3).is_finite() else {
+      raise Invalid("the frame has no finite origin and direction")
+    }
+    return (m.axis(3), z)
+  }
   let ss = match kind {
     "sketch_point" | "sketch_curve" =>
       self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0))
-    _ => raise NotCovered("aligning by a joint origin")
+    _ => raise Invalid("damaged design: an align frame of no kind")
   }
   let o = if kind == "sketch_point" {
     let id = text_in(fields, "point").unwrap_or("")
@@ -126,6 +135,20 @@ fn Run::align_frame(
     raise Invalid("the frame has no finite origin and direction")
   }
   (o, z)
+}
+
+///|
+/// A joint origin's frame on its part, as the bodies are at this step
+/// (`resolve_origin_as_designed`).
+fn Run::frame_as_designed(
+  self : Run,
+  json : Json,
+) -> @joints.Mat raise @joints.JointError {
+  let origin = @joints.Origin::read(json)
+  if !origin.inside.is_empty() {
+    raise NotCovered("aligning by a part inside a linked subassembly")
+  }
+  Seats::new(self, self.bodies, self.at).setting().on_part(origin)
 }
 
 ///|

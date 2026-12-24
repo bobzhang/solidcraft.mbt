@@ -1,0 +1,99 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/components"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/timeline",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn activate(@build.Model, UInt64, path? : Array[UInt64]) -> Active raise @timeline.Refused
+
+pub fn activate_parent(@build.Model, Active) -> Active raise @timeline.Refused
+
+pub fn break_link(@build.Model, UInt64) -> Array[String] raise @timeline.Refused
+
+pub fn capture_position(@build.Model, Active, Array[Captured], name? : String) -> UInt64 raise @timeline.Refused
+
+pub fn copy_bodies(@build.Model, Active, Array[(String, Array[UInt64]?)], UInt64, path? : Array[UInt64]) -> Array[String] raise @timeline.Refused
+
+pub fn copy_occurrence(@build.Model, Active, UInt64, parent? : UInt64, by? : (Double, Double, Double), in_place? : Bool, path? : Array[UInt64], parent_path? : Array[UInt64]) -> UInt64 raise @timeline.Refused
+
+pub fn create(@build.Model, Active, name? : String, parent? : UInt64, grounded? : Bool, virtual_part? : Bool) -> (UInt64, UInt64) raise @timeline.Refused
+
+pub fn cycle_color(@build.Model, UInt64) -> (Int32, Int32, Int32) raise @timeline.Refused
+
+pub fn delete(@build.Model, UInt64) -> Deleted raise @timeline.Refused
+
+pub fn from_bodies(@build.Model, Active, Array[String]) -> Array[UInt64] raise @timeline.Refused
+
+pub fn ground(@build.Model, UInt64, Bool) -> Unit raise @timeline.Refused
+
+pub fn hide_history(@build.Model, UInt64, Bool) -> Unit raise @timeline.Refused
+
+pub fn listed(@build.Model) -> Map[String, @json.Json] raise @timeline.Refused
+
+pub fn move_bodies(@build.Model, Active, Array[String], UInt64, path? : Array[UInt64], from_path? : Array[UInt64]) -> Unit raise @timeline.Refused
+
+pub fn move_features(@build.Model, Array[UInt64], UInt64) -> Array[String] raise @timeline.Refused
+
+pub fn move_occurrence(@build.Model, UInt64, Motion, world? : Bool, path? : Array[UInt64], move_grounded? : Bool) -> Unit raise @timeline.Refused
+
+pub fn move_sketches(@build.Model, Array[UInt64], UInt64) -> Unit raise @timeline.Refused
+
+pub fn paths(@build.Model, UInt64) -> Array[(Array[UInt64], Array[String])] raise @timeline.Refused
+
+pub fn place_new(@build.Model, Active, Map[String, @json.Json], own? : Bool) -> Unit raise @timeline.Refused
+
+pub fn rename(@build.Model, UInt64, String) -> Unit raise @timeline.Refused
+
+pub fn reparent(@build.Model, Active, UInt64, UInt64, path? : Array[UInt64], parent_path? : Array[UInt64]) -> Array[UInt64] raise @timeline.Refused
+
+pub fn set_bom_type(@build.Model, UInt64, String?) -> Unit raise @timeline.Refused
+
+pub fn set_color(@build.Model, UInt64, (Int32, Int32, Int32)?) -> Unit raise @timeline.Refused
+
+pub fn set_properties(@build.Model, Active, UInt64, Map[String, @json.Json]) -> Array[String] raise @timeline.Refused
+
+pub fn sketches_to_parts(@build.Model, Array[UInt64]?) -> (Array[UInt64], Array[(UInt64, String)]) raise @timeline.Refused
+
+pub fn still(@build.Model, Active) -> Active raise @timeline.Refused
+
+pub fn unlock(@build.Model, UInt64) -> Unit raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+pub(all) struct Active {
+  component : UInt64
+  path : Array[UInt64]
+}
+pub fn Active::design() -> Self
+
+pub(all) struct Captured {
+  occurrence : UInt64
+  by : FixedArray[String]
+  origin : FixedArray[String]?
+  axis : (Double, Double, Double)?
+  angle : String?
+  world : Bool
+  path : Array[UInt64]?
+}
+
+pub struct Deleted {
+  components : Array[UInt64]
+  features : Array[UInt64]
+  failing : Array[@timeline.Broken]
+}
+
+pub(all) struct Motion {
+  by : (Double, Double, Double)
+  origin : (Double, Double, Double)
+  axis : (Double, Double, Double)
+  angle : Double
+}
+
+// Type aliases
+
+// Traits

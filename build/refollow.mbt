@@ -200,12 +200,16 @@ fn Run::plane_now(
   guard f.fields.get("plane") is Some(Object(fields)) &&
     text_in(fields, "type") is Some("face") &&
     !is_on(fields, "centred") &&
-    text_in(fields, "name") is Some(name) &&
     fields.get("anchor") is Some(Object(anchor)) &&
     anchor.get("target") is Some(Object(target)) else {
     return None
   }
-  let found = self.faces_named(f, name, text_in(target, "body"))
+  let kind = match target.get("certificate") {
+    Some(Object(certificate)) => text_in(certificate, "kind")
+    _ => None
+  }
+  let lineage = kind is Some("lineage")
+  let found = self.held_faces(f, fields, saved)
   guard found is [first, ..] && flat_side(first.face.surface) is Some((at, out)) else {
     return None
   }
@@ -224,8 +228,6 @@ fn Run::plane_now(
     anchor.get("x_axis") is Some(Array([Number(a, ..), Number(b, ..)])) else {
     return None
   }
-  let lineage = target.get("certificate")
-    is Some(Object({ "kind": String("lineage"), .. }))
   let measured = (o : @values.Vec3, x : @values.Vec3, y : @values.Vec3) => {
     (o + (x.scale(u) + y.scale(v)), x.scale(a) + y.scale(b))
   }
@@ -244,21 +246,131 @@ fn Run::plane_now(
   if off.abs() <= OUTLINE_FIT {
     return Some(saved)
   }
-  // It moved along its normal. A face held by its name has its frame from its plane alone.
-  guard lineage &&
-    !is_on(anchor, "moved_frame") &&
+  // It moved along its normal. Its frame has to give the plane that was saved, where the face
+  // was then.
+  guard !is_on(anchor, "moved_frame") &&
     !is_on(anchor, "old_kernel_frame") &&
     field(anchor, "placement") is None else {
     return None
   }
-  // It has to give the plane that was saved, where the face was then.
-  guard lineage_frame(saved.origin, n) is Some(frame) else { return None }
+  let frame = if lineage {
+    lineage_frame(saved.origin, n)
+  } else {
+    self.source_frame(f, target, saved.origin, n)
+  }
+  guard frame is Some(frame) else { return None }
   let (was, x) = measured(frame.origin, frame.x, frame.y)
   guard (was - saved.origin).len() <= OUTLINE_FIT &&
     (x - saved.x).len() <= 1.0e-9 else {
     return None
   }
   Some({ ..saved, origin: saved.origin + n.scale(off), })
+}
+
+///|
+/// The frame of a face through `on` held by what made it, facing along `n`: a box's face, or an
+/// extrude's cap or flat side (`box_face_source`, `extrude_sources` of `kernel-solidcore`). None
+/// for others, and after steps that move bodies or may lose what made a face.
+fn Run::source_frame(
+  self : Run,
+  f : Feature,
+  target : Map[String, Json],
+  on : @values.Vec3,
+  n : @values.Vec3,
+) -> @values.Plane? {
+  for g in self.document.features {
+    if g.id == f.id {
+      break
+    }
+    if !g.suppressed &&
+      !(g.kind
+      is ("sketch"
+      | "construction_plane"
+      | "construction_axis"
+      | "construction_point"
+      | "box"
+      | "cylinder"
+      | "extrude"
+      | "revolve"
+      | "hole"
+      | "fillet"
+      | "chamfer"
+      | "combine")) {
+      return None
+    }
+  }
+  guard target.get("certificate") is Some(Object(certificate)) &&
+    text_in(certificate, "kind") is Some(kind) else {
+    return None
+  }
+  let sketch = () => {
+    match certificate.get("sketch") {
+      Some(Number(id, ..)) =>
+        match self.sketches.get(id.to_uint64()) {
+          Some(Ok(solved)) => Some(solved.plane)
+          _ => None
+        }
+      _ => None
+    }
+  }
+  let (origin, x) = match kind {
+    "box" => {
+      let x = match certificate.get("axis") {
+        Some(Number(0.0, ..)) => @values.vec3(0.0, 1.0, 0.0)
+        _ => @values.vec3(1.0, 0.0, 0.0)
+      }
+      (@values.vec3(0.0, 0.0, 0.0), x)
+    }
+    "extrude_cap" => {
+      guard sketch() is Some(plane) && self.outline_kept(certificate) else {
+        return None
+      }
+      (plane.origin, plane.x)
+    }
+    "extrude_side" => {
+      guard sketch() is Some(plane) else { return None }
+      (plane.origin, plane.normal().cross(n))
+    }
+    _ => return None
+  }
+  guard x.dot(n).abs() <= 1.0e-9 else { return None }
+  Some({ origin: origin + n.scale((on - origin).dot(n)), x, y: n.cross(x), })
+}
+
+///|
+/// Whether a cap's sketch still has every curve around it, and no other that meets one of them.
+fn Run::outline_kept(self : Run, certificate : Map[String, Json]) -> Bool {
+  guard certificate.get("sketch") is Some(Number(id, ..)) &&
+    self.sketches.get(id.to_uint64()) is Some(Ok(solved)) else {
+    return false
+  }
+  let around : Set[String] = Set([])
+  let mut lists = list_in(certificate, "outer")
+  for hole in list_in(certificate, "holes") {
+    guard hole is Array(ids) else { return false }
+    lists = lists + ids
+  }
+  for id in lists {
+    guard id is String(id) else { return false }
+    around.insert(id)
+  }
+  let mut found = 0
+  let ends : Set[Int32] = Set([])
+  let others : Array[Int32] = []
+  for c in solved.sketch.curves {
+    if around.contains(c.id) {
+      found += 1
+      if c.kind.ends() is Some((a, b)) {
+        ends.insert(a)
+        ends.insert(b)
+      }
+    } else if !c.construction {
+      if c.kind.ends() is Some((a, b)) {
+        others.append([a, b])
+      }
+    }
+  }
+  found == around.length() && !others.any(p => ends.contains(p))
 }
 
 ///|

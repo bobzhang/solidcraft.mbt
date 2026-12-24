@@ -706,6 +706,12 @@ fn Work::side_of(
 /// Whether two faces, one of an unknown surface, are certainly apart.
 fn Work::apart(self : Work, f : Fac, g : Fac) -> Bool {
   let (f, g) = if f.srf is Other(_) { (f, g) } else { (g, f) }
+  self.hull_apart(f, g) || self.kept_apart(f, g)
+}
+
+///|
+/// Whether the hull of the net of the first is clear of a plane or a cylinder.
+fn Work::hull_apart(self : Work, f : Fac, g : Fac) -> Bool {
   let hull = net_points(f.rec)
   if hull.is_empty() {
     return false
@@ -738,18 +744,141 @@ fn Work::apart(self : Work, f : Fac, g : Fac) -> Bool {
 }
 
 ///|
-/// Whether a flat face's plane keeps two faces apart, one with a net, but for an
-/// outer curve of that surface that runs in the plane: they meet nowhere but on edges, whose
-/// meetings are found as any edges' are.
-fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
-  let grids = [net_rows(f.rec), net_rows(g.rec)]
-  let eps = self.eps
-  for p in self.faces {
-    guard p.srf is Plane(..) &&
-      p.box.meets(f.box, eps) &&
-      p.box.meets(g.box, eps) else {
+/// How many cells may be looked at to tell two faces apart.
+const APART : Int32 = 20000
+
+///|
+/// Whether the nets of two faces, cut finer and finer, show that they stay clear of each
+/// other: by the other's equation where it has one, else by the boxes of the pieces.
+fn Work::kept_apart(self : Work, f : Fac, g : Fac) -> Bool {
+  let by = 2.0 * self.eps
+  let pieces = (h : Fac) => {
+    let found = match net_data(h.rec) {
+      Some((uk, vk, rows)) => net_patches(uk, vk, rows) catch { _ => None }
+      None => None
+    }
+    match found {
+      Some((_, _, l)) => l.map(p => p.at)
+      None => []
+    }
+  }
+  let mine = pieces(f)
+  if mine.is_empty() {
+    return false
+  }
+  let mut seen = 0
+  if !(g.srf is (Wall(_) | Net(_) | Spun(_) | Cap(_) | Other(_))) {
+    let todo = []
+    for p in mine {
+      guard g.srf.equation(p) is Some(e) else { return false }
+      todo.push(({ at: p, f: e, } : Cell))
+    }
+    while todo.pop() is Some(cell) {
+      seen += 1
+      if seen > APART {
+        return false
+      }
+      if !cell.at.box().meets(g.box, by) {
+        continue
+      }
+      let least = cell.at.w.c.fold(init=inf, (m, x) => dmin(x, m))
+      guard g.srf.steep(least) is Some(k) else { return false }
+      if cell.f.sign(k * by) != 0 {
+        continue
+      }
+      let (u, v) = cell.at.spans()
+      if u + v < by {
+        return false
+      }
+      let second = v > u
+      let (l, h) = cell.at.halves(second)
+      let (e, i) = cell.f.halves(second)
+      todo.push({ at: l, f: e, })
+      todo.push({ at: h, f: i, })
+    }
+    return true
+  }
+  let theirs = pieces(g)
+  if theirs.is_empty() {
+    return false
+  }
+  let todo = []
+  for p in mine {
+    for q in theirs {
+      todo.push((p, p.box(), q, q.box()))
+    }
+  }
+  while todo.pop() is Some((p, a, q, b)) {
+    seen += 1
+    if seen > APART {
+      return false
+    }
+    if !a.meets(b, by) || !a.meets(g.box, by) || !b.meets(f.box, by) {
       continue
     }
+    if a.diagonal() + b.diagonal() < by {
+      return false
+    }
+    // (the larger of the two)
+    let first = a.diagonal() >= b.diagonal()
+    let (u, v) = (if first { p } else { q }).spans()
+    let (l, h) = (if first { p } else { q }).halves(v > u)
+    for x in [l, h] {
+      if first {
+        todo.push((x, x.box(), q, b))
+      } else {
+        todo.push((p, a, x, x.box()))
+      }
+    }
+  }
+  true
+}
+
+///|
+/// Whether a flat face's plane, or that of a round edge of either, keeps two faces
+/// apart, one with a net, but for an outer curve of that surface that runs in the plane:
+/// they meet nowhere but on edges, whose meetings are found as any edges' are.
+fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
+  let grids = [net_rows(f.rec), net_rows(g.rec)]
+  if grids[0].is_empty() && grids[1].is_empty() {
+    return false
+  }
+  let eps = self.eps
+  let planes = []
+  for p in self.faces {
+    if p.srf is Plane(..) && p.box.meets(f.box, eps) && p.box.meets(g.box, eps) {
+      planes.push(p.srf)
+    }
+  }
+  for h in [f, g] {
+    // (for a cylinder or a cone those across its axis at its corners)
+    let axis = if h.srf is (Cylinder(a, ..) | Cone(a, ..)) {
+      Some(a)
+    } else {
+      None
+    }
+    let heights = []
+    for l in h.loops {
+      for u in l {
+        let e = self.edges[u.edge]
+        if !e.box.meets(f.box, eps) || !e.box.meets(g.box, eps) {
+          continue
+        }
+        if axis is Some(a) {
+          for v in [e.v0, e.v1] {
+            let z = (self.verts[v] - a.o).dot(a.z)
+            if !heights.iter().any(y => (y - z).abs() < 0.1 * eps) {
+              heights.push(z)
+              planes.push(Plane(o=along(a.o, z, a.z), x=a.x, y=a.y, n=a.z))
+            }
+          }
+        } else if e.crv is Conic(c) {
+          planes.push(Plane(o=c.o, x=c.x, y=c.y, n=c.x.cross(c.y)))
+        }
+      }
+    }
+  }
+  for plane in planes {
     for k, one in [f, g] {
       let other = if k == 0 { g } else { f }
       guard one.srf is (Other(_) | Net(_) | Wall(_) | Spun(_) | Cap(_)) &&
@@ -757,9 +886,12 @@ fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
         continue
       }
       for way in [1.0, -1.0] {
-        let up = (q : @values.Vec3) => way * p.srf.dist(q)
+        let up = (q : @values.Vec3) => way * plane.dist(q)
         if stands_on(grids[k].map(row => row.map(up)), eps) &&
-          points_of(other, grids[1 - k]).all(q => up(q) <= eps) {
+          (
+            points_of(other, grids[1 - k]).all(q => up(q) <= eps) ||
+            self.ends_under(other, plane, way)
+          ) {
           return true
         }
       }
@@ -795,6 +927,37 @@ fn stands_on(rows : Array[Array[Double]], eps : Double) -> Bool {
 }
 
 ///|
+/// Whether a cylinder's or a cone's face about an axis that stands on a plane lies under
+/// it (`way` tells which side that is): the farthest along the axis are its edges.
+fn Work::ends_under(self : Work, f : Fac, plane : Srf, way : Double) -> Bool {
+  guard plane is Plane(n~, ..) &&
+    f.srf is (Cylinder(a, ..) | Cone(a, ..)) &&
+    a.z.cross(n).len() < 1.0e-9 &&
+    !f.loops.is_empty() else {
+    return false
+  }
+  f.loops
+  .iter()
+  .all(l => {
+    l
+    .iter()
+    .all(u => {
+      let e = self.edges[u.edge]
+      match e.crv {
+        Line(_, _) =>
+          way * plane.dist(e.crv.at(e.t0)) <= self.eps &&
+          way * plane.dist(e.crv.at(e.t1)) <= self.eps
+        Conic(c) =>
+          way * plane.dist(c.o) + @det.hypot(c.a * c.x.dot(n), c.b * c.y.dot(n)) <=
+          self.eps
+        Spline(c) =>
+          c.ctrl.iter().all(h => way * plane.dist(vec3_of(h)) <= self.eps)
+      }
+    })
+  })
+}
+
+///|
 /// Points whose hull holds a face: its net's, else its box's corners.
 fn points_of(f : Fac, rows : Array[Array[@values.Vec3]]) -> Array[@values.Vec3] {
   if f.srf is (Other(_) | Net(_) | Wall(_) | Spun(_) | Cap(_)) &&
@@ -814,7 +977,8 @@ fn points_of(f : Fac, rows : Array[Array[@values.Vec3]]) -> Array[@values.Vec3] 
 
 ///|
 /// Draws the parts of a crossing curve that lie in both faces, and tells which arcs they
-/// are. Along a `soft` one the faces only touch: its new arcs are made and told, no more.
+/// are. Along a `soft` one the faces only touch: its new arcs are made and told, and those
+/// already drawn along it told, no more.
 fn Work::draw(
   self : Work,
   i : Int32,
@@ -949,7 +1113,8 @@ fn Work::draw(
         "faces \{f.idx} and \{g.idx} leave each other near \{show_point(crv.at(0.5 * (t0 + t1)))} without crossing an edge",
       )
     }
-    if most < 2 {
+    // (a soft one may run along an edge of one of them)
+    if most < 2 && !(soft && least == 1) {
       continue
     }
     let arc = self.new_arc(Cut({ ..s, crv, }, i, j), crv, t0, t1, v0, v1, soft~)
@@ -970,7 +1135,9 @@ fn Work::draw(
         ((o.v0 == v0 && o.v1 == v1) || (o.v0 == v1 && o.v1 == v0)) &&
         arc.same_run(o, 4.0 * eps)
       }
-      if twin is None && !self.arcs.iter().any(made) {
+      if twin is Some(a) {
+        ids.push(a)
+      } else if !self.arcs.iter().any(made) {
         arc.on_a = true
         arc.on_b = true
         self.arcs.push(arc)

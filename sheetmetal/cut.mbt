@@ -271,8 +271,8 @@ pub fn Sheet::cut(
   tools : Array[Prism],
   now : @brep.Brep,
   feature~ : String,
+  slack~ : Double = 0.0,
 ) -> Made raise SheetError {
-  let (volume, area) = measure_of(now)
   let sheet = self.copy()
   let (settled, _) = self.settle()
   let flat = settled.flat()
@@ -282,9 +282,7 @@ pub fn Sheet::cut(
   }
   sheet.keep_overhangs(flat)
   let made = sheet.built(feature, [])
-  let got = measure_of(made.body)
-  guard (got.0 - volume).abs() <= 1.0e-6 * fmax(volume.abs(), 1.0) &&
-    (got.1 - area).abs() <= 1.0e-6 * fmax(area.abs(), 1.0) else {
+  guard weighs_like(made.body, now, slack) else {
     raise NotCovered(
       "a cut the sheet's flat panels don't show: it reaches a bend or a seam",
     )
@@ -370,9 +368,7 @@ fn Sheet::take_prism(
       out
     }
     if self.unfolded {
-      guard onto(at(self.places(), self.laid)) is Some((g, through)) else {
-        continue
-      }
+      guard onto(self.laid_place()) is Some((g, through)) else { continue }
       let laid = at(flat.places, self.laid)
       let f = (p : @values.Vec2) => laid.point(g(p))
       guard through else { raise NotCovered("a pocket in a sheet") }
@@ -449,6 +445,7 @@ pub fn Sheet::unfold(
 ) -> Made raise SheetError {
   guard !self.unfolded else { raise Refused("no sheet metal body to unfold") }
   let mut laid = self.laid
+  let mut flat_place = self.flat_place
   if fixed is Some(p) {
     let near = 1.0e-4 * (1.0 + p.len())
     let mut found : Int32? = None
@@ -457,7 +454,7 @@ pub fn Sheet::unfold(
       if found is None &&
         q.z >= -near &&
         q.z <= self.rule.thickness + near &&
-        !(at(self.panels, i).made is ByBend) &&
+        at(self.panels, i).placed &&
         at(self.panels, i).region.holds(v2(q.x, q.y)) {
         found = Some(i)
       }
@@ -466,14 +463,15 @@ pub fn Sheet::unfold(
       raise Refused("the fixed point lies on no flat panel of the sheet")
     }
     laid = i
+    flat_place = None
   }
-  { ..self, unfolded: true, laid, }.built(feature, [])
+  { ..self, unfolded: true, crossed: false, laid, flat_place, }.built(feature, [])
 }
 
 ///|
 pub fn Sheet::refold(self : Sheet, feature~ : String) -> Made raise SheetError {
   guard self.unfolded else { raise Broken("a sheet that is not unfolded") }
-  { ..self, unfolded: false, }.built(feature, [])
+  { ..self, unfolded: false, crossed: false, }.built(feature, [])
 }
 
 ///|

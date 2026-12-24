@@ -174,3 +174,20 @@ const PI : Double = 3.141592653589793
 
 ///|
 const TAU : Double = 6.283185307179586
+
+///|
+/// Sorts, keeping things that are alike in their order.
+fn[T] stable_sort(items : Array[T], cmp : (T, T) -> Int32) -> Unit {
+  let keyed = items.mapi((i, item) => (i, item))
+  keyed.sort_by((a, b) => {
+    let c = cmp(a.1, b.1)
+    if c != 0 {
+      c
+    } else {
+      a.0.compare(b.0)
+    }
+  })
+  for i, item in keyed {
+    items[i] = item.1
+  }
+}

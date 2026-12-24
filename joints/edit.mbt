@@ -4,8 +4,12 @@
 
 ///|
 /// The numbers that expressions and couplings give, worked out again (`reexpress` and
-/// `recouple`). What can't be worked out keeps its numbers.
-pub fn Setting::refreshed(self : Setting, assembly : Assembly) -> Assembly {
+/// `recouple`). What can't be worked out keeps its numbers; what this port can't work out is
+/// `NotCovered`.
+pub fn Setting::refreshed(
+  self : Setting,
+  assembly : Assembly,
+) -> Assembly raise JointError {
   let joints = assembly.joints.map(j => {
     if j.exprs.is_empty() {
       return j
@@ -24,18 +28,20 @@ pub fn Setting::refreshed(self : Setting, assembly : Assembly) -> Assembly {
       _ => j
     }
   })
+  let now = { ..assembly, joints, }
   let links = assembly.links.map(l => {
-    let ratio = match (self.coupled(joints, l) catch { _ => None }) {
-      Some(ratio) => ratio
-      None => l.ratio
+    let found = self.coupled(now, l) catch {
+      NotCovered(why) => raise NotCovered(why)
+      _ => None
     }
+    let (ratio, lift) = found.unwrap_or((l.ratio, l.lift))
     let offset = match (self.link_offset(joints, l) catch { _ => None }) {
       Some(offset) => offset
       None => l.offset
     }
-    { ..l, ratio, offset, }
+    { ..l, ratio, lift, offset, }
   })
-  { ..assembly, joints, links, }
+  { ..now, links, }
 }
 
 ///|
@@ -161,6 +167,7 @@ pub fn Setting::drive(
   id : UInt64,
   to : Array[Double],
   driven : Array[Int32],
+  measuring~ : Bool = false,
 ) -> Driven raise JointError {
   if assembly.rest.get("contact_enabled") is Some(True) {
     raise NotCovered(
@@ -183,8 +190,10 @@ pub fn Setting::drive(
       assembly
     } else {
       let mut exprs = j.exprs
-      for v, _ in held {
-        exprs = exprs.with_value(v.1, None)
+      if !measuring {
+        for v, _ in held {
+          exprs = exprs.with_value(v.1, None)
+        }
       }
       let q = Array::makei(to.length(), i => {
         start.get(i).unwrap_or(0.0) * (1.0 - t) + to[i] * t
@@ -206,7 +215,8 @@ pub fn Setting::drive(
     let first = place(t)
     let mut trial = first.0
     let mut solution = first.1
-    if !blocked &&
+    if !measuring &&
+      !blocked &&
       !solution.ungrounded.is_empty() &&
       self.cannot_move(trial, solution, id) is Some((_, true)) {
       blocked = true

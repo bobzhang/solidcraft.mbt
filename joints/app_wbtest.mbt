@@ -38,6 +38,10 @@ fn parts_only(parts : Array[Part]) -> Setting {
     frame: (_, _) => raise NotCovered("no model"),
     radius: _ => raise NotCovered("no model"),
     size: _ => 0.0,
+    names: Map([]),
+    sketch_owner: _ => raise NotCovered("no model"),
+    outline: (_, _, _) => raise NotCovered("no model"),
+    bounds: _ => raise NotCovered("no model"),
     round_end: (_, _) => None,
   }
 }

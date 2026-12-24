@@ -35,7 +35,7 @@ priv struct Bit {
 
 ///|
 fn known_seg(s : @values.Seg2) -> Unit raise SheetError {
-  guard s is (Line(..) | Arc(..)) else {
+  guard s is (Line(..) | Arc(..) | Cubic(..)) else {
     raise NotCovered("a sheet's outline with a spline in it")
   }
 }
@@ -133,7 +133,191 @@ fn meetings(
         }
       }
     }
+    (Line(a~, b~), Cubic(..) as c) | (Cubic(..) as c, Line(a~, b~)) => {
+      guard (b - a).unit2() is Some(u) else { return out }
+      let l = a.dist2(b)
+      for p in cubic_on_line(c, a, u) {
+        if on_line(p, a, u, l) {
+          out.push(p)
+        }
+      }
+    }
+    (Cubic(..), Arc(..)) | (Arc(..), Cubic(..)) | (Cubic(..), Cubic(..)) => {
+      // halved until each meeting is alone; those at common ends are left out
+      if one_curve(s, t) {
+        return out
+      }
+      let ends = []
+      for p in [s.start(), s.end()] {
+        if p.dist2(t.start()) <= SAME || p.dist2(t.end()) <= SAME {
+          ends.push(p)
+        } else if p.dist2(t.point_at(t.closest_param(p))) <= SAME {
+          out.push(p)
+        }
+      }
+      for p in [t.start(), t.end()] {
+        if !ends.any(q => q.dist2(p) <= SAME) &&
+          p.dist2(s.point_at(s.closest_param(p))) <= SAME {
+          out.push(p)
+        }
+      }
+      let todo = [(s, t)]
+      let mut looked = 0
+      while todo.pop() is Some((x, y)) {
+        looked += 1
+        let (bx, by) = (seg_box(x), seg_box(y))
+        if apart(bx, by) || beside(x, y) || beside(y, x) {
+          continue
+        }
+        let (wx, wy) = (bx.0.dist2(bx.1), by.0.dist2(by.1))
+        if fmax(wx, wy) <= 1.0e-5 &&
+          ends.any(p => p.dist2(bx.0) <= 1.0e-4 && p.dist2(by.0) <= 1.0e-4) {
+          continue
+        }
+        guard looked < 4096 else {
+          raise NotCovered("a cut that runs along a bend's slanted end")
+        }
+        if fmax(wx, wy) <= SAME {
+          // as good as straight here
+          let p = match
+            cross_lines(
+              x.start(),
+              x.end() - x.start(),
+              y.start(),
+              y.end() - y.start(),
+            ) {
+            Some(p) if p.dist2(bx.0) <= 2.0 * SAME &&
+              p.dist2(by.0) <= 2.0 * SAME => p
+            _ => (bx.0 + bx.1).scale(0.5)
+          }
+          if !out.any(q => q.dist2(p) <= 10.0 * SAME) {
+            out.push(p)
+          }
+          continue
+        }
+        if wx > wy {
+          todo.push((x.part(0.0, 0.5), y))
+          todo.push((x.part(0.5, 1.0), y))
+        } else {
+          todo.push((x, y.part(0.0, 0.5)))
+          todo.push((x, y.part(0.5, 1.0)))
+        }
+      }
+    }
     _ => raise NotCovered("a sheet's outline with a spline in it")
+  }
+  out
+}
+
+///|
+/// Whether two cubics are one, either way round.
+fn one_curve(s : @values.Seg2, t : @values.Seg2) -> Bool {
+  guard s is Cubic(p0=a, p1=b, p2=c, p3=d) && t is Cubic(p0=e, p1=f, p2=g, p3=h) else {
+    return false
+  }
+  let same = (w : FixedArray[@values.Vec2]) => {
+    a.dist2(w[0]) <= SAME &&
+    b.dist2(w[1]) <= SAME &&
+    c.dist2(w[2]) <= SAME &&
+    d.dist2(w[3]) <= SAME
+  }
+  same([e, f, g, h]) || same([h, g, f, e])
+}
+
+///|
+/// The points whose hull holds an edge. None for an arc of a quarter turn or more.
+fn hull_of(s : @values.Seg2) -> Array[@values.Vec2]? {
+  match s {
+    Line(a~, b~) => Some([a, b])
+    Cubic(p0~, p1~, p2~, p3~) => Some([p0, p1, p2, p3])
+    Arc(center~, radius~, start~, sweep~) if sweep.abs() < 1.5 => {
+      let (sin, cos) = @det.sin_cos(start + sweep / 2.0)
+      let far = radius / @det.cos(sweep / 2.0)
+      Some([s.start(), center + v2(cos, sin).scale(far), s.end()])
+    }
+    _ => None
+  }
+}
+
+///|
+/// Whether `t` lies past the band that `s` takes up along its chord, on one side of it.
+fn beside(s : @values.Seg2, t : @values.Seg2) -> Bool {
+  guard hull_of(s) is Some(p) && hull_of(t) is Some(q) else { return false }
+  let a = s.start()
+  guard (s.end() - a).unit2() is Some(u) else { return false }
+  let mut lo = 0.0
+  let mut hi = 0.0
+  for x in p {
+    let h = u.cross2(x - a)
+    lo = fmin(lo, h)
+    hi = fmax(hi, h)
+  }
+  let margin = 1.0e-12
+  q.all(x => u.cross2(x - a) > hi + margin) ||
+  q.all(x => u.cross2(x - a) < lo - margin)
+}
+
+///|
+/// Where a cubic crosses the line through `a` along `u`: its way off the line is a polynomial
+/// whose control values hold it, halved until each crossing is alone.
+fn cubic_on_line(
+  c : @values.Seg2,
+  a : @values.Vec2,
+  u : @values.Vec2,
+) -> Array[@values.Vec2] raise SheetError {
+  guard c is Cubic(p0~, p1~, p2~, p3~) else { return [] }
+  let off = [p0, p1, p2, p3].map(p => (p - a).cross2(u))
+  let out = []
+  let todo = [(off, 0.0, 1.0)]
+  let mut looked = 0
+  while todo.pop() is Some((q, t0, t1)) {
+    looked += 1
+    guard looked < 4096 else {
+      raise NotCovered("a cut that runs along a bend's slanted end")
+    }
+    let (q0, q1, q2, q3) = (at(q, 0), at(q, 1), at(q, 2), at(q, 3))
+    let lo = fmin(fmin(q0, q1), fmin(q2, q3))
+    let hi = fmax(fmax(q0, q1), fmax(q2, q3))
+    if lo > SAME || hi < -SAME {
+      continue
+    }
+    if t1 - t0 <= 1.0e-13 || (lo >= -1.0e-12 && hi <= 1.0e-12) {
+      out.push(c.point_at((t0 + t1) / 2.0))
+      continue
+    }
+    // one crossing and no turning back: straight to it
+    let steps = [q1 - q0, q2 - q1, q3 - q2]
+    let rises = steps.all(d => d > 0.0)
+    if rises || steps.all(d => d < 0.0) {
+      if (q0 < 0.0) == (q3 < 0.0) {
+        // only an end within reach of the line
+        if q0.abs() <= SAME {
+          out.push(c.point_at(t0))
+        } else if q3.abs() <= SAME {
+          out.push(c.point_at(t1))
+        }
+        continue
+      }
+      let mut x0 = t0
+      let mut x1 = t1
+      for _ in 0..<60 {
+        let m = (x0 + x1) / 2.0
+        if ((c.point_at(m) - a).cross2(u) < 0.0) == rises {
+          x0 = m
+        } else {
+          x1 = m
+        }
+      }
+      out.push(c.point_at((x0 + x1) / 2.0))
+      continue
+    }
+    let mid = (x : Double, y : Double) => (x + y) / 2.0
+    let (a1, b1, c1) = (mid(q0, q1), mid(q1, q2), mid(q2, q3))
+    let (a2, b2) = (mid(a1, b1), mid(b1, c1))
+    let m = mid(a2, b2)
+    let tm = mid(t0, t1)
+    todo.push(([m, b2, c1, q3], tm, t1))
+    todo.push(([q0, a1, a2, m], t0, tm))
   }
   out
 }
@@ -455,6 +639,9 @@ fn extremes(
   ways : Array[@values.Vec2],
 ) -> Array[@values.Vec2] {
   let out = [s.start(), s.end()]
+  if s is Cubic(p1~, p2~, ..) {
+    out.append([p1, p2])
+  }
   if s is Arc(center~, radius~, start~, sweep~) {
     for w in ways {
       for v in [w, -w] {
@@ -519,6 +706,8 @@ fn on_grid(r : @values.Region2) -> @values.Region2 {
         Line(a~, b~) => Line(a=v(a), b=v(b))
         Arc(center~, radius~, start~, sweep~) =>
           Arc(center=v(center), radius~, start~, sweep~)
+        Cubic(p0~, p1~, p2~, p3~) =>
+          Cubic(p0=v(p0), p1=v(p1), p2=v(p2), p3=v(p3))
         other => other
       }
     })

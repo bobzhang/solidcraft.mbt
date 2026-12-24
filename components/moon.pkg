@@ -1,0 +1,13 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "test"

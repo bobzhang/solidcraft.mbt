@@ -208,8 +208,8 @@ fn Edits::thin_object(
 /// record for its bodies. Gives the ids of all that went, `id` first.
 ///
 /// Refused for what takes more with it than this port knows of: imported files, forms,
-/// captured positions, patterns of components, sheet metal flanges, and any feature of a
-/// design with configurations.
+/// patterns of components and sheet metal flanges. Configurations keep a
+/// column that suppresses it, as in SolidCraft, and say that it is gone when a row is applied.
 pub fn Design::delete_feature(
   self : Design,
   id : UInt64,
@@ -218,11 +218,6 @@ pub fn Design::delete_feature(
   let table = self.table()
   self.check_open(table)
   let (root, features, index) = self.timeline_with(id)
-  if root.get("configs") is Some(Object({ "columns": Array([_, ..]), .. })) {
-    raise Invalid(
-      "the design has configurations, which may go by this feature: it can't be deleted here yet",
-    )
-  }
   let kind_of = (f : Json) => {
     match f {
       Object({ "type": String(kind), .. }) => kind
@@ -244,14 +239,7 @@ pub fn Design::delete_feature(
       continue
     }
     match (kind_of(f), fields.get("occurrences")) {
-      (
-        "import"
-        | "mesh_import"
-        | "form"
-        | "capture_position"
-        | "sheet_flange" as kind,
-        _,
-      ) =>
+      ("import" | "mesh_import" | "form" | "sheet_flange" as kind, _) =>
         raise Invalid(
           "a feature of the type `\{kind}` can't be deleted here yet",
         )
@@ -262,6 +250,18 @@ pub fn Design::delete_feature(
     places.push(i)
     if !own {
       gone.push(whole(fields.get("id")).unwrap_or(0))
+    }
+  }
+  let captures = places.any(i => kind_of(features[i]) == "capture_position")
+  if captures && root.get("assembly") is Some(Object(assembly)) {
+    let joints = list_at(assembly, "joints")
+    if joints.any(j => {
+        j is Object(j) &&
+        (!is_true(j, "suppressed") || j.contains("base_values"))
+      }) {
+      raise Invalid(
+        "the design's joints go with its captured positions: one can't be deleted here yet",
+      )
     }
   }
   let edits = self.edits()
@@ -320,6 +320,31 @@ pub fn Design::delete_feature(
   for i, _ in list_at(root, "timeline_groups") {
     edits.thin_list([Key("timeline_groups"), At(i), Key("features")], of_gone)
   }
+  // A part no other step captured stands where it was made.
+  if captures {
+    let still = Set([])
+    for i, f in features {
+      if !places.contains(i) &&
+        kind_of(f) == "capture_position" &&
+        f is Object(f) {
+        for step in list_at(f, "moves") {
+          if step is Object(step) && whole(step.get("occurrence")) is Some(id) {
+            still.insert(id)
+          }
+        }
+      }
+    }
+    for i, o in list_at(root, "occurrences") {
+      if o is Object({ "base_transform": Array(_) as base, "id": id, .. }) &&
+        whole(Some(id)) is Some(id) &&
+        !still.contains(id) {
+        edits.set_field([Key("occurrences"), At(i)], "transform", base)
+        edits.thin_object([Key("occurrences"), At(i)], name => {
+          name == "base_transform"
+        })
+      }
+    }
+  }
   edits.thin_object([Key("plane_extents")], name => {
     gone.any(id => id.to_string() == name)
   })
@@ -355,7 +380,20 @@ pub fn Design::delete_feature(
       gone.any(id => name.has_prefix("F\{id}:"))
     )
   })
+  if root.get("appearances")
+    is Some(Object({ "bodies": Object(looks), .. } as all)) &&
+    all.length() == 1 &&
+    looks.keys().all(lost) {
+    edits.thin_object([], name => name == "appearances")
+  }
   let mut next = self.with_edits(edits)
+  next.forget_columns(c => {
+    match c {
+      Suppress(id) => gone.contains(id)
+      Material(name) | Appearance(name) => lost(name)
+      _ => false
+    }
+  })
   // The parameters of its dimensions, and then those only they read.
   let todo = read.to_array()
   while todo.pop() is Some(name) {

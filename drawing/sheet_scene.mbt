@@ -114,6 +114,7 @@ pub fn Drawing::picture(
   }
   let shown = []
   let wide : Map[UInt64, Double] = Map([])
+  let on_views : Map[UInt64, (ResolvedView, ViewPicture)] = Map([])
   let drawn : Array[((Double, Double), Group)] = []
   for view in self.views {
     if view.sheet != id {
@@ -137,6 +138,7 @@ pub fn Drawing::picture(
     } noraise {
       (resolved, picture) => {
         wide[view.id] = resolved.line_group.wide()
+        on_views[view.id] = (resolved, picture)
         drawn.push(
           (
             (centre.y, centre.x),
@@ -171,6 +173,43 @@ pub fn Drawing::picture(
   for i in order {
     join(drawn[i].1)
   }
+  // The boxes of each view's dimensions, which its label keeps clear of.
+  let beside : Map[UInt64, Array[Aabb2]] = Map([])
+  for one in self.dimensions_on(id) {
+    let (view, read) = one
+    // One on a view that isn't drawn goes with it.
+    guard on_views.get(view) is Some((resolved, picture)) else { continue }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let made = try {
+      let d = read.unwrap_or_error()
+      let bodies = self.source_bodies(resolved, bodies)
+      let items = self.dimension_items(
+        d,
+        resolved,
+        bodies,
+        picture.items,
+        lettering,
+      )
+      let centre = self.view_centre(view)
+      (d.id, items.filter_map(item => moved(item, centre)), centre)
+    } catch {
+      e => {
+        missing.push("a dimension (\{e.message()})")
+        continue
+      }
+    }
+    let (id, items, centre) = made
+    let group = { object: id, kind: Dimension, items, }
+    let box = shifted(group.bounds(), -centre)
+    match beside.get(view) {
+      Some(boxes) => boxes.push(box)
+      None => beside[view] = [box]
+    }
+    join(group)
+  }
   for view in shown {
     guard self.label_text(view.id) is Some(text) else { continue }
     guard lettering is Some(lettering) else {
@@ -188,8 +227,19 @@ pub fn Drawing::picture(
           (None, Some(b)) => {
             // Over the view, reckoned from its middle as its lines are.
             let b = shifted(b, -view.centre)
-            view.centre +
-            vec2(b.center().x, b.max.y + LABEL_GAP_MM + set.half.y)
+            let x = b.center().x
+            let under = beside
+              .get(view.id)
+              .unwrap_or([])
+              .filter(o => o.min.x < x + set.half.x && o.max.x > x - set.half.x)
+            under.sort_by((p, q) => p.min.y.compare(q.min.y))
+            let mut bottom = b.max.y + LABEL_GAP_MM
+            for o in under {
+              if o.min.y < bottom + 2.0 * set.half.y && o.max.y > bottom {
+                bottom = o.max.y + LABEL_GAP_MM
+              }
+            }
+            view.centre + vec2(x, bottom + set.half.y)
           }
           (None, None) => view.centre + vec2(0.0, LABEL_GAP_MM + set.half.y)
         }
@@ -330,22 +380,27 @@ pub fn Bodies::boundary(
 }
 
 ///|
+/// What the lines of a view depend on, for the same bodies.
+fn ResolvedView::key(self : ResolvedView) -> String {
+  let { origin, x, y, } = self.drawn()
+  [
+    [origin.x, origin.y, origin.z, x.x, x.y, x.z, y.x, y.y, y.z]
+    .map(v => v.to_string())
+    .join(","),
+    "\{self.scale}",
+    self.hidden.to_string(),
+    self.tangent_edges.to_string(),
+    self.line_group.name(),
+  ].join(";")
+}
+
+///|
 /// The lines of a view, worked out once for the same view.
 fn Bodies::picture(
   self : Bodies,
   view : ResolvedView,
 ) -> ViewPicture raise DrawingError {
-  let basis = view.drawn()
-  let { origin, x, y, } = basis
-  let key = [
-    [origin.x, origin.y, origin.z, x.x, x.y, x.z, y.x, y.y, y.z]
-    .map(v => v.to_string())
-    .join(","),
-    "\{view.scale}",
-    view.hidden.to_string(),
-    view.tangent_edges.to_string(),
-    view.line_group.name(),
-  ].join(";")
+  let key = view.key()
   if self.drawn.get(key) is Some(kept) {
     return kept.unwrap_or_error()
   }
@@ -360,15 +415,18 @@ fn Bodies::picture(
 }
 
 ///|
+/// The chord its curves are cut to, on paper.
+fn ResolvedView::chord(self : ResolvedView) -> Double {
+  fmax(CHORD_MM, MIN_MODEL_CHORD_MM * self.scale.factor() * (1.0 + 1.0e-9))
+}
+
+///|
 fn Bodies::draw(
   self : Bodies,
   view : ResolvedView,
 ) -> ViewPicture raise DrawingError {
   let frame = self.frame(view.drawn(), view.scale, vec2(0.0, 0.0))
-  let chord = fmax(
-    CHORD_MM,
-    MIN_MODEL_CHORD_MM * view.scale.factor() * (1.0 + 1.0e-9),
-  )
+  let chord = view.chord()
   let lines = view_lines(
     self.bodies,
     frame,

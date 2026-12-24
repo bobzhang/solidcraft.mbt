@@ -207,7 +207,8 @@ fn Run::revolve_axis(
       }
       if field(axis, "sketch") is Some(_) &&
         whole(axis.get("sketch")) != whole(f.fields.get("sketch")) {
-        raise NotCovered("a revolve about a line of another sketch")
+        let line = self.sketch_line(f, axis)
+        return line_in_sketch_plane(ss, line.origin, line.dir)
       }
       match ss.curve(id) {
         None => raise Unknown("sketch line `\{id}`")
@@ -243,21 +244,42 @@ fn Run::revolve_axis(
     Some(String("line")) => {
       let origin = self.triple(axis.get("origin"), Length)
       let dir = self.triple(axis.get("dir"), Unitless)
-      let pl = ss.plane
-      guard dir.normalized() is Some(d) else {
-        raise Invalid("revolve axis has no direction")
-      }
-      if d.dot(pl.normal()).abs() > 1.0e-9 || pl.height(origin).abs() > 1.0e-6 {
-        raise Invalid("the revolve axis does not lie in the sketch plane")
-      }
-      (pl.to_local(origin), { x: d.dot(pl.x), y: d.dot(pl.y), })
+      line_in_sketch_plane(ss, origin, dir)
     }
-    Some(String("model")) =>
-      raise NotCovered("a revolve about an edge or a face")
-    Some(String("construction")) =>
-      raise NotCovered("a revolve about a construction axis")
+    Some(String("model")) => {
+      let line = self.model_axis(f, axis.get("geo"))
+      line_in_sketch_plane(ss, line.origin, line.dir)
+    }
+    Some(String("construction")) => {
+      let id = whole(axis.get("feature")).unwrap_or(0)
+      let line = self.construction_axis(f, id)
+      // The way its definition points it, before its Reverse direction.
+      let dir = if self.document.feature(id) is Some(g) &&
+        is_on(g.fields, "reverse") {
+        -line.dir
+      } else {
+        line.dir
+      }
+      line_in_sketch_plane(ss, line.origin, dir)
+    }
     _ => raise Invalid("damaged design: `axis` is not a revolve's axis")
   }
+}
+
+///|
+fn line_in_sketch_plane(
+  ss : Solved,
+  origin : @values.Vec3,
+  dir : @values.Vec3,
+) -> (@values.Vec2, @values.Vec2) raise Failure {
+  let pl = ss.plane
+  guard dir.normalized() is Some(d) else {
+    raise Invalid("revolve axis has no direction")
+  }
+  if d.dot(pl.normal()).abs() > 1.0e-9 || pl.height(origin).abs() > 1.0e-6 {
+    raise Invalid("the revolve axis does not lie in the sketch plane")
+  }
+  (pl.to_local(origin), { x: d.dot(pl.x), y: d.dot(pl.y), })
 }
 
 ///|

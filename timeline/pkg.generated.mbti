@@ -1,0 +1,61 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/timeline"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[T] changing(@build.Model, () -> T raise) -> T raise Refused
+
+pub fn dependents(@build.Model, UInt64) -> Dependents raise Refused
+
+pub fn keep_names(@build.Model) -> Unit raise
+
+pub fn move_many(@build.Model, Array[UInt64], Array[UInt64], UInt64?, @design.Slot, allow_errors? : Bool) -> Array[Broken] raise Refused
+
+pub fn move_to_folder(@build.Model, Array[UInt64], Array[UInt64], Array[UInt64], UInt64?) -> Unit raise Refused
+
+pub fn newly_broken(Map[UInt64, Bool], Map[UInt64, Array[String]], @build.Model) -> (Array[Broken], Array[String])
+
+pub fn paste(@build.Model, Array[UInt64], by? : (Double, Double, Double)) -> Array[@design.Pasted] raise Refused
+
+pub fn reorder(@build.Model, UInt64, @design.Slot, allow_errors? : Bool) -> Moved raise Refused
+
+pub fn reorder_many(@build.Model, Array[UInt64], @design.Slot, allow_errors? : Bool) -> Array[Broken] raise Refused
+
+pub fn said(Error) -> String
+
+pub fn standing(@build.Model) -> (Map[UInt64, Bool], Map[UInt64, Array[String]])
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Broken {
+  id : UInt64
+  name : String
+  why : String
+}
+
+pub struct Dependents {
+  deleted_with_it : Array[String]
+  would_fail : Array[String]
+  unknown : Array[String]
+}
+
+pub struct Moved {
+  from : Int32
+  to : Int32
+  broken : Array[Broken]
+}
+
+// Type aliases
+
+// Traits

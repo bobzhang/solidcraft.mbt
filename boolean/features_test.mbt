@@ -687,3 +687,50 @@ test "blocks and rods on one grid, where edges lie along the lines rods touch in
     assert_near(rest + common, one, 1.0e-8 * one)
   }
 }
+
+///|
+test "a bore that comes out just beside the line it touches the top in" {
+  // (the crumb beyond that line would be 0.004 wide and 4e-6 thick)
+  let post = as_body(
+    run(
+      block(at(0.0, 0.0, 0.0), at(47.5, 55.0, 5.0)),
+      rod(at(47.5, 37.5, 0.0), still.z, 7.5, 17.5),
+      Union,
+    ),
+  )
+  inspect(
+    app(
+      post,
+      rod(at(54.995646772172904, 15.0, 15.0), still.y, 2.5, 22.5),
+      Difference,
+      15678.063268,
+      7075.39437974,
+    ),
+    // (12 31 21 in the app; with seams left out of the count both have 11 27 18)
+    content="12 30 20",
+  )
+}
+
+///|
+test "a rod that touches a block along its edge has that line too" {
+  // (counts of both bodies together, before seams are left out)
+  let seen = [false, true].map(middle => {
+    let y = if middle { -5.0 } else { 0.0 }
+    let b = block(at(-10.0, y, 0.0), at(18.0, 10.0, 12.0))
+    [(-2.0, 5.0), (2.0, 5.0), (-2.0, 20.0)].map(z => {
+      let r = rod(at(12.0, 0.0, z.0), still.z, 4.0, z.1)
+      let volume = 2160.0 + 16.0 * PI * z.1
+      app(b, r, Union, volume, 1032.0 + 32.0 * PI + 8.0 * PI * z.1)
+    })
+  })
+  // the rod's end is on the edge's side, both are, or neither
+  debug_inspect(
+    seen,
+    content=(
+      #|[
+      #|  ["9 18 13", "10 20 14", "9 15 10"],
+      #|  ["9 19 14", "10 18 12", "9 15 10"],
+      #|]
+    ),
+  )
+}

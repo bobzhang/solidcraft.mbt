@@ -139,6 +139,8 @@ pub fn Model::update(self : Model) -> Unit raise @design.DesignError {
   if self.marker > self.results.length() {
     self.marker = self.results.length()
   }
+  self.write_poses()
+  run.take_pose(self.marker)
 }
 
 ///|
@@ -178,6 +180,7 @@ pub fn Model::marker(self : Model) -> Int32 {
 pub fn Model::set_marker(self : Model, n : Int32) -> Unit {
   let last = self.results.length()
   self.marker = if n < 0 { 0 } else if n > last { last } else { n }
+  self.run.take_pose(self.marker)
 }
 
 ///|
@@ -266,8 +269,10 @@ fn Run::new(
   for i, s in design.sketches {
     sketch_index[s.id] = i
   }
+  let document = Document::read(design)
   {
-    document: Document::read(design),
+    document,
+    again: redefined(document, last),
     design,
     sketch_index,
     sketches: Map([]),
@@ -318,6 +323,9 @@ fn Run::new(
     unplaced: Map([]),
     unsided: [],
     placed_by: Map([]),
+    poses: [],
+    posed_from: 0,
+    across: false,
     old_patches: [],
   }
 }
@@ -326,6 +334,7 @@ fn Run::new(
 fn Run::evaluate(self : Run) -> Array[FeatureResult] {
   let results = []
   let mut after : Array[Body] = []
+  self.start_poses()
   for i, f in self.document.features {
     self.at = i
     self.touched = []
@@ -341,7 +350,15 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
       self.depth = self.depth_after()
       try {
         self.check_sides(f)
+        self.document.looked.clear()
         let outcome = self.step(self.renumbered(f))
+        self.document.looked.insert(f.component)
+        if self.document.looked.length() > 1 {
+          self.across = true
+          if i < self.posed_from {
+            self.doubts.push(POSED_ELSEWHERE)
+          }
+        }
         self.order_pieces(f, after)
         self.follow_sheets(f, after)
         self.follow_sides(f)
@@ -351,6 +368,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
           let e = match e {
             Unknown(_) if self.unsure =>
               Failure::NotCovered("what it needs from an earlier step")
+            Unknown(what) => Unknown(self.body_choices(f, what, after))
             // It works on a body that isn't as SolidCraft has it.
             Invalid(_) | Kernel(_) if after.any(b => b.differs()) &&
               !leaves_bodies(f.kind) &&
@@ -405,6 +423,9 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
         }
       }
     }
+    if f.kind == "capture_position" && !self.poses.is_empty() {
+      self.note_pose(i + 1)
+    }
     let bodies = self.bodies
     if !same_bodies(bodies, after) {
       after = bodies
@@ -428,6 +449,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
       after,
     })
   }
+  self.take_pose(self.document.marker)
   self.place_components(results)
   self.before.clear()
   self.sketches_before.clear()
@@ -473,8 +495,9 @@ let keep_to_their_bodies : Array[String] = [
   "torus", "wedge", "hole", "combine", "move", "scale", "align", "remove", "body_transfer",
   "fillet", "chamfer", "vertex_chamfer", "shell", "dome", "draft", "parting_draft",
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
-  "tab_slot", "surface_trim", "surface_fillet", "surface_extend", "stitch", "unstitch",
-  "repair", "mesh_convert", "mesh_reduce", "surface_match", "surface_network", "reverse_normal",
+  "tab_slot", "surface_trim", "surface_fillet", "surface_chamfer", "surface_extend",
+  "stitch", "unstitch", "repair", "mesh_convert", "mesh_reduce", "surface_match",
+  "surface_network", "reverse_normal",
 ]
 
 ///|
@@ -664,7 +687,7 @@ fn Feature::bodies_named(self : Feature) -> Array[String] {
     }
   }
   let sides = match self.kind {
-    "surface_fillet" => ["a", "b"]
+    "surface_fillet" | "surface_chamfer" => ["a", "b"]
     "surface_blend" if is_on(self.fields, "stitch") => ["from", "to"]
     _ => []
   }

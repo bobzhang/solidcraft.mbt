@@ -1169,7 +1169,7 @@ fn Net::up_to_body(
     }
   }
   guard nearest is Some((_, out)) else {
-    raise NotCovered("an extension no one flat face of the body stops whole")
+    return again().up_to_faces(picked, mode, target, tools, tol)
   }
   // nothing of the body is met on the way
   let check = Net::new(out.tolerance)
@@ -1187,4 +1187,93 @@ fn Net::up_to_body(
     raise NotCovered("an extension that meets the body before it stops")
   }
   out
+}
+
+///|
+/// Flat faces grown past the whole of `target` and cut by its faces as they are, keeping what is
+/// joined to the sheet as it was: `stop_extension`.
+fn Net::up_to_faces(
+  self : Net,
+  picked : Array[Int32],
+  mode : ExtendMode,
+  target : @brep.Brep,
+  tools : Array[ToolFace],
+  tol : Double,
+) -> Net raise SurfacesError {
+  // past both, by their boxes
+  let mut lo = v3(@double.infinity, @double.infinity, @double.infinity)
+  let mut hi = -lo
+  let other = Net::of(target, 0)
+  for x in [self, other] {
+    for f in x.faces {
+      let (a, b) = x.box_of(f)
+      lo = v3(fmin(lo.x, a.x), fmin(lo.y, a.y), fmin(lo.z, a.z))
+      hi = v3(fmax(hi.x, b.x), fmax(hi.y, b.y), fmax(hi.z, b.z))
+    }
+  }
+  let far = 2.0 * (hi - lo).len()
+  let from = []
+  for e in picked {
+    let edge = at(self.edges, e)
+    guard at(self.faces, self.use_of(e).0).chart().support() is Plane(_, _) &&
+      edge.parameters() is Line(..) else {
+      raise NotCovered("an extension no one flat face of the body stops whole")
+    }
+    from.push((edge.parameters(), edge.interval))
+  }
+  let before = Net::new(self.tolerance)
+  for v in self.vertices {
+    before.vertices.push(v)
+  }
+  for e in self.edges {
+    before.edges.push(e)
+  }
+  for f in self.faces {
+    before.faces.push({ ..f, loops: f.loops, })
+  }
+  let inside = self.faces.map(f => self.inner_point(f))
+  self.grow(picked, far, mode)
+  let parted = self.cut_by(tools, tol)
+  self.take(parted, self.kept(parted, None, Regions(inside)))
+  // cut only where it grew, and all of its end by the body
+  let count = self.uses()
+  for i, e in self.edges {
+    if at(count, i) != 1 {
+      continue
+    }
+    let (a, b) = e.interval
+    let middle = curve_at(e.parameters(), (a + b) / 2.0).0
+    let mut gone = @double.infinity
+    for c in from {
+      gone = fmin(gone, nearest_on(c.0, c.1, middle).1)
+    }
+    if gone > 0.75 * far {
+      raise NotCovered("an extension that runs on past a side of the body")
+    }
+    if parted.seams.contains(i) {
+      for f in before.faces {
+        if before.distance_to(f, middle) <= tol {
+          raise NotCovered("extending a sheet up to what already cuts it")
+        }
+      }
+    }
+  }
+  // nor does the body end inside what is kept
+  for e in other.edges {
+    for s in e.samples(16) {
+      if self.faces.iter().all(f => self.distance_to(f, s.1) > tol) {
+        continue
+      }
+      let mut rim = @double.infinity
+      for k, own in self.edges {
+        if at(count, k) == 1 {
+          rim = fmin(rim, nearest_on(own.parameters(), own.interval, s.1).1)
+        }
+      }
+      if rim > 2.0 * tol {
+        raise NotCovered("an extension that meets the body before it stops")
+      }
+    }
+  }
+  self
 }

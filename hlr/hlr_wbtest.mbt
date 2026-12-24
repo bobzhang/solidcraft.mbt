@@ -605,3 +605,58 @@ test "bad placements, views and options are refused" {
     content="hidden lines: curve budget exceeded",
   )
 }
+
+///|
+test "a ray along the wall of a cylinder crosses it nowhere for certain" {
+  let body = drawn_body(cylinder(4.5, 59.0))
+  for face in body.faces {
+    guard face.analytic is Cylinder(p~, r~, ..) else { continue }
+    let middle = { ..p, z: 0.0, }
+    // The axis as a body turned into its place has it: a rounding off the direction of sight.
+    let wall = Cylinder(p=middle, a=vec3(3.0e-17, -2.0e-17, 1.0), r~)
+    let hits : Array[Hit] = []
+    for i in 0..<720 {
+      let t = i.to_double() * 0.0087
+      let from = middle + vec3(r * @det.cos(t), r * @det.sin(t), -29.0)
+      face.surface.ray_as(wall, from, vec3(0.0, 0.0, 1.0), (1.0e-4, 58.0), hits)
+    }
+    assert_true(!hits.is_empty() && hits.all(h => h.grazing))
+    // Across the wall it is crossed as ever.
+    hits.clear()
+    face.surface.ray_as(wall, middle, vec3(1.0, 0.0, 0.0), (0.0, 9.0), hits)
+    assert_true(
+      hits is [{ grazing: false, lam, .. }] && (lam - 4.5).abs() < 1.0e-12,
+    )
+  }
+}
+
+///|
+test "a circle a rounding beside a face's end runs along its boundary" {
+  let body = drawn_body(cylinder(4.5, 59.0))
+  for face in body.faces {
+    guard face.analytic is Cylinder(p~, r~, ..) else { continue }
+    // The circle `off` past the end of the wall, turned by `tilt` about x.
+    let ranges = (off : Double, tilt : Double) => {
+      let (sin, cos) = @det.sin_cos(tilt)
+      let circle = C3::Arc(
+        o={ ..p, z: 29.5 + off, },
+        x=vec3(1.0, 0.0, 0.0),
+        y=vec3(0.0, cos, sin),
+        r=(r, r),
+        range=(0.0, TAU),
+      )
+      ranges_along_boundary(circle, face.surface, face.trim)
+    }
+    assert_eq(ranges(6.0e-6, 0.0), [(0.0, TAU)])
+    assert_eq(ranges(1.0e-3, 0.0), [])
+    // One that only crosses the end.
+    assert_eq(ranges(0.0, 0.1), [])
+  }
+}
+
+///|
+test "only real gaps between the ranges held are left free" {
+  assert_eq(gaps((0.0, 6.0), [(1.0, 2.0), (2.05, 6.0)], 0.1), [(0.0, 1.0)])
+  assert_eq(gaps((0.0, 6.0), [], 0.1), [(0.0, 6.0)])
+  assert_eq(gaps((1.0, 2.0), [(0.0, 1.5), (4.0, 5.0)], 0.1), [(1.5, 2.0)])
+}

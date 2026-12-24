@@ -1490,7 +1490,6 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
   }
   for
     entry in [
-      ("dimensions", "dimension"),
       ("balloons", "balloon"),
       ("sheet_images", "picture"),
       ("placed_images", "picture"),

@@ -103,9 +103,6 @@ pub fn Assembly::not_covered(self : Assembly) -> String? {
       "This port can't solve joints inside flexible linked subassemblies yet",
     )
   }
-  if self.links.iter().any(l => l.coupling is Some(Cam(_))) {
-    return Some("This port can't solve cams yet")
-  }
   None
 }
 

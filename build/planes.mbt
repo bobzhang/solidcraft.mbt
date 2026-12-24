@@ -13,6 +13,9 @@ pub struct SketchPlane {
   stored : Bool
   /// That face is not in that plane any more.
   left : Bool
+  /// Only the plane itself is known: its origin, its axes and its side may be other than the
+  /// original's.
+  loose : Bool
 }
 
 ///|
@@ -69,11 +72,29 @@ fn Document::placed_point(
 }
 
 ///|
+/// A saved plane as it is now. `any_frame` is for who needs the plane alone, not where on it its
+/// frame lies nor which side it faces.
 fn Run::plane(
   self : Run,
   f : Feature,
   json : Json?,
   depth : Int32,
+  any_frame~ : Bool = false,
+) -> SketchPlane raise Failure {
+  let at = self.plane_of(f, json, depth, any_frame)
+  if at.loose && !any_frame {
+    raise NotCovered("telling which way an edge runs")
+  }
+  at
+}
+
+///|
+fn Run::plane_of(
+  self : Run,
+  f : Feature,
+  json : Json?,
+  depth : Int32,
+  any_frame : Bool,
 ) -> SketchPlane raise Failure {
   if depth > 32 {
     raise Invalid("plane offsets nested too deeply")
@@ -96,18 +117,26 @@ fn Run::plane(
           },
           stored: false,
           left: false,
+          loose: false,
         }
       }
       guard @values.Plane::named(name) is Some(plane) else {
         raise Unknown("plane `\{name}`")
       }
-      { plane, stored: false, left: false, }
+      { plane, stored: false, left: false, loose: false, }
     }
     "custom" =>
-      { plane: stored_plane(fields.get("plane")), stored: false, left: false, }
+      {
+        plane: stored_plane(fields.get("plane")),
+        stored: false,
+        left: false,
+        loose: false,
+      }
     "face" => {
       let plane = stored_plane(fields.get("plane"))
-      { plane, stored: true, left: self.face_left(f, fields, plane), }
+      let left = self.face_left(f, fields, plane) ||
+        self.face_lost(f, fields, plane)
+      { plane, stored: true, left, loose: false, }
     }
     "placed" => {
       let o = self.document.placed_point(fields.get("origin"))
@@ -125,6 +154,7 @@ fn Run::plane(
         }),
         stored: false,
         left: false,
+        loose: false,
       }
     }
     "offset" => {
@@ -135,7 +165,7 @@ fn Run::plane(
       { ..base, plane: base.plane.offset(self.document.val(distance, Length)), }
     }
     "flipped" => {
-      let base = self.plane(f, fields.get("base"), depth + 1)
+      let base = self.plane(f, fields.get("base"), depth + 1, any_frame~)
       { ..base, plane: base.plane.flipped(is_on(fields, "about_y")), }
     }
     "construction" => {
@@ -166,7 +196,13 @@ fn Run::plane(
       let base = match self.constructs.get(id) {
         // Evaluated already: as it came out.
         Some({ geometry: Flat(at), .. }) => at
-        _ => self.plane(feature, feature.fields.get("plane"), depth + 1)
+        _ =>
+          self.plane(
+            feature,
+            feature.fields.get("plane"),
+            depth + 1,
+            any_frame~,
+          )
       }
       match placement {
         None => base
