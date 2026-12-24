@@ -5,10 +5,11 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 312,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 339,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
+[PARITY.md](PARITY.md) goes through all of SolidCraft's commands and says which of them work here.
 
 ## The demo
 
@@ -76,10 +77,13 @@ Assemblies' joints, drawings, simulation and rendering, among others, are not in
 | `dress` | Fillets, chamfers, shells, holes, sweeps and coils | rules, picks, holes and coils from `crates/doc`, `crates/kernel-solidcore` and `solidcore-sweep`; the blends and shells are new | common cases; the rest is refused |
 | `loft` | Lofts, with rails or a centreline, and pipes and sweeps along lines, arcs and splines in space, with mitred corners | `solidcore-sweep` and `solidcore-kernel` | the rest it refuses is named |
 | `surfaces` | Sheets: patches, extruded and turned sheets, thickening, offsets, trimming, extending and stitching | `crates/kernel-solidcore` and `solidcore-kernel` | common cases; the rest is refused |
+| `network` | A surface through a net of curves | `crates/kernel-solidcore` (`boundary_network`) | corners and crossings it can't meet are refused |
 | `faces` | Moving, turning, deleting and splitting faces | texts and rules from `crates/kernel-solidcore`; the geometry is new | common cases; the rest is refused |
 | `step` | STEP files, both ways, with exact surfaces: written as AP242, read from AP203, AP214 and AP242 | `solidcore-step-export`, `solidcore-step` and `crates/kernel-solidcore` (`step_in`) | bodies with their names and colours; no drawings, meshes or kinematics |
 | `thin` | The outline of a wall along sketch lines, for thin extrudes | `crates/sketch` (`thin`) | complete |
 | `sheetmetal` | Sheet metal: base, edge and contour flanges, hems, cuts, unfolding, conversion and flat patterns | `crates/doc` (`sheet_surface`, `sheet_surface_convert`, `eval_more`) | flat and bent plates with straight bends; the rest is refused |
+| `joints` | The joints of an assembly: read, solved, limited, driven and edited | `crates/doc` (`joints`) and `crates/engine` (`cmd/joints`) | not used by `build` and the page yet; origins on faces, edges and sketches are refused |
+| `hlr` | Which edges of a body are seen from a side, and which are hidden | `solidcore-hlr` | a beginning, for drawings; not used by the page yet |
 | `tess` | Bodies to triangles, and their volume and area | `solidcore-tess` and `crates/kernel-solidcore` | see its refusals |
 | `between` | One face or edge measured, and the nearest points of two | what it says from `crates/engine` (`measure_sel`, `measure_shape`); the search is new | exact for flat and round shapes, from a mesh for free ones |
 | `counts` | Faces, edges and vertices as SolidCraft counts them | `crates/kernel-solidcore` | those counts |
@@ -240,16 +244,16 @@ for body in model.bodies() {
 A step it can't do is never guessed at. It stays in the list with the reason, the bodies
 it would have changed are marked, and the rest of the design is built.
 
-**Steps it knows**, 76 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
+**Steps it knows**, 77 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
 cylinder, cone, sphere, torus and wedge; hole, thread, fillet, chamfer, shell, lip and groove, rest, snap fit, tab and slot,
 finger joint, dogbone, cell grid, living hinge, dome, vertex chamfer; move, offset, turn, draft, split, replace and delete faces; combine, split, mirror, pattern, scale, move, align and remove
-bodies, bounding solids, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, offset, trimmed, extended,
+bodies, bounding solids, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, drawn through a network of curves, offset, trimmed, extended,
 matched, stitched and thickened; sheet metal bases, flanges, contours, hems, unfolding, perforation and conversion;
 construction planes, axes and points; and imported STEP files.
 
 **Kinds it has no code for yet** are left out of the list above and seldom occur in the designs
 compared below, so those numbers don't show them: frames, imported meshes and free forms, folds, jogs, tabs and
-beads in sheet metal, surfaces through a network of curves, and some rarer ones.
+beads in sheet metal, and some rarer ones.
 
 **How it was checked.** In three ways. First, every design file in SolidCraft's repository was opened in the
 released app (0.70.0), with the data saved in it, rebuilt and its bodies measured there. A body counts as right when its volume
@@ -259,44 +263,37 @@ vertices.
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
 | 288 test designs, most made to try one hard case each | 210 | 60 | 0 |
-| 52 example parts and assemblies | 41 | 11 | 0 |
+| 52 example parts and assemblies | 42 | 10 | 0 |
 
 16 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 15,364 of them. 13,289 came out the same. The others:
+feature each, were built here and in the app: 16,728 of them. 13,846 came out the same. The others:
 
-- 1,707 where this port refuses a step
-- 108 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 81 differ in the number of edges or corners
-- 26 where the app refuses a step and this port builds it
-- 129 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
-- 9 where a step fails here and not in the app
-- 15 where the bodies are not the same ones
+- 2,532 where this port refuses a step
+- 134 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 138 differ in the number of edges or corners
+- 15 where the app refuses a step and this port builds it
+- 13 name in doubt
+- 35 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 3 where a step fails here and not in the app
+- 12 where the bodies are not the same ones
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
 
-**Known fault of this version: old files.** Some steps meant something else in older versions of
-SolidCraft, which converts them when it opens the file. This version does only a part of that, so a design
-saved long ago can come out different without a word. Known so far, by the format number in the file:
+**Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
+the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-- before 80, fillets with automatic corners: done, or refused
-- before about 70, which piece keeps the body's name after a cut
-- before about 49, a join to a piece that doesn't touch the body
-- before about 90, sheet metal rules, hems and thicknesses
-- some holes, threads and cuts through everything, and steps limited to certain bodies
+**Known faults of this version.** They are repaired in the working copy and come with the next versions.
 
-About 120 of the small designs above that differ are of this kind, made on purpose to find such cases.
-
-**Known faults of this version in new designs too.** All three are repaired in the working copy and come with
-the next versions.
-
-- Split Body, where one side of the split is left in several pieces: the pieces can get each other's names, the
-  body's own name included. The body's details then say that its name can't be told yet; the shapes are right.
-- A pattern of several bodies, when its count was changed after it was made: copies can get each other's names.
-- A base plate that uses the built-in sheet metal rule "Steel" comes out 2.5 mm thick; SolidCraft makes it 3 mm.
+- In files of formats before about 70, where one step combines several bodies or extrudes several profiles, the
+  pieces of the result can get each other's names, and nothing says so.
+- A design with a component that was never placed in the assembly doesn't show that component's bodies, and
+  nothing says so.
+- Split Body, where one side of the split is left in several pieces: the pieces can get each other's names. The
+  body's details then say that its name can't be told yet.
 
 **Limits to know of.**
 
