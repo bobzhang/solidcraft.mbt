@@ -656,6 +656,68 @@ fn Run::picks_on(
 }
 
 ///|
+/// Body `target`, which is several pieces apart, with the edges at `points` rounded or chamfered:
+/// `blend` works on each piece that has any, and the others stay.
+fn blended_apart(
+  f : Feature,
+  target : Body,
+  brep : @brep.Brep,
+  points : Array[@values.Vec3],
+  notes : Array[String],
+  blend : (Body, @brep.Brep, @dress.EdgePicks) -> Shape raise Failure,
+) -> Shape raise Failure {
+  let doing = "a \{f.kind} on a body in several pieces"
+  let lumps = @boolean.lumps(brep) catch { _ => raise NotCovered(doing) }
+  let picked : Array[Array[@values.Vec3]] = Array::makei(lumps.length(), _ => [])
+  for p in points {
+    let mut near = (@double.infinity, 0)
+    for k, lump in lumps {
+      for edge in lump.brep.edges {
+        let d = edge_distance(edge, p)
+        if d < near.0 {
+          near = (d, k)
+        }
+      }
+    }
+    picked[near.1].push(p)
+  }
+  let names = []
+  let records = lumps.mapi((k, lump) => {
+    let faces = lump.faces.map(i => {
+      guard target.shape.faces.get(i) is Some(name) else {
+        raise Failure::NotCovered(doing)
+      }
+      name
+    })
+    if picked[k].is_empty() {
+      names.append(faces)
+      return lump.brep
+    }
+    let shape = Shape::new(Some(lump.brep), faces)
+    let made = blend(
+      { ..target, shape, },
+      lump.brep,
+      @dress.EdgePicks::at(picked[k]),
+    )
+    guard made.brep is Some(brep) else { raise Failure::NotCovered(doing) }
+    if made.said != "" {
+      notes.push(made.said)
+    }
+    names.append(made.faces)
+    brep
+  })
+  let whole = @boolean.compound(records) catch { _ => raise NotCovered(doing) }
+  Shape::new(
+    Some(whole.brep),
+    whole.faces.map(i => {
+      guard names.get(i) is Some(name) else { raise Failure::NotCovered(doing) }
+      name
+    }),
+    said=notes.join("; "),
+  )
+}
+
+///|
 /// Body `target` with the picked edges rounded or chamfered. `as_kept`: `size` is one another round
 /// was saved with, of which this is a copy.
 fn Run::blended(
@@ -681,6 +743,33 @@ fn Run::blended(
     fits_exactly(f)
   let notes = []
   let picks = self.picks_on(f, target, brep, picks, more, alone, notes)
+  if material_regions(brep) > 1 &&
+    saved is None &&
+    picks.names.is_empty() &&
+    picks.refs.is_empty() {
+    return blended_apart(f, target, brep, picks.points, notes, (
+      target,
+      brep,
+      picks,
+    ) => {
+      self.blended(
+        f,
+        target,
+        brep,
+        picks,
+        [],
+        size,
+        side,
+        flip,
+        chain,
+        allow_nearest,
+        alone,
+        None,
+        count?,
+        as_kept~,
+      )
+    })
+  }
   let face_names = target.shape.faces.map(n => n.name)
   let sweep = self.sweeps(f) &&
     (@dress.turns_to_sweep(

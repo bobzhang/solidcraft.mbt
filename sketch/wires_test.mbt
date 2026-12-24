@@ -28,9 +28,7 @@ test "a 3D line is its points" {
   assert_true(!wire.is_in_world())
   assert_eq(wire.shown_points().length(), 2)
   // one that doesn't say stands in the world
-  assert_true(
-    wire_of({ "id": "w1", "pts": [[0, 0, 0], [1, 0, 0]] }).is_in_world(),
-  )
+  assert_true(wire_of({ "id": "w1", "pts": [[0, 0, 0], [1, 0, 0]], }).is_in_world())
 }
 
 ///|

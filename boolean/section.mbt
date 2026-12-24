@@ -766,7 +766,14 @@ fn Srf::roundness(self : Srf, patches : Array[Coords]?) -> Double {
     Wall(_) => {
       let mut round = inf
       for at in patches.unwrap_or([]) {
-        let p : NetPatch = { u0: 0.0, u1: 1.0, v0: 0.0, v1: 1.0, at, }
+        let p : NetPatch = {
+          u0: 0.0,
+          u1: 1.0,
+          v0: 0.0,
+          v1: 1.0,
+          at,
+          whole: None,
+        }
         for s in [0.0, 0.25, 0.5, 0.75, 1.0] {
           round = dmin(round, 1.0 / dmax(p.jet(s, 0.5).bent(), 1.0e-300))
         }
@@ -829,7 +836,8 @@ fn searched(
               tangent: true,
               traced: false,
             },
-            turn > 4.0 || (r.at > lo && r.at < hi),
+            turn > 4.0 ||
+            (r.at > lo + 1.0e-9 * (hi - lo) && r.at < hi - 1.0e-9 * (hi - lo)),
           ),
         )
       }

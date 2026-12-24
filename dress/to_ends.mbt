@@ -17,6 +17,8 @@ priv enum Halt {
   Square(face~ : Int32, at~ : Double, past~ : Array[Int32])
   /// Past these faces.
   On(Array[Int32])
+  /// At this face, the cone of this body, on which the edge ends.
+  Cone(Int32, @brep.Brep)
 }
 
 ///|
@@ -199,6 +201,15 @@ fn blend_between(
       four = true
       pairs = if ways.is_empty() { (true, pairs.1) } else { (pairs.0, true) }
     }
+    let section = [
+      s.start,
+      s.start + s.into.0.scale(s.back.0),
+      s.start + s.into.1.scale(s.back.1),
+    ]
+    if draft.cone_at(s, v, section, s.reach()) is Some(cone) {
+      ways.push([Cone(at(here, 0), cone)])
+      continue
+    }
     let joined = draft.over_joints(s, here)
     if here.length() == 1 && joined.length() > 1 {
       ways.push([On(joined)])
@@ -330,6 +341,15 @@ fn taken_between(
         bounds.append(past)
         at
       }
+      Cone(face, _) => {
+        bounds.push(face)
+        let (a, b) = draft.span_of(s, [])
+        if high {
+          b + s.reach() + gap
+        } else {
+          a - s.reach() - gap
+        }
+      }
       On(past) => {
         bounds.append(past)
         let (a, b) = draft.span_of(s, past)
@@ -370,6 +390,20 @@ fn taken_between(
       }
     }
   }
+  let mut tool = tool
+  let mut kinds = kinds
+  for h in [halts.0, halts.1] {
+    if h is Cone(face, cone) {
+      let (cut, from) = combined(tool, cone, Difference)
+      kinds = from.map(o => {
+        match o {
+          [(0, i), ..] => at(kinds, i)
+          _ => Carried(face)
+        }
+      })
+      tool = cut
+    }
+  }
   let (gone, _) = prism.piece(draft, body, tool, kinds).measure()
   let (next, from) = combined(solid, tool, Difference)
   let names : Array[FaceFrom] = []
@@ -389,6 +423,7 @@ fn taken_between(
             names.push(Corner(if first { ends.0 } else { ends.1 }))
             walls += 1
           }
+          Carried(f) => names.push(Operand(f))
           _ => raise too_large()
         }
       _ => raise too_large()
@@ -552,7 +587,17 @@ fn Draft::close_between(
     }
     most
   }
-  for e in self.edges {
+  for i, e in self.edges {
+    // what lies inside a cone stays
+    let (f, g) = self.edge_faces(i) catch { _ => (-1, -1) }
+    if f >= 0 &&
+      e.curve is Circle(..) &&
+      (
+        at(self.faces, f).surface is Cone(..) ||
+        at(self.faces, g).surface is Cone(..)
+      ) {
+      continue
+    }
     let (p, q) = if (e.ends.0 == v || e.ends.0 == w) &&
       (e.ends.1 == x || e.ends.1 == y) {
       (e.ends.0, e.ends.1)

@@ -46,11 +46,8 @@ pub fn sketch_begin(text : String) -> String {
         guard s.model.features().iter().find_first(f => f.id == found.id)
           is Some({ outcome: Sketch(plane~, stored~), notes, .. }) &&
           // On a face it is where the build put it, unless that says it stayed behind.
-          !(stored &&
-          (
-            notes.any(note => note.contains("as it was saved")) ||
-            !s.model.design.sketch(index).sketch.links.is_empty()
-          )) else {
+          !((stored || !s.model.design.sketch(index).sketch.links.is_empty()) &&
+          notes.any(note => note.contains("as it was saved"))) else {
           raise Unfit(
             "This sketch lies on something this port does not follow yet, so it can't be changed here.",
           )
@@ -99,7 +96,7 @@ pub fn sketch_begin(text : String) -> String {
       _ => (plane, plane_json)
     }
     let sketch = match index {
-      Some(i) => s.model.design.solved(i)
+      Some(i) => sketch_now(s, i)
       None => @sketch.Sketch::new()
     }
     let report = sketch.solve()
@@ -121,12 +118,25 @@ pub fn sketch_begin(text : String) -> String {
 }
 
 ///|
+/// A sketch of the design with its values, and its outlines where the bodies have them now.
+fn sketch_now(s : Session, index : Int32) -> @sketch.Sketch raise {
+  let solved = s.model.design.solved(index)
+  if solved.links.is_empty() {
+    return solved
+  }
+  match s.model.sketch_now(s.model.design.sketches[index].id) {
+    Some(sketch) => sketch.copy()
+    None => solved
+  }
+}
+
+///|
 /// Where a new sketch on `plane`, as files have it, would lie.
 fn plane_of(s : Session, plane : Json) -> @values.Plane raise {
   untry()
   let before = s.model.design.copy()
   let found : Result[@values.Plane, String] = try {
-    s.model.design.add_sketch(plane) |> ignore
+    s.model.design.add_sketch(plane, among=new_in_active(s)) |> ignore
     s.model.update()
     match s.model.features()[s.model.features().length() - 1].outcome {
       Sketch(plane~, ..) => Ok(plane)
@@ -169,6 +179,11 @@ pub fn sketch_do(text : String) -> String {
     }
     if !report.ok() {
       raise Unfit(failure(k, report))
+    }
+    if !links_held(kept.0, k.sketch) {
+      raise Unfit(
+        "These lines follow a body or are letters, so they go or stay together. Break the link to change them.",
+      )
     }
     k.report = report
     k.undo.push(kept)
@@ -490,6 +505,12 @@ fn act(
         }
       }
     }
+    "detach" => {
+      let c = index_in(asked.get("c"), sk.curves.length())
+      let p = index_in(asked.get("p"), sk.points.length())
+      @sketchedit.detach_point(sk, c, p) |> ignore
+    }
+    "tie" => @sketchedit.tie_ends(sk) |> ignore
     "driven" => drives(k, typed(asked, "id"))
     "diameter" => {
       guard session.val is Some(s) else { raise Unfit("No design is open.") }
@@ -506,7 +527,10 @@ fn act(
         sk.refresh_offsets()
       }
       sk.constraints.retain(c => !going(c))
-      let curves = indexes(asked.get("curves"), sk.curves.length())
+      let curves = with_text(
+        sk,
+        indexes(asked.get("curves"), sk.curves.length()),
+      )
       let mut points = indexes(asked.get("points"), sk.points.length()).filter(p => {
         p != 0
       })
@@ -555,7 +579,10 @@ fn act(
       if shifted(k, what, asked) is Some(report) {
         return report
       }
-      if !shape(k, what, asked) {
+      if !shape(k, what, asked) &&
+        !splined(k, what, asked) &&
+        !linked(k, what, asked) &&
+        !guided(k, what, asked) {
         return change(k, what, asked)
       }
     }
@@ -1013,7 +1040,8 @@ pub fn sketch_end(keep : Bool) -> String {
       let index = match k.index {
         Some(index) => index
         None => {
-          s.model.design.add_sketch(k.plane_json) |> ignore
+          s.model.design.add_sketch(k.plane_json, among=new_in_active(s))
+          |> ignore
           s.model.design.sketches.length() - 1
         }
       }
@@ -1116,6 +1144,10 @@ pub fn sketch_state() -> String {
   out["new"] = Json::boolean(k.index is None)
   out["free"] = whole(k.report.shown_dof())
   out["note"] = Json::string(told.val)
+  let ends = @sketchedit.loose_ends(k.sketch)
+  out["open"] = Json::array(ends.open.map(whole))
+  out["untied"] = Json::array(ends.untied.map(t => whole(t.point())))
+  out["texts"] = Json::object(texts_of(k.sketch))
   out["canUndo"] = Json::boolean(!k.undo.is_empty())
   out["canRedo"] = Json::boolean(!k.redo.is_empty())
   Json::object(out).stringify()
@@ -1138,7 +1170,7 @@ pub fn sketch_shape(id : String) -> String {
   guard feature is Some({ outcome: Sketch(plane~, ..), .. }) else {
     return "null"
   }
-  let sketch = s.model.design.solved(index) catch { _ => return "null" }
+  let sketch = sketch_now(s, index) catch { _ => return "null" }
   Json::object(
     drawing({
       sketch,
@@ -1197,6 +1229,28 @@ fn drawing(k : Sketching) -> Map[String, Json] {
       "path": Json::array(path),
       "construction": Json::boolean(c.construction || c.centerline),
       "centreline": Json::boolean(c.centerline),
+      "endless": Json::boolean(c.infinite),
+      "linked": match c.link {
+        Some(id) => Json::string(id)
+        None => null
+      },
+      "ends": match c.kind.ends() {
+        Some((a, b)) if a != b => Json::array([whole(a), whole(b)])
+        _ => null
+      },
+      "spline": Json::string(
+        match c.kind {
+          Spline(control=true, ..) =>
+            if sk.curves.any(x => x.spline_control_polygon_of == Some(c.id)) {
+              "hull"
+            } else {
+              "control"
+            }
+          Spline(handles=[], ..) => "through"
+          Spline(..) => "handles"
+          _ => ""
+        },
+      ),
       "done": done(k.report.curve_determined, i),
     })
   })

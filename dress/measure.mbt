@@ -241,6 +241,7 @@ fn face_measure(
     }
     _ => None
   }
+  let line = along_u(surface)
   for l in face.loops {
     let sides : Array[(@brep.Curve2, (Double, Double), Double)] = []
     for q in l {
@@ -303,9 +304,10 @@ fn face_measure(
               }
               None => {
                 let us = cut_at(u0, p.x, u_breaks)
+                (line.0)(p.y)
                 for j in 1..<us.length() {
                   gauss(at(us, j - 1), at(us, j), (u, wu) => {
-                    let (s, su, sv) = surface_at(surface, u, p.y)
+                    let (s, su, sv) = (line.1)(u)
                     let n = su.cross(sv)
                     volume += (s - about).dot(n) * wu * dv
                     area += n.len() * wu * dv

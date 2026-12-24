@@ -200,6 +200,7 @@ fn Document::component_transform(
   self : Document,
   component : UInt64,
 ) -> Placement {
+  self.looked.insert(component)
   let mut m = Placement::identity()
   let mut c = component
   for _ in 0..<1000 {
@@ -217,6 +218,8 @@ fn Document::component_transform_in(
   component : UInt64,
   ancestor : UInt64,
 ) -> Placement {
+  self.looked.insert(component)
+  self.looked.insert(ancestor)
   let mut m = Placement::identity()
   let mut c = component
   for _ in 0..<MAX_PLACEMENT_DEPTH {

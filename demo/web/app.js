@@ -1,8 +1,9 @@
 // The window round the 3D view: the design's bodies, history, parameters and measurements.
 // All modelling happens in worker.js, which runs the MoonBit port.
 import { View, V, another, placed } from "./view.js";
-import { icon, kindIcon } from "./icons.js";
+import { icon, kindIcon, addIcons } from "./icons.js";
 import { Sketcher, SKETCH_TOOLS, CONSTRAINTS } from "./sketch.js";
+import { PARTS } from "./parts.js";
 
 const $ = s => document.querySelector(s), el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -36,13 +37,15 @@ function fail(message, title = "That did not work") {
   d.replaceChildren(el("h2", { textContent: title }), el("p", { textContent: message }), el("div", { className: "end" }, el("button", { className: "primary", textContent: "OK", onclick: () => d.close() })));
   if (!d.open) d.showModal();
 }
+/** What is being done; without a text nothing is, and what was said last goes too. */
 function busy(text) {
+  told = false;
   $("#busy").textContent = text || "";
   $("#busy").classList.toggle("on", !!text);
 }
 
 // ---------------------------------------------------------------- the engine
-let asked = 0, waiting = null, serial = 0;
+let asked = 0, waiting = null, serial = 0, told = false;
 function ask(message, text, transfer = []) {
   if (message.type === "set" && asked) { waiting = [message, text]; return; } // the newest value wins
   asked++;
@@ -53,6 +56,12 @@ worker.onmessage = ({ data }) => {
   if (data.type === "progress") return busy(data.text);
   if (data.type === "sketch") { const then = answers.get(data.id); answers.delete(data.id); return then?.(data.state, data.error); }
   if (data.type === "users") return showUsers(data);
+  if (data.type === "part") {
+    const [done, not] = answers.get(data.id);
+    answers.delete(data.id);
+    if (data.error && data.as === "change") { asked = Math.max(0, asked - 1); if (!asked) busy(); }
+    return data.error ? not(new Error(data.error)) : done(data.value);
+  }
   if (data.type === "measures") {
     if (state?.bodies.length === data.of.length && state.bodies.every((b, i) => b.revision === data.of[i])) {
       state.bodies.forEach((b, i) => Object.assign(b, data.value[i], { measured: true }));
@@ -66,7 +75,7 @@ worker.onmessage = ({ data }) => {
   asked = Math.max(0, asked - 1);
   if (data.type === "error") { busy(); endTrial(); if (data.was === "open") opening--; if (data.was === "open") fail(data.message, "The design could not be opened"); else if (sketcher?.ending) { sketcher.ending = false; sketcher.error = data.message; } else if (tool?.waiting) { tool.waiting = false; tool.error = data.message; } else note(data.message); if (state) renderPane(); }
   if (data.type === "info") {
-    busy();
+    if (!told) busy();
     if (state && data.revision === state.serial) { data.own ? Object.assign(state.bodies[data.body], data.own) : data.body != null ? (state.bodies[data.body].faceInfo = data.value) : (state.features[data.feature].inputs = data.value); renderPane(); }
     return;
   }
@@ -82,7 +91,8 @@ worker.onmessage = ({ data }) => {
     state = data.state;
     state.serial = ++serial;
     if (fresh) first = { steps: state.features.length, params: valuesOf(state) };
-    if (tool?.waiting) { tool = null; view?.mark([]); tab = "about"; selectedFeature = state.features.length - 1; } else if (tool) { tool = null; view?.mark([]); }
+    const own = tool?.own;
+    if (tool?.waiting) { tool = null; view?.mark([]); tab = "about"; selectedFeature = own ? own.index : state.features.length - 1; } else if (tool) { tool = null; view?.mark([]); }
     if (sketcher?.on && (sketcher.ending || fresh)) {
       const made = sketcher.ending && !sketcher.editing && sketcher.state?.profiles.length;
       sketcher.ending = false;
@@ -94,6 +104,10 @@ worker.onmessage = ({ data }) => {
     if (fresh) { hidden.clear(); selected = selectedFeature = isolate = null; tool = null; }
     show();
     if (cut) setCut(fresh ? null : cut);
+    for (const p of parts) p.changed?.(!!data.opened);
+    if (part) renderPane();
+    // Something else changed the design while a step's tool was open.
+    if (own && !data.opened && state.marker === own.index) own.left();
     if (empty && !trialFitted && state.bodies.length) view?.fit(null, 300);
     busy();
   }
@@ -110,7 +124,8 @@ function callSketch(message, then) {
 const sketcher = view && new Sketcher(view, $("#ink"), callSketch, () => { renderTools(); renderPane(); });
 function startSketch(where) {
   if (!sketcher || !state) return;
-  stop();
+  if (tool?.own) return endTool();
+  stop(); page.close();
   callSketch({ call: "begin", arg: where }, (sketch, error) => {
     if (error) { if (tool) { tool.error = error; renderPane(); } else note(error); return; }
     tool = null; selected = selectedFeature = null; view.mark([]);
@@ -135,13 +150,15 @@ function showShape() {
   const id = usedSketch(), lines = tool && !TOOLS[tool.kind].regions;
   sketcher.regions = new Map(); sketcher.line = null;
   if (!id) { sketcher.shape = null; return sketcher.redraw(); }
-  callSketch({ call: "shape", arg: id }, shape => { if (usedSketch() === id) { sketcher.shape = lines ? { ...shape, profiles: [] } : shape; sketcher.redraw(); } });
+  callSketch({ call: "shape", arg: id }, shape => { if (usedSketch() === id) { sketcher.shape = lines ? { ...shape, profiles: [] } : shape; tool.own?.shaped(sketcher.shape, id, sketcher); sketcher.redraw(); if (tool.own) renderPane(); } });
 }
 
 let noteTimer;
+/** Say something for a few seconds. */
 function note(text) {
   busy();
   $("#busy").textContent = text;
+  told = true;
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { if (!asked) busy(); }, 9000);
 }
@@ -236,7 +253,7 @@ function show() {
     view.unit = state.unitSize;
     view.setScene(m, looks());
     syncPicked();
-    if (fresh) hiddenConstructed.clear();
+    if (fresh) { hiddenConstructed.clear(); for (const id of state.hiddenConstructions || []) hiddenConstructed.add(id); }
     showConstructed();
   }
   renderTools(); renderTree(); renderHistory(); renderPane();
@@ -287,16 +304,22 @@ function renderTools() {
     b.append(el("span", { className: "more" }));
     return b;
   };
-  const side = t => () => { tab = tab === t && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
+  const side = t => () => { page.close(); tab = tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
   $("#tools").replaceChildren(
     group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
-      tool("save", "save", "Save copy", () => ask({ type: "save" }, "Saving"), { off: !state, title: "Save the design, with your changes, as a file SolidCraft opens" }),
+      tool("save", "save", "Save copy", () => save(), { off: !state, title: "Save the design, with your changes, as a file SolidCraft opens" }),
       exportButton()),
     group(tool("undo", "undo", "Undo", () => step("undo"), { off: !state?.canUndo, title: "Undo (Ctrl+Z)" }), tool("redo", "redo", "Redo", () => step("redo"), { off: !state?.canRedo, title: "Redo (Ctrl+Shift+Z)" })),
-    group(tool("params", "params", "Parameters", side("params"), { off: !state, on: tab === "params" }), tool("about1", "info", "Details", side("about"), { off: !state, on: tab === "about" }), make("measure"), tool("check", "check", "Compare", side("check"), { off: !state, on: tab === "check", title: "Compare with the original SolidCraft" })),
+    group(tool("params", "params", "Parameters", side("params"), { off: !state, on: !!tab && !tool && !part, title: "Parameters, details and the comparison with SolidCraft" }), make("measure")),
     group(...["sketch", "extrude", "revolve"].map(make), ...(innerWidth >= 1720 ? ALONG[2].map(make) : [menu(ALONG)])),
     group(...MENUS.map(menu)),
+    ...(parts.some(p => p.menu) ? [group(...[...Map.groupBy(parts.filter(p => p.menu), p => p.menu.title)].map(([title, own]) => {
+      const b = tool("menu-" + title.toLowerCase(), own[0].menu.icon, title, () => menuOf(b, own.flatMap(p => p.menu.items())), { off: !state, on: own.includes(part) });
+      b.setAttribute("aria-haspopup", "menu");
+      b.append(el("span", { className: "more" }));
+      return b;
+    }))] : []),
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
@@ -438,10 +461,12 @@ function startsWith(f) {
   if (f.unit === "round") { const v = n[1] / state.unitSize, ten = 10 ** Math.floor(Math.log10(v)); return inUnits([1, 2, 5, 10].map(k => k * ten).reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)) * state.unitSize); }
   return `${n[1]} ${state.units}`;
 }
-function startTool(kind) {
+/** Open a tool; with `own` (parts/history.js) for a step that is there, filled with what it has. */
+function startTool(kind, own) {
   if (!state) return;
-  if (state.marker < state.features.length && kind !== "measure") return note("Roll the history to its end first: new features go there.");
-  stop();
+  if (tool?.own && !own) { tool.own.then(kind); return endTool(); }
+  if (!own && state.marker < state.features.length && kind !== "measure") return note("Roll the history to its end first: new features go there.");
+  stop(); page.close();
   const t = TOOLS[kind];
   tool = { kind, values: Object.fromEntries(t.fields.map(f => [f.key, f.ref ? null : startsWith(f)])), edges: [], bodies: [], spots: [], face: null, items: [], found: null, error: "", chooses: t.fields.includes(CHOSEN) };
   if (t.regions) { const all = state.features.filter(f => f.type === "sketch"); tool.values.sketch = String(all.at(-1)?.id ?? ""); if (kind === "sweep") tool.values.path_sketch = String(all.at(-2)?.id ?? ""); }
@@ -455,6 +480,7 @@ function startTool(kind) {
   if (t.pick === "spots" && t.takes.includes("face") && selected?.face != null) tool.spots = [{ body: selected.body, face: selected.face, point: selected.point }];
   if (t.pick === "bodies" && t.least !== 0 && !tool.bodies.length && state.bodies.length === 1) tool.bodies = [state.bodies[0].key];
   if (t.pick === "refs" && selected?.face != null) giveRef({ body: selected.body, face: selected.face, point: selected.point });
+  if (own) { tool.own = own; own.fill(tool); }
   trialFitted = false;
   endTrial();
   selected = null; selectedFeature = null;
@@ -462,7 +488,7 @@ function startTool(kind) {
   if (kind === "measure") measureItems();
   if (matchMedia("(pointer: fine)").matches) $("#pane input")?.focus();
 }
-function endTool() { tool = null; if (sketcher) { sketcher.measured = null; sketcher.spots = []; } endTrial(); showConstructed(); showShape(); view?.setLooks(looks()); view?.mark([]); syncPicked(); tab ||= "about"; renderTools(); renderPane(); }
+function endTool() { const own = tool?.own; tool = null; own?.left(); if (sketcher) { sketcher.measured = null; sketcher.spots = []; } endTrial(); showConstructed(); showShape(); view?.setLooks(looks()); view?.mark([]); syncPicked(); tab ||= "about"; renderTools(); renderPane(); }
 function showPicks() {
   if (!view || !tool) return;
   if (tool.kind === "measure") {
@@ -487,6 +513,7 @@ function showPicks() {
   }
   view.mark(tool.edges.map(e => [indexOf(e.body), e.edge]));
   tool.face ? view.setPicked(indexOf(tool.face.body), tool.face.face) : view.setPicked(null);
+  if (tool.own) { sketcher.spots = tool.own.picks(tool); sketcher.redraw(); }
 }
 /** Measure what is picked: one face or edge, or two and what is between them. */
 let measureId = 0;
@@ -537,6 +564,8 @@ function takeBody(key) {
 const constructed = kind => (state?.constructions || []).filter(c => !kind || c.kind === kind).map(c => ({ ...c, name: state.features.find(f => f.id === c.id)?.name || kind }));
 const NAMED = { plane: ["XY", "XZ", "YZ"], axis: ["X", "Y", "Z"], point: ["O"] };
 const hiddenConstructed = new Set();
+/** Save the design with what is hidden now. Showing one body alone is only a way to look. */
+function save() { ask({ type: "save", view: { bodies: Object.fromEntries(hidden), constructions: [...hiddenConstructed] } }, "Saving"); }
 /** Draw them, or those of a trial; what the tool has taken stands out. */
 function showConstructed(list = state?.constructions || []) {
   if (!sketcher) return;
@@ -625,7 +654,8 @@ function pickForTool(x, y) {
     i >= 0 ? tool.edges.splice(i, 1) : (tool.edges.length && tool.edges[0].body !== body && (tool.edges = []), tool.edges.push({ body, edge: e.edge }));
   } else if (b && want === "face") {
     if (p.face == null) return; // the cut of a section is no face
-    tool.face = { body: b.key, face: p.face, point: view.hit(x, y, p.body) };
+    const face = { body: b.key, face: p.face, point: view.hit(x, y, p.body) };
+    tool.own ? tool.own.face(tool, face) : (tool.face = face);
     if (tool.kind === "sketch") return startSketch({ face: tool.face, offset: tool.values.offset });
   }
   else if (b) {
@@ -659,7 +689,7 @@ function toolFeature() {
     else if (f.sections) { if (v.length < 2) return bad("A loft needs the outlines of at least two sketches, on planes apart."); fields[f.key] = v; }
     else if (f.ticks || f.cells) fields[f.key] = f.cells ? v.filter(c => c.on).map(c => c.at) : v;
     else if (f.three) { fields[f.key] = v.map(x => x.trim() || startsWith(f)[0]); }
-    else if (f.point) { fields[f.key] = v.map(Number); if (!fields[f.key].every(Number.isFinite)) return bad(`${f.label}: three numbers, please.`); if (state.units !== "mm") fields[f.key] = fields[f.key].map(x => `${x} ${state.units}`); }
+    else if (f.point) { fields[f.key] = v.map(Number); if (!fields[f.key].every(Number.isFinite)) { if (tool.own) { fields[f.key] = v.map(x => String(x).trim()); continue; } return bad(`${f.label}: three numbers, please.`); } if (state.units !== "mm") fields[f.key] = fields[f.key].map(x => `${x} ${state.units}`); }
     else if (!f.options && !f.sketch && !v.trim() && f.key !== "depth" && !f.free) return bad(`${f.label} is empty.`);
     else fields[f.key] = f.auto && tool.chooses ? "auto" : typeof v === "string" ? v.trim() : v;
   }
@@ -674,14 +704,16 @@ function toolFeature() {
   if ((kind === "pipe" || kind === "rib") && !fields.path_sketch) return bad("This design has no sketch yet. Draw the path first.");
   if (t.regions && sketcher?.regions.size) fields.points = [...sketcher.regions.values()];
   if (kind === "revolve" && fields.axis === "line") { if (!sketcher?.line) return bad("Click the line to turn about."); fields.line = sketcher.line; }
-  return { feature: { kind, title: kind !== "pattern" ? t.name || t.title : fields.shape === "circular" ? "CircularPattern" : "RectangularPattern", fields, edges: tool.edges.map(e => ({ ...e, point: onEdge(e) })), bodies: tool.bodies, spots: tool.spots, face: tool.face } };
+  return { feature: { kind, title: kind !== "pattern" ? t.name || t.title : fields.shape === "circular" ? "CircularPattern" : "RectangularPattern", fields, edges: tool.edges.map(e => ({ ...e, point: e.point ?? onEdge(e) })), bodies: tool.bodies, spots: tool.spots, face: tool.face } };
 }
 function applyTool() {
   const { feature, bad } = toolFeature();
   if (bad) { tool.error = bad; return renderPane(); }
+  if (tool.own?.same(feature)) return endTool();
   fresh = false;
   endTrial(true);
   tool.waiting = true;
+  if (tool.own) return tool.own.apply(feature).catch(e => { if (tool) { tool.waiting = false; tool.error = e.message; renderPane(); } });
   ask({ type: "add", feature }, "Building " + TOOLS[tool.kind].title.toLowerCase());
 }
 
@@ -752,7 +784,7 @@ function tryTool() {
     if (open && tool.held) {
       trial({ feature: { ...feature, fields: { ...feature.fields, operation: tool.held } } }, says);
       trialTimer = setTimeout(() => trial({ feature }, says), 300);
-    } else trial({ feature }, says);
+    } else trial(tool.own ? tool.own.try(feature) : { feature }, says);
   }, 90);
 }
 /** Why the tool cannot make what it is set to, or what is to be known of it, under its fields, without disturbing them. */
@@ -766,13 +798,16 @@ function onEdge({ body, edge }) {
 }
 function paneSketch() {
   const k = sketcher, s = k.state, t = SKETCH_TOOLS[k.tool], drawn = s.curves.length > 0;
-  const out = [el("h3", { textContent: s.new ? "New sketch" : state.features.find(f => String(f.id) === k.editing)?.name || "Sketch" }), el("p", { className: "dim" }, ...(t.menu ? [el("b", { textContent: t.title }), ". "] : []), t.hint)];
-  for (const [key, label] of t.ask || []) {
-    const id = "k-" + key, v = k.sizes[key], yes = typeof v === "boolean";
-    const x = el("input", { type: yes ? "checkbox" : "text", id, spellcheck: false, ...(yes ? { checked: v } : { value: v }), oninput: () => { k.sizes[key] = yes ? x.checked : x.value.trim(); k.preview(); } });
-    x.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#ink").focus({ preventScroll: true }); k.enter(); } if (e.key === "Escape") $("#ink").focus({ preventScroll: true }); });
+  const out = [el("h3", { textContent: s.new ? "New sketch" : state.features.find(f => String(f.id) === k.editing)?.name || "Sketch" }), el("p", { className: "dim" }, ...(t.menu ? [el("b", { textContent: t.title }), ". "] : []), typeof t.hint === "function" ? t.hint(k.sizes) : t.hint)];
+  for (const [key, label, choices, when] of t.ask || []) {
+    if (when && !when(k.sizes)) continue;
+    const as = typeof choices === "function" ? choices() : choices;
+    const id = "k-" + key, v = k.sizes[key], yes = typeof v === "boolean", set = () => { k.sizes[key] = yes ? x.checked : x.value.trim(); if (key === "way") { k.placed = []; k.redraw(); k.changed(); } k.preview(); };
+    const x = Array.isArray(as) ? el("select", { id, onchange: set }, ...as.map(([value, text]) => el("option", { value, textContent: text, selected: value === v }))) : as === "lines" ? el("textarea", { id, rows: 2, maxLength: 1000, value: v, oninput: set }) : el("input", { type: yes ? "checkbox" : "text", id, spellcheck: false, ...(yes ? { checked: v } : { value: v }), oninput: set });
+    x.addEventListener("keydown", e => { if (e.key === "Enter" && (as !== "lines" || e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#ink").focus({ preventScroll: true }); k.enter(); } if (e.key === "Escape") $("#ink").focus({ preventScroll: true }); });
     out.push(yes ? el("label", { className: "tick", htmlFor: id }, x, label) : el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), x));
   }
+  if (k.rewrites) out.push(el("p", { textContent: "Click its new place, or leave it where it is:" }), el("button", { className: "second", textContent: "Change it there", onclick: () => k.enter() }));
   if (t.picks) {
     const n = k.points.size + k.curves.size, go = (text, off) => el("button", { className: "second", textContent: text, disabled: off, onclick: () => { k.enter(); $("#ink").focus({ preventScroll: true }); } });
     if (!k.ready) out.push(go(n ? `Go on with ${n} ${n === 1 ? "curve" : "curves"}` : "Click the curves", !n));
@@ -784,6 +819,8 @@ function paneSketch() {
   out.push(why);
   if (drawn) out.push(el("p", { className: s.free ? "" : "good", textContent: s.free ? `${s.free} ${s.free === 1 ? "measure is" : "measures are"} still free. What is blue can move.` : "Fully defined." }));
   if (drawn) out.push(el("p", { className: "dim", textContent: s.profiles.length ? `${s.profiles.length} closed ${s.profiles.length === 1 ? "region" : "regions"}.` : "No closed region yet: an extrude needs one." }));
+  if (k.tool === "select" && s.open?.length) out.push(el("p", { className: "dim", textContent: `${s.open.length} open ${s.open.length === 1 ? "end is" : "ends are"} ringed: no region closes there.` }));
+  if (k.tool === "select" && s.untied?.length) out.push(el("p", { className: "dim", textContent: `${s.untied.length} ${s.untied.length === 1 ? "end touches" : "ends touch"} another curve without being joined to it.` }), el("button", { className: "second", textContent: "Join them", onclick: () => k.do({ do: "tie" }) }));
   const picked = k.points.size + k.curves.size, says = { equal: "the same size", fix: "stay where it is", midpoint: "meet in the middle", curvature: "go over into each other without a change of bend", symmetric: "mirror about a line" };
   if (drawn) out.push(el("h4", { textContent: picked ? `${picked} selected: make ${picked === 1 ? "it" : "them"}` : "Constraints" }), el("div", { className: "signs" }, ...CONSTRAINTS.map(c => { const b = el("button", { className: "quiet", title: says[c] ? `${c[0].toUpperCase() + c.slice(1)}: ${says[c]}` : c[0].toUpperCase() + c.slice(1), disabled: !picked, onclick: () => k.constrain(c) }, ico(c)); b.setAttribute("aria-label", c); return b; })));
   if (k.error) out.push(el("p", { className: "bad", role: "alert", textContent: k.error }));
@@ -794,13 +831,28 @@ function paneSketch() {
   if (one?.value != null) does.push([one.driven ? "Let it give the size" : "Only measure", () => k.do({ do: "driven", id: one.id })]);
   if (one?.round) does.push([one.round === "diameter" ? "Show the radius" : "Show the diameter", () => k.do({ do: "diameter", id: one.id })]);
   if (lines) does.push([[...k.curves].every(i => s.curves[i].centreline) ? "No centreline" : "Centreline", () => k.do({ do: "centreline", curves: [...k.curves] })]);
+  if (lines) does.push([[...k.curves].every(i => s.curves[i].endless) ? "With ends" : "Endless", () => k.do({ do: "endless", curves: [...k.curves] })]);
+  if (lines && k.curves.size > 1) does.push(["Merge into one", () => k.do({ do: "merge", curves: [...k.curves] }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } })]);
+  const words = [...k.curves].find(i => s.texts?.[s.curves[i].linked]);
+  if (words != null) does.push(["Change the text", () => k.rewrite(words)]);
+  const [end] = k.points, [held] = k.curves;
+  if (k.points.size === 1 && k.curves.size === 1 && s.curves[held].points.includes(end)) does.push(["Take it off this point", () => k.do({ do: "detach", c: held, p: end }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } })]);
+  const follows = new Set([...k.curves].map(i => s.curves[i].linked).filter(Boolean));
+  if (follows.size && words == null) does.push(["Delete the whole outline", () => k.do({ do: "delete", points: [], constraints: [], curves: s.curves.flatMap((x, i) => (follows.has(x.linked) ? [i] : [])) }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } })]);
+  if ([...k.curves].some(i => s.curves[i].linked)) does.push([words != null ? "Make it plain lines" : "Break the link", () => k.do({ do: "unlink", curves: [...k.curves] })]);
+  const bent = k.curves.size === 1 && s.curves[[...k.curves][0]].spline, spline = (text, what) => does.push([text, () => k.do({ do: what, curves: [...k.curves] })]);
+  if (bent === "through" || bent === "handles") spline(bent === "through" ? "Tangent handles" : "Without handles", "handles");
+  if (bent === "control") spline("Control polygon", "hull");
+  if (bent) spline("Other direction", "reverse");
   if (does.length) out.push(el("div", { className: "keyrow" }, ...does.map(([text, act]) => el("button", { className: "second", textContent: text, onclick: act }))));
   out.push(el("div", { className: "end" }, el("button", { className: "second", textContent: "Cancel", onclick: () => endSketch(false) }), el("button", { className: "primary", textContent: "Finish", disabled: !drawn, onclick: () => endSketch(true) })));
   return out;
 }
+/** The sketches a tool can use: those before the step that it is open for. */
+const sketchesHere = () => state.features.filter((x, i) => x.type === "sketch" && !(i >= tool.own?.index));
 function paneTool() {
   if (tool.kind === "measure") return paneMeasure();
-  const t = TOOLS[tool.kind], out = [el("h3", { textContent: t.title })];
+  const t = TOOLS[tool.kind], out = [el("h3", { textContent: tool.own?.name || t.title }), ...(tool.own?.says(tool) || [])];
   if (tool.kind === "sketch") {
     out.push(el("p", { className: "dim", textContent: "Pick a plane, or click a flat face of a body." }), el("div", { className: "keyrow" }, ...["XY", "XZ", "YZ"].map(p => el("button", { textContent: p, onclick: () => startSketch({ plane: p, offset: tool.values.offset }) })), ...constructed("plane").map(c => el("button", { textContent: c.name, onclick: () => startSketch({ construct: c.id, offset: tool.values.offset }) }))));
     const x = el("input", { type: "text", id: "f-offset", value: tool.values.offset, spellcheck: false, oninput: () => { tool.values.offset = x.value; } });
@@ -840,7 +892,7 @@ function paneTool() {
       box.append(list);
     } else if (f.ref) box.append(refSelect(f, id));
     else if (f.sections) {
-      const all = state.features.filter(x => x.type === "sketch"), now = tool.values[f.key], rest = all.filter(x => !now.includes(String(x.id)));
+      const all = sketchesHere(), now = tool.values[f.key], rest = all.filter(x => !now.includes(String(x.id)));
       const list = el("ul", { className: "list" });
       for (const s of now) list.append(el("li", { className: "keyrow" }, el("span", { textContent: all.find(x => String(x.id) === s)?.name || s }), el("button", { type: "button", className: "quiet", title: "Leave it out", ariaLabel: "Leave it out", onclick: () => { tool.values[f.key] = now.filter(x => x !== s); renderPane(); } }, ico("cancel"))));
       const more = el("select", { id, onchange: () => { tool.values[f.key] = [...now, more.value]; renderPane(); } }, el("option", { value: "", textContent: all.length ? "Add a sketch…" : "No sketch yet" }), ...rest.map(x => el("option", { value: String(x.id), textContent: x.name })));
@@ -851,7 +903,8 @@ function paneTool() {
       for (let i = 0; i < 3; i++) { const x = el("input", { type: "text", id: id + i, value: tool.values[f.key][i], oninput: () => { tool.values[f.key][i] = x.value; } }); x.setAttribute("aria-label", `${f.label} ${"XYZ"[i]}`); r.append(x); }
       box.append(r);
     } else if (f.options || f.sketch) {
-      const list = f.sketch ? state.features.filter(x => x.type === "sketch").map(x => [String(x.id), x.name]) : f.bodies ? [...f.options, ...state.bodies.map(b => [b.key, b.name])] : f.planes ? [...f.options, ...constructed("plane").map(c => ["c:" + c.id, c.name])] : f.options;
+      let list = f.sketch ? sketchesHere().map(x => [String(x.id), x.name]) : f.bodies ? [...f.options, ...state.bodies.map(b => [b.key, b.name])] : f.planes ? [...f.options, ...constructed("plane").map(c => ["c:" + c.id, c.name])] : f.options;
+      if (tool.own && !list.some(([value]) => value === tool.values[f.key])) list = [[tool.values[f.key], "As it is"], ...list];
       const x = el("select", { id, onchange: () => { if (f.again) for (const g of t.fields) if (g.starts && tool.values[g.key] === g.starts(tool.values)) tool.values[g.key] = g.starts({ ...tool.values, [f.key]: x.value }); tool.values[f.key] = x.value; if (f.auto) tool.chooses = false; if (f.sketch) showShape(); if (f.sketch || f.again) renderPane(); } }, ...list.map(([value, textContent]) => el("option", { value, textContent })));
       x.value = tool.values[f.key];
       box.append(x);
@@ -932,6 +985,7 @@ function renderTree() {
       }
     }
   }
+  if (!find) for (const p of parts) frag.append(...(p.tree?.() || []));
   tree.append(frag);
   tree.scrollTop = top;
 }
@@ -966,6 +1020,7 @@ function drawChips() {
   m.style.left = state.marker * STEP + 1 + "px";
   chips.append(m);
   markChips();
+  for (const p of parts) p.chips?.(chips, STEP);
 }
 function markChips() { for (const c of document.querySelectorAll(".chip")) c.classList.toggle("on", +c.dataset.i === selectedFeature); }
 function pickFeature(i) { selected = null; selectedFeature = i; tab = "about"; showConstructed(); view?.setLooks(looks()); syncPicked(); renderTree(); renderPane(); markChips(); }
@@ -991,7 +1046,7 @@ $("#strip").addEventListener("wheel", e => { if (Math.abs(e.deltaY) > Math.abs(e
 // ---------------------------------------------------------------- side panel
 function renderPane() {
   const side = $("#side"), focus = document.activeElement?.id;
-  side.hidden = !state || !(tab || tool || sketcher?.on);
+  side.hidden = !state || !(tab || tool || sketcher?.on || (part && part.render));
   side.style.display = side.hidden ? "none" : "";
   if (side.hidden) return;
   $("#tabs").replaceChildren(...[["params", "Parameters"], ["about", "Details"], ["check", "Compare"]].map(([id, text]) => {
@@ -999,8 +1054,8 @@ function renderPane() {
     b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === id);
     return b;
   }));
-  $("#tabs").style.display = tool || sketcher?.on ? "none" : "";
-  $("#pane").replaceChildren(...(sketcher?.on ? { [tab]: paneSketch } : tool ? { [tab]: paneTool } : { params: paneParams, about: paneAbout, check: paneCheck })[tab]());
+  $("#tabs").style.display = tool || part || sketcher?.on ? "none" : "";
+  $("#pane").replaceChildren(...(sketcher?.on ? { [tab]: paneSketch } : part?.render ? { [tab]: part.render } : tool ? { [tab]: paneTool } : { params: paneParams, about: paneAbout, check: paneCheck })[tab]());
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
@@ -1161,6 +1216,7 @@ function aboutFeature(i) {
   out.push(el("div", { className: "acts" }, button("Roll the history here", "Show the model as it was after this feature", () => { stop(); goTo(i + 1); }),
     button(off ? "Unsuppress" : "Suppress", off ? "Take it back into the model" : "Leave it out of the model, but keep it", () => ask({ type: "step", act: off ? "unsuppress" : "suppress", index: i }, "Rebuilding")),
     button("Delete", f.type === "sketch" ? "Delete it, and what is made from it (Delete)" : "Delete it (Delete)", () => deleteStep(i))));
+  for (const p of parts) out.push(...(p.about?.(f, i) || []));
   return out;
 }
 function deleteStep(i) { stop(); selectedFeature = null; ask({ type: "step", act: "delete", index: i }, "Deleting"); }
@@ -1341,7 +1397,8 @@ if (view) {
     touches.delete(e.pointerId);
     if (drag && !drag.moved && drag.button === 0 && state && e.type === "pointerup") {
       const p = view.pick(e.clientX, e.clientY), b = p && state.bodies[p.body];
-      if (tool) pickForTool(e.clientX, e.clientY);
+      if (part) part.click?.(hitAt(e.clientX, e.clientY));
+      else if (tool) pickForTool(e.clientX, e.clientY);
       else b ? select(b.key, p.face, view.hit(e.clientX, e.clientY, p.body), true) : select(null);
     }
     if (!touches.size) drag = null; else if (drag) { const [a] = touches.values(); drag.x = a[0]; drag.y = a[1]; drag.pinch = null; }
@@ -1382,6 +1439,77 @@ if (view) {
   renderNav();
 }
 
+// ---------------------------------------------------------------- parts with a file of their own
+// What parts.js says of them.
+let part = null;
+const page = {
+  get state() { return state; }, view, el, icon: ico, say: note, fail,
+  length: x => long(x),
+  button: (textContent, onclick, main) => el("button", { className: main ? "primary" : "second", textContent, onclick }),
+  field: (text, value, given, dim) => {
+    const id = "p-" + text.toLowerCase().replace(/\W+/g, "-"), x = el("input", { type: "text", id, value, spellcheck: false, oninput: () => given(x.value.trim()) });
+    return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: text }), x, ...(dim ? [el("p", { className: "dim", textContent: dim })] : []));
+  },
+  call: (call, ...args) => askPart({ as: "question", call, args }),
+  change(text, call, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, args }); },
+  bytes: (call, files) => askPart({ as: "bytes", call, files }),
+  file(text, ending, call, ...args) { asked++; busy(text); return askPart({ as: "file", ending, call, args }).catch(e => { asked = Math.max(0, asked - 1); busy(); throw e; }); },
+  helper,
+  preview: (call, ...args) => new Promise(done => { if (call) return trial({ call, args }, (text, made) => done(made ? "" : text)); endTrial(); done(""); }),
+  open(p) { if (tool) endTool(); if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
+  close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab ||= "about"; renderTools(); renderPane(); },
+  redraw() { renderTools(); if (parts.some(p => p.tree)) renderTree(); if (part) renderPane(); },
+  tool: startTool, roll: goTo,
+  pick(i = selectedFeature) { if (i != null) pickFeature(i); drawChips(); },
+  cover(node) { $("#cover").replaceChildren(...(node ? [node] : [])); $("#cover").hidden = !node; },
+  mark({ edges = [], spots = [] }) { view?.mark(edges); if (sketcher) { sketcher.spots = spots; sketcher.redraw(); } },
+};
+let partCalls = 0;
+function askPart(message) {
+  return new Promise((done, not) => { const id = "part" + ++partCalls; answers.set(id, [done, not]); worker.postMessage({ type: "part", id, ...message }); });
+}
+/** Another engine beside the first, for work that takes long: the page stays free meanwhile, and it can be ended. */
+function helper() {
+  let w = new Worker("worker.js", { type: "module" }), n = 0;
+  const waits = new Map();
+  const end = (why = "It was stopped.") => { w?.terminate(); w = null; for (const [, not] of waits.values()) not(new Error(why)); waits.clear(); };
+  const send = (message, transfer = []) => new Promise((done, not) => { if (!w) return not(new Error("It was stopped.")); waits.set(++n, [done, not]); w.postMessage({ type: "part", id: n, ...message }, transfer); });
+  w.onerror = e => end("The second engine did not start: " + (e.message || "the browser gave no reason"));
+  w.onmessage = ({ data }) => {
+    if (data.type === "file") return download(data.bytes, data.name);
+    const wait = data.type === "part" && waits.get(data.id);
+    if (!wait) return;
+    waits.delete(data.id);
+    data.error ? wait[1](new Error(data.error)) : wait[0](data.value);
+  };
+  return {
+    get ended() { return !w; }, end: () => end(),
+    call: (call, ...args) => send({ as: "question", call, args }),
+    bytes: (call, files) => send({ as: "bytes", call, files }),
+    file: (ending, name, call, ...args) => send({ as: "file", ending, name, call, args }),
+    /** Bring the design as it is now to the export `call`, which gets the length of its file. */
+    design: async call => { const bytes = await askPart({ as: "design" }); return send({ as: "bytes", call, files: [bytes] }); },
+  };
+}
+const parts = PARTS.map(make => { const p = make(page); addIcons(p.icons || {}); return p; });
+/** What a click of the view was on, for a part. */
+let lettered = null;
+/** The font for text, loaded when it is first wanted. */
+if (sketcher) sketcher.needs = kind => {
+  if (kind !== "text" || lettered) return;
+  lettered = fetch("fonts/liberation-sans/LiberationSans-Regular.ttf").then(r => { if (!r.ok) throw new Error(`the server answered ${r.status}`); return r.arrayBuffer(); })
+    .then(file => page.bytes("sketch_font", [new Uint8Array(file)])).then(() => { sketcher.want = ""; sketcher.preview(); })
+    .catch(e => { lettered = null; sketcher.error = `The letters could not be loaded: ${e.message || e}`; renderPane(); });
+};
+if (sketcher) sketcher.bodyAt = (x, y) => {
+  const h = hitAt(x, y), key = h.body != null && state.bodies[h.body].key;
+  return h.edge != null ? { body: key, edge: h.edge } : h.face != null && h.point ? { body: key, face: h.face, point: h.point } : null;
+};
+function hitAt(x, y) {
+  const e = view.pickEdge(x, y, 6, true), p = view.pick(x, y), body = p?.body ?? e?.body;
+  return body == null ? { x, y } : { x, y, body, name: state.bodies[body].name, face: p?.face, edge: e && e.body === body ? e.edge : undefined, point: view.hit(x, y, body) };
+}
+
 // ---------------------------------------------------------------- the rest
 matchMedia("(min-width: 1720px)").addEventListener("change", renderTools);
 $("#menu").addEventListener("keydown", e => {
@@ -1399,10 +1527,10 @@ addEventListener("keydown", e => {
   }
   if (mod && k === "z") { e.preventDefault(); return step(e.shiftKey ? "redo" : "undo"); }
   if (mod && k === "o") { e.preventDefault(); return $("#file").click(); }
-  if (mod && k === "s") { e.preventDefault(); return state && ask({ type: "save" }, "Saving"); }
+  if (mod && k === "s") { e.preventDefault(); return state && save(); }
   if (mod || e.altKey || !view) return;
   if ((k === "delete" || k === "backspace") && !tool && selectedFeature != null && state?.features[selectedFeature]) { e.preventDefault(); return deleteStep(selectedFeature); }
-  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: () => view.look("home"), escape: () => { if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
+  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: () => view.look("home"), escape: () => { if (part) return page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
   if (act) { e.preventDefault(); act(); }
 });
 $("#file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };

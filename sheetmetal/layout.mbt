@@ -1,7 +1,6 @@
 // The sheet laid flat, ported from crates/feature-sheet-metal/src/flat/layout.rs (`develop`,
 // `add_zone`, `cut_by_rips`, `join`, `corner_cut`) and `pieces` and `sort_zones` of
-// crates/doc/src/sheet_surface.rs. Only straight bend ends: one that follows a slanted or a
-// curved side is refused.
+// crates/doc/src/sheet_surface.rs. Ends that follow the panels' sides are in ends.mbt.
 
 ///|
 const EDGE_TOL : Double = 1.0e-6
@@ -84,15 +83,15 @@ fn Sheet::flat(self : Sheet) -> Flat raise SheetError {
   let sides : Array[Array[RipSide]] = self.panels.map(_ => [])
   for j in self.joints {
     guard j.kind is Ripped(rip) else { continue }
-    let (ca, cb) = mitre_cuts(turn=rip.turn, thickness=t, gap=rip.gap)
+    let (ca, cb) = rip.lap.cuts(rip.turn, t)
     let (pa, pb) = (at(places, j.a.panel), at(places, j.b.panel))
     // each runs with its panel's material on the left
     let (a0, a1) = (pa.point(rip.a.0), pa.point(rip.a.1))
     let (b0, b1) = (pb.point(rip.b.1), pb.point(rip.b.0))
-    if ca > 0.0 {
+    if ca != 0.0 {
       at(sides, j.a.panel).push(RipSide::of(a0, a1, ca))
     }
-    if cb > 0.0 {
+    if cb != 0.0 {
       at(sides, j.b.panel).push(RipSide::of(b0, b1, cb))
     }
   }
@@ -225,35 +224,6 @@ fn band_extent(
 }
 
 ///|
-/// How a panel's side runs on from its tangent line at a bend's end: square across to the
-/// anchor's line (`Some` with how far along the joint it bounds the band), or not. A side that
-/// slants or turns before it gets there is not covered.
-fn square_side(
-  region : @values.Region2,
-  frame : JointFrame,
-  u : Double,
-  line : Double,
-  sharp : Double,
-) -> Bool {
-  // a stretch along `u` from the line to the sharp that the outline covers
-  let (lo, hi) = (fmin(line, sharp), fmax(line, sharp))
-  let mut got = 0.0
-  let loops = [region.outer]
-  loops.append(region.holes)
-  for l in loops {
-    for s in l.segs {
-      guard s is Line(a~, b~) else { continue }
-      let (ua, va) = frame.coords(a)
-      let (ub, vb) = frame.coords(b)
-      if (ua - u).abs() <= EDGE_TOL && (ub - u).abs() <= EDGE_TOL {
-        got += fmax(fmin(fmax(va, vb), hi) - fmax(fmin(va, vb), lo), 0.0)
-      }
-    }
-  }
-  got >= hi - lo - EDGE_TOL
-}
-
-///|
 /// A bend's zone, and what each panel loses to it: `add_zone` of flat/layout.rs.
 fn Sheet::add_zone(
   self : Sheet,
@@ -273,52 +243,70 @@ fn Sheet::add_zone(
   guard width > 0.0 && width.is_finite() else {
     raise NotCovered("a bend of no width")
   }
-  guard (bend.near.0 - bend.far.0).abs() <= EDGE_TOL &&
-    (bend.near.1 - bend.far.1).abs() <= EDGE_TOL else {
-    raise NotCovered("a bend whose end slants across it")
+  let (near, far) = (bend.near, bend.far)
+  guard near.1 > near.0 || far.1 > far.0 else {
+    raise Broken("a bend of no length")
   }
-  let (u0, u1) = bend.near
-  guard u1 > u0 else { raise Broken("a bend of no length") }
   let regions = [at(self.panels, pa), at(self.panels, pb)].mapi((k, p) => {
     carried(at(out.places, if k == 0 { pa } else { pb }), p.region)
   })
-  let n0 = frame.at(u0, near_line)
-  let n1 = frame.at(u1, near_line)
-  let f0 = frame.at(u0, far_line)
-  let f1 = frame.at(u1, far_line)
-  for e in 0..<2 {
-    let (relief, u) = if e == 0 {
-      (bend.relief.0, u0)
-    } else {
-      (bend.relief.1, u1)
+  let n0 = frame.at(near.0, near_line)
+  let n1 = frame.at(near.1, near_line)
+  let f0 = frame.at(far.0, far_line)
+  let f1 = frame.at(far.1, far_line)
+  // each end straight across, or along the panels' sides
+  let map = BendMap::of(bend, rule)
+  let end = (r : Relief, u : (Double, Double)) => {
+    match (r, map) {
+      (Outlined, Some(m)) =>
+        m.outline_end((at(regions, 0), at(regions, 1)), frame, u)
+      (Torn(normal, offset), _) => frame.torn(bend, rule, normal, offset, u)
+      _ => [Line(a=frame.at(u.0, near_line), b=frame.at(u.1, far_line))]
     }
-    if relief is Outlined && bend.datum is Sharp {
-      guard square_side(at(regions, 0), frame, u, near_line, 0.0) &&
-        square_side(at(regions, 1), frame, u, far_line, far_line - setback) else {
-        raise NotCovered("a bend that ends along a slanted or a stepped side")
+  }
+  let segs : Array[@values.Seg2] = [Line(a=n0, b=n1)]
+  segs.append(end(bend.relief.1, (near.1, far.1)))
+  segs.push(Line(a=f1, b=f0))
+  segs.append(
+    end(bend.relief.0, (near.0, far.0)).rev().map(s => s.turned_back()),
+  )
+  let cuts = []
+  if map is Some(m) {
+    let mut span = (@double.infinity, @double.neg_infinity)
+    for s in segs {
+      for q in extremes(s, [frame.along]) {
+        let u = frame.coords(q).0
+        span = (fmin(span.0, u), fmax(span.1, u))
       }
     }
+    cuts.append(under(m, at(regions, 0), frame, false, span))
+    cuts.append(under(m, at(regions, 1), frame, true, span))
   }
-  let cuts = []
-  if bend.datum is Sharp && setback > 0.0 {
-    cuts.append(self.under(at(regions, 0), frame, bend, false, (u0, u1)))
-    cuts.append(self.under(at(regions, 1), frame, bend, true, (u0, u1)))
-  }
+  let outer : @values.Loop2 = { segs, }
   out.zones.push({
     joint: j,
     frame,
-    region: polygon([n0, n1, f1, f0]),
+    region: { outer: outer.ccw(), holes: [], },
     near: (n0, n1),
     far: (f0, f1),
     panels: (pa, pb),
     cuts,
   })
+  // where an end lies across the joint, on the line between its places on both tangent lines
+  let end_at = (e : Int32, across : Double) => {
+    let (n, f) = if e == 0 { (near.0, far.0) } else { (near.1, far.1) }
+    if far_line - near_line > 1.0e-12 {
+      n + (f - n) * (across - near_line) / (far_line - near_line)
+    } else {
+      n
+    }
+  }
   let depth = setback + fmax(t, REACH_TOL)
   for side in 0..<2 {
-    let (panel, line, depth) = if side == 0 {
-      (pa, near_line, depth)
+    let (panel, line, depth, (u0, u1)) = if side == 0 {
+      (pa, near_line, depth, near)
     } else {
-      (pb, far_line, -depth)
+      (pb, far_line, -depth, far)
     }
     let sign = if depth > 0.0 { 1.0 } else { -1.0 }
     let region = at(out.panels, panel)
@@ -367,7 +355,7 @@ fn Sheet::add_zone(
         _ => false
       }
     }
-    let relieved = (r : Relief) => r is (Notched | Outlined)
+    let relieved = (r : Relief) => r is (Notched | Outlined | Torn(_, _))
     let trimmed = (r : Relief, run_on : Double, u : Double, out_dir : Double) => {
       run_on > EDGE_TOL &&
       !relieved(r) &&
@@ -380,9 +368,21 @@ fn Sheet::add_zone(
     if trimmed(bend.relief.1, hi - u1, u1, 1.0) {
       out.overhangs.push((j, side, 1))
     }
-    let s0 = match bend.relief.0 {
-      Outlined if bend.datum is Sharp => u0 - REACH_TOL
-      r =>
+    // a side the end follows bounds the band just past it
+    let bound = (r : Relief, u : Double, way : Double) => {
+      if r is Outlined &&
+        side_reach(at(regions, side), frame, line, depth, u, way)
+        is Some((x, y)) {
+        Some((x + way * REACH_TOL, y + way * REACH_TOL))
+      } else {
+        None
+      }
+    }
+    let sides = (bound(bend.relief.0, u0, -1.0), bound(bend.relief.1, u1, 1.0))
+    let s0 = match sides.0 {
+      Some((x, y)) => fmin(x, y)
+      None => {
+        let r = bend.relief.0
         if lo >= u0 - EDGE_TOL ||
           relieved(r) ||
           narrow(r, u0 - lo) ||
@@ -391,10 +391,12 @@ fn Sheet::add_zone(
         } else {
           u0
         }
+      }
     }
-    let s1 = match bend.relief.1 {
-      Outlined if bend.datum is Sharp => u1 + REACH_TOL
-      r =>
+    let s1 = match sides.1 {
+      Some((x, y)) => fmax(x, y)
+      None => {
+        let r = bend.relief.1
         if hi <= u1 + EDGE_TOL ||
           relieved(r) ||
           narrow(r, hi - u1) ||
@@ -403,16 +405,26 @@ fn Sheet::add_zone(
         } else {
           u1
         }
+      }
     }
     if s1 > s0 {
+      let corner = (e : Int32, far : Bool) => {
+        let across = if far { line + depth } else { line }
+        let u = match (e, sides.0, sides.1) {
+          (0, Some((x, y)), _) | (1, _, Some((x, y))) => if far { y } else { x }
+          (0, _, _) => end_at(0, across) + (s0 - u0)
+          _ => end_at(1, across) + (s1 - u1)
+        }
+        frame.at(u, across)
+      }
       out.trims.push(
         (
           panel,
           polygon([
-            frame.at(s0, line),
-            frame.at(s1, line),
-            frame.at(s1, line + depth),
-            frame.at(s0, line + depth),
+            corner(0, false),
+            corner(1, false),
+            corner(1, true),
+            corner(0, true),
           ]),
         ),
       )
@@ -490,30 +502,16 @@ fn panel_across(region : @values.Region2, a : Anchor) -> Double {
 ///|
 /// What a panel's outline leaves out under a bend, laid out as the bend lays the panel's surface
 /// out: holes and notches that reach past the panel's tangent line toward the sharp. `under` of
-/// flat/layout.rs, for outlines square to the bend.
-fn Sheet::under(
-  self : Sheet,
+/// flat/layout.rs.
+fn under(
+  map : BendMap,
   region : @values.Region2,
   frame : JointFrame,
-  bend : Bend,
   on_b : Bool,
   span : (Double, Double),
 ) -> Array[@values.Region2] raise SheetError {
-  let rule = self.rule
-  let setback = bend.setback(rule)
-  let width = bend.allowance(rule)
-  let (tangent, way) = if on_b {
-    (width - setback, -1.0)
-  } else {
-    (-setback, 1.0)
-  }
+  let (tangent, way) = map.side(on_b)
   let into = (p : @values.Vec2) => (frame.coords(p).1 - tangent) * way
-  let radius = bend.surface_radius(rule)
-  let neutral = bend.neutral(rule)
-  let carry = (p : @values.Vec2) => {
-    let (u, _) = frame.coords(p)
-    frame.at(u, tangent + way * neutral * @det.atan(into(p) / radius))
-  }
   let reaches = (l : Array[@values.Seg2]) => {
     let mut lo = @double.infinity
     let mut hi = @double.neg_infinity
@@ -530,7 +528,7 @@ fn Sheet::under(
   }
   let past = (l : Array[@values.Seg2]) => {
     l.any(s => {
-      extremes(s, [frame.toward_b]).any(p => into(p) - setback > EDGE_TOL)
+      extremes(s, [frame.toward_b]).any(p => into(p) - map.setback > EDGE_TOL)
     })
   }
   let gaps = []
@@ -539,56 +537,26 @@ fn Sheet::under(
       gaps.push(h.segs)
     }
   }
-  for n in notches(region.outer.ccw().segs, p => into(p) - setback) {
+  for n in notches(region.outer.ccw().segs, frame, p => into(p) - map.setback) {
     if reaches(n) {
       gaps.push(n)
     }
   }
-  let out = []
-  for g in gaps {
-    let segs : Array[@values.Seg2] = []
-    for s in g {
-      guard s is Line(a~, b~) else {
-        raise NotCovered("a round cut that runs under a bend")
-      }
-      let (ua, va) = frame.coords(a)
-      let (ub, vb) = frame.coords(b)
-      let (ia, ib) = (into(a), into(b))
-      if ia <= EDGE_TOL && ib <= EDGE_TOL {
-        segs.push(s)
-        continue
-      }
-      guard (ua - ub).abs() <= EDGE_TOL || (va - vb).abs() <= EDGE_TOL else {
-        raise NotCovered("a slanted cut that runs under a bend")
-      }
-      let put = (p : @values.Vec2, i : Double) => {
-        if i > 0.0 {
-          carry(p)
-        } else {
-          p
-        }
-      }
-      segs.push(Line(a=put(a, ia), b=put(b, ib)))
-    }
-    out.push(
-      (
-        { outer: ({ segs, } : @values.Loop2).ccw(), holes: [], } :
-        @values.Region2),
-    )
-  }
-  out
+  gaps.map(g => {
+    let l : @values.Loop2 = { segs: map.laid_under(frame, on_b, g), }
+    ({ outer: l.ccw(), holes: [], } : @values.Region2)
+  })
 }
 
 ///|
 /// The notches an outline makes in from a bend's sharp (`off` its points' way past it).
 fn notches(
   segs : Array[@values.Seg2],
+  frame : JointFrame,
   off : (@values.Vec2) -> Double,
 ) -> Array[Array[@values.Seg2]] {
   let on_sharp = (s : @values.Seg2) => {
-    s is Line(..) &&
-    off(s.start()).abs() <= EDGE_TOL &&
-    off(s.end()).abs() <= EDGE_TOL
+    extremes(s, [frame.toward_b]).all(p => off(p).abs() <= EDGE_TOL)
   }
   let out = []
   let n = segs.length()
@@ -605,7 +573,9 @@ fn notches(
     guard (stretch.get(0), stretch.last()) is (Some(a), Some(b)) else {
       continue
     }
-    if stretch.any(s => off(s.start()) > EDGE_TOL || off(s.end()) > EDGE_TOL) {
+    if stretch.any(s => {
+        extremes(s, [frame.toward_b]).any(p => off(p) > EDGE_TOL)
+      }) {
       continue
     }
     stretch.push(Line(a=b.end(), b=a.start()))

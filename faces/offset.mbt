@@ -434,7 +434,7 @@ fn move_faces(
     model.check_pins(rim, movers, scale)
   }
   if rim.steps.is_empty() && !rim.closed && !model.clashes(rim, movers) {
-    let made = model.moved(rim, movers)
+    let made = model.moved(model.as_glided(rim, movers, scale), movers)
     made.check_apart(model, movers)
     return made.whole()
   }
@@ -449,7 +449,9 @@ fn move_faces(
   let made = model.by_plug(body, rim, movers, adds, scale)
   if rim.steps.is_empty() && !rim.closed {
     // the same body with its own faces, where nothing was in the way after all
-    let whole = Some(model.moved(rim, movers)) catch { _ => None }
+    let whole = Some(model.moved(model.as_glided(rim, movers, scale), movers)) catch {
+      _ => None
+    }
     if whole is Some(whole) {
       // a face come to lie on another the wrong way round shows in the area alone
       let a = measured(whole.body)
@@ -681,29 +683,9 @@ fn Model::after_gliding(
   if self.clashes(rim, movers) {
     raise Unsupported("a move so far that \{why}")
   }
-  // the rounds stay the rounds they were, with their edges' places on them
-  let rounds = []
-  for i, m in movers {
-    let f = self.face(i)
-    if f.surface is Blend(definition~) &&
-      f.nurbs is Some(net) &&
-      m.slides is Some(t) &&
-      shifted_round(definition, t) is Some(definition) {
-      let places = f.loops.map(l => l.map(u => u.pcurve))
-      rounds.push((i, definition, shifted_net(net, t), places))
-    }
-  }
+  let rounds = self.rolled_whole(movers)
   self.take(rim, movers)
-  for r in rounds {
-    let f = self.face(r.0)
-    f.surface = Blend(definition=r.1)
-    f.nurbs = Some(r.2)
-    for k, l in f.loops {
-      for j, u in l {
-        u.pcurve = at(at(r.3, k), j)
-      }
-    }
-  }
+  self.keep_rolled(rounds)
   let (body, faces) = self.finish()
   let made = { body, faces, added: [], }
   made.check_apart(self, movers)
@@ -716,7 +698,9 @@ fn Model::moved(
   rim : Rim,
   movers : Map[Int32, Mover],
 ) -> Edited raise FacesError {
+  let rounds = self.rolled_whole(movers)
   self.take(rim, movers)
+  self.keep_rolled(rounds)
   let (body, faces) = self.finish()
   { body, faces, added: [], }
 }

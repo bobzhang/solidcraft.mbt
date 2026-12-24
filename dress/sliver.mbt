@@ -250,8 +250,12 @@ fn Draft::in_two(
 fn blend_run(
   body : @brep.Brep,
   run : Array[(Int32, Int32, Cut)],
+  beside~ : Bool = false,
 ) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
+  if beside {
+    return blend_canals(body, run, beside~)
+  }
   if draft.in_two(run) is Some(pair) {
     return blend_joined(draft, run, pair) catch {
       NotCovered(_) | Broken(_) => blend_run_apart(body, run)

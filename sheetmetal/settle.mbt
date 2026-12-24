@@ -175,7 +175,7 @@ fn Sheet::rip_edges(
       ends,
       plane,
       way,
-      gap: rip.gap,
+      gap: rip.lap.between(),
     })
   }
   out
@@ -444,8 +444,16 @@ fn Sheet::settle(self : Sheet) -> (Sheet, Array[String]) raise SheetError {
         across = r.2
       }
     }
+    let mut torn : Array[(Double, Double, Relief)]? = None
     match relief {
-      Tear => raise NotCovered("a torn corner relief")
+      Tear => {
+        match self.tear(bent, places, rips, k, near) {
+          Ok(x) => torn = x
+          Err(why) =>
+            notes.push("the corner at \{spot(k.v)} keeps its notch: \{why}")
+        }
+        corners.push({ joints, relief, size: across, })
+      }
       Notch => corners.push({ joints, relief, size: across, })
       Round | Rectangular => {
         let left = [(k.ends.0, k.at.0), (k.ends.1, k.at.1)].map(x => {
@@ -474,7 +482,7 @@ fn Sheet::settle(self : Sheet) -> (Sheet, Array[String]) raise SheetError {
       at(bent, k.ends.1.0).other(k.panel),
     )
     for n in 0..<2 {
-      let ((i, e), value) = if n == 0 {
+      let ((i, e), along) = if n == 0 {
         (k.ends.0, k.at.0)
       } else {
         (k.ends.1, k.at.1)
@@ -490,20 +498,27 @@ fn Sheet::settle(self : Sheet) -> (Sheet, Array[String]) raise SheetError {
           None
         }
       }
-      let value = match rip_cut(b, e, side) {
-        Some(s) if e == 0 => fmax(value, s)
-        Some(s) => fmin(value, b.bend.length - s)
-        None => value
+      let value = match torn {
+        Some(torn) => at(torn, n)
+        None => {
+          let x = match rip_cut(b, e, side) {
+            Some(s) if e == 0 => fmax(along, s)
+            Some(s) => fmin(along, b.bend.length - s)
+            None => along
+          }
+          (x, x, Notched)
+        }
       }
       let slots = at(ends, i)
       let was = at(slots, e)
-      let next = if at(at(settled, i), e) {
+      let next = if at(at(settled, i), e) && was != value {
         let back = if e == 0 { fmax } else { fmin }
-        back(back(was.0, was.1), value)
+        let x = back(back(was.0, was.1), back(value.0, value.1))
+        (x, x, Notched)
       } else {
         value
       }
-      put(slots, e, (next, next, Notched))
+      put(slots, e, next)
       put(at(settled, i), e, true)
     }
   }
@@ -545,9 +560,6 @@ fn Sheet::settle(self : Sheet) -> (Sheet, Array[String]) raise SheetError {
         Outlined
       } else {
         at(slots, e).2
-      }
-      if relief is Bare && (n is None) != (f is None) {
-        raise NotCovered("a torn bend relief")
       }
       put(slots, e, (along(n), along(f), relief))
     }

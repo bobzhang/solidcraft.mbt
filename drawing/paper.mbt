@@ -328,3 +328,22 @@ fn arc_pieces(
     center + from_angle(angle).scale(radius)
   })
 }
+
+///|
+/// The box round what the group paints, its texts by their glyphs' outlines.
+fn Group::bounds(self : Group) -> Aabb2 {
+  let mut all = Aabb2::from_iter(Iter::empty())
+  for item in self.items {
+    let loops = match item {
+      Stroke(path~, ..) => [path]
+      Fill(loops) => loops
+      Text(run) => run.outlines()
+    }
+    for path in loops {
+      for seg in path {
+        all = all.union(seg.bounds())
+      }
+    }
+  }
+  all
+}

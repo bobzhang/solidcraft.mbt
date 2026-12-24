@@ -757,7 +757,7 @@ fn strip_end(
           (strip.cut is Round(_)) == (other.cut is Round(_)) &&
           (wide - wide2).abs() < 1.0e-9 &&
           (deep - deep2).abs() < 1.0e-9 else {
-          raise NotCovered("two blends of unlike shape at one corner")
+          raise NotCovered("two blends of unlike shape at one corner in one step")
         }
         return slanted(Mitre, side, _ => other.plan(far_side))
       }
@@ -781,7 +781,7 @@ fn strip_end(
       let outer = planes_meet(vertex, (mf, tf), (nf, 0.0), (nf2, 0.0))
       let outer2 = planes_meet(vertex, (mf2, tf2), (nf2, 0.0), (nf, 0.0))
       guard (outer - outer2).len() <= 1.0e-9 * (1.0 + t) else {
-        raise NotCovered("two blends of unlike shape at one corner")
+        raise NotCovered("two blends of unlike shape at one corner in one step")
       }
       let normal = unit_of((inner - vertex).cross(outer - vertex))
       made(Mitre, normal, vertex)

@@ -484,7 +484,14 @@ fn S3::ray_as(
       let v = d - a.scale(d.dot(a))
       let w = p0 - p
       let w = w - a.scale(w.dot(a))
-      quadratic(v.dot(v), 2.0 * v.dot(w), w.dot(w) - r * r)
+      let along = v.dot(v)
+      let roots = quadratic(along, 2.0 * v.dot(w), w.dot(w) - r * r)
+      // A ray within 1e-7 of the axis' direction runs along the wall: where it crosses is rounding.
+      if along <= 1.0e-14 {
+        roots.map(root => (root.0, true))
+      } else {
+        roots
+      }
     }
     Cone(apex~, a~, half~) => {
       let w = p0 - apex

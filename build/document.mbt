@@ -26,6 +26,8 @@ priv struct Occurrence {
   component : UInt64
   parent : UInt64
   transform : Placement
+  /// Where it was made, when a step of the timeline captured it elsewhere.
+  base : Placement?
 }
 
 ///|
@@ -40,6 +42,8 @@ priv struct Document {
   /// Names of bodies that renaming freed: not given again.
   reserved_body_names : Array[String]
   occurrences : Array[Occurrence]
+  /// The components whose place was asked for since it was last emptied.
+  looked : Set[UInt64]
   /// The parameters' values, with the design's length under `DESIGN_LEN`.
   values : Map[String, @expr.Value]
   /// Why the other parameters have none.
@@ -198,6 +202,10 @@ fn Document::read(
       component,
       parent: whole(fields.get("parent")).unwrap_or(0),
       transform,
+      base: match field(fields, "base_transform") {
+        Some(base) => Placement::read(base)
+        None => None
+      },
     })
   }
   let (values, errors) = parameter_values(design, root)
@@ -211,6 +219,7 @@ fn Document::read(
       None => []
     },
     occurrences,
+    looked: Set([]),
     values,
     errors,
     root,

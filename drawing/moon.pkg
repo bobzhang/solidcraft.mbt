@@ -4,10 +4,13 @@ import {
   "bobzhang/solidcraft/counts",
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dims",
+  "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/fit",
   "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/hlr",
+  "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/numerics",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/tess",
@@ -18,6 +21,7 @@ import {
   "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 import {

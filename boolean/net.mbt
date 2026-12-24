@@ -26,6 +26,65 @@ priv struct Net {
   round : Double
   /// The last point asked for and its answer.
   last : Ref[(@values.Vec3, NetFoot)?]
+  /// What was measured along each stretch, as a body's faces are measured more than once.
+  measured : Map[UInt64, Measured]
+}
+
+///|
+/// What a stretch of a loop adds to a net's flux from `o`, to its area, and to the integral
+/// of its normal, by which the flux from elsewhere is told.
+priv struct Measured {
+  seg : Seg
+  third : @values.Vec3
+  mid : @values.Vec3
+  o : @values.Vec3
+  flux : Double
+  area : Double
+  n : @values.Vec3
+}
+
+///|
+/// What a stretch adds to the flux from `o` and to the area, by `make` where it is new. One
+/// known the other way round counts too, unless every digit is to be the quadrature's own
+/// (`exact`).
+fn Net::remember(
+  self : Net,
+  seg : Seg,
+  o : @values.Vec3,
+  exact : Bool,
+  make : () -> (Double, Double, @values.Vec3),
+) -> (Double, Double) {
+  let (at, sign) = if !exact && seg.ta > seg.tb {
+    ({ ..seg, a: seg.b, b: seg.a, ta: seg.tb, tb: seg.ta, }, -1.0)
+  } else {
+    (seg, 1.0)
+  }
+  let third = at.crv.at(at.ta + (at.tb - at.ta) / 3.0)
+  let mid = at.crv.at(0.5 * (at.ta + at.tb))
+  let mut key = 0UL
+  for x in [at.ta, at.tb, at.a.x, at.a.y, at.b.x, at.b.y, mid.x, mid.y, mid.z] {
+    key = (key ^ (key >> 29)) * 0x9E3779B97F4A7C15UL + x.reinterpret_as_uint64()
+  }
+  if self.measured.get(key) is Some(m) &&
+    m.seg.ta == at.ta &&
+    m.seg.tb == at.tb &&
+    m.seg.a == at.a &&
+    m.seg.b == at.b &&
+    m.third == third &&
+    m.mid == mid {
+    return (sign * (m.flux + (m.o - o).dot(m.n)), sign * m.area)
+  }
+  let (flux, area, n) = make()
+  self.measured[key] = {
+    seg: at,
+    third,
+    mid,
+    o,
+    flux: sign * flux,
+    area: sign * area,
+    n: n.scale(sign),
+  }
+  (flux, area)
 }
 
 ///|
@@ -35,6 +94,9 @@ priv struct NetPatch {
   v0 : Double
   v1 : Double
   at : Coords
+  /// Its rows' sums at the nodes of an integral along the whole of it, made when first asked
+  /// for.
+  mut whole : FixedArray[Double]?
 }
 
 ///|
@@ -79,116 +141,138 @@ priv struct NetFoot {
 }
 
 ///|
-/// Room for the polynomials of one parameter and of the other, and for a row of powers:
-/// points of nets are asked for so often that making it anew each time takes half the time.
-let room : (FixedArray[Double], FixedArray[Double], FixedArray[Double]) = (
-  FixedArray::make(3 * 50, 0.0),
-  FixedArray::make(3 * 50, 0.0),
-  FixedArray::make(50, 0.0),
-)
+/// Room for the polynomials of one parameter and of the other, for the powers of a parameter
+/// and of its rest, and for the sums over a net: points of nets are asked for so often that
+/// making it anew each time takes half the time.
+priv struct Room {
+  s : FixedArray[Double]
+  t : FixedArray[Double]
+  x : FixedArray[Double]
+  y : FixedArray[Double]
+  sums : FixedArray[Double]
+  rows : FixedArray[Double]
+}
+
+///|
+let room : Room = {
+  s: FixedArray::make(3 * 50, 0.0),
+  t: FixedArray::make(3 * 50, 0.0),
+  x: FixedArray::make(50, 0.0),
+  y: FixedArray::make(50, 0.0),
+  sums: FixedArray::make(24, 0.0),
+  rows: FixedArray::make(8 * 50, 0.0),
+}
 
 ///|
 /// The Bernstein polynomials of degree `n` (at most 48) at `t` with their first two
-/// derivatives, three numbers for each, into `out`.
-fn bernstein(n : Int32, t : Double, out : FixedArray[Double]) -> Unit {
+/// derivatives, three numbers for each, into `out` from `at`.
+fn bernstein(
+  n : Int32,
+  t : Double,
+  out : FixedArray[Double],
+  at~ : Int32 = 0,
+) -> Unit {
   let g = 1.0 - t
-  for i in 0..<(3 * (n + 1)) {
-    out[i] = 0.0
+  // t^i and (1 - t)^i
+  let (px, py) = (room.x, room.y)
+  let mut x = 1.0
+  let mut y = 1.0
+  for i in 0..<(n + 1) {
+    px[i] = x
+    py[i] = y
+    x *= t
+    y *= g
   }
-  // those of degree m, each added to the three places it counts in
-  let put = (m : Int32, k : Int32, i : Int32, x : Double) => {
-    match n - m {
-      0 => out[3 * i + k] = x
-      1 => {
-        let a = n.to_double() * x
-        out[3 * i + 1] -= a
-        out[3 * (i + 1) + 1] += a
-      }
-      _ => {
-        let a = n.to_double() * (n - 1).to_double() * x
-        out[3 * i + 2] += a
-        out[3 * (i + 1) + 2] -= 2.0 * a
-        out[3 * (i + 2) + 2] += a
-      }
-    }
+  let b = binomials[n]
+  for i in 0..<(n + 1) {
+    let o = at + 3 * i
+    out[o] = b[i] * (px[i] * py[n - i])
+    out[o + 1] = 0.0
+    out[o + 2] = 0.0
   }
-  for k in 0..<3 {
-    let m = n - k
-    if m < 0 {
-      break
-    }
-    let b = binomials[m]
-    // t^i (1 - t)^(m - i)
-    let row = room.2
-    for i in 0..<(m + 1) {
-      row[i] = 1.0
-    }
-    let mut x = 1.0
-    let mut y = 1.0
-    for i in 0..<(m + 1) {
-      row[i] *= x
-      row[m - i] *= y
-      x *= t
-      y *= g
-    }
-    for i in 0..<(m + 1) {
-      put(m, k, i, b[i] * row[i])
-    }
+  // those of one degree less, and of two, each added to the places it counts in
+  if n < 1 {
+    return
   }
+  let c = n.to_double()
+  let b = binomials[n - 1]
+  for i in 0..<n {
+    let o = at + 3 * i
+    let a = c * (b[i] * (px[i] * py[n - 1 - i]))
+    out[o + 1] -= a
+    out[o + 4] += a
+  }
+  if n < 2 {
+    return
+  }
+  let c = n.to_double() * (n - 1).to_double()
+  let b = binomials[n - 2]
+  for i in 0..<(n - 1) {
+    let o = at + 3 * i
+    let a = c * (b[i] * (px[i] * py[n - 2 - i]))
+    out[o + 2] += a
+    out[o + 5] -= 2.0 * a
+    out[o + 8] += a
+  }
+}
+
+///|
+/// Sums over a net of the six products of the polynomials in `room`, into its `sums` from `at`.
+fn net_sums(c : Array[Double], n : Int32, m : Int32, at : Int32) -> Unit {
+  let { s: bs, t: bt, sums, .. } = room
+  let mut a = 0.0
+  let mut u = 0.0
+  let mut v = 0.0
+  let mut uu = 0.0
+  let mut uv = 0.0
+  let mut vv = 0.0
+  let mut l = 0
+  for i in 0..<(n + 1) {
+    let mut x = 0.0
+    let mut y = 0.0
+    let mut z = 0.0
+    for j in 0..<(m + 1) {
+      let k = c[l]
+      l += 1
+      x += k * bt[3 * j]
+      y += k * bt[3 * j + 1]
+      z += k * bt[3 * j + 2]
+    }
+    let b0 = bs[3 * i]
+    let b1 = bs[3 * i + 1]
+    a += b0 * x
+    u += b1 * x
+    uu += bs[3 * i + 2] * x
+    v += b0 * y
+    uv += b1 * y
+    vv += b0 * z
+  }
+  sums[at] = a
+  sums[at + 1] = u
+  sums[at + 2] = v
+  sums[at + 3] = uu
+  sums[at + 4] = uv
+  sums[at + 5] = vv
 }
 
 ///|
 fn NetPatch::jet(self : NetPatch, s : Double, t : Double) -> Jet {
   let (n, m) = (self.at.x.du, self.at.x.dv)
-  let (bs, bt, _) = room
-  bernstein(n, s, bs)
-  bernstein(m, t, bt)
-  // sums over the net of the six products, for x, y, z and w
-  let sum = (c : Array[Double]) => {
-    let mut a = 0.0
-    let mut u = 0.0
-    let mut v = 0.0
-    let mut uu = 0.0
-    let mut uv = 0.0
-    let mut vv = 0.0
-    for i in 0..<(n + 1) {
-      let mut x = 0.0
-      let mut y = 0.0
-      let mut z = 0.0
-      let row = i * (m + 1)
-      for j in 0..<(m + 1) {
-        let k = c[row + j]
-        x += k * bt[3 * j]
-        y += k * bt[3 * j + 1]
-        z += k * bt[3 * j + 2]
-      }
-      let (b0, b1, b2) = (bs[3 * i], bs[3 * i + 1], bs[3 * i + 2])
-      a += b0 * x
-      u += b1 * x
-      uu += b2 * x
-      v += b0 * y
-      uv += b1 * y
-      vv += b0 * z
-    }
-    (a, u, v, uu, uv, vv)
-  }
-  let (x, y, z) = (sum(self.at.x.c), sum(self.at.y.c), sum(self.at.z.c))
-  let w = sum(self.at.w.c)
-  let k = 1.0 / w.0
-  let p = @values.vec3(x.0 * k, y.0 * k, z.0 * k)
-  let u = along(@values.vec3(x.1, y.1, z.1), -w.1, p).scale(k)
-  let v = along(@values.vec3(x.2, y.2, z.2), -w.2, p).scale(k)
-  let uu = along(along(@values.vec3(x.3, y.3, z.3), -w.3, p), -2.0 * w.1, u).scale(
-    k,
-  )
-  let uv = along(
-    along(along(@values.vec3(x.4, y.4, z.4), -w.4, p), -w.1, v),
-    -w.2,
-    u,
-  ).scale(k)
-  let vv = along(along(@values.vec3(x.5, y.5, z.5), -w.5, p), -2.0 * w.2, v).scale(
-    k,
-  )
+  bernstein(n, s, room.s)
+  bernstein(m, t, room.t)
+  net_sums(self.at.x.c, n, m, 0)
+  net_sums(self.at.y.c, n, m, 6)
+  net_sums(self.at.z.c, n, m, 12)
+  net_sums(self.at.w.c, n, m, 18)
+  let q = room.sums
+  let of = (i : Int32) => @values.vec3(q[i], q[i + 6], q[i + 12])
+  let k = 1.0 / q[18]
+  let p = @values.vec3(q[0] * k, q[6] * k, q[12] * k)
+  let u = along(of(1), -q[19], p).scale(k)
+  let v = along(of(2), -q[20], p).scale(k)
+  let uu = along(along(of(3), -q[21], p), -2.0 * q[19], u).scale(k)
+  let uv = along(along(along(of(4), -q[22], p), -q[19], v), -q[20], u).scale(k)
+  let vv = along(along(of(5), -q[23], p), -2.0 * q[20], v).scale(k)
   let (a, b) = (1.0 / (self.u1 - self.u0), 1.0 / (self.v1 - self.v0))
   {
     p,
@@ -219,12 +303,13 @@ fn distinct(k : Array[Double], p : Int32, n : Int32) -> Array[Double] {
 const CREASE : Double = 1.0e-3
 
 ///|
-/// `None` when the net has a crease or a pole, or a form that isn't handled.
-fn Net::new(
+/// The knots that differ, each way, and the pieces between them; `None` for a form that
+/// isn't handled.
+fn net_patches(
   uk : Array[Double],
   vk : Array[Double],
   rows : Array[Array[@geom.HPoint]],
-) -> Net? raise BooleanError {
+) -> (Array[Double], Array[Double], Array[NetPatch])? raise BooleanError {
   guard rows.get(0) is Some(r0) else { return None }
   let (nu, nv) = (rows.length(), r0.length())
   let (pu, pv) = (uk.length() - nu - 1, vk.length() - nv - 1)
@@ -272,9 +357,25 @@ fn Net::new(
         v0: vs[j - 1],
         v1: vs[j],
         at: Coords::new(pu, pv, h),
+        whole: None,
       })
     }
   }
+  Some((us, vs, patches))
+}
+
+///|
+/// `None` when the net has a crease or a pole, or a form that isn't handled.
+fn Net::new(
+  uk : Array[Double],
+  vk : Array[Double],
+  rows : Array[Array[@geom.HPoint]],
+) -> Net? raise BooleanError {
+  guard net_patches(uk, vk, rows) is Some((us, vs, patches)) else {
+    return None
+  }
+  let (nu, nv) = (rows.length(), rows[0].length())
+  let (pu, pv) = (uk.length() - nu - 1, vk.length() - nv - 1)
   let (mu, mv) = (us.length() - 1, vs.length() - 1)
   // no pole, no fold, and the same normal over every line between patches
   let probe = [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -382,6 +483,7 @@ fn Net::new(
     kinks,
     round,
     last: { val: None, },
+    measured: {},
   })
 }
 
@@ -1031,7 +1133,7 @@ fn Net::ray(self : Net, p : @values.Vec3, d : @values.Vec3) -> Array[Double]? {
         // (every step at least halves what is left)
         for i in 0..<80 {
           let at = (h : Bern) => {
-            let (bs, bt, _) = room
+            let { s: bs, t: bt, .. } = room
             bernstein(h.du, s, bs)
             bernstein(h.dv, t, bt)
             let mut v = 0.0
@@ -1193,8 +1295,12 @@ fn Net::plane_lines(
     let out = []
     for t in ts {
       let (_, d, _) = across.at(t)
-      if p.grad(across.at(t).0).dot(unit_or_z(d)).abs() < 1.0e-4 {
-        raise NotCovered("a plane that touches a spline surface along a curve")
+      let tangent = p.grad(across.at(t).0).dot(unit_or_z(d)).abs() < 1.0e-4
+      if tangent &&
+        !((if first { self.turn.x } else { self.turn.y }) > 4.0 ||
+        (t > lo && t < hi)) {
+        // an open net's outer line is an edge, and met as such
+        continue
       }
       guard self.line(first, t) is Some(c) else { return None }
       let (t0, t1) = c.domain()
@@ -1203,7 +1309,7 @@ fn Net::plane_lines(
         t0,
         t1,
         closed: (if first { self.turn.y } else { self.turn.x }) > 4.0,
-        tangent: false,
+        tangent,
         traced: false,
       })
     }
@@ -1240,6 +1346,165 @@ fn Net::same(self : Net, o : Net, region : Box, eps : Double) -> Bool? {
 }
 
 ///|
+/// The polynomials at the nodes of an integral over [0, 1], by their degree.
+let node_basis : Map[Int32, FixedArray[Double]] = Map([])
+
+///|
+/// Node `k` of an integral over `[0, end]`, as `integral` has them: the low one and the high
+/// one of each pair in turn.
+fn node(end : Double, k : Int32) -> Double {
+  let c = 0.5 * (0.0 + end)
+  let h = 0.5 * (end - 0.0)
+  let g = gauss[k / 2].0
+  if k % 2 == 0 {
+    c - h * g
+  } else {
+    c + h * g
+  }
+}
+
+///|
+/// The polynomials of degree `d` at each node over [0, 1], one node after another.
+fn nodes_of_degree(d : Int32) -> FixedArray[Double] {
+  node_basis.get_or_init(d, () => {
+    let size = 3 * (d + 1)
+    let nodes = 2 * gauss.length()
+    let out = FixedArray::make(nodes * size, 0.0)
+    for k in 0..<nodes {
+      bernstein(d, node(1.0, k), out, at=k * size)
+    }
+    out
+  })
+}
+
+///|
+/// The sums of each row of the four nets with the polynomials `bt` (from `from`) and their
+/// first derivatives, eight numbers for each row, into `out` from `at`.
+fn NetPatch::row_sums(
+  self : NetPatch,
+  bt : FixedArray[Double],
+  from : Int32,
+  out : FixedArray[Double],
+  at : Int32,
+) -> Unit {
+  let (n, m) = (self.at.x.du, self.at.x.dv)
+  let one = (c : Array[Double], at : Int32) => {
+    let mut l = 0
+    for i in 0..<(n + 1) {
+      let mut x = 0.0
+      let mut y = 0.0
+      for j in 0..<(m + 1) {
+        let k = c[l]
+        l += 1
+        x += k * bt[from + 3 * j]
+        y += k * bt[from + 3 * j + 1]
+      }
+      out[at + 8 * i] = x
+      out[at + 8 * i + 1] = y
+    }
+  }
+  one(self.at.x.c, at)
+  one(self.at.y.c, at + 2)
+  one(self.at.z.c, at + 4)
+  one(self.at.w.c, at + 6)
+}
+
+///|
+/// The integral of the flux of the position from `o`, and of the area, over `[0, end]` of
+/// the second parameter at `s` of the first (`second`), or the other way round. The same
+/// sums, in the same order, as over `jet`; those that don't change along the line, or from
+/// one line to the next, are made once.
+fn NetPatch::along_line(
+  self : NetPatch,
+  s : Double,
+  end : Double,
+  second : Bool,
+  o : @values.Vec3,
+) -> (Double, Double, @values.Vec3) {
+  let (n, m) = (self.at.x.du, self.at.x.dv)
+  let nodes = 2 * gauss.length()
+  let size = 8 * (n + 1)
+  let whole = end == 1.0
+  let (a, b) = (1.0 / (self.u1 - self.u0), 1.0 / (self.v1 - self.v0))
+  // the rows' sums at each node
+  let ready = if !(second && whole) {
+    None
+  } else if self.whole is Some(r) {
+    Some(r)
+  } else {
+    let bt = nodes_of_degree(m)
+    let r = FixedArray::make(nodes * size, 0.0)
+    for k in 0..<nodes {
+      self.row_sums(bt, k * 3 * (m + 1), r, k * size)
+    }
+    self.whole = Some(r)
+    Some(r)
+  }
+  let across = if !second && whole { Some(nodes_of_degree(n)) } else { None }
+  let q = room.sums
+  if second {
+    bernstein(n, s, room.s)
+  } else {
+    bernstein(m, s, room.t)
+    self.row_sums(room.t, 0, room.rows, 0)
+  }
+  let at_node = (k : Int32) => {
+    let (rows, from) = match ready {
+      Some(r) => (r, k * size)
+      None => {
+        if second {
+          bernstein(m, node(end, k), room.t)
+          self.row_sums(room.t, 0, room.rows, 0)
+        }
+        (room.rows, 0)
+      }
+    }
+    let (bs, of) = match across {
+      Some(b) => (b, k * 3 * (n + 1))
+      None => {
+        if !second {
+          bernstein(n, node(end, k), room.s)
+        }
+        (room.s, 0)
+      }
+    }
+    for c in 0..<4 {
+      let mut a = 0.0
+      let mut u = 0.0
+      let mut v = 0.0
+      for i in 0..<(n + 1) {
+        let x = rows[from + 8 * i + 2 * c]
+        let b0 = bs[of + 3 * i]
+        a += b0 * x
+        u += bs[of + 3 * i + 1] * x
+        v += b0 * rows[from + 8 * i + 2 * c + 1]
+      }
+      q[3 * c] = a
+      q[3 * c + 1] = u
+      q[3 * c + 2] = v
+    }
+    let k = 1.0 / q[9]
+    let p = @values.vec3(q[0] * k, q[3] * k, q[6] * k)
+    let u = along(@values.vec3(q[1], q[4], q[7]), -q[10], p).scale(k)
+    let v = along(@values.vec3(q[2], q[5], q[8]), -q[11], p).scale(k)
+    let n = u.scale(a).cross(v.scale(b))
+    ((p - o).dot(n), n.len(), n)
+  }
+  let mut x = 0.0
+  let mut y = 0.0
+  let mut z = @values.vec3_zero
+  for i, g in gauss {
+    let p = at_node(2 * i)
+    let q = at_node(2 * i + 1)
+    x += g.1 * (p.0 + q.0)
+    y += g.1 * (p.1 + q.1)
+    z = along(z, g.1, p.2 + q.2)
+  }
+  let h = 0.5 * (end - 0.0)
+  (x * h, y * h, z.scale(h))
+}
+
+///|
 /// The flux of the position from `o`, and the area, of the net's strip from its first line
 /// to the parameters' own, for each unit of the other parameter.
 fn Net::strip(
@@ -1248,9 +1513,10 @@ fn Net::strip(
   v : Double,
   second : Bool,
   o : @values.Vec3,
-) -> (Double, Double) {
+) -> (Double, Double, @values.Vec3) {
   let mut flux = 0.0
   let mut area = 0.0
+  let mut sum = @values.vec3_zero
   for p in self.patches {
     // the patches the strip runs through
     let (a0, a1, b0, b1, at, to) = if second {
@@ -1264,13 +1530,10 @@ fn Net::strip(
     }
     let end = (dmin(to, b1) - b0) / (b1 - b0)
     let s = (at - a0) / (a1 - a0)
-    let (x, y) = integral(0.0, end, t => {
-      let j = if second { p.jet(s, t) } else { p.jet(t, s) }
-      let n = j.u.cross(j.v)
-      ((j.p - o).dot(n), n.len())
-    })
+    let (x, y, n) = p.along_line(s, end, second, o)
     flux += x * (b1 - b0)
     area += y * (b1 - b0)
+    sum = along(sum, b1 - b0, n)
   }
-  (flux, area)
+  (flux, area, sum)
 }

@@ -1551,10 +1551,31 @@ fn split_names(
   } else {
     None
   }
+  role_names(
+    brep,
+    names,
+    then,
+    split.faces.map(i => target.faces.get(i)),
+    roles,
+    feature,
+  )
+}
+
+///|
+/// `names`, with each piece of a face that has a role in `feature` called by that: `parents` are
+/// the faces they are pieces of, and `then` what builds before called pieces of pieces.
+fn role_names(
+  brep : @brep.Brep,
+  names : Array[FaceName],
+  then : Array[FaceName]?,
+  parents : Array[FaceName?],
+  roles : Array[String?],
+  feature : UInt64,
+) -> Array[FaceName] raise Failure {
   let out = names.copy()
   let renamed : Map[String, Array[Int32]] = Map([])
   for i, role in roles {
-    guard role is Some(role) && target.faces.get(split.faces[i]) is Some(parent) else {
+    guard role is Some(role) && parents.get(i) is Some(Some(parent)) else {
       continue
     }
     let (stem, inherited, tie) = split_piece(parent.name)
@@ -1563,7 +1584,7 @@ fn split_names(
       set_of([..inherited, "F\{feature}:split:\{role}"]),
       tie,
     )
-    let before = match (former[split.faces[i]], then) {
+    let before = match (former_name(parent), then) {
       (Some(_), Some(then)) => then[i].name
       _ => names[i].name
     }

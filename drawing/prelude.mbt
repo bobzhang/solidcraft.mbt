@@ -8,11 +8,19 @@ extend @values.Vec2 with @geom.Vec2Geom::{
   len,
   len2,
   lerp,
+  normalized,
   perp,
 }
 
 ///|
-extend @values.Vec3 with @geom.Vec3Geom::{cross, dot, len, normalized}
+extend @values.Vec3 with @geom.Vec3Geom::{
+  cross,
+  dist,
+  dist_to_segment,
+  dot,
+  len,
+  normalized,
+}
 
 ///|
 extend @values.Seg2 with @profile.Seg2Geom::{

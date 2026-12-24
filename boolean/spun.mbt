@@ -292,6 +292,7 @@ fn Spun::new(
             v0: vs[i],
             v1: vs[i + 1],
             at: Coords::new(2, p, net),
+            whole: None,
           } : NetPatch),
       )
     }
@@ -312,6 +313,7 @@ fn Spun::new(
     kinks: ([], []),
     round,
     last: { val: None, },
+    measured: {},
   }
   Some({
     a,

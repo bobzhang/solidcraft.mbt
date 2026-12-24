@@ -149,10 +149,24 @@ test "constructions that can't be are refused, and doubtful ones not guessed" {
         3,
         "{\"type\":\"midplane\",\"a\":\{on_face("F1:-w", "10,5,5")},\"b\":\{on_face("F1:+x", "50,5,5")}}",
       ),
-      // Which way the edges run is the original's own affair.
       plane_step(
         4,
         "{\"type\":\"two_edges\",\"a\":\{on_edge("F1:+y|F1:+z", "20,30,20")},\"b\":\{on_edge("F1:-y|F1:+z", "20,0,20")}}",
+      ),
+      // Which way the edges run beside a round and a boss is the original's own affair: the plane
+      // stands, but nothing is drawn on it.
+      step_of(
+        5, "cylinder", "\"base\":[20,15,20],\"axis\":[0,0,1],\"radius\":\"5\",\"height\":\"5\",\"operation\":\"join\"",
+      ),
+      step_of(
+        6, "fillet", "\"edges\":[[0,0,10]],\"edge_names\":[\"F1:-x|F1:-y\"],\"radius\":\"5\",\"overflow\":\"keep_edges\",\"turn\":\"auto\"",
+      ),
+      plane_step(
+        7,
+        "{\"type\":\"two_edges\",\"a\":\{on_edge("F1:+y|F1:+z", "20,30,20")},\"b\":\{on_edge("F1:-y|F1:+z", "20,0,20")}}",
+      ),
+      step_of(
+        8, "sketch", "\"plane\":{\"type\":\"construction\",\"feature\":7},\"sketch\":{\"constraints\":[],\"counters\":{},\"points\":[],\"curves\":[]}",
       ),
     ]),
   )
@@ -162,7 +176,8 @@ test "constructions that can't be are refused, and doubtful ones not guessed" {
     why(2),
     "Plane3: the reference `F1:-w` no longer exists as it was picked; reselect it",
   )
-  assert_true(why(3).contains("which way an edge runs"))
+  assert_eq([3, 4, 5, 6].map(why), ["", "", "", ""])
+  assert_true(why(7).contains("which way an edge runs"))
   // None of them touches the box.
   assert_eq(model.bodies().map(b => b.not_final), [None])
 }

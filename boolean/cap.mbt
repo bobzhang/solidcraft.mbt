@@ -334,6 +334,7 @@ fn Cap::new(
           v0: 0.0,
           v1: 1.0,
           at: Coords::new(b.p, 2, net),
+          whole: None,
         } : NetPatch),
     )
   }
@@ -398,6 +399,7 @@ fn Cap::new(
     kinks: ([], []),
     round: 1.0,
     last: { val: None, },
+    measured: {},
   }
   for i, p in patches {
     p.cut(i, skin.cells)

@@ -510,18 +510,24 @@ fn read_surface(f : @brep.Face) -> (Srf, FaceMap, Double) {
 }
 
 ///|
-/// The face as a free-form net, if it has one that can be worked with.
-fn netted(
-  f : @brep.Face,
-  other : (Srf, FaceMap, Double),
-) -> (Srf, FaceMap, Double) {
-  let data : NetData? = match f.parameters() {
+/// The knots and rows of a face's net, if it has one.
+fn net_data(f : @brep.Face) -> NetData? {
+  match f.parameters() {
     RationalSpline(u_knots~, v_knots~, homogeneous~) =>
       Some((u_knots, v_knots, homogeneous))
     Spline(u_knots~, v_knots~, points~) =>
       Some((u_knots, v_knots, points.map(row => row.map(hom))))
     _ => None
   }
+}
+
+///|
+/// The face as a free-form net, if it has one that can be worked with.
+fn netted(
+  f : @brep.Face,
+  other : (Srf, FaceMap, Double),
+) -> (Srf, FaceMap, Double) {
+  let data = net_data(f)
   guard data is Some((uk, vk, rows)) else { return other }
   if (read_spun(data) catch { _ => None }) is Some(found) {
     return found

@@ -18,13 +18,23 @@ fn integral(
   b : Double,
   f : (Double) -> (Double, Double),
 ) -> (Double, Double) {
+  integral_with(a, b, (t, _) => f(t))
+}
+
+///|
+/// The same for an `f` that is told its node's weight too, for sums of its own.
+fn integral_with(
+  a : Double,
+  b : Double,
+  f : (Double, Double) -> (Double, Double),
+) -> (Double, Double) {
   let c = 0.5 * (a + b)
   let h = 0.5 * (b - a)
   let mut x = 0.0
   let mut y = 0.0
   for g in gauss {
-    let p = f(c - h * g.0)
-    let q = f(c + h * g.0)
+    let p = f(c - h * g.0, g.1 * h)
+    let q = f(c + h * g.0, g.1 * h)
     x += g.1 * (p.0 + q.0)
     y += g.1 * (p.1 + q.1)
   }
@@ -34,11 +44,12 @@ fn integral(
 ///|
 /// For one loop on `s`: the flux of the position (from `o`) through the region along the
 /// surface's gradient, and the region's area, both signed by the loop's sense about the
-/// gradient.
+/// gradient. Unless `exact`, a stretch met before may be told from the other way round.
 fn loop_measure(
   s : Srf,
   path : Array[Seg],
   o : @values.Vec3,
+  exact~ : Bool = false,
 ) -> (Double, Double) {
   let mut flux = 0.0
   let mut area = 0.0
@@ -94,16 +105,21 @@ fn loop_measure(
           continue
         }
         add(
-          integral(g.ta, g.tb, t => {
-            let (p, d, _) = g.crv.ders(t)
-            let near = s.angles_of(
-              g.a + (g.b - g.a).scale((t - g.ta) / (g.tb - g.ta)),
-            )
-            let (at, _) = w.params(s.angles_of(w.chart(p, near)))
-            let (a, b) = w.jet(at.x, at.y).along(d)
-            let (x, y) = w.strip(at.x, at.y, second, o)
-            let k = if second { -a } else { b }
-            (x * k, y * k)
+          w.remember(g, o, exact, () => {
+            let mut sum = @values.vec3_zero
+            let (x, y) = integral_with(g.ta, g.tb, (t, weight) => {
+              let (p, d, _) = g.crv.ders(t)
+              let near = s.angles_of(
+                g.a + (g.b - g.a).scale((t - g.ta) / (g.tb - g.ta)),
+              )
+              let (at, _) = w.params(s.angles_of(w.chart(p, near)))
+              let (a, b) = w.jet(at.x, at.y).along(d)
+              let (x, y, n) = w.strip(at.x, at.y, second, o)
+              let k = if second { -a } else { b }
+              sum = along(sum, k * weight, n)
+              (x * k, y * k)
+            })
+            (x, y, sum)
           }),
         )
       }
@@ -266,6 +282,7 @@ fn Work::measure(
   self : Work,
   sheets : ArrayView[Sheet],
   o : @values.Vec3,
+  exact~ : Bool = false,
 ) -> (Double, Double) {
   let mut volume = 0.0
   let mut area = 0.0
@@ -274,7 +291,7 @@ fn Work::measure(
     let mut x = 0.0
     let mut y = 0.0
     for l in s.loops {
-      let (u, v) = loop_measure(f.srf, self.loop_chart(f, l), o)
+      let (u, v) = loop_measure(f.srf, self.loop_chart(f, l), o, exact~)
       x += u
       y += v
     }

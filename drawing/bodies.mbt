@@ -5,15 +5,25 @@
 /// The bodies a design's views draw, their geometry shared between places and views.
 pub struct Bodies {
   bodies : Array[ViewBody]
-  /// Per body, the points of its display mesh, which a view is centred by.
-  points : Array[Array[Vec3]]
   /// The views already worked out, by what they depend on.
   priv drawn : Map[String, Result[ViewPicture, DrawingError]]
+  /// What dimensions look up: the bodies as shown, their edges by name, and the design's unit.
+  priv parts : Array[Part]
+  priv names : Map[String, @build.NamedEdges]
+  /// While a dimension is read: its edges whose names tell them apart by a number alone, with all
+  /// that are named so, and which are taken for now.
+  priv doubtful : Map[String, Array[Int32]]
+  priv chosen : Map[String, Int32]
+  priv unit : String
 }
 
 ///|
-/// The bodies of `model` for its views, or why they can't be drawn.
-pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
+/// The bodies of `model` for its views, or why they can't be drawn. What `before` has worked out
+/// of the bodies that are still the same is kept.
+pub fn Bodies::of(
+  model : @build.Model,
+  before? : Bodies,
+) -> Bodies raise DrawingError {
   let shown = model.bodies()
   require(!shown.is_empty(), "the view's source has no bodies")
   let root = design_root(model.design)
@@ -21,9 +31,17 @@ pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
   if notes_threads(root) {
     raise NotYet("a view of a design with threads that are noted, not cut")
   }
-  let shapes : Array[(@brep.Brep, Shape, Array[Vec3])] = []
+  // A shown body's own geometry is already where its part is; the views place it themselves.
+  let own : Map[String, @build.Body] = Map([])
+  for body in model.own_bodies() {
+    own[body.name] = body
+  }
+  let shapes : Array[(@brep.Brep, Shape)] = match before {
+    Some(before) => before.bodies.map(b => (b.shape.brep, b.shape))
+    None => []
+  }
   let bodies = []
-  let points = []
+  let parts : Array[Part] = []
   for body in shown {
     if body.not_final is Some(why) {
       raise NotYet(
@@ -33,24 +51,19 @@ pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
     if body.path.iter().any(id => references.contains(id)) {
       raise NotYet("a view with reference parts (\"\{body.name}\")")
     }
-    guard body.brep is Some(brep) else {
+    guard own.get(body.name)
+      is Some({ shape: { brep: Some(brep), faces, .. }, .. } as shape_of) else {
       raise NotYet(
         "a view of the body \"\{body.name}\", which has no exact faces (a mesh)",
       )
     }
     let kept = shapes.iter().find_first(s => physical_equal(s.0, brep))
-    let (shape, at) = match kept {
-      Some((_, shape, at)) => (shape, at)
+    let shape = match kept {
+      Some((_, shape)) => shape
       None => {
-        let shape = Shape::of(brep, @build.split_lines(brep, body.faces))
-        let mesh = @tess.tessellate(brep, Display(Normal)) catch {
-          e =>
-            raise NotYet(
-              "a view of the body \"\{body.name}\", which can't be meshed: \{e.message()}",
-            )
-        }
-        shapes.push((brep, shape, mesh.positions))
-        (shape, mesh.positions)
+        let shape = Shape::of(brep, @build.split_lines(brep, faces))
+        shapes.push((brep, shape))
+        shape
       }
     }
     let column = (v : Vec3) => body.place.vector(v)
@@ -73,9 +86,26 @@ pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
           translation: body.place.point(vec3_zero),
         } : ViewBody),
     )
-    points.push(at)
+    parts.push({
+      name: body.name,
+      feature: shape_of.feature,
+      path: body.path,
+      own: shape_of,
+      place: body.place,
+    })
   }
-  { bodies, points, drawn: Map([]), }
+  {
+    bodies,
+    drawn: Map([]),
+    parts,
+    names: Map([]),
+    doubtful: Map([]),
+    chosen: Map([]),
+    unit: match root.get("units") {
+      Some(String(unit)) => unit
+      _ => "mm"
+    },
+  }
 }
 
 ///|
@@ -147,9 +177,12 @@ fn rigid(m : (Vec3, Vec3, Vec3)) -> Bool {
 
 ///|
 /// The box of the bodies on the plane of a view, in its own coordinates.
-pub fn Bodies::measure(self : Bodies, basis : Plane) -> Aabb2 {
+pub fn Bodies::measure(
+  self : Bodies,
+  basis : Plane,
+) -> Aabb2 raise DrawingError {
   let on_plane = []
-  for i, body in self.bodies {
+  for body in self.bodies {
     let (cx, cy, cz) = body.rotation
     let offset = body.translation - basis.origin
     let axis = (a : Vec3) => {
@@ -157,7 +190,7 @@ pub fn Bodies::measure(self : Bodies, basis : Plane) -> Aabb2 {
     }
     let (ax, ox) = axis(basis.x)
     let (ay, oy) = axis(basis.y)
-    for p in self.points[i] {
+    for p in body.shape.rough(body.name) {
       on_plane.push(vec2(p.dot(ax) + ox, p.dot(ay) + oy))
     }
   }

@@ -197,6 +197,7 @@ fn placed_step(
     !(kind
     is ("box" | "cylinder" | "cone" | "sphere" | "torus" | "coil" | "combine")) &&
     !s.shown.is_empty() &&
+    s.active.component == 0 &&
     s.shown.all(b => b.component != 0) {
     // The design has no body of its own: the step takes part in those of its components.
     fields["participants"] = ["*"]

@@ -27,7 +27,9 @@ fn end_to_end(
   let degree = a.0.length() - a.1.length() - 1
   guard degree >= 1 &&
     b.0.length() - b.1.length() - 1 == degree &&
-    a.0.last() == b.0.get(0) else {
+    a.0.last() is Some(last) &&
+    b.0.get(0) is Some(next) &&
+    (last - next).abs() <= 1.0e-12 * (1.0 + last.abs()) else {
     return None
   }
   let knots = a.0[:a.0.length() - 1].to_owned()
@@ -355,14 +357,22 @@ fn Draft::unseamed(
   // the new seam: opposite the run's middle, or near there, where no edge is cut to a sliver
   let mut from = @double.infinity
   let mut to = @double.neg_infinity
+  let runs : Array[(Double, Double)] = []
   for l in flat.loops {
     for q in l.0 {
       if run.contains(q.edge) {
         let (a, b) = self.use_ends(q)
+        runs.push((fmin(a.x, b.x), fmax(a.x, b.x)))
         from = fmin(from, fmin(a.x, b.x))
         to = fmax(to, fmax(a.x, b.x))
       }
     }
+  }
+  if to - from >= 0.9 * turn {
+    // a run over the place where the loop starts: from the end of the widest gap in it
+    guard widest_gap(runs, turn) is Some(gap) else { return None }
+    from = gap.1
+    to = gap.0 + turn
   }
   guard to - from < 0.9 * turn else { return None }
   let middle = 0.5 * (from + to)

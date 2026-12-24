@@ -9,13 +9,23 @@ import {
 }
 
 // Values
+pub const CROWN_HANGS_ON_ROUNDING : String = "the slope of the crown hangs on rounding"
+
+pub fn bevel_seams(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, BevelSide, Bool, Bool) -> SeamBevel raise SurfacesError
+
+pub fn bevel_seams_on_solid(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, BevelSide, Bool, Bool) -> SeamBevel raise SurfacesError
+
 pub fn blend_between(@brep.Brep, Array[@values.Vec3], @brep.Brep, Array[@values.Vec3], BlendSpec) -> Made raise SurfacesError
 
 pub fn boundary_edges(@brep.Brep) -> Int32
 
 pub fn boundary_join(@brep.Brep, @brep.Brep) -> Made raise SurfacesError
 
+pub fn boundary_patch(Array[PatchBoundary], Double, Int32) -> Made raise SurfacesError
+
 pub fn boundary_surface(Array[BoundaryCurve], Array[BoundaryCurve]) -> Made raise SurfacesError
+
+pub fn crowned_sheet(@brep.Brep, Double) -> Made raise SurfacesError
 
 pub fn extend_sheet(@brep.Brep, Array[@values.Vec3], ExtendMode, ExtendLimit, neighbours? : Bool) -> Made raise SurfacesError
 
@@ -61,6 +71,7 @@ pub fn trim(@brep.Brep, TrimTool, Keep) -> Made raise SurfacesError
 #derive(Eq, @debug.Debug)
 pub(all) suberror SurfacesError {
   Refused(String)
+  Unfit(String)
   NotCovered(String)
   Broken(String)
 }
@@ -68,6 +79,12 @@ pub fn SurfacesError::to_string(Self) -> String
 pub impl Show for SurfacesError
 
 // Types and methods
+pub(all) enum BevelSide {
+  Equal
+  Distance(Double)
+  Angle(Double)
+}
+
 pub(all) enum BlendSection {
   Points(Array[@values.Vec3])
   Edges(@brep.Brep, Array[@values.Vec3])
@@ -137,11 +154,31 @@ pub(all) enum OffsetCorners {
   Apart
 }
 
+pub(all) struct PatchBoundary {
+  stations : Array[PatchStation]
+  order : Int32
+}
+
 pub(all) struct PatchSpec {
   continuity : Int32
   edges : Array[(@values.Vec3, Int32)]
   points : Array[@values.Vec3]
   crown : Double
+}
+
+pub(all) struct PatchStation {
+  p : @values.Vec3
+  leave : @values.Vec3
+  bend : @values.Vec3
+  bend_change : @values.Vec3
+}
+
+pub(all) struct SeamBevel {
+  sewn : Made
+  both : Made
+  first : Made
+  bevels : Array[Made]
+  rough : Bool
 }
 
 pub(all) struct SeamRound {

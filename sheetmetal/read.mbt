@@ -169,13 +169,22 @@ pub fn prisms_of(
 const AGREES : Double = 1.0e-6
 
 ///|
-/// One side of a bend's zone as it is in the body `now`, laid flat, with the face beyond each edge.
-fn Sheet::bend_side(
+/// A bend's place, to read what lies in it.
+priv struct BendChart {
+  axis : Axis
+  /// The way the bend runs.
+  along : @values.Vec3
+  /// A point of the bend in the flat, how far off the chart's round face it is, and whether the
+  /// bend's angle holds it.
+  flat : (@values.Vec3) -> (@values.Vec2, Double, Bool)
+}
+
+///|
+fn Sheet::bend_chart(
   self : Sheet,
   zone : Zone,
-  now : @brep.Brep,
   depth : Double,
-) -> (Array[@values.Region2], Array[(@values.Seg2, Int32)]) raise SheetError {
+) -> BendChart raise SheetError {
   let rule = self.rule
   guard self.bend(zone.joint) is Some((joint, bend)) else {
     raise Broken("a zone of no bend")
@@ -203,6 +212,18 @@ fn Sheet::bend_side(
       phi >= 0.0 && phi <= bend.angle,
     )
   }
+  { axis, along, flat, }
+}
+
+///|
+/// One side of a bend's zone as it is in the body `now`, laid flat, with the face beyond each edge.
+fn Sheet::bend_side(
+  self : Sheet,
+  zone : Zone,
+  now : @brep.Brep,
+  depth : Double,
+) -> (Array[@values.Region2], Array[(@values.Seg2, Int32)]) raise SheetError {
+  let { axis, along, flat, } = self.bend_chart(zone, depth)
   let regions = []
   let edges = []
   for f, face in now.faces {
@@ -312,6 +333,188 @@ fn edges_in_order(r : @values.Region2) -> Array[@values.Seg2] {
 }
 
 ///|
+/// Whether `body`, a sheet built again, weighs what `now` does, or less by at most `slack`, what
+/// was cut besides as a wall's shadow.
+fn weighs_like(
+  body : @brep.Brep,
+  now : @brep.Brep,
+  slack : Double,
+) -> Bool raise SheetError {
+  let (volume, area) = measure_of(now)
+  let got = measure_of(body)
+  let near = 1.0e-6 * fmax(volume.abs(), 1.0)
+  if slack > 0.0 {
+    return got.0 <= volume + near && got.0 >= volume - slack - near
+  }
+  (got.0 - volume).abs() <= near &&
+  (got.1 - area).abs() <= 1.0e-6 * fmax(area.abs(), 1.0)
+}
+
+///|
+/// What the walls of `now` that lean in a piece of the sheet hide of it, in the piece's chart: where
+/// fibers through the sheet's thickness `t` cross them. Only flat walls from face to face can be
+/// told so. `name`: the piece's.
+fn slanted_walls(
+  name : String,
+  now : @brep.Brep,
+  t : Double,
+  was : Array[@values.Region2],
+  chart : (@values.Vec3) -> (@values.Vec2, Double, Bool),
+  square : (Int32) -> Bool raise SheetError,
+) -> (Array[@values.Region2], Array[Int32]) raise SheetError {
+  let faces = []
+  let inside = (p : @values.Vec2) => {
+    was.any(w => w.holds(p) && edges_of(w).all(e => off_seg(e, p) > AGREES))
+  }
+  let shadows = []
+  for i, face in now.faces {
+    if square(i) {
+      continue
+    }
+    let mut within = true
+    let mut meets = false
+    let mut through = true
+    let mut under = false
+    let depths = []
+    let loops : Array[Array[@values.Vec2]] = []
+    for l in face.loops {
+      guard l is Edges(edges~) else {
+        within = false
+        continue
+      }
+      let points = []
+      for u in edges {
+        let e = at(now.edges, u.edge)
+        let v = if u.forward { e.vertices.0 } else { e.vertices.1 }
+        let (p, depth, held) = chart(at(now.vertices, v).point)
+        if !(held && depth >= -AGREES && depth <= t + AGREES) {
+          within = false
+          continue
+        }
+        meets = meets || inside(p)
+        if depth > AGREES && depth < t - AGREES {
+          through = false
+        }
+        depths.push(depth)
+        let (a, b) = e.vertices
+        let (a, b) = (at(now.vertices, a).point, at(now.vertices, b).point)
+        let (ends, middle) = (
+          chart(a).1 + chart(b).1,
+          chart((a + b).scale(0.5)).1,
+        )
+        // a chord of a bend that runs under its face and comes out of it again
+        if (ends - 2.0 * middle).abs() > AGREES &&
+          (chart(a).1 - chart(b).1).abs() <= AGREES {
+          under = true
+        }
+        if !(e.curve is Line(..)) {
+          through = false
+        }
+        points.push(p)
+      }
+      loops.push(points)
+    }
+    if !within && !meets {
+      continue
+    }
+    if within &&
+      through &&
+      (
+        depths.all(d => d.abs() <= AGREES) ||
+        depths.all(d => (d - t).abs() <= AGREES)
+      ) {
+      raise Refused(
+        "leaves a recess in \{name}: not supported yet at a slant, on a roll or in a bend",
+      )
+    }
+    guard within &&
+      through &&
+      !under &&
+      face.surface is (Plane(..) | PlaneThrough(..)) &&
+      loops is [points] &&
+      points.length() >= 3 else {
+      raise NotCovered("a cut that isn't square through the sheet")
+    }
+    let outline = @values.Loop2::polygon(points)
+    faces.push(i)
+    if outline.signed_area().abs() > AGREES {
+      shadows.push(({ outer: outline.ccw(), holes: [], } : @values.Region2))
+    }
+  }
+  (shadows, faces)
+}
+
+///|
+/// A panel's name as messages have it: "F2", "F3/F2/side.l2".
+fn shown_name(panel : Panel) -> String {
+  let (before, after) = panel.name
+  let parts = "\{before}:\{after}"
+    .split(":")
+    .map(v => v.to_owned())
+    .filter(v => v != "")
+    .to_array()
+  match parts {
+    [a, b, .. rest] if !rest.is_empty() =>
+      "\{a}/\{b}/\{rest.to_owned().join(".")}"
+    _ => parts.join("/")
+  }
+}
+
+///|
+/// Refuses a cut whose walls lean, in the regions `leaning` of the flat, where it runs out of the
+/// sheet's outline: in one panel, or across a bend unless each wall lies square to a flat panel or
+/// along it (`aligned`).
+fn Sheet::keep_leaning_inside(
+  self : Sheet,
+  pieces : Array[(Piece, @values.Region2)],
+  gone : Array[@values.Region2],
+  leaning : Array[@values.Region2],
+  aligned : Bool,
+) -> Unit raise SheetError {
+  let outline = union_all(pieces.map(p => p.1))
+  for g in gone {
+    if !leaning.any(l => !common(g, l).is_empty()) {
+      continue
+    }
+    let runs_out = edges_in_order(g).any(s => {
+      let m = s.point_at(0.5)
+      outline.any(r => edges_of(r).any(e => off_seg(e, m) <= AGREES))
+    })
+    if !runs_out {
+      continue
+    }
+    let names = []
+    let mut across = false
+    for p in pieces {
+      if common(p.1, g).is_empty() {
+        continue
+      }
+      let name = match p.0 {
+        OfPanel(i) | TabOf(panel=i, ..) => shown_name(at(self.panels, i))
+        OfZone(z) => {
+          across = true
+          "bend \{z + 1}"
+        }
+      }
+      if !names.contains(name) {
+        names.push(name)
+      }
+    }
+    if across && aligned {
+      continue
+    }
+    let said = match names {
+      [] => "the sheet"
+      [one] => one
+      [.. rest, last] => "\{rest.to_owned().join(", ")} and \{last}"
+    }
+    raise Refused(
+      "reaches the edge of \{said}: not supported yet at a slant, on a roll or across a bend",
+    )
+  }
+}
+
+///|
 /// The sheet with what is missing from `now`, its body after a change, taken from it, and the body
 /// built again. Only what went square through flat panels (or, unfolded, through the flat) or, along
 /// it or square across, through a bend can be told so; volume and area must agree with `now`.
@@ -335,18 +538,51 @@ pub fn Sheet::read_back(
   let named = (edges : Array[(@values.Seg2, Int32)]) => {
     edges.map(e => (e.0, names.get(e.1).unwrap_or("")))
   }
+  // the round faces of the sheet's own bends
+  let rolls = if self.unfolded {
+    []
+  } else {
+    flat.zones.map(zone => self.bend_chart(zone, 0.0))
+  }
+  let rolled = (frame : @brep.Frame, radius : Double) => {
+    rolls.any(r => {
+      let off = frame.origin - r.axis.o
+      frame.x_axis.cross(frame.y_axis).dot(r.along).abs() > 1.0 - 1.0e-12 &&
+      (off - r.along.scale(off.dot(r.along))).len() <= AGREES &&
+      (radius - r.axis.r).abs() <= t + AGREES
+    })
+  }
+  // how much may go besides what is gone already, and how the walls that lean face
+  let mut slack = 0.0
+  let ways = []
+  let leaning = []
   let took = (
+    name : String,
     was : Array[@values.Region2],
     top : Array[@values.Region2],
     bottom : Array[@values.Region2],
+    chart : (@values.Vec3) -> (@values.Vec2, Double, Bool),
+    square : (Int32) -> Bool raise SheetError,
   ) => {
     let gone = minus(was, top)
     let under = minus(was, bottom)
-    guard area_of(minus(gone, under)) <= AGREES &&
-      area_of(minus(under, gone)) <= AGREES else {
-      raise NotCovered("a cut that isn't square through the sheet")
+    let (over, below) = (minus(gone, under), minus(under, gone))
+    if area_of(over) <= AGREES && area_of(below) <= AGREES {
+      return gone
     }
-    gone
+    // cut as the wall's shadow on the sheet
+    let (walls, faces) = slanted_walls(name, now, t, was, chart, square)
+    let mut all = union_all([..gone, ..under])
+    for w in walls {
+      all = combine(all, minus([w], minus([w], was)), true)
+    }
+    slack += (area_of(minus(all, gone)) + area_of(minus(all, under))) * t
+    for f in faces {
+      if at(flanks, f) is Some(f) {
+        ways.push(f.place.z)
+      }
+    }
+    all
   }
   let charts = if self.unfolded {
     [self.laid]
@@ -357,12 +593,24 @@ pub fn Sheet::read_back(
     let place = at(places, i)
     let laid = at(flat.places, i)
     let back = laid.inverse()
-    let was = []
+    let mut was = []
     for p in pieces {
       if self.unfolded ||
         p.0 == OfPanel(i) ||
         (p.0 is TabOf(panel~, ..) && panel == i) {
         was.push(carried(back, p.1))
+      }
+    }
+    // each side is open where a bead stands
+    if !self.unfolded {
+      for b in self.beads {
+        if b.panel == i {
+          let open : @values.Region2 = {
+            outer: { segs: b.plan(t).footprint(b), },
+            holes: [],
+          }
+          was = minus(was, [open])
+        }
       }
     }
     // the two sides of the panel as they are now, in its chart
@@ -392,14 +640,44 @@ pub fn Sheet::read_back(
       (regions, edges)
     }
     let (top, edges) = side(true)
-    let (bottom, _) = side(false)
-    let gone = took(was, top, bottom)
+    let (bottom, edges_below) = side(false)
+    let edges = [..edges, ..edges_below]
+    let inverse = place.inverse()
+    let before = slack
+    let gone = took(
+      shown_name(at(self.panels, i)),
+      was,
+      top,
+      bottom,
+      p => {
+        let q = inverse.point(p)
+        (v2(q.x, q.y), q.z, true)
+      },
+      face => {
+        match (at(flanks, face), at(now.faces, face).surface) {
+          (Some(f), _) => {
+            let lean = f.place.z.dot(place.z).abs()
+            let depth = inverse.point(f.place.shift).z
+            lean < 1.0e-9 ||
+            (lean > 1.0 - 1.0e-12 && (depth <= AGREES || depth >= t - AGREES))
+          }
+          (None, Cylinder(frame~, radius~)) =>
+            frame.x_axis.cross(frame.y_axis).dot(place.z).abs() > 1.0 - 1.0e-12 ||
+            rolled(frame, radius)
+          _ => false
+        }
+      },
+    )
     if gone.is_empty() {
       continue
     }
     let regions = union_all(gone)
     let edges = named(edges)
-    all_gone.append(regions.map(r => carried(laid, r)))
+    let there = regions.map(r => carried(laid, r))
+    if slack > before {
+      leaning.append(there)
+    }
+    all_gone.append(there)
     all_edges.append(edges.map(e => (carried_seg(laid, e.0), e.1)))
     tools.push({
       plane: { origin: place.shift, x: place.x, y: place.y, },
@@ -415,14 +693,43 @@ pub fn Sheet::read_back(
       guard p.0 is OfZone(z) else { continue }
       let zone = at(flat.zones, z)
       let (top, edges) = self.bend_side(zone, now, 0.0)
-      let (bottom, _) = self.bend_side(zone, now, t)
-      let gone = took([p.1], top, bottom)
+      let (bottom, edges_below) = self.bend_side(zone, now, t)
+      let edges = [..edges, ..edges_below]
+      let { axis, along, flat: chart, } = self.bend_chart(zone, 0.0)
+      let before = slack
+      let gone = took("bend \{z + 1}", [p.1], top, bottom, chart, face => {
+        match (at(flanks, face), at(now.faces, face).surface) {
+          (Some(f), _) => {
+            let turned = f.place.z.dot(along).abs()
+            turned > 1.0 - 1.0e-12 ||
+            (
+              turned < 1.0e-9 &&
+              (axis.o - f.place.shift).dot(f.place.z).abs() <= AGREES
+            )
+          }
+          (None, Cylinder(frame~, ..)) =>
+            frame.x_axis.cross(frame.y_axis).dot(along).abs() > 1.0 - 1.0e-12
+          _ => false
+        }
+      })
       if !gone.is_empty() {
         bent = true
+        if slack > before {
+          leaning.append(gone)
+        }
         all_gone.append(gone)
         all_edges.append(named(edges))
       }
     }
+  }
+  if !leaning.is_empty() {
+    let aligned = ways.all(w => {
+      places.any(p => {
+        let lean = w.dot(p.z).abs()
+        lean < 1.0e-4 || lean > 1.0 - 5.0e-9
+      })
+    })
+    self.keep_leaning_inside(pieces, union_all(all_gone), leaning, aligned)
   }
   if bent {
     return self.cut_flat(
@@ -432,12 +739,13 @@ pub fn Sheet::read_back(
       all_edges,
       now,
       feature,
+      slack,
     )
   }
   if tools.is_empty() {
     raise NotCovered("a change the sheet's flat panels don't show")
   }
-  self.cut(tools, now, feature~)
+  self.cut(tools, now, feature~, slack~)
 }
 
 ///|
@@ -456,8 +764,8 @@ fn Sheet::cut_flat(
   edges : Array[(@values.Seg2, String)],
   now : @brep.Brep,
   feature : String,
+  slack : Double,
 ) -> Made raise SheetError {
-  let (volume, area) = measure_of(now)
   let sheet = self.copy()
   let names = walls_of(gone, pieces.map(p => p.1), edges)
   for k, g in gone {
@@ -485,9 +793,7 @@ fn Sheet::cut_flat(
   }
   sheet.keep_overhangs(flat)
   let made = sheet.built(feature, [])
-  let got = measure_of(made.body)
-  guard (got.0 - volume).abs() <= 1.0e-6 * fmax(volume.abs(), 1.0) &&
-    (got.1 - area).abs() <= 1.0e-6 * fmax(area.abs(), 1.0) else {
+  guard weighs_like(made.body, now, slack) else {
     raise NotCovered("a cut across a bend the sheet's flat doesn't show")
   }
   // the original fails on it too
@@ -507,7 +813,7 @@ pub fn Sheet::charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
     return places
   }
   let flats = self.flat_places()
-  let laid = at(places, self.laid)
+  let laid = self.laid_place()
   let back = at(flats, self.laid).inverse()
   let origin = v2(0.0, 0.0)
   flats.map(f => {
@@ -636,6 +942,7 @@ pub(all) enum Pick {
 pub fn Sheet::pick(self : Sheet, p : @values.Vec3) -> Pick raise SheetError {
   let found = self.free_edge_at(p) catch {
     Refused(_) => return BendLine
+    NotCovered(_) => return Free
     e => raise e
   }
   if found is Some(_) {

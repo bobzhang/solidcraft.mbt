@@ -12,6 +12,7 @@
 fn sheet_failure(e : @surfaces.SurfacesError, doing : String) -> Failure {
   match e {
     Refused(why) => refused(why)
+    Unfit(why) => Invalid(why)
     NotCovered(why) | Broken(why) => NotCovered("\{doing}: \{why}")
   }
 }

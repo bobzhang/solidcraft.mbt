@@ -223,7 +223,12 @@ fn sheet_of(
     rule,
     place: f.place,
     panels: [
-      { name: (feature + ":", ""), region: f.region, made: Drawn(drawn), },
+      {
+        name: (feature + ":", ""),
+        region: f.region,
+        made: Drawn(drawn),
+        placed: true,
+      },
     ],
     joints: [],
     corners: [],
@@ -234,8 +239,11 @@ fn sheet_of(
     bend_reliefs: [],
     loose: [],
     laid: 0,
+    flat_place: None,
+    beads: [],
     perforations: [],
     unfolded: false,
+    crossed: false,
     known,
   }
   sheet.built(feature, notes)
