@@ -536,8 +536,16 @@ fn act(
         }
       }
       sk.release_offsets_following(gone)
+      // The points that go with the curves give the others new places.
+      let ids = points.map(p => sk.points[p].id)
       sk.remove_curves(curves)
-      sk.remove_points(points)
+      let rest = []
+      for i, p in sk.points {
+        if ids.contains(p.id) {
+          rest.push(i)
+        }
+      }
+      sk.remove_points(rest)
     }
     _ => return change(k, what, asked)
   }

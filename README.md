@@ -294,8 +294,7 @@ About 120 of the small designs above that differ are of this kind, made on purpo
 the next versions.
 
 - Split Body, where one side of the split is left in several pieces: the pieces can get each other's names, the
-  body's own name included. The shapes are right, but a later step that names one of them can change the wrong
-  one.
+  body's own name included. The body's details then say that its name can't be told yet; the shapes are right.
 - A pattern of several bodies, when its count was changed after it was made: copies can get each other's names.
 - A base plate that uses the built-in sheet metal rule "Steel" comes out 2.5 mm thick; SolidCraft makes it 3 mm.
 
