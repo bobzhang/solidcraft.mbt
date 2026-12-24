@@ -57,6 +57,7 @@ fn attempt(
   work.read(a, 0)
   work.read(b, 1)
   work.cut_edges()
+  work.mark_touches()
   work.cut_elbows()
   work.run_seams_on()
   work.make_pieces()
