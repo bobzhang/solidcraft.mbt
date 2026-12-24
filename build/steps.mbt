@@ -1852,6 +1852,10 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     "intersect" => Intersect
     other => raise NotCovered("the operation `\{other}`")
   }
+  // The tools of an intersection act as one body; one after the other would keep what lies in all.
+  if kind is Intersect && names.length() > 1 {
+    raise NotCovered("an intersection with several tool bodies")
+  }
   let tools = names.map(name => {
     guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
     let tool = self.bodies[i]

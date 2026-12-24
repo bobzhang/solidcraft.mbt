@@ -312,6 +312,7 @@ fn Numbering::next(self : Numbering, component : UInt64) -> String {
 fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
   let document = self.document
   let occurrences = document.occurrences
+  let joined = document.joined()
   // The placements of each pattern, its seeds included.
   let all : Map[UInt64, Array[UInt64]] = Map([])
   let mut next = whole(document.root.get("next_id")).unwrap_or(1)
@@ -509,7 +510,12 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
       }
     }
     for change in changed {
-      occurrences[change.0] = change.1
+      let (place, o) = change
+      if joined.contains(o.id) &&
+        occurrences[place].transform.moved_to(o.transform) {
+        self.unplaced[o.id] = "It may stand elsewhere: a joint or a rigid group holds it, and joints in a design with a pattern of components can't be worked out yet."
+      }
+      occurrences[place] = o
     }
     occurrences.append(added)
     if !leftover.is_empty() {
@@ -518,6 +524,36 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
     self.placed_by[f.id] = seen_copies(changed, added)
     all[f.id] = full
   }
+}
+
+///|
+/// The occurrences that joints and rigid groups name.
+fn Document::joined(self : Document) -> Set[UInt64] {
+  let out : Set[UInt64] = Set([])
+  let name = (id : Json) => if whole(Some(id)) is Some(id) { out.insert(id) }
+  let assembly = object_in(self.root.get("assembly"))
+  for item in list_in(assembly, "joints") {
+    guard item is Object(joint) && !(joint.get("suppressed") is Some(True)) else {
+      continue
+    }
+    for side in ["a", "b"] {
+      let side = object_in(joint.get(side))
+      if side.get("occurrence") is Some(id) {
+        name(id)
+      }
+      for id in list_in(side, "inside") {
+        name(id)
+      }
+    }
+  }
+  for item in list_in(assembly, "rigid_groups") {
+    if item is Object(group) {
+      for id in list_in(group, "members") {
+        name(id)
+      }
+    }
+  }
+  out
 }
 
 ///|

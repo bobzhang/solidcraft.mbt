@@ -194,3 +194,87 @@ test "a tapered round beside a cavity stays clear of it" {
     "the radius tapers to the room on 1 of 1 edges, down to 6.48 mm",
   )
 }
+
+///|
+/// Posts in the band of a rim's round. Of several of which one stands on the line the round ends
+/// at, SolidCraft's app leaves some of the rim between them as it was (it has 2336.32000846 mm³
+/// for uy-r50, 0.69 more than with all of the rim rounded); which arc, no rule was found for.
+/// Where all stand wholly in the band (uy-r20), or one alone on the line, it rounds the whole.
+test "a rim's round under several posts" {
+  let disc = (r : Double) => {
+    @primitives.make_cylinder(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), r, 9.0).brep
+  }
+  let pin = (x : Double, y : Double, r : Double) => {
+    @primitives.make_cylinder(v3(x, y, 8.0), v3(0.0, 0.0, 1.0), r, 4.0).brep
+  }
+  let box = (x : Double, y : Double, l : Double, w : Double) => {
+    @primitives.make_box(v3(x, y, 8.0), v3(l, w, 4.0)).brep
+  }
+  let cases = [
+    // uy-r00
+    (
+      12.584542,
+      1.778047,
+      [
+        pin(-3.066677, 10.708554, 0.525044),
+        box(-9.937107, 5.693258, 0.740088, 1.529109),
+      ],
+    ),
+    // uy-r30
+    (
+      13.542622,
+      2.947466,
+      [
+        box(-11.011303, -4.327646, 0.898282, 1.652145),
+        pin(-6.416044, -10.405277, 1.082447),
+      ],
+    ),
+    // uy-r50
+    (
+      9.098947,
+      0.714742,
+      [pin(8.481138, 0.73092, 0.17033), pin(6.213064, 6.196967, 0.259025)],
+    ),
+  ]
+  for case in cases {
+    let (r, size, posts) = case
+    let edge = at_points([(r, 0.0, 9.0)])
+    let mut body = disc(r)
+    for post in posts {
+      // each alone is rounded round
+      ignore(fillet(with_pin(disc(r), post, Union), edge, size))
+      body = with_pin(body, post, Union)
+    }
+    refused_too_large(() => fillet(body, edge, size))
+  }
+  // vc-af09: part of a rim, and one post that the round ends within; the app has 17.2 mm³ more
+  let half = less(
+    @primitives.make_cylinder(
+      v3(0.0, 0.0, 0.0),
+      v3(0.0, 0.0, 1.0),
+      11.704899,
+      12.0,
+    ).brep,
+    @primitives.make_box(v3(-40.0, -20.0, -1.0), v3(37.65902, 40.0, 14.0)).brep,
+  )
+  let post = @primitives.make_box(
+      v3(7.980098, -6.761736, 11.0),
+      v3(1.033124, 0.961242, 5.0),
+    ).brep
+  let part = with_pin(half, post, Union)
+  refused_too_large(() => {
+    fillet(part, at_points([(11.704899, 0.0, 12.0)]), 1.807602)
+  })
+  let inside = with_pin(
+    with_pin(disc(8.729291), pin(-6.605362, 4.967644, 0.122567), Union),
+    pin(-2.444362, -8.022459, 0.226592),
+    Union,
+  )
+  let made = fillet(
+    inside,
+    at_points([(8.729291, 0.0, 9.0)]),
+    0.68595,
+    keep_edges=true,
+  )
+  measures("inside", made.body, 2149.72264794, 962.810454983, 1.0e-8)
+}

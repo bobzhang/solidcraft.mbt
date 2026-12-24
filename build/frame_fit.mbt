@@ -185,7 +185,7 @@ fn reaches_past(
   if brep.vertices.any(v => (v.point - at).dot(dir) > tol) {
     return true
   }
-  if box_corner_levels(outer_box(brep), at, dir).1 <= tol {
+  if box_corner_levels(finite_box(brep), at, dir).1 <= tol {
     return false
   }
   reach_along(brep, at, dir).1 > tol

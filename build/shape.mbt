@@ -919,6 +919,27 @@ fn outer_box(brep : @brep.Brep) -> Box {
 }
 
 ///|
+/// The box of a body as its faces are measured: the turning points of a free face are found by
+/// steps, not by its form.
+fn measured_box(brep : @brep.Brep) -> Box raise Failure {
+  let m = @tess.measure(brep) catch {
+    e => raise NotCovered("the size of a body (\{e.message()})")
+  }
+  { lo: m.min, hi: m.max, }
+}
+
+///|
+/// `outer_box`, never without end.
+fn finite_box(brep : @brep.Brep) -> Box raise Failure {
+  let box = outer_box(brep)
+  if box.lo.is_finite() && box.hi.is_finite() {
+    return box
+  }
+  let box = measured_box(brep)
+  box.grown(1.0e-9 * (1.0 + box.size()))
+}
+
+///|
 fn from_segment(p : @values.Vec3, a : @values.Vec3, b : @values.Vec3) -> Double {
   let d = b - a
   let l = d.dot(d)

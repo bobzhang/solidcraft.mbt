@@ -337,7 +337,16 @@ fn blend_past_islands(
     raise why
   }
   let straight = cuts.iter().all(c => at(draft.edges, c.1).curve is Line(..))
-  let mut ended : Int32 = 0
+  // a whole rim with one hole or boss in the band of its blend
+  let one_on_a_rim = islands.iter().filter(i => !(i.reach is Clear)).count() ==
+    1 &&
+    cuts.length() == 1 &&
+    cuts
+    .iter()
+    .all(c => {
+      let e = at(draft.edges, c.1)
+      e.ends.0 == e.ends.1
+    })
   let mut stopped = false
   let mut hung = false
   let mut solid = made.body
@@ -371,12 +380,9 @@ fn blend_past_islands(
           raise NotCovered("a chamfer that ends within bosses of two kinds")
         }
       } else if !straight {
-        // past several the original's round isn't always the one that passes each alone
-        ended += 1
-        guard ended < 2 else {
-          raise NotCovered(
-            "a round of a curved edge that ends within two bosses",
-          )
+        // else the original leaves some of the edge between them, or beyond the one, as it was
+        guard one_on_a_rim else {
+          raise NotCovered("a round of a curved edge that ends within a boss")
         }
       }
     }
