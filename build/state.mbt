@@ -58,8 +58,31 @@ const MAX_NAMED_DEPTH : Int32 = 400
 /// Something worked out, kept for the next time the design is.
 priv enum Kept {
   Tools(Array[Tool])
+  /// Sheets whose crown SolidCraft may shape otherwise (`crowned`).
+  Unsure(Array[Tool])
   One(Shape)
   Read(@step.Import)
+}
+
+///|
+/// What is said of a body whose crown hangs on rounding.
+const CROWN_IN_DOUBT : String = "SolidCraft may shape the slope of this crown differently: it hangs on rounding here."
+
+///|
+/// The sheet `made`, kept with whether its crown hangs on rounding.
+fn crowned(made : @surfaces.Made) -> Kept {
+  let tools : Array[Tool] = [
+    {
+      brep: made.body,
+      roles: made.faces.mapi((k, _) => ["face:\{k}"]),
+      prism: None,
+    },
+  ]
+  if made.notes.contains(@surfaces.CROWN_HANGS_ON_ROUNDING) {
+    Unsure(tools)
+  } else {
+    Tools(tools)
+  }
 }
 
 ///|
@@ -83,6 +106,9 @@ priv struct Run {
   /// What the last run worked out, by what it was worked out from, and what this one did.
   before : Map[String, Kept]
   kept : Map[String, Kept]
+  /// The steps given another definition since the design was opened, each with a number that no
+  /// other has: nothing kept from before is theirs (`redefined`).
+  again : Map[UInt64, Int32]
   sketches_before : Map[UInt64, Result[Solved, Failure]]
   mut bodies : Array[Body]
   /// The last number given to a `BodyN`.
@@ -138,6 +164,10 @@ fn Run::keep(
   key : String,
   make : () -> Kept raise Failure,
 ) -> Kept raise Failure {
+  let key = match self.document.features.get(self.at) {
+    Some(f) if self.again.get(f.id) is Some(n) => "\{key}|again \{n}"
+    _ => key
+  }
   if self.kept.get(key) is Some(kept) {
     return kept
   }
@@ -147,6 +177,49 @@ fn Run::keep(
   }
   self.kept[key] = kept
   kept
+}
+
+///|
+/// The steps whose definition is another than in the last run, in more than its names, and those
+/// that copy one: keys have the sizes of a step and the bodies it works on, not all that it is
+/// made of. Sketches have a way of their own.
+fn redefined(document : Document, last : Run?) -> Map[UInt64, Int32] {
+  guard last is Some(last) else { return Map([]) }
+  let again = last.again.copy()
+  let mut count = 0
+  for _, n in again {
+    count = Int32::max(count, n)
+  }
+  let had = Map([])
+  for f in last.document.features {
+    had[f.id] = f
+  }
+  let changed : Set[UInt64] = Set([])
+  for f in document.features {
+    guard had.get(f.id) is Some(old) && !(f.kind is ("sketch" | "import")) else {
+      continue
+    }
+    let copies = match f.fields.get("features") {
+      Some(Array(ids)) =>
+        ids.any(id => id is Number(id, ..) && changed.contains(id.to_uint64()))
+      _ => false
+    }
+    if copies || !same_definition(old.fields, f.fields) {
+      changed.insert(f.id)
+      count += 1
+      again[f.id] = count
+    }
+  }
+  again
+}
+
+///|
+fn same_definition(a : Map[String, Json], b : Map[String, Json]) -> Bool {
+  let own = name => {
+    name is ("name" | "suppressed" | "param_names" | "body_names")
+  }
+  a.iter().all(e => own(e.0) || b.get(e.0) == Some(e.1)) &&
+  b.keys().all(name => own(name) || a.contains(name))
 }
 
 ///|
@@ -666,9 +739,12 @@ fn Run::note_unchanged(self : Run, f : Feature, kind : BooleanKind) -> Unit {
   }
   let by_numbers = f.kind
     is ("box" | "cylinder" | "sphere" | "torus" | "cone" | "wedge")
+  let fills = f.kind == "boundary_fill"
   self.notes.push(
     if kind is Cut {
-      if by_numbers {
+      if fills {
+        "the cut removes no material; check that the cells overlap a body"
+      } else if by_numbers {
         "the cut removes no material; check that the \{f.kind} overlaps a body"
       } else {
         "the cut removes no material; check where its profile lies, the direction and the \{if f.kind is ("cell_grid" | "living_hinge") { "depth" } else { "distance" }}"
@@ -678,7 +754,7 @@ fn Run::note_unchanged(self : Run, f : Feature, kind : BooleanKind) -> Unit {
         [only] => "`\{only.name}`"
         _ => "the bodies"
       }
-      let check = if by_numbers {
+      let check = if by_numbers || fills {
         "check where it lies, the direction and the size"
       } else {
         "check where its profile lies, the direction and the distance"
@@ -934,6 +1010,10 @@ fn Run::join(
   }
   for name in absorbed {
     had += regions_before.get(name).unwrap_or(0)
+  }
+  if f.kind == "boundary_fill" && is_on(f.fields, "remove_tools") {
+    // The tools are gone by now, and count as bodies the join took in.
+    had += f.names("tools").length()
   }
   if have > had {
     // Only a window with an operation to pick has a New Body to point to.

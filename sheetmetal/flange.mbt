@@ -79,7 +79,7 @@ fn Sheet::flange_on(
   e : FreeEdge,
   want : Asked,
   name : (String, String),
-) -> Int32 raise SheetError {
+) -> (Int32, SquareSides?) raise SheetError {
   let { angle, radius, .. } = want
   guard angle > 1.0e-6 && angle <= PI - 1.0e-6 else {
     raise Refused("the flange angle must be between 0 and 180°")
@@ -105,9 +105,9 @@ fn Sheet::flange_on(
   let depth = fmax(run.leg, 0.0) + run.sharp
   let (p0, p1) = (0.0, len)
   let (q0, q1) = (k0 * depth, len + k1 * depth)
-  guard q1 - q0 > 1.0e-9 else {
-    raise NotCovered("a flange whose slanted sides cross")
-  }
+  // sides that would cross are laid on square until its corners are closed
+  let crossing = !(len > 1.0e-9 && q1 - q0 > 1.0e-9)
+  let (q0, q1) = if crossing { (p0, p1) } else { (q0, q1) }
   let (e0, e1) = run.extension
   let tangent = -fmin(run.sharp, depth)
   let ps = [v2(p0, 0.0)]
@@ -124,7 +124,7 @@ fn Sheet::flange_on(
   ps.push(v2(p1, 0.0))
   let n = self.panels.length()
   let j = self.joints.length()
-  self.panels.push({ name, region: polygon(ps), made: ByBend, })
+  self.panels.push({ name, region: polygon(ps), made: ByBend, placed: false, })
   self.joints.push({
     a: { panel: e.panel, origin, dir: d, },
     b: { panel: n, origin: v2(0.0, 0.0), dir: v2(1.0, 0.0), },
@@ -147,7 +147,85 @@ fn Sheet::flange_on(
   if run.setback.1 > 0.0 || e1 > 0.0 {
     self.kept_ends.push((j, true))
   }
-  j
+  let square = if crossing {
+    let side = (x : Double) => (v2(x, 0.0), v2(x, -depth))
+    Some({ joint: j, slants: (k0, k1), sides: (side(p0), side(p1)), })
+  } else {
+    None
+  }
+  (j, square)
+}
+
+///|
+/// The sides of a flange laid on square because, carried on, they would cross before its far edge:
+/// the ways they would go, and where they are.
+priv struct SquareSides {
+  joint : Int32
+  slants : (Double, Double)
+  sides : ((@values.Vec2, @values.Vec2), (@values.Vec2, @values.Vec2))
+}
+
+///|
+/// Gives square sides their way back once the corners are closed. One another bend met keeps what
+/// that made of it; a flange met at neither, or one whose side would cross another, is refused.
+fn Sheet::slant_open_sides(
+  self : Sheet,
+  square : SquareSides,
+) -> Unit raise SheetError {
+  let closed = "the edges beside it close the flange before it reaches its height"
+  guard self.bend(square.joint) is Some((joint, bend)) else { return }
+  let an = joint.b
+  let met = (
+    self.side_met(an.panel, square.sides.0),
+    self.side_met(an.panel, square.sides.1),
+  )
+  if !met.0 && !met.1 {
+    raise Refused(closed)
+  }
+  for
+    x in [(0.0, square.slants.0, met.0), (bend.length, square.slants.1, met.1)] {
+    let (end, slant, met) = x
+    if slant == 0.0 || met {
+      continue
+    }
+    let panel = at(self.panels, an.panel)
+    guard to_line(
+        panel.region,
+        an,
+        -1.0,
+        end,
+        end,
+        an.dir.scale(slant) - an.dir.left(),
+        0.0,
+      )
+      is Some(moved) else {
+      raise Refused(closed)
+    }
+    put(self.panels, an.panel, { ..panel, region: moved.region, })
+  }
+}
+
+///|
+/// Whether closing the corners met a side: the panel's outline no longer has it, or a rip starts
+/// at its foot.
+fn Sheet::side_met(
+  self : Sheet,
+  i : Int32,
+  side : (@values.Vec2, @values.Vec2),
+) -> Bool {
+  guard self.panels.get(i) is Some(panel) else { return true }
+  let (foot, top) = side
+  let kept = panel.region.outer.segs.any(s => {
+    s is Line(a~, b~) && ((a == foot && b == top) || (a == top && b == foot))
+  })
+  let ripped = self.joints.any(j => {
+    j.kind is Ripped(r) &&
+    (
+      (j.a.panel == i && (r.a.0 == foot || r.a.1 == foot)) ||
+      (j.b.panel == i && (r.b.0 == foot || r.b.1 == foot))
+    )
+  })
+  !kept || ripped
 }
 
 ///|
@@ -695,6 +773,7 @@ pub fn Sheet::flange(
     }
   }
   let made = []
+  let square = []
   for k, x in picks {
     let (e, own) = x
     let meets = (p : @values.Vec2) => {
@@ -724,8 +803,11 @@ pub fn Sheet::flange(
       extension: keep(extension),
     }
     let rim = before.rim_name(e)
-    let j = sheet.flange_on(e, want, (feature + ":", rim)) catch {
+    let (j, sides) = sheet.flange_on(e, want, (feature + ":", rim)) catch {
       err => raise named(k, err)
+    }
+    if sides is Some(s) {
+      square.push((k, s))
     }
     let own_k = match (k_factor, allowance) {
       (Some(k), _) => Some(k)
@@ -751,6 +833,11 @@ pub fn Sheet::flange(
     let open = sheet.close_corners(j) catch { err => raise named(k, err) }
     for p in open {
       notes.push("the flanges at \{spot(p)} \{OUTSIDE_BEND_OPEN}")
+    }
+  }
+  for x in square {
+    sheet.slant_open_sides(x.1) catch {
+      err => raise named(x.0, err)
     }
   }
   sheet.clear_of_neighbours(made)

@@ -357,12 +357,24 @@ pub fn Sheet::read_back(
     let place = at(places, i)
     let laid = at(flat.places, i)
     let back = laid.inverse()
-    let was = []
+    let mut was = []
     for p in pieces {
       if self.unfolded ||
         p.0 == OfPanel(i) ||
         (p.0 is TabOf(panel~, ..) && panel == i) {
         was.push(carried(back, p.1))
+      }
+    }
+    // each side is open where a bead stands
+    if !self.unfolded {
+      for b in self.beads {
+        if b.panel == i {
+          let open : @values.Region2 = {
+            outer: { segs: b.plan(t).footprint(b), },
+            holes: [],
+          }
+          was = minus(was, [open])
+        }
       }
     }
     // the two sides of the panel as they are now, in its chart
@@ -507,7 +519,7 @@ pub fn Sheet::charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
     return places
   }
   let flats = self.flat_places()
-  let laid = at(places, self.laid)
+  let laid = self.laid_place()
   let back = at(flats, self.laid).inverse()
   let origin = v2(0.0, 0.0)
   flats.map(f => {
@@ -636,6 +648,7 @@ pub(all) enum Pick {
 pub fn Sheet::pick(self : Sheet, p : @values.Vec3) -> Pick raise SheetError {
   let found = self.free_edge_at(p) catch {
     Refused(_) => return BendLine
+    NotCovered(_) => return Free
     e => raise e
   }
   if found is Some(_) {

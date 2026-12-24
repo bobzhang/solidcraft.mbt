@@ -113,6 +113,7 @@ fn Draft::flat_beside(self : Draft, edge : Int32) -> Int32? raise DressError {
 fn Draft::canals(
   self : Draft,
   run : Array[(Int32, Int32, Cut)],
+  beside~ : Bool = false,
 ) -> Array[Canal] raise DressError {
   let made : Array[Canal?] = []
   let mut flat : Int32? = None
@@ -163,7 +164,7 @@ fn Draft::canals(
     }
     out.push(self.straight_canal(c.1, c.2, flat, (line(ends.0), line(ends.1))))
   }
-  self.held_offsets(out)
+  self.held_offsets(out, beside)
 }
 
 ///|
@@ -174,8 +175,9 @@ fn Draft::canals(
 fn Draft::held_offsets(
   self : Draft,
   canals : Array[Canal],
+  beside : Bool,
 ) -> Array[Canal] raise DressError {
-  if canals.length() < 2 || at(canals, 0).cut is Round(_) {
+  if at(canals, 0).cut is Round(_) || (canals.length() < 2 && !beside) {
     return canals
   }
   // a chain goes on where the edges do, within 10 degrees
@@ -198,8 +200,9 @@ fn Draft::held_offsets(
       }
     }
   }
-  let alone = chain.iter().all(k => k == at(chain, 0))
+  let alone = !beside && chain.iter().all(k => k == at(chain, 0))
   let out = canals.copy()
+  let kept : Array[(Double, Double)] = []
   for k in 0..<canals.length() {
     let own : Array[Int32] = []
     for i, c in chain {
@@ -212,7 +215,21 @@ fn Draft::held_offsets(
     }
     let made = self.held_along(own.map(i => at(canals, i)), alone)
     for n, i in own {
-      out[i] = at(made, n)
+      let c = at(made, n)
+      let mut held = c.held
+      // two chains alike but for the rounding of their middles have the same offsets
+      if c.held is Some((a, b)) {
+        for o in kept {
+          if (o.0 - a).abs() < 1.0e-7 && (o.1 - b).abs() < 1.0e-7 {
+            held = Some(o)
+            break
+          }
+        }
+      }
+      if held is Some(o) {
+        kept.push(o)
+      }
+      out[i] = { ..c, held, found: Map([]), }
     }
   }
   out
@@ -298,8 +315,9 @@ fn Draft::leans_alike(
 }
 
 ///|
-/// One chain's part of `held_offsets`; `alone`: no other chain shares its flat face. One that
-/// isn't, and has no edge between flat faces, keeps the offsets of some place of it.
+/// One chain's part of `held_offsets`; `alone`: no other chain shares its flat face. An open one
+/// that isn't, and has no edge between flat faces, keeps the offsets of its edges' narrowest
+/// middle (`chain_wedge`, and `shares_a_face_with_another` in `prepare_sized_offsets`).
 fn Draft::held_along(
   self : Draft,
   canals : Array[Canal],
@@ -320,9 +338,6 @@ fn Draft::held_along(
     }
   }
   if held is None {
-    guard alone else {
-      raise NotCovered("a curved chamfer beside another of the same feature")
-    }
     // each end of a closed chain is another edge's too
     let ends : Array[Int32] = []
     for c in canals {
@@ -330,14 +345,106 @@ fn Draft::held_along(
       ends.push(a)
       ends.push(b)
     }
-    guard ends.iter().all(v => ends.iter().filter(w => w == v).count() == 2) else {
-      raise NotCovered("a chamfer of several curved edges that isn't closed")
+    let closed = ends
+      .iter()
+      .all(v => ends.iter().filter(w => w == v).count() == 2)
+    guard closed == alone else {
+      raise NotCovered(
+        if closed {
+          "a curved chamfer beside another of the same feature"
+        } else {
+          "a chamfer of several curved edges that isn't closed"
+        },
+      )
+    }
+    // an open chain beside another blend keeps one offset, that of its edges' narrowest middle
+    let mut narrowest = @double.infinity
+    for c in canals {
+      guard !closed else { break }
+      // (on a cone the original measures it near there, at a place not found yet)
+      guard at(self.faces, c.wall).surface is Cylinder(..) else {
+        raise NotCovered("a curved chamfer beside another of the same feature")
+      }
+      let q = c.middle_lean(at(self.edges, c.edge))
+      if q < narrowest {
+        narrowest = q
+        held = Some(c.cut.offsets(q))
+      }
     }
   }
   if apart || held is None {
     return canals
   }
-  canals.map(c => { ..c, held, })
+  // (none of the sections found with other offsets)
+  canals.map(c => { ..c, held, found: Map([]), })
+}
+
+///|
+/// How the outward normals lean on each other in the middle of an open edge, a part of a conic,
+/// by the conic's own angle: there it runs along the chord of its ends.
+///
+/// On cylinders this is where SolidCraft 0.70.0 measures it. On cones it isn't quite, and the
+/// place isn't known (it is the middle of the edge's own parameter there, on an edge that the
+/// cut's curve closes on: the original has joined its two pieces, this port's record hasn't); `held_offsets` refuses them. For whoever derives it, three single chamfers
+/// of 2 mm that SolidCraft makes with one offset. The wall has the radius 20 + z tan T and is
+/// there from -t to t degrees at z = 0 (its flat sides are tapered by T too); the flat face goes
+/// through (0, 0, 30) and has the normal (-tan 4°, -tan 16°, 1). The offset is the one with which
+/// an integral made apart from this package removes SolidCraft's volume; the angles are those of
+/// the wall, in degrees, where the edge has that offset and where its conic has its middle:
+///
+///      t   T   offset       at        the conic's middle
+///     75   3   1.76345013    1.6845    1.7156
+///     90   3   1.76279415    1.7615    1.7156
+///     90  -5   2.06162200   -2.8194   -2.8918
+///
+/// The middle by the wall's angle (1.0005, 0.7955, -1.6658) and that by the parameter of an arc
+/// in quarters (1.5078, 1.6701, -3.1039) are farther off.
+fn Canal::middle_lean(self : Canal, e : DEdge) -> Double raise DressError {
+  let (t0, t1) = e.interval
+  let curve = e.nurbs.unwrap_or(e.curve)
+  let chord = curve_at(curve, t1).0 - curve_at(curve, t0).0
+  let aside = self.normal.cross(chord)
+  let away = (t : Double) => curve_at(curve, t).1.dot(aside)
+  let mut lo = t0
+  let mut hi = t1
+  let first = away(lo)
+  guard aside.len() > 1.0e-9 && first * away(hi) < 0.0 else {
+    raise NotCovered("a curved chamfer beside another of the same feature")
+  }
+  for _ in 0..<60 {
+    let mid = 0.5 * (lo + hi)
+    if away(mid) * first > 0.0 {
+      lo = mid
+    } else {
+      hi = mid
+    }
+  }
+  let (p, _) = curve_at(curve, 0.5 * (lo + hi))
+  let off = (s : Double) => (self.station(s).e - p).len()
+  let n = 64
+  let mut best = 0
+  let mut far = @double.infinity
+  for i in 0..<=n {
+    let d = off(i.to_double() / n.to_double())
+    if d < far {
+      far = d
+      best = i
+    }
+  }
+  let mut lo = fmax((best - 1).to_double() / n.to_double(), 0.0)
+  let mut hi = fmin((best + 1).to_double() / n.to_double(), 1.0)
+  for _ in 0..<100 {
+    let third = (hi - lo) / 3.0
+    if off(lo + third) < off(hi - third) {
+      hi -= third
+    } else {
+      lo += third
+    }
+  }
+  let k = self.station(0.5 * (lo + hi))
+  guard (k.e - p).len() < 1.0e-6 else { raise Broken("an edge off its faces") }
+  let (_, _, _, normal) = self.wall_at(k.along, k.across_e)
+  normal.dot(self.normal)
 }
 
 ///|
@@ -407,19 +514,20 @@ fn same_cut(a : Cut, b : Cut) -> Bool {
 fn blend_canals(
   body : @brep.Brep,
   run : Array[(Int32, Int32, Cut)],
+  beside~ : Bool = false,
 ) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
   if draft.cut_by_seam(run) {
-    return blend_unseamed(draft, before, run) catch {
-      _ => blend_canals_on(Draft::hollow(body), before, run)
+    return blend_unseamed(draft, before, run, beside~) catch {
+      _ => blend_canals_on(Draft::hollow(body), before, run, beside~)
     }
   }
-  blend_canals_on(draft, before, run) catch {
+  blend_canals_on(draft, before, run, beside~) catch {
     // (a chamfer in two pieces has other offsets on each than the one along both)
     NotCovered(_) as first if run.length() == 1 || first_cut(run) is Round(_) =>
       // (what failed left its draft half changed)
-      blend_unseamed(Draft::hollow(body), before, run) catch {
+      blend_unseamed(Draft::hollow(body), before, run, beside~) catch {
         _ => raise first
       }
     e => raise e
@@ -524,6 +632,7 @@ fn blend_unseamed(
   draft : Draft,
   before : Double,
   run : Array[(Int32, Int32, Cut)],
+  beside~ : Bool = false,
 ) -> Dressed raise DressError {
   let no = () => NotCovered("a wall whose seam stays where it is")
   let walls : Array[Int32] = []
@@ -549,7 +658,7 @@ fn blend_unseamed(
   // the same body still
   let (same, _) = draft.measure()
   guard (same - before).abs() <= 1.0e-9 * before.abs() else { raise no() }
-  let made = blend_canals_on(draft, before, left)
+  let made = blend_canals_on(draft, before, left, beside~)
   // by the edges as they were picked
   let faces = made.faces.map(f => {
     match f {
@@ -572,10 +681,11 @@ fn blend_canals_on(
   draft : Draft,
   before : Double,
   run : Array[(Int32, Int32, Cut)],
+  beside~ : Bool = false,
 ) -> Dressed raise DressError {
   let tolerance = BLEND_TOLERANCE * draft.tolerance
   let run = draft.made_whole(run)
-  let canals = draft.canals(run)
+  let canals = draft.canals(run, beside~)
   let first = at(canals, 0)
   let flat = first.flat
   for c in canals {
@@ -681,6 +791,13 @@ fn blend_canals_on(
       let room = 0.02 * (b - a)
       low = fmin(low, if a < -1.0e-12 { a - room } else { a })
       high = fmax(high, if b > 1.0 + 1.0e-12 { b + room } else { b })
+    }
+    // (a piece that short is none to fit)
+    if low < 0.0 {
+      low = fmax(fmin(low, -0.03), fmin(least, low))
+    }
+    if high > 1.0 {
+      high = fmin(fmax(high, 1.03), fmax(most, high))
     }
     let long = c.end - c.start
     let from = if low < 0.0 { c.start + long * low } else { c.start }
@@ -817,7 +934,7 @@ fn blend_canals_on(
     sides.push(mine)
   }
   // the rails
-  let rails : Array[((Double, Double), Int32, (Double, Double), Int32)] = []
+  let rails : Array[Array[CanalPart]] = []
   for k, c in canals {
     let rib = at(ribs, k)
     let ends = at(sides, k)
@@ -831,26 +948,7 @@ fn blend_canals_on(
       }
       (stop(a, 0), stop(b, 1))
     }
-    let rail = (points : Array[@values.Vec3], r : (Double, Double), ends) => {
-      guard r.1 - r.0 > 1.0e-6 else { raise too_large() }
-      draft.edge({
-        curve: clipped(Spline(knots=rib.knots, points~), r.0, r.1),
-        nurbs: None,
-        interval: r,
-        ends,
-        tolerance,
-      })
-    }
-    let rp = reach(0.0)
-    let rq = reach(1.0)
-    rails.push(
-      (
-        rp,
-        rail(rib.p, rp, (a.vertices.0, b.vertices.0)),
-        rq,
-        rail(rib.q, rq, (a.vertices.1, b.vertices.1)),
-      ),
-    )
+    rails.push(draft.stretches(c, rib, reach(0.0), reach(1.0), a, b, tolerance))
   }
   // the old faces
   let beside : Array[Int32] = [flat]
@@ -862,13 +960,16 @@ fn blend_canals_on(
         if place_of(picked, e => e == q.edge) is Some(k) {
           changed = true
           let c = at(canals, k)
-          let (_, on_flat, rq, on_wall) = at(rails, k)
+          let parts = if q.forward { at(rails, k) } else { at(rails, k).rev() }
           if i == c.flat {
-            out.push({
-              edge: on_flat,
-              forward: q.forward,
-              pcurve: plane_pcurve(f.surface, at(draft.edges, on_flat)),
-            })
+            for part in parts {
+              let on_flat = part.on_flat.1
+              out.push({
+                edge: on_flat,
+                forward: q.forward,
+                pcurve: plane_pcurve(f.surface, at(draft.edges, on_flat)),
+              })
+            }
           } else {
             let rib = at(ribs, k)
             let on_plane = f.surface is Plane(..)
@@ -885,15 +986,18 @@ fn blend_canals_on(
             if !beside.contains(i) {
               beside.push(i)
             }
-            out.push({
-              edge: on_wall,
-              forward: q.forward,
-              pcurve: if on_plane {
-                plane_pcurve(f.surface, at(draft.edges, on_wall))
-              } else {
-                recut(pcurve, rq)
-              },
-            })
+            for part in parts {
+              let (rq, on_wall) = part.on_wall
+              out.push({
+                edge: on_wall,
+                forward: q.forward,
+                pcurve: if on_plane {
+                  plane_pcurve(f.surface, at(draft.edges, on_wall))
+                } else {
+                  recut(pcurve, rq)
+                },
+              })
+            }
           }
         } else if trimmed.contains(q.edge) {
           changed = true
@@ -955,7 +1059,6 @@ fn blend_canals_on(
   // the blends' own faces
   for k, c in canals {
     let rib = at(ribs, k)
-    let (rp, on_flat, rq, on_wall) = at(rails, k)
     let ends = at(sides, k)
     let middle = c.station(0.5 * (square(c, 0) + square(c, 1)))
     let along = {
@@ -1031,29 +1134,44 @@ fn blend_canals_on(
       }
       [use_]
     }
-    let a = rail(on_flat, rp, 0.0, from_flat)
-    let b = rail(on_wall, rq, 1.0, !from_flat)
-    let loop_ = if from_flat {
-      [a, ..across(1), b, ..across(0)]
-    } else {
-      [b, ..across(1), a, ..across(0)]
-    }
     let (pick, edge, _) = at(run, k)
-    draft.faces.push({
-      surface: RationalSpline(
-        u_knots=rib.knots,
-        v_knots=match c.cut {
-          Round(_) => [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
-          Flat(_, _) => [0.0, 0.0, 1.0, 1.0]
-        },
-        homogeneous=net,
-      ),
-      nurbs: None,
-      domain: ((0.0, 1.0), (0.0, 1.0)),
-      loops: [loop_],
-      forward: true,
-      from: Blend(edge~, pick~),
-    })
+    // a face for each part of it that doesn't turn, all on the one surface (they count as one)
+    for part in at(rails, k) {
+      let at_crease = (crease : (Double, Int32)?, j : Int32) => {
+        guard crease is Some((s, edge)) else { return across(j) }
+        let use_ : DUse = {
+          edge,
+          forward: (j == 1) == from_flat,
+          pcurve: straight2((0.0, 1.0), v2(s, x_of(0.0)), v2(s, x_of(1.0))),
+        }
+        [use_]
+      }
+      let a = rail(part.on_flat.1, part.on_flat.0, 0.0, from_flat)
+      let b = rail(part.on_wall.1, part.on_wall.0, 1.0, !from_flat)
+      let (low, high) = (at_crease(part.low, 0), at_crease(part.high, 1))
+      let loop_ = if from_flat {
+        [a, ..high, b, ..low]
+      } else {
+        [b, ..high, a, ..low]
+      }
+      let from = if part.low is Some((s, _)) { s } else { 0.0 }
+      let to = if part.high is Some((s, _)) { s } else { 1.0 }
+      draft.faces.push({
+        surface: RationalSpline(
+          u_knots=rib.knots,
+          v_knots=match c.cut {
+            Round(_) => [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+            Flat(_, _) => [0.0, 0.0, 1.0, 1.0]
+          },
+          homogeneous=net,
+        ),
+        nurbs: None,
+        domain: ((from, to), (0.0, 1.0)),
+        loops: [loop_],
+        forward: true,
+        from: Blend(edge~, pick~),
+      })
+    }
   }
   let expected = if first.convex { before - volume } else { before + volume }
   draft.check_clear([canal_taken(canals, ribs, beside)])

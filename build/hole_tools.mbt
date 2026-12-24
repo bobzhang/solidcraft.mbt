@@ -541,6 +541,15 @@ fn Run::run_on(
       }
       continue
     }
+    if drilled_from_within(there) {
+      // The hole starts inside this one: its material around the start is drilled with the rest.
+      let piece = boolean_brep(there, column(0.0, top), Intersect)
+      if (piece is Some((piece, _)) && material_regions(piece) > 1) ||
+        opens_and_closes(there, reach, top) {
+        raise NotCovered("a hole that starts inside a body with a gap above it")
+      }
+      continue
+    }
     let above = column(low, top)
     if !box.apart(outer_box(above)) &&
       boolean_brep(there, above, Intersect) is Some((piece, _)) {
@@ -561,6 +570,69 @@ fn Run::run_on(
       fmin(top, rise + (lowest - rise) / 2.0)
     },
   )
+}
+
+///|
+/// Whether the origin lies inside the body, with material above and below it.
+fn drilled_from_within(brep : @brep.Brep) -> Bool {
+  let step = fmax(skin_step(brep), exact_size(brep) * 1.0e-5)
+  let around = [
+    @values.vec3(0.0, 0.0, -step),
+    @values.vec3(0.0, 0.0, 0.0),
+    @values.vec3(0.0, 0.0, step),
+  ]
+  (within(brep, around) catch { _ => [false] }).all(b => b)
+}
+
+///|
+/// Whether a line up from the disc of radius `reach` about the origin comes from the air into the
+/// body below `top` (`entry_lump_reentry`).
+fn opens_and_closes(
+  brep : @brep.Brep,
+  reach : Double,
+  top : Double,
+) -> Bool {
+  let up = @values.vec3(0.0, 0.0, 1.0)
+  let apart = fmax(4.0 * brep.tolerance + 2.0e-6, 1.0e-5)
+  let feet = [@values.vec3(0.0, 0.0, 0.0)]
+  for ring in [0.25, 0.5, 0.75, 0.95] {
+    for k in 0..<16 {
+      let a = @values.TAU * k.to_double() / 16.0
+      feet.push(
+        @values.vec3(
+          reach * ring * @det.cos(a),
+          reach * ring * @det.sin(a),
+          0.0,
+        ),
+      )
+    }
+  }
+  for foot in feet {
+    let levels = [0.0, top]
+    for face in brep.faces {
+      let meets = line_meets(face.surface, foot, up).unwrap_or_else(() => {
+        // a surface a line's crossings aren't known of: looked for between close levels
+        Array::makei(15, i => top * (i + 1).to_double() / 16.0)
+      })
+      levels.append(meets.filter(h => h > 0.0 && h < top))
+    }
+    levels.sort()
+    let middles = []
+    for i in 1..<levels.length() {
+      if levels[i] - levels[i - 1] > apart {
+        middles.push(foot + up.scale((levels[i] + levels[i - 1]) / 2.0))
+      }
+    }
+    let mut air = false
+    for middle in middles {
+      match (within(brep, [middle]) catch { _ => [] }) {
+        [false] => air = true
+        [true] if air => return true
+        _ => () // along the skin it says nothing
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -605,9 +677,10 @@ fn Run::hole_tools(
       raise NotCovered("a hole beside a body not rebuilt")
     }
     let box = curve_box(brep)
-    largest = fmax(largest, box.size())
+    let own = @tess.body_size(brep)
+    largest = fmax(largest, own)
     if box.met_by(start, dir, 2.0e-3 * box.size()) {
-      size = fmax(size, box.size())
+      size = fmax(size, own)
     }
   }
   let size = if size > 0.0 { size } else { largest }

@@ -2,12 +2,16 @@
 package "bobzhang/solidcraft/sketchedit"
 
 import {
+  "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub fn blend(@sketch.Sketch, Int32, Int32, order? : Int32) -> String raise Refused
+
 pub fn break_around(@sketch.Sketch, Int32, @values.Vec2) -> Array[String] raise Refused
 
 pub fn break_at(@sketch.Sketch, Int32, Array[@values.Vec2]) -> Array[String] raise Refused
@@ -19,6 +23,8 @@ pub fn break_shared_end(@sketch.Sketch, Int32, @values.Vec2) -> Int32?
 pub fn chamfer(@sketch.Sketch, Array[Corner], Double, second? : Second, params? : (String?, String?)) -> Cornered raise Refused
 
 pub fn circular_pattern(@sketch.Sketch, Array[String], Int32, Int32, angle? : Double) -> String raise Refused
+
+pub fn clean_text(String) -> String
 
 pub fn connect_new(@sketch.Sketch, Int32) -> Array[String] raise Refused
 
@@ -38,6 +44,8 @@ pub fn fillet(@sketch.Sketch, Array[Corner], Double, param? : String, far_end? :
 
 pub fn ids_of(@sketch.Sketch, Array[Int32]) -> Array[String]
 
+pub fn merge_lines(@sketch.Sketch, Array[String]) -> (String, Array[String]) raise Refused
+
 pub fn minor_radius_through(@values.Vec2, @values.Vec2, @values.Vec2) -> Double raise Refused
 
 pub fn mirror(@sketch.Sketch, Array[String], String) -> Mirrored raise Refused
@@ -52,6 +60,8 @@ pub fn polygon(@sketch.Sketch, @values.Vec2, Double, Double, Int32, outside? : B
 
 pub fn polygon_on_edge(@sketch.Sketch, @values.Vec2, @values.Vec2, Int32) -> Polygon raise Refused
 
+pub fn project(@sketch.Sketch, Map[String, @json.Json], Array[Trace], Array[String]) -> String raise
+
 pub fn rectangular_pattern(@sketch.Sketch, Array[String], Int32, Double, count2? : Int32, spacing2? : Double, along? : String) -> (String, Array[String]) raise Refused
 
 pub fn resolve(@sketch.Sketch, before? : Map[String, Double]) -> @sketch.SolveReport raise Refused
@@ -61,6 +71,8 @@ pub fn scale_entities(@sketch.Sketch, Array[String], Double, base? : @values.Vec
 pub fn slot(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> Slot raise Refused
 
 pub fn slot_overall(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> Slot raise Refused
+
+pub fn text_traces(@fonts.Font, String, @values.Vec2, Double, Double, Align) -> (Array[Trace], Array[Char]) raise
 
 pub fn trim(@sketch.Sketch, Int32, @values.Vec2) -> Trimmed raise Refused
 
@@ -73,6 +85,12 @@ pub(all) suberror Refused {
 }
 
 // Types and methods
+pub(all) enum Align {
+  Left
+  Center
+  Right
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Corner {
   At(String)
@@ -133,6 +151,13 @@ pub struct Slot {
   constraints : Array[String]
   centre_line : String
   middle : String
+}
+
+pub(all) enum Trace {
+  Straight(@values.Vec2, @values.Vec2)
+  Ring(@values.Vec2, Double)
+  Bow(@values.Vec2, @values.Vec2, @values.Vec2)
+  Parabola(@values.Vec2, @values.Vec2, @values.Vec2)
 }
 
 #derive(Eq, @debug.Debug)

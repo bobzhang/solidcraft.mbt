@@ -1,0 +1,48 @@
+// Parts of the page that have a file of their own.
+//
+// A part is a file parts/NAME.js, listed below, with its engine calls in a file of its own in
+// demo/engine/. Its default export is given `page` and answers an object; all of it is optional:
+//
+//   menu:    { title, icon, items: () => [[icon, title, what it does, act], …] }
+//            a button of the toolbar with a list under it
+//   icons:   { name: '<path d="…"/>' }   drawn in a square of 24, lines only
+//   render:  () => [nodes]      the panel at the side while the part is open (page.open)
+//   click:   hit => {}          a click in the 3D view while it is open
+//   changed: opened => {}       the design is another now; `opened` when it is a new file
+//   closed:  () => {}           it was left: by Esc, another tool, a sketch or page.close()
+//   about:   (feature, i) => [nodes]   more under the details of a step of the history
+//   tree:    () => [nodes]      more under the bodies in the browser
+//
+// `hit` is { x, y, body, name, face, point, edge }: the pixel, the index and name of the body,
+// the numbers of its face and of an edge within 6 pixels, and the point in the world, in mm;
+// { x, y } alone beside every body.
+//
+// What `page` has:
+//
+//   state             the design as the engine's `state` gives it
+//   call(name, …)     a question to the engine: the export `name` with texts and numbers. A promise
+//                     of its answer, read as JSON. It must leave the design as it was.
+//   change(what, name, …)  the same for what changes the design; `what` is shown meanwhile
+//                     ("Making the joint"). The export answers "" or a JSON object when it worked,
+//                     and otherwise the reason, or {"error": reason}: then the promise fails with
+//                     that reason, in words for a person. It is one step for undo, and leaves the
+//                     design as it was when it refuses.
+//   preview(name, …)  shows what a change would make, without making it: the export builds it and
+//                     the engine's `untry` takes it back. The newest wins (the promise of
+//                     an older one may never answer). A promise of "" or why not. page.preview() ends it.
+//   file(what, ending, name, …)  the export puts a file in the memory and answers "" or why not;
+//                     it is saved under the design's name with that ending.
+//   bytes(name, [Uint8Array, …])  gives the engine files, such as fonts: they lie in the memory one
+//                     after the other from 0, and the export gets their lengths. It answers "" or
+//                     why not. An engine that has to be started again gets them again by itself.
+//   open(part) close() redraw()    `part` is the object above; redraw draws the panel again
+//   cover(node)       puts a node over the 3D view, page.cover() takes it away
+//   mark({ edges: [[body, edge], …], spots: [{ at: [x, y, z], text }, …] })  in the view
+//   el(tag, properties, …nodes)  icon(name)  field(label, value, given, note)  button(text, act)
+//   say(text)         under the title bar for some seconds; fail(text) in a window
+//   length(mm)        in the design's unit, as text; parse(text) is left to the engine
+//   view              the 3D view (view.js), or null where there is none
+//
+// Files a part needs (a font, a table) are fetched when they are first needed, not before.
+// Names of elements begin with the part's name. A part never touches another one's.
+export const PARTS = [];

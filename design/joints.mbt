@@ -25,11 +25,6 @@ pub fn Design::write_joints(
       "the design has captured positions, which its joints go with: they can't be changed here yet",
     )
   }
-  if root.get("configs") is Some(Object({ "columns": Array([_, ..]), .. })) {
-    raise Invalid(
-      "the design has configurations, which may set its joints: they can't be changed here yet",
-    )
-  }
   if !deleted.is_empty() &&
     assembly is Some(Object({ "studies": Array([_, ..]), .. })) {
     raise Invalid(
@@ -120,8 +115,57 @@ pub fn Design::write_joints(
       }
     }
   }
-  if edits.changes.is_empty() {
+  let next = if edits.changes.is_empty() {
+    self.copy()
+  } else {
+    self.with_edits(edits)
+  }
+  if !deleted.is_empty() {
+    next.forget_columns(c => c is SuppressJoint(id) && deleted.contains(id))
+  }
+  self.become(next)
+}
+
+///|
+/// Writes where captured positions put occurrences, each with its four columns and, when it has
+/// none yet, those it had before the first of them. Not a change of its own: the design is as
+/// much edited as before.
+pub fn Design::place_occurrences(
+  self : Design,
+  placements : ArrayView[(UInt64, Array[Array[Double]], Array[Array[Double]]?)],
+) -> Unit raise DesignError {
+  guard parse(self.text) is Object(root) else {
+    raise Invalid("not a SolidCraft design (expected a JSON object)")
+  }
+  let edits = self.edits()
+  let occurrences = list_at(root, "occurrences")
+  guard edits.places.field(edits.places.root(), "occurrences") is Some(at) else {
     return
   }
+  let items = edits.places.items(at.start)
+  let matrix = (columns : Array[Array[Double]]) => {
+    Json::array(columns.map(c => Json::array(c.map(v => Json::number(v)))))
+  }
+  for placement in placements {
+    let (id, columns, first) = placement
+    guard occurrences.search_by(o => {
+        o is Object(o) && whole(o.get("id")) == Some(id)
+      })
+      is Some(i) else {
+      continue
+    }
+    match edits.places.field(items[i], "transform") {
+      Some(at) => edits.put(at, matrix(columns))
+      None => edits.add_fields(items[i], [("transform", matrix(columns))])
+    }
+    if first is Some(first) {
+      match edits.places.field(items[i], "base_transform") {
+        Some(at) => edits.put(at, matrix(first))
+        None => edits.add_fields(items[i], [("base_transform", matrix(first))])
+      }
+    }
+  }
+  let edited = self.edited
   self.become(self.with_edits(edits))
+  self.edited = edited
 }

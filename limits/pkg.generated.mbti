@@ -1,0 +1,81 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/limits"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct Ask {
+  joint : UInt64
+  index : Int32?
+  refine : Double?
+  step : Double?
+  among : Array[UInt64]?
+  against : Array[UInt64]?
+}
+pub fn Ask::of(UInt64) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Found {
+  index : Int32
+  dof : String
+  angle : Bool
+  value : Double
+  min : Double?
+  max : Double?
+  min_by : Stop
+  max_by : Stop
+  range : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Limits {
+  values : Array[Found]
+  refine : Double
+  tolerance : Double
+  pairs : Int32
+  touching : Array[(String, String)]
+}
+
+pub(all) struct Scene {
+  setting : @joints.Setting
+  assembly : @joints.Assembly
+  solids : Array[Solid]
+  shared : (Int32, @joints.Mat, Int32, @joints.Mat) -> Double raise @joints.JointError
+}
+pub fn Scene::find_limits(Self, Ask) -> Limits raise @joints.JointError
+
+pub(all) struct Solid {
+  name : String
+  component : UInt64
+  offset : @joints.Mat
+  points : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  chord : Double
+  size : Double
+  tolerance : Double
+  box : @geom.Aabb3
+  axis : (@values.Vec3, @values.Vec3)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Stop {
+  Contact(a~ : String, b~ : String, at~ : @values.Vec3)
+  Loop
+  Limit
+  Turn
+  Range
+  Budget
+}
+
+// Type aliases
+
+// Traits

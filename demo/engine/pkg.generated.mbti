@@ -60,6 +60,8 @@ pub fn sketch_drag(Int32, Double, Double, Int32) -> Bool
 
 pub fn sketch_end(Bool) -> String
 
+pub fn sketch_font(Int32) -> String
+
 pub fn sketch_label(String, Double, Double) -> Unit
 
 pub fn sketch_scale(Double) -> Unit

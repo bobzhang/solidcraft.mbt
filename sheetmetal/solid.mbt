@@ -13,7 +13,115 @@ priv enum Lay {
 priv struct Cell {
   piece : Piece
   lay : Lay
-  loops : Array[Array[@values.Seg2]]
+  loops : Array[Array[Stretch]]
+}
+
+///|
+/// Edges of the flat walled by one face: a line or an arc on its own, or cubics that join with no
+/// corner. They share the way along the run, from 0 to 1, so that it goes on at one speed where
+/// they meet; `stops` are where they do, 0 and 1 included.
+priv struct Stretch {
+  segs : Array[@values.Seg2]
+  stops : Array[Double]
+}
+
+///|
+fn Stretch::of(segs : Array[@values.Seg2]) -> Stretch {
+  let shares = [1.0]
+  for i in 1..<segs.length() {
+    let before = norm(seg_rate(segs[i - 1], 1.0))
+    let after = norm(seg_rate(segs[i], 0.0))
+    let share = shares[i - 1] * after / before
+    shares.push(if share > 0.0 && share.is_finite() { share } else { 1.0 })
+  }
+  let whole = shares.fold(init=0.0, (a, b) => a + b)
+  let stops = [0.0]
+  let mut far = 0.0
+  for i, x in shares {
+    far += x
+    stops.push(if i == shares.length() - 1 { 1.0 } else { far / whole })
+  }
+  { segs, stops, }
+}
+
+///|
+/// A loop's runs, none past where the loop starts. A loop that is one smooth curve is two.
+fn runs_of(segs : Array[@values.Seg2]) -> Array[Stretch] {
+  let n = segs.length()
+  let joins = (i : Int32) => {
+    let (a, b) = (segs[(i + n - 1) % n], segs[i])
+    a is Cubic(..) &&
+    b is Cubic(..) &&
+    a.end_tangent().dot2(b.start_tangent()) > 1.0 - 1.0e-9
+  }
+  let mut first = n
+  for i in 0..<n {
+    if !joins(i) {
+      first = i
+      break
+    }
+  }
+  if first == n {
+    return [segs[:n / 2].to_owned(), segs[n / 2:].to_owned()]
+      .filter(l => !l.is_empty())
+      .map(Stretch::of)
+  }
+  let out : Array[Array[@values.Seg2]] = []
+  for k in 0..<n {
+    let i = (first + k) % n
+    match out.last() {
+      Some(run) if k > 0 && joins(i) => run.push(segs[i])
+      _ => out.push([segs[i]])
+    }
+  }
+  out.map(Stretch::of)
+}
+
+///|
+/// Where along which edge `x` lies.
+fn Stretch::place(self : Stretch, x : Double) -> (@values.Seg2, Double, Double) {
+  let mut i = 0
+  while i + 1 < self.segs.length() && x >= self.stops[i + 1] {
+    i += 1
+  }
+  let wide = self.stops[i + 1] - self.stops[i]
+  (self.segs[i], (x - self.stops[i]) / wide, wide)
+}
+
+///|
+fn Stretch::point_at(self : Stretch, x : Double) -> @values.Vec2 {
+  let (s, t, _) = self.place(x)
+  s.point_at(t)
+}
+
+///|
+fn Stretch::rate(self : Stretch, x : Double) -> @values.Vec2 {
+  let (s, t, wide) = self.place(x)
+  if self.segs.length() == 1 {
+    seg_rate(s, t)
+  } else {
+    seg_rate(s, t).scale(1.0 / wide)
+  }
+}
+
+///|
+/// The run as one edge: itself, or a cubic that starts and ends as it does.
+fn Stretch::one(self : Stretch) -> @values.Seg2 {
+  match self.segs {
+    [Cubic(p0~, p1~, ..), .., Cubic(p2~, p3~, ..)] => Cubic(p0~, p1~, p2~, p3~)
+    [s, ..] => s
+    [] => Line(a=v2(0.0, 0.0), b=v2(0.0, 0.0))
+  }
+}
+
+///|
+fn Stretch::start(self : Stretch) -> @values.Vec2 {
+  self.one().start()
+}
+
+///|
+fn Stretch::end(self : Stretch) -> @values.Vec2 {
+  self.one().end()
 }
 
 ///|
@@ -44,17 +152,13 @@ priv enum Course {
   Turning(Double, Double, Double)
   /// Round a centre in a flat panel.
   Circling
-  /// Slanted or round in the flat, on a bend.
+  /// Slanted or round in the flat, on a bend; or a cubic anywhere.
   Winding
 }
 
 ///|
-fn Lay::course(
-  self : Lay,
-  rule : Rule,
-  s : @values.Seg2,
-) -> Course raise SheetError {
-  match (self, s) {
+fn Lay::course(self : Lay, rule : Rule, s : Stretch) -> Course raise SheetError {
+  match (self, s.one()) {
     (Level(_, _), Line(..)) => Straight
     (Level(_, _), Arc(..)) => Circling
     (Round(frame, _, bend, _), Line(a~, b~)) => {
@@ -79,25 +183,29 @@ fn Lay::course(
         Winding
       }
     }
-    (Round(_, _, _, _), Arc(..)) => Winding
+    (Round(_, _, _, _), Arc(..)) | (_, Cubic(..)) => Winding
     _ => raise NotCovered("a sheet's outline with a spline in it")
   }
 }
 
 ///|
-/// The pieces with every straight edge split where another piece's corner lies on it.
-fn split_cells(cells : Array[Cell]) -> Array[Cell] {
+/// The pieces' loops with every straight edge split where another piece's corner lies on it, as
+/// runs.
+fn split_cells(
+  cells : Array[(Piece, Lay, Array[Array[@values.Seg2]])],
+) -> Array[Cell] {
   let corners = []
   for c in cells {
-    for l in c.loops {
+    for l in c.2 {
       for s in l {
         corners.push(s.start())
       }
     }
   }
   cells.map(c => {
-    ..c,
-    loops: c.loops.map(l => {
+    piece: c.0,
+    lay: c.1,
+    loops: c.2.map(l => {
       let out = []
       for s in l {
         guard s is Line(a~, b~) else {
@@ -129,7 +237,7 @@ fn split_cells(cells : Array[Cell]) -> Array[Cell] {
         }
         out.push(Line(a=from, b~))
       }
-      out
+      runs_of(out)
     }),
   })
 }
@@ -156,6 +264,8 @@ fn halved(segs : Array[@values.Seg2]) -> Array[@values.Seg2] {
 priv enum FaceRole {
   Side(surface~ : Bool)
   Wall(@values.Seg2)
+  /// A bead's face, by the bead and its role.
+  OnForm(Int32, String)
 }
 
 ///|
@@ -172,7 +282,7 @@ fn Sheet::solid(
   let cells = []
   for p in pieces {
     let lay = if self.unfolded {
-      level(self.laid)
+      Level(at(flat.places, self.laid).inverse(), self.laid_place())
     } else {
       match p.0 {
         OfPanel(i) | TabOf(panel=i, ..) => level(i)
@@ -189,7 +299,7 @@ fn Sheet::solid(
     for h in p.1.holes {
       loops.push(halved(h.ccw().run_back().segs))
     }
-    cells.push({ piece: p.0, lay, loops, })
+    cells.push((p.0, lay, loops))
   }
   let cells = split_cells(cells)
   let net : Net = { vertices: [], edges: [], faces: [], }
@@ -209,15 +319,15 @@ fn Sheet::solid(
   for c, cell in cells {
     for l in cell.loops {
       for s in l {
-        guard s is Line(a~, b~) else { continue }
+        guard s.one() is Line(a~, b~) else { continue }
         let p = (q : @values.Vec2, z : Double) => cell.lay.point(rule, q, z)
         let m = a.lerp2(b, 0.5)
         lines.push((c, p(a, 0.0), p(b, 0.0), p(a, t), p(b, t), p(m, 0.0)))
       }
     }
   }
-  let shared = (c : Int32, cell : Cell, s : @values.Seg2) => {
-    guard s is Line(a~, b~) else { return false }
+  let shared = (c : Int32, cell : Cell, s : Stretch) => {
+    guard s.one() is Line(a~, b~) else { return false }
     let (pa, pb) = (cell.lay.point(rule, a, 0.0), cell.lay.point(rule, b, 0.0))
     let (qa, qb) = (cell.lay.point(rule, a, t), cell.lay.point(rule, b, t))
     // two bends' ends may meet at both ends and part between them
@@ -231,10 +341,38 @@ fn Sheet::solid(
       l.4.dist(qa) <= WELD
     })
   }
+  // each bead with the piece it is pressed into, whose faces it leaves open
+  let formed = []
+  if !self.unfolded {
+    for k, b in self.beads {
+      let place = at(flat.places, b.panel)
+      let middle = place.point(b.a.lerp2(b.b, 0.5))
+      let on = cells.search_by(c => {
+        c.piece == OfPanel(b.panel) &&
+        (
+          {
+            outer: { segs: c.loops[0].fold(init=[], (all, r) => all + r.segs), },
+            holes: [],
+          } : @values.Region2).holds(middle)
+      })
+      guard on is Some(c) else {
+        raise Refused("a bead lies on no panel of its sheet")
+      }
+      let foot = b.plan(t).footprint(b).map(s => carried_seg(place, s))
+      formed.push(
+        (c, k, ({ segs: foot, } : @values.Loop2).ccw().run_back().segs),
+      )
+    }
+  }
   for c, cell in cells {
+    let open = formed.filter(f => f.0 == c)
+    let pressed = {
+      ..cell,
+      loops: cell.loops + open.map(f => f.2.map(s => Stretch::of([s]))),
+    }
     for side in 0..<2 {
       let depth = if side == 0 { t } else { 0.0 }
-      net.cap(rule, cell, depth, side == 1)
+      net.cap(rule, pressed, depth, side == 1)
       roles.push((cell.piece, Side(surface=side == 1)))
       owner.push(c)
     }
@@ -242,9 +380,16 @@ fn Sheet::solid(
       for s in l {
         if !shared(c, cell, s) {
           net.wall(rule, cell, s)
-          roles.push((cell.piece, Wall(s)))
+          roles.push((cell.piece, Wall(s.one())))
           owner.push(c)
         }
+      }
+    }
+    for f in open {
+      let bead = at(self.beads, f.1)
+      for role in net.form(bead, t, at(places, bead.panel)) {
+        roles.push((cell.piece, OnForm(f.1, role)))
+        owner.push(c)
       }
     }
   }
@@ -273,7 +418,7 @@ fn Net::laid(
   self : Net,
   rule : Rule,
   lay : Lay,
-  s : @values.Seg2,
+  s : Stretch,
   depth : Double,
 ) -> Laid raise SheetError {
   let p = lay.point(rule, s.start(), depth)
@@ -360,7 +505,7 @@ fn Net::laid(
       }
     }
     Circling => {
-      guard s is Arc(center~, radius~, start~, sweep~) &&
+      guard s.one() is Arc(center~, radius~, start~, sweep~) &&
         lay is Level(back, place) else {
         raise Broken("an arc that is none")
       }
@@ -421,6 +566,12 @@ fn seg_rate(s : @values.Seg2, x : Double) -> @values.Vec2 {
       let (sin, cos) = @det.sin_cos(start + sweep * x)
       v2(-sin, cos).scale(radius * sweep)
     }
+    Cubic(p0~, p1~, p2~, p3~) => {
+      let y = 1.0 - x
+      ((p1 - p0).scale(y * y) +
+      (p2 - p1).scale(2.0 * x * y) +
+      (p3 - p2).scale(x * x)).scale(3.0)
+    }
     _ => v2(0.0, 0.0)
   }
 }
@@ -431,23 +582,31 @@ fn seg_rate(s : @values.Seg2, x : Double) -> @values.Vec2 {
 fn winding(
   rule : Rule,
   lay : Lay,
-  s : @values.Seg2,
+  s : Stretch,
   x : Double,
   depth : Double,
 ) -> (@values.Vec3, @values.Vec3, (Double, Double), (Double, Double)) {
-  guard lay is Round(frame, joint, bend, place) else {
-    let o = v3(0.0, 0.0, 0.0)
-    return (o, o, (0.0, 0.0), (0.0, 0.0))
+  let (frame, joint, bend, place) = match lay {
+    Round(frame, joint, bend, place) => (frame, joint, bend, place)
+    Level(back, place) => {
+      let d = back.vector(s.rate(x))
+      return (
+        lay.point(rule, s.point_at(x), depth),
+        place_dir(place, d),
+        (0.0, 0.0),
+        (0.0, 0.0),
+      )
+    }
   }
-  let p = match s {
+  let p = match s.one() {
     Line(a~, b~) => a.lerp2(b, x)
     Arc(center~, radius~, start~, sweep~) => {
       let (sin, cos) = @det.sin_cos(start + sweep * x)
       center + v2(cos, sin).scale(radius)
     }
-    s => s.point_at(x)
+    _ => s.point_at(x)
   }
-  let rate = seg_rate(s, x)
+  let rate = s.rate(x)
   let (u, v) = frame.coords(p)
   let neutral = bend.neutral(rule)
   let phi = fmax(0.0, fmin(bend.angle, (v + bend.setback(rule)) / neutral))
@@ -463,19 +622,27 @@ fn winding(
 ///|
 /// Where the pieces of an edge wound on a bend meet: evenly, and where the bend's own form has
 /// its knots.
-fn wound_stops(rule : Rule, lay : Lay, s : @values.Seg2) -> Array[Double] {
-  guard lay is Round(_, _, bend, _) else { return [0.0, 1.0] }
+fn wound_stops(rule : Rule, lay : Lay, s : Stretch) -> Array[Double] {
+  guard lay is Round(_, _, bend, _) else { return s.stops }
   let phi = (x : Double) => winding(rule, lay, s, x, 0.0).2.0
-  let turn = match s {
+  let turn = match s.one() {
     Arc(sweep~, ..) => sweep.abs()
     _ => (phi(1.0) - phi(0.0)).abs()
   }
-  let n = fmax((turn * 64.0).ceil(), 4.0).to_int()
+  let n = fmax((turn * 64.0).ceil(), 4.0)
   let spans = arc_spans(bend.angle)
+  let even = [0.0]
+  for i in 1..<s.stops.length() {
+    let (from, to) = (s.stops[i - 1], s.stops[i])
+    let k = fmax((n * (to - from) - 1.0e-9).ceil(), 1.0).to_int()
+    for j in 1..<k {
+      even.push(from + (to - from) * j.to_double() / k.to_double())
+    }
+    even.push(to)
+  }
   let out = [0.0]
-  for i in 0..<n {
-    let a = i.to_double() / n.to_double()
-    let b = (i + 1).to_double() / n.to_double()
+  for i in 1..<even.length() {
+    let (a, b) = (even[i - 1], even[i])
     let within = []
     for k in 1..<spans {
       let knot = bend.angle * k.to_double() / spans.to_double()
@@ -593,6 +760,14 @@ fn Net::cap(
           let e = self.laid(rule, cell.lay, s, depth)
           let interval = at(self.edges, e.edge).interval
           let pcurve : @brep.Curve2 = match e.round {
+            None if !e.wound.is_empty() => {
+              let curve = hermite(e.wound, x => (s.point_at(x), s.rate(x)), (
+                p : @values.Vec2,
+                d,
+                k,
+              ) => p + d.scale(k))
+              Spline(knots=curve.0, points=curve.1)
+            }
             Some((form, _)) => form.on_plane(origin, u_axis, v_axis)
             None => {
               let (a, b) = if e.forward {
@@ -718,7 +893,7 @@ fn Net::wall(
   self : Net,
   rule : Rule,
   cell : Cell,
-  s : @values.Seg2,
+  s : Stretch,
 ) -> Unit raise SheetError {
   let t = rule.thickness
   let lay = cell.lay
@@ -812,7 +987,7 @@ fn Net::wall(
       })
     }
     (Circling, Some((f0, ahead)), Some(_)) => {
-      guard s is Arc(radius~, sweep~, ..) &&
+      guard s.one() is Arc(radius~, sweep~, ..) &&
         at(self.edges, low.edge).curve is Circle(frame~, ..) else {
         raise Broken("a round wall on no circle")
       }

@@ -162,32 +162,31 @@ fn Run::edge_patch_step(self : Run, f : Feature) -> Unit raise Failure {
     points.map(written).join(";"),
     bits(crown).to_string(),
   ].join("|")
-  guard self.keep(key, () => {
-      guard source.brep is Some(brep) else {
-        raise Failure::NotCovered("`\{body.name}`, which this step works on,")
-      }
-      let made = @surfaces.patch_edges(brep, picks, {
-        continuity: all,
-        edges: own,
-        points,
-        crown,
-      }) catch {
-        e => raise sheet_failure(e, "a patch")
-      }
-      Tools([
-        {
-          brep: made.body,
-          roles: made.faces.mapi((k, _) => ["face:\{k}"]),
-          prism: None,
-        },
-      ])
-    })
-    is Tools(tools) else {
-    return
+  let kept = self.keep(key, () => {
+    guard source.brep is Some(brep) else {
+      raise Failure::NotCovered("`\{body.name}`, which this step works on,")
+    }
+    let made = @surfaces.patch_edges(brep, picks, {
+      continuity: all,
+      edges: own,
+      points,
+      crown,
+    }) catch {
+      e => raise sheet_failure(e, "a patch")
+    }
+    crowned(made)
+  })
+  let (tools, unsure) = match kept {
+    Tools(tools) => (tools, false)
+    Unsure(tools) => (tools, true)
+    _ => return
   }
   let had = self.bodies.length()
   self.add_sheets(f, key, tools)
   let missing = body.missing()
+  if unsure {
+    missing.push(CROWN_IN_DOUBT)
+  }
   if !missing.is_empty() {
     for i in had..<self.bodies.length() {
       let b = self.bodies[i]

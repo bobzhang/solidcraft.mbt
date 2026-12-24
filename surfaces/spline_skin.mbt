@@ -797,7 +797,8 @@ fn Net::slit_between(
 /// from a body that has been trimmed and shrunk before, which can't be followed: over some 300
 /// designs its volume per area differs from ours by up to 7.1e-7 mm where the sheet is moved
 /// both ways, 6.5e-7 where a turned one is moved one way and 2.7e-7 for others. A thinner body
-/// could differ by more than a millionth.
+/// could differ by more than a millionth. (Turned sheets of several walls, as saved before `faced`:
+/// up to 7.4e-7 and once 1.6e-6, over the 75 of fuzz pack 484000.)
 const THIN_BOTH : Double = 1.0
 
 ///|
@@ -898,6 +899,14 @@ fn thicken_skins(
       if apart(e.parameters(), low.curve(), e.interval) > SKIN_SMOOTH {
         raise NotCovered("thickening a spline surface off its edges")
       }
+      let from : @brep.FaceHistory = {
+        origins: [Edge(operand=0, edge=found(old_of, u.edge))],
+        change: Generated,
+      }
+      let sense = (u.forward == f.forward) == ahead
+      if out.flat_wall(u.edge, u.edge + number, post_at, sense, from) {
+        continue
+      }
       let (low, high) = alike(low, high)
       let plain = low.points.iter().all(p => p.w == 1.0) &&
         high.points.iter().all(p => p.w == 1.0)
@@ -949,11 +958,8 @@ fn thicken_skins(
             },
           ],
         ],
-        forward: (u.forward == f.forward) == ahead,
-        from: {
-          origins: [Edge(operand=0, edge=found(old_of, u.edge))],
-          change: Generated,
-        },
+        forward: sense,
+        from,
       })
     }
     let skin = at(far.0.faces, i)
@@ -966,4 +972,94 @@ fn thicken_skins(
     out.faces.push({ ..f, forward: f.forward != ahead, })
   }
   out.made()
+}
+
+///|
+/// The wall ruled from the edge `low` to `high`, on the plane it lies in; `false`, with nothing
+/// made, where it lies in none (`replace_planar_chart` in
+/// solidcore-offset/src/offset/offset_executive/p2.rs, with its measure of flat and its axes).
+/// `forward`: it faces as low's direction times the way across does.
+fn Net::flat_wall(
+  self : Net,
+  low : Int32,
+  high : Int32,
+  post_at : (Int32) -> Int32 raise SurfacesError,
+  forward : Bool,
+  from : @brep.FaceHistory,
+) -> Bool raise SurfacesError {
+  let a = at(self.edges, low)
+  let b = at(self.edges, high)
+  let (fa, fb) = (a.form(), b.form())
+  let points = [..fa.points, ..fb.points].map(plain)
+  let o = at(points, 0)
+  let mut far = @values.vec3(0.0, 0.0, 0.0)
+  for p in points {
+    if (p - o).len() > far.len() {
+      far = p - o
+    }
+  }
+  let mut n = @values.vec3(0.0, 0.0, 0.0)
+  for p in points {
+    let m = far.cross(p - o)
+    if m.len() > n.len() {
+      n = m
+    }
+  }
+  if n.len() <= 1.0e-12 * (1.0 + far.len()) {
+    return false
+  }
+  let n = unit_of(n)
+  let mut least = 0.0
+  let mut most = 0.0
+  for p in points {
+    let h = (p - o).dot(n)
+    least = fmin(least, h)
+    most = fmax(most, h)
+  }
+  guard (most - least) / 2.0 < 1.0e-12 * (1.0 + far.len()) else { return false }
+  let middle = (e : NEdge) => {
+    curve_at(e.parameters(), (e.interval.0 + e.interval.1) / 2.0)
+  }
+  let (p, way) = middle(a)
+  let n = if way.cross(middle(b).0 - p).dot(n) < 0.0 { -n } else { n }
+  let along = if n.y.abs() < n.x.abs() && n.y.abs() <= n.z.abs() {
+    v3(0.0, 1.0, 0.0)
+  } else if n.z.abs() < n.x.abs() {
+    v3(0.0, 0.0, 1.0)
+  } else {
+    v3(1.0, 0.0, 0.0)
+  }
+  let x = unit_of(along - n.scale(along.dot(n)))
+  let y = n.cross(x)
+  let use_ = (edge, forward) => {
+    let form = at(self.edges, edge).form()
+    ({ edge, forward, pcurve: form.on_plane(o, x, y), } : NUse)
+  }
+  let loops = if a.ends.0 == a.ends.1 {
+    // round and back: no seam is left on the plane
+    let inner = uv_box([[use_(low, true)]])
+    let outer = uv_box([[use_(high, true)]])
+    guard (inner, outer) is (Some(i), Some(j)) else { return false }
+    if i.0.1 - i.0.0 > j.0.1 - j.0.0 {
+      [[use_(low, true)], [use_(high, false)]]
+    } else {
+      [[use_(high, false)], [use_(low, true)]]
+    }
+  } else {
+    let first = post_at(a.ends.0)
+    let last = post_at(a.ends.1)
+    [[use_(low, true), use_(last, true), use_(high, false), use_(first, false)]]
+  }
+  guard uv_box(loops) is Some(domain) else {
+    raise Broken("a wall with no size")
+  }
+  self.faces.push({
+    surface: Plane(origin=o, u_axis=x, v_axis=y),
+    nurbs: None,
+    domain,
+    loops,
+    forward,
+    from,
+  })
+  true
 }

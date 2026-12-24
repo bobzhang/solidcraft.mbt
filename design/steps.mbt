@@ -331,6 +331,8 @@ let format_steps : Array[FormatStep] = [
     name: "surface-sweep-exact-spline-path",
     run: always(paths_as_samples),
   },
+  { since: 62, name: "sheet-edge-names", run: sheet_edges_by_the_model, },
+  { since: 62, name: "sheet-face-names", run: sheet_faces_by_the_model, },
   { since: 62, name: "sheet-hem-gap", run: always(hem_gaps_doubled), },
   {
     since: 62,

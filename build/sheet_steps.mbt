@@ -276,6 +276,7 @@ fn Run::sheet_shape(
     self.document.format >= 29,
     f.id,
   )
+  let names = fold_names(names, own, made.folds)
   let (brep, names, pockets) = self.with_pockets(
     f,
     metal,
@@ -296,9 +297,10 @@ fn Run::sheet_kept(
   body : String,
   metal : (@sheetmetal.Sheet) -> Metal,
   make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
+  finish~ : (@sheetmetal.Made) -> @sheetmetal.Made raise Failure = m => m,
 ) -> Shape raise Failure {
   let shape = self.one("sheet|\{f.id}|\{key}\{self.naming_key(body)}", () => {
-    let made = make() catch { e => raise metal_failure(e) }
+    let made = finish(make() catch { e => raise metal_failure(e) })
     let shape = self.sheet_shape(f, body, made, metal(made.sheet))
     { ..shape, said: made.notes.join("; "), }
   })
@@ -1132,6 +1134,7 @@ fn Run::change_sheet(
   metal : Metal,
   key : String,
   make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
+  finish~ : (@sheetmetal.Made) -> @sheetmetal.Made raise Failure = m => m,
 ) -> Unit raise Failure {
   let body = self.bodies[i]
   let shape = self.sheet_kept(
@@ -1140,6 +1143,7 @@ fn Run::change_sheet(
     body.name,
     s => metal.next(s),
     make,
+    finish~,
   )
   self.change(i, shape)
   self.note_dropped(body.name, metal)
@@ -1189,8 +1193,18 @@ fn Run::sheet_flange_step(self : Run, f : Feature) -> Unit raise Failure {
     "edges", "edge_names", "height", "angle", "radius", "position", "flip", "body",
     "height_from", "corner_relief_shape", "corner_relief", "bend_relief_shape", "offset",
     "start_setback", "end_setback", "start_extension", "end_extension", "k_factor",
-    "bend_allowance",
+    "bend_allowance", "corners",
   ])
+  let corners = []
+  for json in list_in(f.fields, "corners") {
+    guard json is Object(own) else {
+      raise Invalid("damaged design: a corner is not whole")
+    }
+    corners.push(self.corner_choice(own))
+  }
+  if corners.length() > 2000 {
+    raise Invalid("at most 2000 flange corner choices are supported")
+  }
   let height = self.length_of(f, "height")
   let angle = self.value_of(f.fields, "angle", Angle)
   let rule = self.rule_at(metal)
@@ -1272,26 +1286,40 @@ fn Run::sheet_flange_step(self : Run, f : Feature) -> Unit raise Failure {
     k_factor.map_or("", bits),
     allowance.map_or("", bits),
     flip.to_string(),
+    ..corners.map(c => c.key()),
   ].join("|")
-  self.change_sheet(f, i, metal, key, () => {
-    metal.sheet.flange(
-      flanges,
-      height~,
-      angle~,
-      radius~,
-      position~,
-      height_from~,
-      flip~,
-      offset~,
-      setback~,
-      extension~,
-      corner_relief?,
-      bend_relief?,
-      k_factor?,
-      allowance?,
-      feature="F\{f.id}",
-    )
-  })
+  self.change_sheet(
+    f,
+    i,
+    metal,
+    key,
+    () => {
+      metal.sheet.flange(
+        flanges,
+        height~,
+        angle~,
+        radius~,
+        position~,
+        height_from~,
+        flip~,
+        offset~,
+        setback~,
+        extension~,
+        corner_relief?,
+        bend_relief?,
+        k_factor?,
+        allowance?,
+        feature="F\{f.id}",
+      )
+    },
+    finish=made => {
+      if corners.is_empty() {
+        made
+      } else {
+        self.flange_corners(f, self.bodies[i].name, metal, made, corners)
+      }
+    },
+  )
 }
 
 ///|
@@ -1584,6 +1612,11 @@ fn Run::cut_sheet(
   if metal.lost is Some(why) {
     raise NotCovered("a cut in the sheet metal `\{body.name}` after \{why}")
   }
+  if metal.sheet.is_crossed() {
+    raise NotCovered(
+      "a cut in the sheet metal `\{body.name}`, which runs into itself",
+    )
+  }
   guard shape.brep is Some(now) else { return false }
   let cut = self.one(
     "sheet cut|\{f.id}|\{body.shape.revision}|\{shape.revision}\{self.naming_key(body.name)}",
@@ -1791,7 +1824,17 @@ fn Run::follow_sheets(
   self.cutters = []
   for was in before {
     guard was.shape.metal is Some(metal) else { continue }
-    guard self.find(was.name) is Some(i) else { continue }
+    let crossed = () => {
+      Failure::NotCovered(
+        "a change of the sheet metal `\{was.name}`, which runs into itself",
+      )
+    }
+    guard self.find(was.name) is Some(i) else {
+      if metal.sheet.is_crossed() && f.kind != "remove" {
+        raise crossed()
+      }
+      continue
+    }
     let now = self.bodies[i]
     if now.shape.revision == was.shape.revision {
       continue
@@ -1806,6 +1849,9 @@ fn Run::follow_sheets(
     if left_alone(was.shape, now.shape) {
       self.bodies[i] = { ..now, shape: { ..now.shape, metal: Some(metal), }, }
       continue
+    }
+    if metal.sheet.is_crossed() {
+      raise crossed()
     }
     let cuts = self.takes_material(f, 0)
     if cuts && metal.lost is Some(why) {

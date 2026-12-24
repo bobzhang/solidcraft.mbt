@@ -63,7 +63,8 @@ SolidCraft's branding, icons or other artwork is included.
    was written from the description of the TrueType format (the original uses the
    crate ttf-parser).
 
-5. The fonts in demo/web/fonts/, unchanged, for the texts of drawings:
+5. The fonts in demo/web/fonts/, unchanged, for the texts of sketches and
+   drawings:
    - Liberation Sans Regular. Digitized data copyright (c) 2010 Google Corporation
      with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc.
      with Reserved Font Name Liberation. SIL Open Font License 1.1

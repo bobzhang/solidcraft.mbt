@@ -1,8 +1,9 @@
 // The window round the 3D view: the design's bodies, history, parameters and measurements.
 // All modelling happens in worker.js, which runs the MoonBit port.
 import { View, V, another, placed } from "./view.js";
-import { icon, kindIcon } from "./icons.js";
+import { icon, kindIcon, addIcons } from "./icons.js";
 import { Sketcher, SKETCH_TOOLS, CONSTRAINTS } from "./sketch.js";
+import { PARTS } from "./parts.js";
 
 const $ = s => document.querySelector(s), el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -53,6 +54,12 @@ worker.onmessage = ({ data }) => {
   if (data.type === "progress") return busy(data.text);
   if (data.type === "sketch") { const then = answers.get(data.id); answers.delete(data.id); return then?.(data.state, data.error); }
   if (data.type === "users") return showUsers(data);
+  if (data.type === "part") {
+    const [done, not] = answers.get(data.id);
+    answers.delete(data.id);
+    if (data.error && data.as === "change") { asked = Math.max(0, asked - 1); if (!asked) busy(); }
+    return data.error ? not(new Error(data.error)) : done(data.value);
+  }
   if (data.type === "measures") {
     if (state?.bodies.length === data.of.length && state.bodies.every((b, i) => b.revision === data.of[i])) {
       state.bodies.forEach((b, i) => Object.assign(b, data.value[i], { measured: true }));
@@ -94,6 +101,8 @@ worker.onmessage = ({ data }) => {
     if (fresh) { hidden.clear(); selected = selectedFeature = isolate = null; tool = null; }
     show();
     if (cut) setCut(fresh ? null : cut);
+    for (const p of parts) p.changed?.(!!data.opened);
+    if (part) renderPane();
     if (empty && !trialFitted && state.bodies.length) view?.fit(null, 300);
     busy();
   }
@@ -110,7 +119,7 @@ function callSketch(message, then) {
 const sketcher = view && new Sketcher(view, $("#ink"), callSketch, () => { renderTools(); renderPane(); });
 function startSketch(where) {
   if (!sketcher || !state) return;
-  stop();
+  stop(); page.close();
   callSketch({ call: "begin", arg: where }, (sketch, error) => {
     if (error) { if (tool) { tool.error = error; renderPane(); } else note(error); return; }
     tool = null; selected = selectedFeature = null; view.mark([]);
@@ -287,16 +296,22 @@ function renderTools() {
     b.append(el("span", { className: "more" }));
     return b;
   };
-  const side = t => () => { tab = tab === t && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
+  const side = t => () => { page.close(); tab = tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
   $("#tools").replaceChildren(
     group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
       tool("save", "save", "Save copy", () => ask({ type: "save" }, "Saving"), { off: !state, title: "Save the design, with your changes, as a file SolidCraft opens" }),
       exportButton()),
     group(tool("undo", "undo", "Undo", () => step("undo"), { off: !state?.canUndo, title: "Undo (Ctrl+Z)" }), tool("redo", "redo", "Redo", () => step("redo"), { off: !state?.canRedo, title: "Redo (Ctrl+Shift+Z)" })),
-    group(tool("params", "params", "Parameters", side("params"), { off: !state, on: tab === "params" }), tool("about1", "info", "Details", side("about"), { off: !state, on: tab === "about" }), make("measure"), tool("check", "check", "Compare", side("check"), { off: !state, on: tab === "check", title: "Compare with the original SolidCraft" })),
+    group(tool("params", "params", "Parameters", side("params"), { off: !state, on: !!tab && !tool && !part, title: "Parameters, details and the comparison with SolidCraft" }), make("measure")),
     group(...["sketch", "extrude", "revolve"].map(make), ...(innerWidth >= 1720 ? ALONG[2].map(make) : [menu(ALONG)])),
     group(...MENUS.map(menu)),
+    ...(parts.some(p => p.menu) ? [group(...parts.filter(p => p.menu).map(p => {
+      const { title, icon, items } = p.menu, b = tool("menu-" + title.toLowerCase(), icon, title, () => menuOf(b, items()), { off: !state, on: part === p });
+      b.setAttribute("aria-haspopup", "menu");
+      b.append(el("span", { className: "more" }));
+      return b;
+    }))] : []),
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
@@ -441,7 +456,7 @@ function startsWith(f) {
 function startTool(kind) {
   if (!state) return;
   if (state.marker < state.features.length && kind !== "measure") return note("Roll the history to its end first: new features go there.");
-  stop();
+  stop(); page.close();
   const t = TOOLS[kind];
   tool = { kind, values: Object.fromEntries(t.fields.map(f => [f.key, f.ref ? null : startsWith(f)])), edges: [], bodies: [], spots: [], face: null, items: [], found: null, error: "", chooses: t.fields.includes(CHOSEN) };
   if (t.regions) { const all = state.features.filter(f => f.type === "sketch"); tool.values.sketch = String(all.at(-1)?.id ?? ""); if (kind === "sweep") tool.values.path_sketch = String(all.at(-2)?.id ?? ""); }
@@ -767,12 +782,13 @@ function onEdge({ body, edge }) {
 function paneSketch() {
   const k = sketcher, s = k.state, t = SKETCH_TOOLS[k.tool], drawn = s.curves.length > 0;
   const out = [el("h3", { textContent: s.new ? "New sketch" : state.features.find(f => String(f.id) === k.editing)?.name || "Sketch" }), el("p", { className: "dim" }, ...(t.menu ? [el("b", { textContent: t.title }), ". "] : []), t.hint)];
-  for (const [key, label] of t.ask || []) {
-    const id = "k-" + key, v = k.sizes[key], yes = typeof v === "boolean";
-    const x = el("input", { type: yes ? "checkbox" : "text", id, spellcheck: false, ...(yes ? { checked: v } : { value: v }), oninput: () => { k.sizes[key] = yes ? x.checked : x.value.trim(); k.preview(); } });
-    x.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#ink").focus({ preventScroll: true }); k.enter(); } if (e.key === "Escape") $("#ink").focus({ preventScroll: true }); });
+  for (const [key, label, as] of t.ask || []) {
+    const id = "k-" + key, v = k.sizes[key], yes = typeof v === "boolean", set = () => { k.sizes[key] = yes ? x.checked : x.value.trim(); k.preview(); };
+    const x = Array.isArray(as) ? el("select", { id, onchange: set }, ...as.map(([value, text]) => el("option", { value, textContent: text, selected: value === v }))) : as === "lines" ? el("textarea", { id, rows: 2, maxLength: 1000, value: v, oninput: set }) : el("input", { type: yes ? "checkbox" : "text", id, spellcheck: false, ...(yes ? { checked: v } : { value: v }), oninput: set });
+    x.addEventListener("keydown", e => { if (e.key === "Enter" && (as !== "lines" || e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#ink").focus({ preventScroll: true }); k.enter(); } if (e.key === "Escape") $("#ink").focus({ preventScroll: true }); });
     out.push(yes ? el("label", { className: "tick", htmlFor: id }, x, label) : el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), x));
   }
+  if (k.rewrites) out.push(el("p", { textContent: "Click its new place, or leave it where it is:" }), el("button", { className: "second", textContent: "Change it there", onclick: () => k.enter() }));
   if (t.picks) {
     const n = k.points.size + k.curves.size, go = (text, off) => el("button", { className: "second", textContent: text, disabled: off, onclick: () => { k.enter(); $("#ink").focus({ preventScroll: true }); } });
     if (!k.ready) out.push(go(n ? `Go on with ${n} ${n === 1 ? "curve" : "curves"}` : "Click the curves", !n));
@@ -794,6 +810,15 @@ function paneSketch() {
   if (one?.value != null) does.push([one.driven ? "Let it give the size" : "Only measure", () => k.do({ do: "driven", id: one.id })]);
   if (one?.round) does.push([one.round === "diameter" ? "Show the radius" : "Show the diameter", () => k.do({ do: "diameter", id: one.id })]);
   if (lines) does.push([[...k.curves].every(i => s.curves[i].centreline) ? "No centreline" : "Centreline", () => k.do({ do: "centreline", curves: [...k.curves] })]);
+  if (lines) does.push([[...k.curves].every(i => s.curves[i].endless) ? "With ends" : "Endless", () => k.do({ do: "endless", curves: [...k.curves] })]);
+  if (lines && k.curves.size > 1) does.push(["Merge into one", () => k.do({ do: "merge", curves: [...k.curves] }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } })]);
+  const words = [...k.curves].find(i => s.texts?.[s.curves[i].linked]);
+  if (words != null) does.push(["Change the text", () => k.rewrite(words)]);
+  if ([...k.curves].some(i => s.curves[i].linked)) does.push([words != null ? "Make it plain lines" : "Break the link", () => k.do({ do: "unlink", curves: [...k.curves] })]);
+  const bent = k.curves.size === 1 && s.curves[[...k.curves][0]].spline, spline = (text, what) => does.push([text, () => k.do({ do: what, curves: [...k.curves] })]);
+  if (bent === "through" || bent === "handles") spline(bent === "through" ? "Tangent handles" : "Without handles", "handles");
+  if (bent === "control") spline("Control polygon", "hull");
+  if (bent) spline("Other direction", "reverse");
   if (does.length) out.push(el("div", { className: "keyrow" }, ...does.map(([text, act]) => el("button", { className: "second", textContent: text, onclick: act }))));
   out.push(el("div", { className: "end" }, el("button", { className: "second", textContent: "Cancel", onclick: () => endSketch(false) }), el("button", { className: "primary", textContent: "Finish", disabled: !drawn, onclick: () => endSketch(true) })));
   return out;
@@ -932,6 +957,7 @@ function renderTree() {
       }
     }
   }
+  if (!find) for (const p of parts) frag.append(...(p.tree?.() || []));
   tree.append(frag);
   tree.scrollTop = top;
 }
@@ -991,7 +1017,7 @@ $("#strip").addEventListener("wheel", e => { if (Math.abs(e.deltaY) > Math.abs(e
 // ---------------------------------------------------------------- side panel
 function renderPane() {
   const side = $("#side"), focus = document.activeElement?.id;
-  side.hidden = !state || !(tab || tool || sketcher?.on);
+  side.hidden = !state || !(tab || tool || sketcher?.on || (part && part.render));
   side.style.display = side.hidden ? "none" : "";
   if (side.hidden) return;
   $("#tabs").replaceChildren(...[["params", "Parameters"], ["about", "Details"], ["check", "Compare"]].map(([id, text]) => {
@@ -999,8 +1025,8 @@ function renderPane() {
     b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === id);
     return b;
   }));
-  $("#tabs").style.display = tool || sketcher?.on ? "none" : "";
-  $("#pane").replaceChildren(...(sketcher?.on ? { [tab]: paneSketch } : tool ? { [tab]: paneTool } : { params: paneParams, about: paneAbout, check: paneCheck })[tab]());
+  $("#tabs").style.display = tool || part || sketcher?.on ? "none" : "";
+  $("#pane").replaceChildren(...(sketcher?.on ? { [tab]: paneSketch } : part?.render ? { [tab]: part.render } : tool ? { [tab]: paneTool } : { params: paneParams, about: paneAbout, check: paneCheck })[tab]());
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
@@ -1161,6 +1187,7 @@ function aboutFeature(i) {
   out.push(el("div", { className: "acts" }, button("Roll the history here", "Show the model as it was after this feature", () => { stop(); goTo(i + 1); }),
     button(off ? "Unsuppress" : "Suppress", off ? "Take it back into the model" : "Leave it out of the model, but keep it", () => ask({ type: "step", act: off ? "unsuppress" : "suppress", index: i }, "Rebuilding")),
     button("Delete", f.type === "sketch" ? "Delete it, and what is made from it (Delete)" : "Delete it (Delete)", () => deleteStep(i))));
+  for (const p of parts) out.push(...(p.about?.(f, i) || []));
   return out;
 }
 function deleteStep(i) { stop(); selectedFeature = null; ask({ type: "step", act: "delete", index: i }, "Deleting"); }
@@ -1341,7 +1368,8 @@ if (view) {
     touches.delete(e.pointerId);
     if (drag && !drag.moved && drag.button === 0 && state && e.type === "pointerup") {
       const p = view.pick(e.clientX, e.clientY), b = p && state.bodies[p.body];
-      if (tool) pickForTool(e.clientX, e.clientY);
+      if (part) part.click?.(hitAt(e.clientX, e.clientY));
+      else if (tool) pickForTool(e.clientX, e.clientY);
       else b ? select(b.key, p.face, view.hit(e.clientX, e.clientY, p.body), true) : select(null);
     }
     if (!touches.size) drag = null; else if (drag) { const [a] = touches.values(); drag.x = a[0]; drag.y = a[1]; drag.pinch = null; }
@@ -1382,6 +1410,51 @@ if (view) {
   renderNav();
 }
 
+// ---------------------------------------------------------------- parts with a file of their own
+// What parts.js says of them.
+let part = null;
+const page = {
+  get state() { return state; }, view, el, icon: ico, say: note, fail,
+  length: x => long(x),
+  button: (textContent, onclick, main) => el("button", { className: main ? "primary" : "second", textContent, onclick }),
+  field: (text, value, given, dim) => {
+    const id = "p-" + text.toLowerCase().replace(/\W+/g, "-"), x = el("input", { type: "text", id, value, spellcheck: false, oninput: () => given(x.value.trim()) });
+    return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: text }), x, ...(dim ? [el("p", { className: "dim", textContent: dim })] : []));
+  },
+  call: (call, ...args) => askPart({ as: "question", call, args }),
+  change(text, call, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, args }); },
+  bytes: (call, files) => askPart({ as: "bytes", call, files }),
+  file(text, ending, call, ...args) { asked++; busy(text); return askPart({ as: "file", ending, call, args }).catch(e => { asked = Math.max(0, asked - 1); busy(); throw e; }); },
+  preview: (call, ...args) => new Promise(done => { if (call) return trial({ call, args }, (text, made) => done(made ? "" : text)); endTrial(); done(""); }),
+  open(p) { if (tool) endTool(); if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
+  close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab ||= "about"; renderTools(); renderPane(); },
+  redraw() { renderTools(); if (part) renderPane(); },
+  cover(node) { $("#cover").replaceChildren(...(node ? [node] : [])); $("#cover").hidden = !node; },
+  mark({ edges = [], spots = [] }) { view?.mark(edges); if (sketcher) { sketcher.spots = spots; sketcher.redraw(); } },
+};
+let partCalls = 0;
+function askPart(message) {
+  return new Promise((done, not) => { const id = "part" + ++partCalls; answers.set(id, [done, not]); worker.postMessage({ type: "part", id, ...message }); });
+}
+const parts = PARTS.map(make => { const p = make(page); addIcons(p.icons || {}); return p; });
+/** What a click of the view was on, for a part. */
+let lettered = null;
+/** The font for text, loaded when it is first wanted. */
+if (sketcher) sketcher.needs = kind => {
+  if (kind !== "text" || lettered) return;
+  lettered = fetch("fonts/liberation-sans/LiberationSans-Regular.ttf").then(r => { if (!r.ok) throw new Error(`the server answered ${r.status}`); return r.arrayBuffer(); })
+    .then(file => page.bytes("sketch_font", [new Uint8Array(file)])).then(() => { sketcher.want = ""; sketcher.preview(); })
+    .catch(e => { lettered = null; sketcher.error = `The letters could not be loaded: ${e.message || e}`; renderPane(); });
+};
+if (sketcher) sketcher.bodyAt = (x, y) => {
+  const h = hitAt(x, y), key = h.body != null && state.bodies[h.body].key;
+  return h.edge != null ? { body: key, edge: h.edge } : h.face != null && h.point ? { body: key, face: h.face, point: h.point } : null;
+};
+function hitAt(x, y) {
+  const e = view.pickEdge(x, y, 6, true), p = view.pick(x, y), body = p?.body ?? e?.body;
+  return body == null ? { x, y } : { x, y, body, name: state.bodies[body].name, face: p?.face, edge: e && e.body === body ? e.edge : undefined, point: view.hit(x, y, body) };
+}
+
 // ---------------------------------------------------------------- the rest
 matchMedia("(min-width: 1720px)").addEventListener("change", renderTools);
 $("#menu").addEventListener("keydown", e => {
@@ -1402,7 +1475,7 @@ addEventListener("keydown", e => {
   if (mod && k === "s") { e.preventDefault(); return state && ask({ type: "save" }, "Saving"); }
   if (mod || e.altKey || !view) return;
   if ((k === "delete" || k === "backspace") && !tool && selectedFeature != null && state?.features[selectedFeature]) { e.preventDefault(); return deleteStep(selectedFeature); }
-  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: () => view.look("home"), escape: () => { if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
+  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: () => view.look("home"), escape: () => { if (part) return page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
   if (act) { e.preventDefault(); act(); }
 });
 $("#file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };

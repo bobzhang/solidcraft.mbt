@@ -142,6 +142,7 @@ pub fn contour(
             v2(0.0, width),
           ]),
           made: Lined,
+          placed: true,
         } : Panel),
     )
     if i + 1 < n {
@@ -198,8 +199,11 @@ pub fn contour(
     bend_reliefs: [],
     loose: [],
     laid: 0,
+    flat_place: None,
+    beads: [],
     perforations: [],
     unfolded: false,
+    crossed: false,
     known: [],
   }
   // laid out from the panel with the most material, of like ones the lowest

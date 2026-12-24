@@ -102,6 +102,7 @@ pub fn Sheet::hem(
       name: (feature + ":", rim),
       region: polygon([v2(0.0, 0.0), v2(0.0, -leg), v2(len, -leg), v2(len, 0.0)]),
       made: ByBend,
+      placed: false,
     })
     sheet.joints.push({
       a: { panel: e.panel, origin: e.a + d.scale(back.0), dir: d, },

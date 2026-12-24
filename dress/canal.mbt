@@ -238,6 +238,9 @@ fn Draft::canal(
       face.over_domain(longer, (v0, v1))
     }
     on.nurbs.unwrap_or(surface)
+  } else if by_u != by_v {
+    let more = 0.25 * (whole.1 - whole.0)
+    longer_wall(surface, swapped, more)
   } else {
     surface
   }

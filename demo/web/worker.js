@@ -11,11 +11,21 @@ async function start() {
     if (!answer.ok) throw new Error(`the server answered ${answer.status} for engine.wasm`);
     const { instance } = await WebAssembly.instantiate(await answer.arrayBuffer(), {}, options);
     engine = instance.exports;
+    for (const [call, files] of given) give(call, files);
   } catch (e) {
     if (answer?.ok) throw new Error("This browser cannot run WebAssembly with garbage collection and JavaScript strings. Chrome 130, Firefox 134 or Safari 26 and later can. (" + e.message + ")");
     throw e;
   }
   return engine;
+}
+
+const given = new Map(); // files such as fonts, which a new engine needs again
+/** Put files in the memory one after the other and tell the engine their lengths; "" or why not. */
+function give(call, files) {
+  engine.reserve(files.reduce((n, f) => n + f.length, 0));
+  let at = 0;
+  for (const f of files) { new Uint8Array(engine.memory.buffer, at, f.length).set(f); at += f.length; }
+  return refusal(engine[call](...files.map(f => f.length)));
 }
 
 function put(bytes) {
@@ -117,7 +127,7 @@ async function handle(data) {
     publish(began);
   } else if (data.type === "try") {
     // Build the design with the change, send what that changes, and take it out again.
-    const error = data.set ? engine.try_set(...data.set) : engine.try_step(JSON.stringify(data.feature));
+    const error = data.call ? refusal(engine[data.call](...data.args)) : data.set ? engine.try_set(...data.set) : engine.try_step(JSON.stringify(data.feature));
     if (error) return postMessage({ type: "tried", id: data.id, error });
     try {
       const { bodies, features, constructions } = JSON.parse(engine.state());
@@ -163,6 +173,22 @@ async function handle(data) {
     postMessage({ type: "info", body: data.body, revision: data.revision, own: JSON.parse(engine.measure(data.body)) });
   } else if (data.type === "inputs") {
     postMessage({ type: "info", feature: data.feature, revision: data.revision, value: JSON.parse(engine.inputs(data.feature)) });
+  } else if (data.type === "part") {
+    // What a part of the page asks (parts.js): a question, a change, a file, or to take files.
+    if (data.as === "bytes") {
+      const error = give(data.call, data.files);
+      if (error) throw new Error(error);
+      given.set(data.call, data.files);
+      return postMessage({ type: "part", id: data.id, value: {} });
+    }
+    const text = engine[data.call](...data.args), error = data.as === "question" ? "" : refusal(text);
+    if (error) throw new Error(error);
+    if (data.as === "file") {
+      const bytes = get(engine.exported());
+      postMessage({ type: "file", bytes, name: last.name + "." + data.ending }, [bytes.buffer]);
+    }
+    if (data.as === "change") publish(began);
+    postMessage({ type: "part", id: data.id, value: text.startsWith("{") || data.as === "question" ? JSON.parse(text) : {} });
   } else if (data.type === "export") {
     const error = engine.export(data.kind === "step" ? "step " + new Date().toISOString().slice(0, 19) : data.kind, JSON.stringify(data.bodies));
     if (error) throw new Error(error);
@@ -176,6 +202,9 @@ async function handle(data) {
   }
 }
 
+/** Why a change was refused, or "": it answers that itself, or an object with `error`. */
+const refusal = text => (text.startsWith("{") ? JSON.parse(text).error || "" : text);
+
 // One request after the other.
 let queue = Promise.resolve();
 onmessage = ({ data }) => {
@@ -185,6 +214,8 @@ onmessage = ({ data }) => {
       revisions = new Map();
       drawn = new Map();
       postMessage({ type: "error", was: data.type, message: "The modelling engine stopped on this design (" + e.message + "). Open it again to go on." });
-    } else postMessage({ type: "error", was: data.type, message: String(e.message || e) });
+      if (data.type === "part") postMessage({ type: "part", id: data.id, error: "The modelling engine stopped." });
+    } else if (data.type === "part") postMessage({ type: "part", id: data.id, as: data.as, error: String(e.message || e) });
+    else postMessage({ type: "error", was: data.type, message: String(e.message || e) });
   });
 };
