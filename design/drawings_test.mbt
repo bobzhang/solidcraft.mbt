@@ -61,6 +61,28 @@ test "drawings in a package are files of their own" {
 }
 
 ///|
+test "a design becomes one that was opened from other bytes, with what its package holds" {
+  let blob = "blobs/" + "a".repeat(64) + ".step"
+  let packed = (drawing : Json, step : Bytes) => {
+    @zip.write([
+      ("container.json", b"{\"format\":\"solidcraft-container/1\"}"[:]),
+      ("document.json", @utf8.encode(plain)[:]),
+      (
+        "drawings/\{if drawing == first { "0000000000001" } else { "0000000000002" }}.json",
+        @utf8.encode(drawing.stringify())[:],
+      ),
+      (blob, step[:]),
+    ])
+  }
+  let design = @design.Design::open(packed(first, b"ONE"))
+  let other = packed(second, b"TWO")
+  design.restore(@design.Design::open(other))
+  assert_eq(design.drawings(), [second])
+  assert_eq(design.blob(blob), Some(b"TWO"))
+  assert_eq(design.save(), other)
+}
+
+///|
 test "a drawing needs an id of its own" {
   let design = @design.Design::open(@utf8.encode(plain))
   for

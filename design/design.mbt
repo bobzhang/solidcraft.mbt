@@ -35,8 +35,8 @@ pub struct Design {
   newer : Bool
   /// Its sketches, in the order of the timeline.
   sketches : Array[SavedSketch]
-  priv bytes : Bytes
-  priv archive : @zip.Archive?
+  priv mut bytes : Bytes
+  priv mut archive : @zip.Archive?
   /// The design's JSON, and whether a byte order mark comes before it.
   priv mut text : String
   priv marked : Bool
@@ -423,6 +423,8 @@ fn Design::become(self : Design, next : Design) -> Unit {
   self.edited = next.edited
   self.table = next.table
   self.drawn = next.drawn
+  self.bytes = next.bytes
+  self.archive = next.archive
   // Whoever has the list of sketches sees their changes.
   self.sketches.clear()
   self.sketches.append(next.sketches)
