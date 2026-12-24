@@ -254,7 +254,7 @@ vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 204 | 67 | 0 |
+| 288 test designs, most made to try one hard case each | 190 | 67 | 14 |
 | 52 example parts and assemblies | 41 | 11 | 0 |
 
 15 more test designs come out as the source this port was made from has them, by its own
@@ -272,6 +272,16 @@ feature each, were built here and in the app: 12,600 of them. 11,405 came out th
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
+
+**Known faults of this version**, to be fixed in the next one.
+
+- A fillet that SolidCraft made smaller to fit keeps, in the design's file, the size it was
+  saved with. This version doesn't read that size and works out a new one, so the round can
+  come out another size than in SolidCraft. The 14 test designs that differ are all of this
+  kind.
+- A draft can come out wrong without a word in three cases: where a sloped hole or post closes
+  to a point too soon, where it slopes walls below a smooth run of chamfers (SolidCraft refuses
+  both), and where a sloped wall runs through the pole of a sphere.
 
 **Limits to know of.**
 
