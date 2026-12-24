@@ -612,6 +612,15 @@ fn blend_or_past(
   around~ : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError = blend,
 ) -> Dressed raise DressError {
   let cuts = Draft::hollow(body).with_pieces(cuts)
+  let blend = (b, c) => {
+    blend(b, c) catch {
+      e if e.is_a_corner() =>
+        blend_past_sides(b, c, blend) catch {
+          _ => raise e
+        }
+      e => raise e
+    }
+  }
   blend(body, cuts) catch {
     Refused(why) => raise Refused(why)
     e =>
@@ -673,7 +682,15 @@ fn blend_all(
   ] = [
     (
       true,
-      (b, c) => blend_these(b, c, warning, keep_edges, styled=true, curvature~),
+      (b, c) => {
+        blend_these(b, c, warning, keep_edges, styled=true, curvature~) catch {
+          e if !styled && (e.is_too_large() || e.is_a_corner()) =>
+            blend_to_ends(b, c, warning, islands=Some(body)) catch {
+              _ => raise e
+            }
+          e => raise e
+        }
+      },
     ),
   ]
   // beside a hole or a boss the original makes no chamfer that runs over its faces
@@ -687,7 +704,7 @@ fn blend_all(
       past.push((false, (b, c) => blend_these(b, c, said, false, curvature~)))
     }
   }
-  let blend = (b, c) => {
+  let before = (b, c) => {
     blend_these(b, c, warning, keep_edges, styled~, curvature~) catch {
       // (a chamfer's plane cuts the rounds made before as it does the flat faces)
       NotCovered(why) as e if !styled &&
@@ -708,6 +725,25 @@ fn blend_all(
                 }
             }
         }
+      e => raise e
+    }
+  }
+  let blend = (b, c) => {
+    before(b, c) catch {
+      e if !styled && (e.is_too_large() || e.is_hidden() || e.is_a_corner()) =>
+        blend_to_walls(b, c, warning) catch {
+          _ =>
+            blend_to_ends(b, c, warning) catch {
+              Refused(why) => raise Refused(why)
+              _ => raise e
+            }
+        }
+      // (an end that is laid wrong round a wall's seam may be built by what the blend takes off)
+      Broken(why) | NotCovered(why) as e if !styled &&
+        (
+          why.contains(CURVED_CORNER) ||
+          why.contains("a loop open in its face's parameters")
+        ) => blend_to_ends(b, c, warning) catch { _ => raise e }
       e => raise e
     }
   }

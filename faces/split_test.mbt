@@ -266,3 +266,50 @@ test "a round wall in two halves is split as one" {
   let r = @faces.split_faces(slot, [wall], Plane(level), apart=halves)
   assert_eq(r.body.faces.length(), slot.faces.length() + 1)
 }
+
+///|
+/// The app's faces, edges and corners (0.70.0): both pieces of a split top offset are one face
+/// after, one of them alone keeps its line.
+test "pieces of a face moved together are one face after" {
+  let b = block((0.0, 0.0, 0.0), (30.0, 20.0, 10.0))
+  let all = Array::makei(8, i => i)
+  let s = @faces.split_faces(b, tops(b, 10.0), across(12.0))
+  let one = @faces.offset_faces(s.body, [tops(s.body, 10.0)[0]], 1.0, apart=all)
+  assert_eq(one.body.faces.length(), 8)
+  for d in [1.0, -1.0] {
+    let r = @faces.offset_faces(s.body, tops(s.body, 10.0), d, apart=all)
+    r.body.validate()
+    let made = @tess.measure(r.body)
+    close_to(made.volume, 6000.0 + 600.0 * d, "volume")
+    let n = @counts.merged(r.body)
+    assert_eq((n.faces, n.edges, n.vertices), (6, 12, 8))
+    assert_eq(r.body.faces.length(), 6)
+    assert_eq(r.faces.length(), 6)
+    // the top is of both its pieces, every other face of itself
+    let top = tops(r.body, 10.0 + d)
+    assert_eq(r.faces[top[0]], tops(s.body, 10.0))
+    assert_eq(r.faces.filter(l => l.length() == 1).length(), 5)
+  }
+}
+
+///|
+/// So are the pieces of a rod's wall, whose two halves for the kernel stay.
+test "a rod's wall parted across and offset whole" {
+  let b = rod((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 8.0, 10.0)
+  let wall = @faces.same_surface(b, [pick(b, 8.0, 0.0, 5.0)])
+  let level : @values.Plane = {
+    origin: at3(0.0, 0.0, 5.0),
+    x: ground.x,
+    y: ground.y,
+  }
+  let s = @faces.split_faces(b, wall, Plane(level))
+  let all = Array::makei(s.body.faces.length(), i => i)
+  let pieces = all.filter(i => wall.contains(s.faces[i]))
+  assert_eq(pieces.length(), 2 * wall.length())
+  let r = @faces.offset_faces(s.body, pieces, 2.0, apart=all)
+  r.body.validate()
+  close_to(@tess.measure(r.body).volume, @values.TAU * 0.5 * 1000.0, "volume")
+  assert_eq(r.body.faces.length(), b.faces.length())
+  let n = @counts.merged(r.body)
+  assert_eq((n.faces, n.edges, n.vertices), (3, 3, 2))
+}

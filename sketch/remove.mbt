@@ -8,10 +8,7 @@ const END_TOL : Double = 1.0e-5
 
 ///|
 /// The same curve over the points `f` gives for its own.
-pub fn CurveKind::map_points(
-  self : CurveKind,
-  f : (Int32) -> Int32,
-) -> CurveKind {
+pub fn CurveKind::map_points(self : CurveKind, f : (Int32) -> Int32) -> CurveKind {
   match self {
     Line(a~, b~) => Line(a=f(a), b=f(b))
     Circle(c~, r~) => Circle(c=f(c), r~)

@@ -693,7 +693,7 @@ pub fn Sketch::release_pattern_radius(Self, Int32) -> Unit
 pub fn Sketch::remove_curves(Self, Array[Int32]) -> Unit
 pub fn Sketch::remove_points(Self, Array[Int32]) -> Unit
 pub fn Sketch::remove_spline_point(Self, Int32, Int32) -> Bool raise SketchError
-pub fn Sketch::rename_parameter(Self, String, String) -> Int32 raise SketchError
+pub fn Sketch::rename_parameter(Self, String, String, word? : Bool) -> Int32 raise SketchError
 pub fn Sketch::renew_natural_handles(Self, Array[Int32]) -> Unit
 pub fn Sketch::repair_spline_handles(Self) -> Array[String] raise SketchError
 pub fn Sketch::resize_circular_pattern(Self, String, Int32) -> Unit raise SketchError

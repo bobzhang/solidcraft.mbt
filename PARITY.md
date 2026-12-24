@@ -2,7 +2,7 @@
 
 What this port has of the 1004 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 964 commands that make sense in a web page, 141 can be done in it and 17 partly; designs made with 93 more open and rebuild. 713 are not there.
+Of 964 commands that make sense in a web page, 170 can be done in it and 19 partly; designs made with 68 more open and rebuild. 707 are not there.
 
 - **Page**: a person can do it in the demo; known limits are named.
 - **Partly**: some of it; the reason is given.
@@ -14,7 +14,7 @@ Of 964 commands that make sense in a web page, 141 can be done in it and 17 part
 | Sketch | 160 | 44 | 0 | 42 | 74 | 0 |
 | Solid modelling | 42 | 29 | 7 | 5 | 1 | 0 |
 | Surfaces | 24 | 5 | 0 | 10 | 9 | 0 |
-| Construction geometry | 25 | 0 | 0 | 25 | 0 | 0 |
+| Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
 | Sheet metal | 20 | 5 | 3 | 2 | 10 | 0 |
 | Plastic parts | 7 | 1 | 0 | 3 | 3 | 0 |
 | Components | 34 | 2 | 0 | 3 | 29 | 0 |
@@ -49,7 +49,7 @@ Of 964 commands that make sense in a web page, 141 can be done in it and 17 part
 | note | 4 | 0 | 0 | 0 | 4 | 0 |
 | occurrence | 8 | 0 | 0 | 2 | 6 | 0 |
 | panel | 25 | 0 | 0 | 0 | 25 | 0 |
-| parameters | 13 | 2 | 1 | 0 | 10 | 0 |
+| parameters | 13 | 10 | 0 | 0 | 3 | 0 |
 | parts | 5 | 0 | 0 | 0 | 5 | 0 |
 | plugin | 12 | 0 | 0 | 0 | 0 | 12 |
 | pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
@@ -66,7 +66,7 @@ Of 964 commands that make sense in a web page, 141 can be done in it and 17 part
 | view | 59 | 19 | 1 | 0 | 39 | 0 |
 | weld | 2 | 0 | 0 | 0 | 2 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
-| **All** | 1004 | 141 | 17 | 93 | 713 | 40 |
+| **All** | 1004 | 170 | 19 | 68 | 707 | 40 |
 
 ## Sketch
 
@@ -235,31 +235,32 @@ Not there: `surface.boundary`, `surface.chamfer`, `surface.fair`, `surface.midsu
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Axis | `construct.axis` | engine |  |
-| Axis Through Edge | `construct.axis.edge` | engine |  |
-| Axis Perpendicular To Face or Plane | `construct.axis.normal_to_face` | engine |  |
-| Axis Through Cylinder/Cone/Torus | `construct.axis.through_cylinder` | engine |  |
-| Axis Through Two Planes | `construct.axis.two_planes` | engine |  |
-| Axis Through Two Points | `construct.axis.two_points` | engine |  |
-| Plane | `construct.plane` | engine |  |
-| Plane Along Path | `construct.plane.along_path` | engine |  |
-| Plane at Angle | `construct.plane.at_angle` | engine |  |
-| Plane Through Axis And Point | `construct.plane.axis_point` | engine |  |
-| Midplane | `construct.plane.midplane` | engine |  |
-| Offset Plane | `construct.plane.offset` | engine |  |
-| Perpendicular Plane | `construct.plane.perpendicular` | engine |  |
-| Plane Through Point, Square To Line | `construct.plane.square_to_line` | engine |  |
-| Tangent Plane | `construct.plane.tangent` | engine |  |
-| Plane Through Three Points | `construct.plane.three_points` | engine |  |
-| Plane Through Two Edges | `construct.plane.two_edges` | engine |  |
-| Point | `construct.point` | engine |  |
-| Point Along Path | `construct.point.along_path` | engine |  |
-| Point at Average of Points | `construct.point.average` | engine |  |
-| Point At Center Of Circle/Sphere/Torus | `construct.point.center` | engine |  |
-| Point At Edge And Plane | `construct.point.edge_plane` | engine |  |
-| Point Through Three Planes | `construct.point.three_planes` | engine |  |
-| Point Through Two Edges | `construct.point.two_edges` | engine |  |
-| Point At Vertex | `construct.point.vertex` | engine |  |
+| Axis | `construct.axis` | page |  |
+| Axis Through Edge | `construct.axis.edge` | page |  |
+| Axis Perpendicular To Face or Plane | `construct.axis.normal_to_face` | page |  |
+| Axis Through Cylinder/Cone/Torus | `construct.axis.through_cylinder` | page |  |
+| Axis Through Two Planes | `construct.axis.two_planes` | page |  |
+| Axis Through Two Points | `construct.axis.two_points` | page |  |
+| Plane | `construct.plane` | page |  |
+| Plane at Angle | `construct.plane.at_angle` | page |  |
+| Plane Through Axis And Point | `construct.plane.axis_point` | partly | Lines of a construction or an axis work, edges of a body are refused. |
+| Midplane | `construct.plane.midplane` | page |  |
+| Offset Plane | `construct.plane.offset` | page |  |
+| Perpendicular Plane | `construct.plane.perpendicular` | partly | Lines of a construction or an axis work, edges of a body are refused. |
+| Plane Through Point, Square To Line | `construct.plane.square_to_line` | page |  |
+| Tangent Plane | `construct.plane.tangent` | page |  |
+| Plane Through Three Points | `construct.plane.three_points` | page |  |
+| Plane Through Two Edges | `construct.plane.two_edges` | partly | Lines of a construction or an axis work, edges of a body are refused. |
+| Point | `construct.point` | page |  |
+| Point Along Path | `construct.point.along_path` | page |  |
+| Point at Average of Points | `construct.point.average` | page |  |
+| Point At Center Of Circle/Sphere/Torus | `construct.point.center` | page |  |
+| Point At Edge And Plane | `construct.point.edge_plane` | page |  |
+| Point Through Three Planes | `construct.point.three_planes` | page |  |
+| Point Through Two Edges | `construct.point.two_edges` | page |  |
+| Point At Vertex | `construct.point.vertex` | page |  |
+
+Not there: `construct.plane.along_path`.
 
 ## Sheet metal
 
@@ -502,11 +503,18 @@ Not there: `panel.action`, `panel.activate`, `panel.close`, `panel.collapse`, `p
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Add User Parameter | `parameters.add` | page |  |
 | Change Parameters | `parameters.change` | page |  |
+| Comment Parameter | `parameters.comment` | page |  |
+| Delete Parameter | `parameters.delete` | page |  |
+| Export Parameters | `parameters.export` | page |  |
+| Favorite Parameter | `parameters.favorite` | page |  |
+| Import Parameters | `parameters.import` | page |  |
 | List Parameters | `parameters.list` | page |  |
-| Parameter Users | `parameters.users` | partly | Says how often each is used, not where. |
+| Rename Parameter | `parameters.rename` | page |  |
+| Parameter Users | `parameters.users` | page |  |
 
-Not there: `parameters.add`, `parameters.comment`, `parameters.complete`, `parameters.delete`, `parameters.export`, `parameters.favorite`, `parameters.graph`, `parameters.import`, `parameters.move`, `parameters.rename`.
+Not there: `parameters.complete`, `parameters.graph`, `parameters.move`.
 
 ## parts
 

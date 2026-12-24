@@ -96,13 +96,17 @@ fn Strip::extent(self : Strip) -> Extent raise DressError {
       }
     }
   }
-  guard high - low > 1.0e-9 && b.0 - a.0 > 1.0e-9 && b.2 - a.2 > 1.0e-9 else {
+  if self.has_no_length() {
+    return { low, high: low + 1.0, from: low, size: 1.0, interval: (0.0, 1.0), }
+  }
+  let least = if self.comes_to_a_point() { -1.0e-9 } else { 1.0e-9 }
+  guard high - low > 1.0e-9 && b.0 - a.0 > least && b.2 - a.2 > least else {
     raise NotCovered("a blend longer at its corners than its edge")
   }
   let size = high - low
   // a strip between two balls or smooth joins is not carried on past them
-  if at(self.ends, 0).how is (Ball(..) | Join) &&
-    at(self.ends, 1).how is (Ball(..) | Join) {
+  if at(self.ends, 0).how is (Ball(..) | Join | Swept) &&
+    at(self.ends, 1).how is (Ball(..) | Join | Swept) {
     { low, high, from: low, size, interval: (0.0, 1.0), }
   } else {
     {
@@ -176,6 +180,30 @@ fn Strip::contact(
     ends,
     tolerance,
   }
+}
+
+///|
+/// Whether a ridge's blend between two mitres has no length on one of its faces: beside a face
+/// that blends all round take to a ridge or a point, as a roof's gable end.
+fn Strip::comes_to_a_point(self : Strip) -> Bool {
+  !self.concave &&
+  self.arc is None &&
+  self.bent is None &&
+  self.smooth is None &&
+  self.ends is [{ how: Mitre, reach: a, .. }, { how: Mitre, reach: b, .. }] &&
+  ((b.0 - a.0).abs() <= 1.0e-9 || (b.2 - a.2).abs() <= 1.0e-9)
+}
+
+///|
+/// Whether two balls leave nothing of a round between them: they touch.
+fn Strip::has_no_length(self : Strip) -> Bool {
+  !self.concave &&
+  self.arc is None &&
+  self.cut is Round(_) &&
+  self.ends
+  is [{ how: Ball(..), reach: a, .. }, { how: Ball(..), reach: b, .. }] &&
+  (b.0 - a.0).abs() <= 1.0e-9 &&
+  (b.2 - a.2).abs() <= 1.0e-9
 }
 
 ///|

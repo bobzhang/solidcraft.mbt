@@ -295,7 +295,11 @@ fn blend_rim(
       pcurve: plane_pcurve(flat_face.surface, at(draft.edges, flat_rim)),
     },
   ]
-  check_loops_apart(flat_loops)
+  // the rim of a tube whose two blends take all of it
+  let all = draft.is_pressed({ ..flat_face, loops: flat_loops, })
+  if !all {
+    check_loops_apart(flat_loops)
+  }
   // Seen in the bodies SolidCraft makes: a valley's round on a body with faces turned over
   // gives the faces anew, in the order of a walk; without such faces the order isn't this one.
   let walked = concave &&
@@ -398,7 +402,7 @@ fn blend_rim(
     before - ring_volume
   }
   let round = if cut is Round(r) && !curvature { r } else { 0.0 }
-  draft.check_clear([
+  let taken = [
     rim_taken(
       flat_center,
       n,
@@ -410,10 +414,23 @@ fn blend_rim(
       round,
       [flat, wall],
     ),
-  ])
-  draft
-  .reordered(order)
-  .checked(v => (v - expected).abs() <= 1.0e-9 * before.abs())
+  ]
+  if all {
+    let clear = draft.pressed([flat], in_place=true)
+    clear.check_clear(draft.taken_beside(clear, taken))
+  } else {
+    draft.check_clear(taken)
+  }
+  let built = draft.reordered(order)
+  let built = if all {
+    guard place_of(order, i => i == flat) is Some(i) else {
+      raise Broken("a face without its place")
+    }
+    built.pressed([i])
+  } else {
+    built
+  }
+  built.checked(v => (v - expected).abs() <= 1.0e-9 * before.abs())
 }
 
 ///|

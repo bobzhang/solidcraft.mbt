@@ -711,6 +711,7 @@ fn Strip::arc_face(
   wall_uv : @values.Vec2,
   contacts : (Int32, Int32),
   edges : Array[DEdge],
+  rolling~ : Bool = false,
 ) -> DFace raise DressError {
   let e0 = at(self.ends, 0)
   let e1 = at(self.ends, 1)
@@ -743,7 +744,12 @@ fn Strip::arc_face(
       [(eb.edge, down(eb)), (contact, first), (ec.edge, !down(ec))],
       self.concave,
     )
-    return { ..ball, from, }
+    let surface = if rolling {
+      self.arc_surface(arc, faces, wall_uv)
+    } else {
+      ball.surface
+    }
+    return { ..ball, surface, from, }
   }
   let one = (0.0, 1.0)
   // the parameter along the strip of a place by its angle

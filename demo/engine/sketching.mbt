@@ -67,6 +67,13 @@ pub fn sketch_begin(text : String) -> String {
           Json::object({ "type": "origin", "name": Json::string(name) }),
         )
       }
+      { "construct": id, .. } => {
+        guard constructed(s, Some(Json::object(asked)))
+          is Some((_, Plane(plane))) else {
+          raise Unfit("A sketch needs a plane.")
+        }
+        (None, plane, { "type": "construction", "feature": id })
+      }
       { "face": Object(_), .. } => {
         // A plane at a distance from a face does not go with it yet.
         let (plane, kept) = face_plane(s, asked)

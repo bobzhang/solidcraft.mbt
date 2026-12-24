@@ -1,6 +1,7 @@
 // Rebuild every sample design at every setting SolidCraft was asked for its numbers at, and
 // compare: node demo/check.mjs [name…]   (after demo/build.sh)
-// Without a name, also: deleting curves of a sketch takes those curves and no others.
+// Without a name, also: deleting curves of a sketch takes those curves and no others, and
+// renaming the parameters of a design changes no body.
 import fs from "node:fs";
 
 const web = new URL("web/", import.meta.url), designs = new URL("designs/", web), names = process.argv.slice(2);
@@ -32,6 +33,30 @@ for (const file of fs.readdirSync(designs).filter(f => f.endsWith(".reference.js
   }
 }
 if (!names.length) {
+  let designsTried = 0, renamed = 0, lost = 0;
+  for (const file of fs.readdirSync(designs).filter(f => f.endsWith(".solidcraft"))) {
+    const bytes = fs.readFileSync(new URL(file, designs)), engine = (await WebAssembly.instantiate(module, {})).exports;
+    engine.reserve(bytes.length);
+    new Uint8Array(engine.memory.buffer, 0, bytes.length).set(bytes);
+    if (engine.open(bytes.length, file)) continue;
+    const now = () => { const s = JSON.parse(engine.state()); return { user: s.params.filter(p => p.user), bodies: engine.measures(), list: engine.params_csv() }; };
+    const before = now();
+    if (!before.user.length) continue;
+    designsTried++;
+    const act = asked => engine.param(JSON.stringify(asked)), users = p => JSON.parse(engine.param_users(p.name)).length;
+    for (const [i, p] of before.user.slice(0, 5).entries()) {
+      renamed++;
+      const used = users(p), why = act({ act: "edit", name: p.name, to: `other_${i}`, comment: p.comment }), after = now(), there = after.user.find(q => q.name === `other_${i}`);
+      const gone = used && !act({ act: "delete", name: `other_${i}` });
+      if (why || gone || after.bodies !== before.bodies || after.user.length !== before.user.length || there?.value !== p.value || users(there) !== used) { if (!lost++) console.log(`${file}: renaming ${p.name} ${why || (gone ? "let it be deleted though it is used" : "changed the design")}`); break; }
+      engine.undo();
+    }
+    // The list it gives out, taken in again, changes nothing.
+    const why = act({ act: "import", text: before.list }), after = now();
+    if (why || after.bodies !== before.bodies || after.list !== before.list) { lost++; console.log(`${file}: importing its own parameters ${why || "changed it"}`); }
+  }
+  console.log(`parameters: ${renamed} renamed in ${designsTried} designs, ${lost} losses`);
+  if (lost || renamed < 5) failed++;
   const engine = (await WebAssembly.instantiate(module, {})).exports, empty = Buffer.from('{"features":[]}');
   // The same numbers in every run.
   let seed = 7;

@@ -44,6 +44,8 @@ pub struct Design {
   priv mut edited : Bool
   /// The parameters of `text`, once something asked for them.
   priv mut table : Table?
+  /// In a package, the drawings that take the place of its own.
+  priv mut drawn : Array[Json]?
 }
 
 ///|
@@ -100,7 +102,7 @@ pub fn Design::open(bytes : Bytes) -> Design raise DesignError {
   }
   let sketches = sketches_in(text, features)
   let newer = is_newer(format, changes)
-  {
+  let design : Design = {
     format,
     newer,
     sketches,
@@ -110,7 +112,13 @@ pub fn Design::open(bytes : Bytes) -> Design raise DesignError {
     marked,
     edited: false,
     table: None,
+    drawn: None,
   }
+  let words = unit_words(fields, format)
+  if !words.is_empty() {
+    design.free_unit_words(words)
+  }
+  design
 }
 
 ///|
@@ -356,7 +364,7 @@ pub fn Design::save(
     raise Invalid("document too large")
   }
   match self.archive {
-    Some(archive) => with_document(archive, document)
+    Some(archive) => with_document(archive, document, self.drawing_parts())
     None => document
   }
 }
@@ -413,6 +421,7 @@ fn Design::become(self : Design, next : Design) -> Unit {
   self.text = next.text
   self.edited = next.edited
   self.table = next.table
+  self.drawn = next.drawn
   // Whoever has the list of sketches sees their changes.
   self.sketches.clear()
   self.sketches.append(next.sketches)

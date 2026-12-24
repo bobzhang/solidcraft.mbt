@@ -59,6 +59,15 @@ pub fn Design::add_feature(
   let mut named = 0
   let mut input = 0
   let mut body = 0
+  for list in ["components", "occurrences"] {
+    for item in list_at(root, list) {
+      if item is Object(item) &&
+        whole(item.get("id")) is Some(theirs) &&
+        theirs >= id {
+        id = theirs + 1
+      }
+    }
+  }
   let see_body = name => body = Int32::max(body, number_after("Body", name))
   for item in list_at(root, "reserved_body_names") {
     if item is String(name) {
@@ -119,6 +128,37 @@ pub fn Design::add_feature(
   }
   self.become(self.with_text(spliced(self.text, edits.changes)))
   id
+}
+
+///|
+/// Writes the occurrences that `take_steps` gives the components without one into the file, with
+/// the same ids, and moves `next_id` past them. Needed before anything else in the file names an
+/// occurrence. Nothing changes when none is missing.
+pub fn Design::write_missing_occurrences(
+  self : Design,
+) -> Unit raise DesignError {
+  self.settle()
+  guard parse(self.text) is Object(root) else {
+    raise Invalid("not a SolidCraft design (expected a JSON object)")
+  }
+  let had = list_at(root, "occurrences").length()
+  // The steps before may take ids too.
+  self.take_steps(root)
+  let missing = list_at(root, "occurrences")[had:].to_owned()
+  if missing.is_empty() {
+    return
+  }
+  self.check_open(self.table())
+  self.check_places()
+  let edits = self.edits()
+  edits.add_items("occurrences", missing)
+  let next = root.get("next_id").unwrap_or(null)
+  let place = edits.places.root()
+  match edits.places.field(place, "next_id") {
+    Some(at) => edits.put(at, next)
+    None => edits.add_fields(place, [("next_id", next)])
+  }
+  self.become(self.with_text(spliced(self.text, edits.changes)))
 }
 
 ///|

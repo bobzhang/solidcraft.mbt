@@ -651,7 +651,10 @@ fn Model::settle_turned(self : Model, f : MFace) -> Unit raise FacesError {
     Some(_) => (0.0, 1.0)
   }
   let part = if tube is None && kept is Some(_) {
-    ((turns.param(around_face.0).0, turns.param(around_face.1).0), along_face)
+    (
+      (turns.param(around_face.0).0, turns.param(around_face.1).0),
+      along_face,
+    )
   } else {
     ((0.0, 1.0), range)
   }

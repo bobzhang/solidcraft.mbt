@@ -672,6 +672,33 @@ fn Model::check(self : Model, old : Model) -> Unit raise FacesError {
 /// Deleted pieces of split flat faces, each joined to a piece of it that stays: the pieces
 /// become one again. `None` where some face isn't one.
 fn Model::rejoin(self : Model, gone : Array[Int32]) -> Model? raise FacesError {
+  guard self.pieces_as_one((a, b) => gone.contains(a) || gone.contains(b))
+    is Some((parent, seams)) else {
+    return None
+  }
+  for f in gone {
+    let mut stays = false
+    for i, g in self.faces {
+      if g is Some(_) && !gone.contains(i) && parent[i] == parent[f] {
+        stays = true
+      }
+    }
+    if !stays {
+      return None
+    }
+  }
+  Some(self.united(parent, seams))
+}
+
+///|
+/// Of every face the first of the pieces of its flat face it is one with, and the edges between
+/// them: those of two faces `joins` holds of. `round`: of round faces too, whose halves stay
+/// halves. `None` where there are none.
+fn Model::pieces_as_one(
+  self : Model,
+  joins : (Int32, Int32) -> Bool,
+  round~ : Bool = false,
+) -> (Array[Int32], Array[Int32])? raise FacesError {
   let users = self.users()
   let parent = Array::makei(self.faces.length(), i => i)
   let root = (f : Int32) => {
@@ -684,15 +711,17 @@ fn Model::rejoin(self : Model, gone : Array[Int32]) -> Model? raise FacesError {
   let eps = fmin(fmax(self.size * 1.0e-7, 1.0e-9) * 100.0, 1.0e-5)
   let seams = []
   for e, fs in users {
-    guard fs is [a, b] && a != b && (gone.contains(a) || gone.contains(b)) else {
-      continue
-    }
+    guard fs is [a, b] && a != b && joins(a, b) else { continue }
     let f = self.face(a)
     let g = self.face(b)
-    let p = self.edge(e).path.at(0.5).0
-    guard f.sup is Plane(_, _) && f.sup.same(g.sup, p, self.size, eps) else {
-      continue
+    let (p, way) = self.edge(e).path.at(0.5)
+    let one = match f.sup {
+      Plane(_, _) => true
+      // (not along the axis, where a wall all round is parted for the kernel's sake)
+      Cyl(_, d, _) => round && d.dot(way).abs() < 0.5 * way.len()
+      _ => false
     }
+    guard one && f.sup.same(g.sup, p, self.size, eps) else { continue }
     if f.sup.grad(p).dot(g.sup.grad(p)) * f.outward() * g.outward() < 0.0 {
       continue
     }
@@ -710,18 +739,16 @@ fn Model::rejoin(self : Model, gone : Array[Int32]) -> Model? raise FacesError {
   if seams.is_empty() {
     return None
   }
-  for f in gone {
-    let r = root(f)
-    let mut stays = false
-    for i, g in self.faces {
-      if g is Some(_) && !gone.contains(i) && root(i) == r {
-        stays = true
-      }
-    }
-    if !stays {
-      return None
-    }
-  }
+  Some((Array::makei(parent.length(), root), seams))
+}
+
+///|
+/// The body with the pieces of its flat faces made one, as `pieces_as_one` tells them.
+fn Model::united(
+  self : Model,
+  parent : Array[Int32],
+  seams : Array[Int32],
+) -> Model raise FacesError {
   let m = self.copy()
   let w = m.walks()
   let spots = []
@@ -735,8 +762,7 @@ fn Model::rejoin(self : Model, gone : Array[Int32]) -> Model? raise FacesError {
     }
   }
   let changed = []
-  for i in 0..<parent.length() {
-    let r = root(i)
+  for i, r in parent {
     if r != i {
       let a = m.face(r)
       for x in m.face(i).from {
@@ -750,15 +776,15 @@ fn Model::rejoin(self : Model, gone : Array[Int32]) -> Model? raise FacesError {
       }
     }
   }
-  m.rewalk(w, changed, root)
-  for i in 0..<parent.length() {
-    if root(i) != i {
+  m.rewalk(w, changed, i => parent[i])
+  for i, r in parent {
+    if r != i {
       m.faces[i] = None
     }
   }
   m.join_edges(spots)
   m.check(self)
-  Some(m)
+  m
 }
 
 ///|

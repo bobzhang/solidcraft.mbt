@@ -105,7 +105,7 @@ fn sewn(
   parts : Array[Part],
   closed : Bool,
   corners : Array[Bool],
-  free~ : Array[Bool] = [],
+  free? : Array[Bool] = [],
 ) -> Solid raise LoftError {
   let folds : Array[Int32] = []
   let vertices : Array[@brep.Vertex] = []
@@ -259,7 +259,7 @@ fn numbered(
   vertices : Array[@brep.Vertex],
   edges : Array[@brep.Edge],
   items : Array[(@brep.Face, Bool, FaceOrigin)],
-  sheet~ : Bool = false,
+  sheet? : Bool = false,
 ) -> Solid raise LoftError {
   // the faces that hang together, those with the first face in front: the body's outside; any
   // others are the walls of a hollow all round

@@ -386,6 +386,12 @@ fn new_feature(
       inputs = 1
       bodies = 1
     }
+    "construction_plane" | "construction_axis" | "construction_point" => {
+      construction_fields(s, kind, given, fields)
+      if construction_input(kind, given) != "" {
+        inputs = 1
+      }
+    }
     "thicken" | "stitch" => {
       let picked = picked_bodies(s, asked)
       fields["bodies"] = Json::array(picked.map(n => Json::string(n)))
@@ -804,14 +810,17 @@ fn new_feature(
         "delete_face" => fields["grow"] = true
         _ => {
           fields["angle"] = Json::string(typed(given, "angle"))
-          fields["neutral"] = {
-            "type": "origin",
-            "name": Json::string(typed(given, "plane")),
-          }
+          let plane = plane_choice(s, typed(given, "plane"))
+          fields["neutral"] = plane
           fields["pull"] = match typed(given, "plane") {
             "YZ" => [1, 0, 0]
             "XZ" => [0, 1, 0]
-            _ => [0, 0, 1]
+            "XY" => [0, 0, 1]
+            _ =>
+              match constructed(s, Some({ "construct": id_in(plane) })) {
+                Some((_, Plane(own))) => point(tidy(own.normal()))
+                _ => raise Unfit("That plane is not there any more.")
+              }
           }
         }
       }
@@ -1632,7 +1641,7 @@ fn body_step(
       n += 1
     }
     fields["body_names"] = [Json::string("\{body} (\{n})")]
-    let plane : Json = { "type": "origin", "name": text("plane") }
+    let plane : Json = plane_choice(s, typed(given, "plane"))
     let offset = typed(given, "offset").trim().to_owned()
     fields["plane"] = if no_length(s, offset) {
       plane
@@ -1654,7 +1663,7 @@ fn body_step(
     }
     "mirror" => {
       fields["features"] = []
-      fields["plane"] = { "type": "origin", "name": text("plane") }
+      fields["plane"] = plane_choice(s, typed(given, "plane"))
       fields["body_names"] = copy_names(s, picked)
       0
     }

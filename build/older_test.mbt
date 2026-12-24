@@ -210,7 +210,7 @@ test "what an older design means and this port can't do is refused" {
     #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[{"name":"g","expr":"7","unit":"mm"}],"features":[
     #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"30","width":"20","height":"10","operation":"new_body","body_names":["Body1"]},
     #|{"id":2,"name":"Box2","type":"box","corner":["0","0","10"],"length":"g","width":"2*g","height":"5","operation":"new_body","body_names":["Body2"]}]}
-  assert_true(refuses(a, 69).contains("a parameter called `g`"))
+  builds(a, 69, [("Body1", 6000.0), ("Body2", 490.0)])
   let b =
     #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
     #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"30","width":"20","height":"10","operation":"new_body","body_names":["Body1"]},

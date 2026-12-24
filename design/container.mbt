@@ -139,20 +139,29 @@ fn check_marker(archive : @zip.Archive) -> Unit raise DesignError {
 }
 
 ///|
-/// The package with another text for the design. What was made from the old text goes:
+/// The package with another text for the design, and with `drawings`, when given, in place of
+/// its own. What was made from the old text goes:
 /// the caches, which SolidCraft makes again, and the log of signatures, which is of the
 /// old text. The rest is as it was.
 fn with_document(
   archive : @zip.Archive,
   document : BytesView,
+  drawings : Array[(String, Bytes)]?,
 ) -> Bytes raise DesignError {
   let parts : Array[@zip.Part] = []
   for entry in archive.entries {
     if entry.name == "document.json" {
       parts.push(New(entry.name, document))
+    } else if drawings is Some(_) && entry.name.has_prefix(DRAWINGS) {
+      continue
     } else if !(entry.name.has_prefix("cache/") ||
       entry.name.has_prefix("provenance/")) {
       parts.push(Same(entry))
+    }
+  }
+  if drawings is Some(drawings) {
+    for drawing in drawings {
+      parts.push(New(drawing.0, drawing.1))
     }
   }
   archive.rewrite(parts, MAX_STEP) catch {

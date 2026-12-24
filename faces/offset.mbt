@@ -357,6 +357,40 @@ fn move_faces(
   passes~ : Bool = true,
 ) -> Edited raise FacesError {
   let model = Model::of(body)
+  // Pieces of one flat face moved together are one face after: the lines that kept them apart
+  // stay where they were (kernel-solidcore's `inherit_split_lines`).
+  if model.pieces_as_one(
+      (a, b) => faces.contains(a) && faces.contains(b),
+      round=true,
+    )
+    is Some((parent, seams)) {
+    let (whole, from) = model.united(parent, seams).finish()
+    let moved = []
+    for i, list in from {
+      if list.iter().any(f => faces.contains(f)) {
+        moved.push(i)
+      }
+    }
+    let made = move_faces(
+      whole,
+      moved,
+      mover,
+      adds,
+      far,
+      rounds?,
+      ledges~,
+      passes~,
+    )
+    let faces = made.faces.map(list => {
+      let out : Array[Int32] = []
+      for i in list {
+        out.append(at(from, i))
+      }
+      out.sort()
+      out
+    })
+    return { ..made, faces, }
+  }
   let movers : Map[Int32, Mover] = Map([])
   for i in faces {
     let f = model.face(i)

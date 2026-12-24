@@ -32,6 +32,8 @@ priv enum End {
   Join
   /// At the ball about this centre.
   Ball(center~ : @values.Vec3)
+  /// On its own section, at a turn swept about the side edge there.
+  Swept
 }
 
 ///|
@@ -519,6 +521,9 @@ fn Draft::runs_out(
 const SMOOTH_ANGLE : Double = 0.17453292519943295
 
 ///|
+const CURVED_CORNER : String = "a corner of blends beside a curved face"
+
+///|
 /// Works out how strip `k` ends at the vertex `v` at its end `end` (0 start, 1 end).
 fn strip_end(
   draft : Draft,
@@ -527,6 +532,7 @@ fn strip_end(
   corners : Array[(Int32, Int32, Int32)],
   k : Int32,
   v : Int32,
+  sweep~ : Bool = false,
 ) -> StripEnd raise DressError {
   guard corners.length() == 3 else {
     raise NotCovered("a blend that ends where other than three faces meet")
@@ -559,7 +565,7 @@ fn strip_end(
     guard others.is_empty() &&
       at(draft.faces, third(faces, strip.faces.0, strip.faces.1)).surface
       is Plane(..) else {
-      raise NotCovered("a corner of blends beside a curved face")
+      raise NotCovered(CURVED_CORNER)
     }
   }
   let made = (how, normal, point) => {
@@ -582,6 +588,18 @@ fn strip_end(
     let own = strip.plan(flat)
     let wall = plan(n)
     let out = section.d.scale(if here == 0 { -1.0 } else { 1.0 })
+    // a wall that rises over the edge, as an earlier round beside this one does, stops the blend
+    // sooner the deeper it is
+    let own_face = if flat == 0 { strip.faces.0 } else { strip.faces.1 }
+    let mut rises = false
+    for c in corners {
+      if c.0 == own_face {
+        let next = if c.1 == strip.edge { c.2 } else { c.1 }
+        let way = at(draft.edges, next).leaving(v)
+        rises = way.dot(out) < -1.0 + 1.0e-9
+      }
+    }
+    let out = if rises { -out } else { out }
     let grazing = own.grazing(wall, n, vertex, out)
     let track = grazing.unwrap_or_else(() => own.crossing(wall, n, vertex))
     let on_flat = (track(back) - strip.start).dot(strip.d)
@@ -678,7 +696,14 @@ fn strip_end(
       guard strip.concave == other.concave else {
         raise NotCovered("a ridge and a valley blended to one corner")
       }
-      if draft.turn_at(strip.edge, other.edge, v) < CHAIN_ANGLE {
+      // two straight edges with a slight turn between them part along a mitre, as at any corner:
+      // so the app does; slighter ones than a third of a degree are left
+      let slight = if strip.arc is None && other.arc is None {
+        0.006
+      } else {
+        CHAIN_ANGLE
+      }
+      if draft.turn_at(strip.edge, other.edge, v) < slight {
         let there = if other.vertices(draft.edges).0 == v { 0 } else { 1 }
         let (next, _) = other.section_at(there)
         let near = (a : @values.Vec3, b : @values.Vec3) => {
@@ -709,6 +734,15 @@ fn strip_end(
           return made(Join, unit_of((p - vertex).cross(n)), vertex)
         }
         return made(Join, section.d, vertex)
+      }
+      if sweep {
+        guard edges.iter().find_first(e => e != strip.edge && e != other.edge)
+          is Some(side) else {
+          raise Broken("a turn without its side edge")
+        }
+        if draft.sweeps_at(strip, other, side) {
+          return made(Swept, section.d, vertex)
+        }
       }
       if strip.arc is Some(_) || other.arc is Some(_) {
         let side = strip.side_of(between)
