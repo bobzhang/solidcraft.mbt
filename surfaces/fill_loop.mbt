@@ -1,9 +1,9 @@
 // A patch on a closed loop of a body's edges: `patch_edges_across`, `picked_loop`,
 // `closed_chain`, `iso_edge`, `Beside`, `general_fill`, `quilt_body`, `refuse_flat_corners` of
 // crates/kernel-solidcore/src/fill.rs, and `FlatLoop` of
-// solidcore/crates/cad-geom/src/flat_loop.rs. Left out: loops whose edges lie on several
-// bodies, plain patches of loops that are not flat (the original's height field), and what
-// fill_fit.mbt leaves out.
+// solidcore/crates/cad-geom/src/flat_loop.rs. The height field of a plain patch is in
+// height_fill.mbt. Left out: loops whose edges lie on several bodies, and what fill_fit.mbt
+// leaves out.
 
 ///|
 /// How far (degrees) a patch's normal may turn from its neighbour's along the loop.
@@ -372,17 +372,21 @@ pub fn patch_edges(
   let placed = placed_size(body)
   let tol = fmax(placed * 1.0e-6, 1.0e-5)
   if spec.continuity == 0 && spec.points.is_empty() && spec.edges.is_empty() {
-    guard loop_plane(edges, fmax(placed * 1.0e-7, 1.0e-6)) is Some((o, x, y)) else {
-      raise NotCovered("a patch of a loop that is not flat with only g0")
+    if loop_plane(edges, fmax(placed * 1.0e-7, 1.0e-6)) is Some((o, x, y)) {
+      let trims = edges.map(e => e.on_plane(o, x, y))
+      return one_face(
+        body,
+        chain,
+        Plane(origin=o, u_axis=x, v_axis=y),
+        trims,
+        tol,
+      )
     }
-    let trims = edges.map(e => e.on_plane(o, x, y))
-    return one_face(
-      body,
-      chain,
-      Plane(origin=o, u_axis=x, v_axis=y),
-      trims,
-      tol,
-    )
+    // The height field over the loop's plane; a loop that has none and asks for no crown takes
+    // the general fill below.
+    if height_patch(body, chain, spec.crown, tol, None) is Some(made) {
+      return made
+    }
   }
   if spec.crown != 0.0 && orders.all(g => g == 0) {
     raise Refused(

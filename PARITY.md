@@ -2,7 +2,7 @@
 
 What this port has of the 1004 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 964 commands that make sense in a web page, 194 can be done in it and 21 partly; designs made with 45 more open and rebuild. 704 are not there.
+Of 964 commands that make sense in a web page, 208 can be done in it and 24 partly; designs made with 37 more open and rebuild. 695 are not there.
 
 - **Page**: a person can do it in the demo; known limits are named.
 - **Partly**: some of it; the reason is given.
@@ -11,9 +11,9 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Sketch | 160 | 68 | 2 | 18 | 72 | 0 |
+| Sketch | 160 | 82 | 5 | 9 | 64 | 0 |
 | Solid modelling | 42 | 29 | 7 | 5 | 1 | 0 |
-| Surfaces | 24 | 5 | 0 | 11 | 8 | 0 |
+| Surfaces | 24 | 5 | 0 | 12 | 7 | 0 |
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
 | Sheet metal | 20 | 5 | 3 | 2 | 10 | 0 |
 | Plastic parts | 7 | 1 | 0 | 3 | 3 | 0 |
@@ -66,7 +66,7 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 | view | 59 | 19 | 1 | 0 | 39 | 0 |
 | weld | 2 | 0 | 0 | 0 | 2 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
-| **All** | 1004 | 194 | 21 | 45 | 704 | 40 |
+| **All** | 1004 | 208 | 24 | 37 | 695 | 40 |
 
 ## Sketch
 
@@ -77,11 +77,12 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 | 3-Point Arc | `sketch.arc.three_point` | page |  |
 | AutoConstrain | `sketch.auto_constrain` | engine | The curves it leaves open and rebuild. |
 | AutoConstrain from Datum | `sketch.auto_constrain_from_datum` | engine | The curves it leaves open and rebuild. |
-| Blend Curve | `sketch.blend_curve` | engine | The curves it leaves open and rebuild. |
+| Blend Curve | `sketch.blend_curve` | page |  |
 | Break | `sketch.break` | page |  |
+| Break Link | `sketch.break_link` | page |  |
 | Cancel Sketch | `sketch.cancel` | page |  |
 | Centerline | `sketch.centerline` | page |  |
-| Distance and Angle Chamfer | `sketch.chamfer.distance_angle` | engine | The curves it leaves open and rebuild. |
+| Distance and Angle Chamfer | `sketch.chamfer.distance_angle` | page |  |
 | Equal Distance Chamfer | `sketch.chamfer.equal_distance` | page |  |
 | Two Distance Chamfer | `sketch.chamfer.two_distance` | page |  |
 | Center Diameter Circle (C) | `sketch.circle.center` | page |  |
@@ -89,7 +90,7 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 | 3-Tangent Circle | `sketch.circle.three_tangent` | page |  |
 | 2-Point Circle | `sketch.circle.two_point` | page |  |
 | 2-Tangent Circle | `sketch.circle.two_tangent` | page |  |
-| Conic Curve | `sketch.conic` | engine | The curves it leaves open and rebuild. |
+| Conic Curve | `sketch.conic` | page |  |
 | Sketch Constrainer | `sketch.constrainer` | engine | The curves it leaves open and rebuild. |
 | Coincident | `sketch.constraint.coincident` | page |  |
 | Collinear | `sketch.constraint.collinear` | page |  |
@@ -114,16 +115,18 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 | Drag Sketch Geometry | `sketch.drag` | page |  |
 | End Sketch Drag | `sketch.drag_end` | page |  |
 | Edit Sketch | `sketch.edit` | page |  |
+| Edit Text | `sketch.edit_text` | partly | What the tool Text sets, one text at a time. |
 | Ellipse | `sketch.ellipse` | page |  |
 | Equation Curve | `sketch.equation_curve` | engine | The curves it leaves open and rebuild. |
 | Extend | `sketch.extend` | page |  |
 | Fillet | `sketch.fillet` | page |  |
 | Finish Sketch | `sketch.finish` | page |  |
 | Include 3D Geometry | `sketch.include_3d` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
+| Infinite Line | `sketch.infinite` | page |  |
 | Intersect | `sketch.intersect` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
 | Line (L) | `sketch.line` | page |  |
 | Midpoint Line | `sketch.line.midpoint` | page |  |
-| Merge Lines | `sketch.merge_lines` | engine | The curves it leaves open and rebuild. |
+| Merge Lines | `sketch.merge_lines` | page |  |
 | Mirror | `sketch.mirror` | page |  |
 | Move/Copy Sketch Entities (M) | `sketch.move` | page |  |
 | Drag Sketch Point | `sketch.move_point` | page |  |
@@ -135,7 +138,7 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 | Circumscribed Polygon | `sketch.polygon.circumscribed` | page |  |
 | Edge Polygon | `sketch.polygon.edge` | page |  |
 | Inscribed Polygon | `sketch.polygon.inscribed` | page |  |
-| Project (P) | `sketch.project` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
+| Project (P) | `sketch.project` | partly | Faces and edges of a body whose edges are straight, or round and faced by the sketch; they follow the body. Not yet: corners, whole bodies, splines, lines of other sketches, bodies of another component. |
 | Center Rectangle | `sketch.rectangle.center` | page |  |
 | Edge Center Rectangle | `sketch.rectangle.edge_center` | page |  |
 | Rounded Rectangle | `sketch.rectangle.rounded` | page |  |
@@ -150,18 +153,23 @@ Of 964 commands that make sense in a web page, 194 can be done in it and 21 part
 | Snap Inference | `sketch.snap` | page |  |
 | Solve Sketch | `sketch.solve` | page |  |
 | Control Point Spline with Knots | `sketch.spline.control_knots` | engine | The curves it leaves open and rebuild. |
-| Control Point Spline | `sketch.spline.control_point` | engine | The curves it leaves open and rebuild. |
-| Control Point Spline (Degree 5) | `sketch.spline.control_point_5` | engine | The curves it leaves open and rebuild. |
+| Control Point Spline | `sketch.spline.control_point` | page |  |
+| Control Point Spline (Degree 5) | `sketch.spline.control_point_5` | page |  |
+| Add Control Polygon | `sketch.spline.control_polygon` | page |  |
 | Fit Point Spline | `sketch.spline.fit_point` | page |  |
 | Fit Spline Within Tolerance | `sketch.spline.fit_tolerance` | engine | The curves it leaves open and rebuild. |
-| Add Tangent Handles | `sketch.spline.handles` | engine | The curves it leaves open and rebuild. |
-| Text | `sketch.text` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
+| Add Tangent Handles | `sketch.spline.handles` | page |  |
+| Add Spline Point | `sketch.spline.insert_point` | page |  |
+| Remove Spline Point | `sketch.spline.remove_point` | page |  |
+| Reset Tangent Handles | `sketch.spline.reset_handles` | page |  |
+| Reverse Spline Direction | `sketch.spline.reverse` | page |  |
+| Text | `sketch.text` | partly | Lines of text in the built-in font, turned, set from their beginning, middle or end; numbers only. Not yet: other fonts, spacing, text along a curve, sizes that follow a parameter, scripts whose letters join. |
 | Toggle Radius / Diameter | `sketch.toggle_diameter` | page |  |
 | Toggle Driven Dimension | `sketch.toggle_driven` | page |  |
 | Transform (G) | `sketch.transform` | partly | As Move, Turn and Scale; stretching in one direction is missing. |
 | Trim (T) | `sketch.trim` | page |  |
 
-Not there: `sketch.arc3d`, `sketch.auto_project`, `sketch.break_link`, `sketch.brush_3d`, `sketch.chain`, `sketch.constraint.along_axis`, `sketch.constraint.on_plane`, `sketch.construction_line`, `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.create3d`, `sketch.crosshairs`, `sketch.cut`, `sketch.detach_point`, `sketch.dimension_text`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.edit_text`, `sketch.equation_curve.edit`, `sketch.erase_ink`, `sketch.export_dxf`, `sketch.export_svg`, `sketch.finish_auto_constrain`, `sketch.fit_curves_to_section`, `sketch.freeze_link`, `sketch.glyphs`, `sketch.infinite`, `sketch.insert_airfoil`, `sketch.insert_dxf`, `sketch.insert_svg`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.line3d`, `sketch.link_visibility`, `sketch.loose_ends`, `sketch.loose_ends.tie`, `sketch.move3d`, `sketch.move_ink`, `sketch.move_points`, `sketch.offset.break`, `sketch.options`, `sketch.paste`, `sketch.paste_ink`, `sketch.point3d`, `sketch.project_to_surface`, `sketch.redefine`, `sketch.references`, `sketch.remove_link`, `sketch.repair_link`, `sketch.replace`, `sketch.resume_link`, `sketch.scale_ink`, `sketch.spline.control_polygon`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles`, `sketch.spline.reverse`, `sketch.spline3d`, `sketch.spline3d.control_point`, `sketch.spun_profile`, `sketch.trim.path`, `sketch.unlink_curve_group`, `sketch.update_references`.
+Not there: `sketch.arc3d`, `sketch.auto_project`, `sketch.brush_3d`, `sketch.chain`, `sketch.constraint.along_axis`, `sketch.constraint.on_plane`, `sketch.construction_line`, `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.create3d`, `sketch.crosshairs`, `sketch.cut`, `sketch.detach_point`, `sketch.dimension_text`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.equation_curve.edit`, `sketch.erase_ink`, `sketch.export_dxf`, `sketch.export_svg`, `sketch.finish_auto_constrain`, `sketch.fit_curves_to_section`, `sketch.freeze_link`, `sketch.glyphs`, `sketch.insert_airfoil`, `sketch.insert_dxf`, `sketch.insert_svg`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.line3d`, `sketch.link_visibility`, `sketch.loose_ends`, `sketch.loose_ends.tie`, `sketch.move3d`, `sketch.move_ink`, `sketch.move_points`, `sketch.offset.break`, `sketch.options`, `sketch.paste`, `sketch.paste_ink`, `sketch.point3d`, `sketch.project_to_surface`, `sketch.redefine`, `sketch.references`, `sketch.remove_link`, `sketch.repair_link`, `sketch.replace`, `sketch.resume_link`, `sketch.scale_ink`, `sketch.spline3d`, `sketch.spline3d.control_point`, `sketch.spun_profile`, `sketch.trim.path`, `sketch.unlink_curve_group`, `sketch.update_references`.
 
 ## Solid modelling
 
@@ -216,6 +224,7 @@ Not there: `solid.boundary_fill`.
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Blend Surface | `surface.blend` | engine |  |
+| Boundary Surface | `surface.boundary` | engine |  |
 | Extend | `surface.extend` | engine |  |
 | Surface Extrude | `surface.extrude` | page |  |
 | Surface Fillet | `surface.fillet` | engine |  |
@@ -232,7 +241,7 @@ Not there: `solid.boundary_fill`.
 | Trim | `surface.trim` | engine |  |
 | Unstitch | `surface.unstitch` | engine |  |
 
-Not there: `surface.boundary`, `surface.chamfer`, `surface.fair`, `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`, `surface.ruled`, `surface.untrim`.
+Not there: `surface.chamfer`, `surface.fair`, `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`, `surface.ruled`, `surface.untrim`.
 
 ## Construction geometry
 

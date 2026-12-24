@@ -1,0 +1,151 @@
+// How far a joint can move before its parts meet: what `limits/` asks of the model.
+
+///|
+/// How far each value of a joint can go either way from where it is, with the parts of the whole
+/// design in the way. The design is only read.
+pub fn Model::joint_limits(
+  self : Model,
+  ask : @limits.Ask,
+) -> @limits.Limits raise @joints.JointError {
+  let scene = self.limits_scene() catch { e => raise e.for_joint() }
+  scene.find_limits(ask)
+}
+
+///|
+fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
+  let setting = self.joint_setting() catch { e => raise from_joint(e) }
+  let assembly = self.joints() catch { e => raise from_joint(e) }
+  let solids : Array[@limits.Solid] = []
+  let breps : Array[(@brep.Brep, Bool)] = []
+  for body in self.own_bodies() {
+    guard body.shape.brep is Some(brep) else {
+      raise NotCovered("the limits of a joint with \{body.name} not made")
+    }
+    breps.push((brep, body.is_surface()))
+    solids.push(body.for_limits(brep))
+  }
+  let shared = (a : Int32, at : @joints.Mat, b : Int32, bt : @joints.Mat) => {
+    shared_volume(breps[a], at, breps[b], bt) catch {
+      e => raise e.for_joint()
+    }
+  }
+  { setting, assembly, solids, shared, }
+}
+
+///|
+/// The volume two bodies share where the frames put them (`intersection_volume`).
+fn shared_volume(
+  a : (@brep.Brep, Bool),
+  at : @joints.Mat,
+  b : (@brep.Brep, Bool),
+  bt : @joints.Mat,
+) -> Double raise Failure {
+  if a.1 || b.1 {
+    raise NotCovered("the volume a surface shares with another part")
+  }
+  let a = moved_brep(a.0, { columns: at.columns(), })
+  let b = moved_brep(b.0, { columns: bt.columns(), })
+  let made = @boolean.boolean(a, b, Intersection) catch {
+    e => raise NotCovered(e.message())
+  }
+  match made.body {
+    None => 0.0
+    Some(brep) =>
+      @boolean.measure(brep).0 catch {
+        _ =>
+          @tess.measure(brep).volume catch {
+            e => raise NotCovered(e.message())
+          }
+      }
+  }
+}
+
+///|
+/// Most faces a body is looked through for being flat all over, and for its axis.
+const LIMITS_FLAT_FACES = 1024
+
+///|
+const LIMITS_AXIS_FACES = 4096
+
+///|
+fn Body::for_limits(
+  self : Body,
+  brep : @brep.Brep,
+) -> @limits.Solid raise Failure {
+  let size = @tess.body_size(brep)
+  let tolerance = fmax(size * 1.0e-3, 1.0e-3)
+  let mesh = @tess.tessellate(
+    brep,
+    Tolerance(@mesh.MeshTolerance::chord(tolerance)),
+  ) catch {
+    e => raise NotCovered(e.message())
+  }
+  let flat = brep.faces.length() <= LIMITS_FLAT_FACES &&
+    brep.faces.all(f => flat_side(f.surface) is Some(_))
+  // Where the box can't be had as tight as it is, one a little larger does as well.
+  let box = exact_box(brep) catch {
+    _ => {
+      let around = @geom.Aabb3::from_iter(mesh.positions.iter()).inflated(
+        tolerance,
+      )
+      Box::{ lo: around.min, hi: around.max, }
+    }
+  }
+  {
+    name: self.name,
+    component: self.component,
+    offset: @joints.Mat::identity(),
+    points: mesh.positions,
+    triangles: mesh.triangles,
+    chord: if flat {
+      0.0
+    } else {
+      tolerance
+    },
+    size,
+    tolerance: brep.tolerance,
+    box: { min: box.lo, max: box.hi, },
+    axis: if self.is_surface() || brep.faces.length() > LIMITS_AXIS_FACES {
+      None
+    } else {
+      revolved_about(brep, size)
+    },
+  }
+}
+
+///|
+/// The axis a closed body is a whole solid of revolution about (`whole_revolution`).
+fn revolved_about(
+  brep : @brep.Brep,
+  size : Double,
+) -> (@values.Vec3, @values.Vec3)? {
+  let mut axis : (@values.Vec3, @values.Vec3)? = None
+  let mut centre : @values.Vec3? = None
+  let mut normal : @values.Vec3? = None
+  for f in brep.faces {
+    match f.surface {
+      Cylinder(frame~, ..) | Cone(frame~, ..) | Torus(frame~, ..) =>
+        axis = Some((frame.origin, frame.x_axis.cross(frame.y_axis)))
+      Sphere(frame~, ..) => centre = Some(frame.origin)
+      surface => if flat_side(surface) is Some((_, n)) { normal = Some(n) }
+    }
+  }
+  if axis is None && centre is Some(c) && normal is Some(n) {
+    axis = Some((c, n))
+  }
+  guard axis is Some((on, along)) && along.normalized() is Some(along) else {
+    return None
+  }
+  let tolerance = 1.0e-6
+  let whole = brep.faces.all(f => {
+    match flat_side(f.surface) {
+      Some((_, n)) => n.cross(along).len() * size <= tolerance
+      None => turns_about(f.surface, on, along, tolerance, size)
+    }
+  })
+  if whole {
+    Some((on, along))
+  } else {
+    None
+  }
+}

@@ -29,7 +29,7 @@ const ON_LAP : Double = 1.0e-6
 ///|
 fn lap_band(rip : Rip, on_a : Bool, t : Double) -> LapBand? {
   let (start, end) = if on_a { rip.a } else { rip.b }
-  let (a, b) = mitre_cuts(turn=rip.turn, thickness=t, gap=rip.gap)
+  let (a, b) = rip.lap.cuts(rip.turn, t)
   guard (end - start).unit2() is Some(way) else { return None }
   Some({
     start,
@@ -104,6 +104,8 @@ fn Sheet::free_edge_at(
   let places = self.places()
   let mut best : (Double, FreeEdge)? = None
   let mut bent = @double.infinity
+  // whether another edge is as near as the nearest
+  let mut tied = false
   for i, panel in self.panels {
     let q = at(places, i).inverse().point(p)
     if !(q.z >= -t - 1.0e-6 && q.z <= 2.0 * t + 1.0e-6) {
@@ -133,7 +135,11 @@ fn Sheet::free_edge_at(
         if lapped {
           continue
         }
-        if dist <= reach && (best is None || (best is Some((x, _)) && dist < x)) {
+        if best is Some((x, _)) && dist <= reach && (dist - x).abs() <= 1.0e-9 {
+          tied = true
+        } else if dist <= reach &&
+          (best is None || (best is Some((x, _)) && dist < x)) {
+          tied = false
           best = Some((dist, { panel: i, a, b, far_face: q.z > t / 2.0, }))
         }
       }
@@ -143,6 +149,10 @@ fn Sheet::free_edge_at(
     raise Refused(
       "that edge is the bend line of a flange; pick a free edge of the sheet",
     )
+  }
+  // which of the two the original takes hangs on where its outline starts
+  if tied {
+    raise NotCovered("an edge picked where two of the sheet's edges meet")
   }
   match best {
     Some((_, e)) => Some(e)

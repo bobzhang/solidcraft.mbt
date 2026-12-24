@@ -266,8 +266,10 @@ fn Run::new(
   for i, s in design.sketches {
     sketch_index[s.id] = i
   }
+  let document = Document::read(design)
   {
-    document: Document::read(design),
+    document,
+    again: redefined(document, last),
     design,
     sketch_index,
     sketches: Map([]),
@@ -351,6 +353,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
           let e = match e {
             Unknown(_) if self.unsure =>
               Failure::NotCovered("what it needs from an earlier step")
+            Unknown(what) => Unknown(self.body_choices(f, what, after))
             // It works on a body that isn't as SolidCraft has it.
             Invalid(_) | Kernel(_) if after.any(b => b.differs()) &&
               !leaves_bodies(f.kind) &&

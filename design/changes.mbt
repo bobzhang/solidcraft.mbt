@@ -86,13 +86,6 @@ fn Design::check_open(
       }
     }
   }
-  if table.document.get("configs") is Some(Object(configs)) &&
-    configs.get("rules") is Some(Array(rules)) &&
-    rules.any(rule => !(rule is Object({ "enabled": False, .. }))) {
-    raise Invalid(
-      "the design's configurations have rules that go with its parameters, which only SolidCraft follows",
-    )
-  }
 }
 
 ///|
@@ -540,9 +533,11 @@ pub fn Design::set_parameter(
   unit? : String,
   comment? : String,
 ) -> Followed raise DesignError {
-  let draft = self.draft()
-  draft.set(name, expression, unit, comment, draft.table.values)
-  draft.done()
+  self.by_hand(design => {
+    let draft = design.draft()
+    draft.set(name, expression, unit, comment, draft.table.values)
+    draft.done()
+  })
 }
 
 ///|
@@ -555,20 +550,25 @@ pub fn Design::change_parameters(
   if changes.length() > 500 {
     raise Invalid("too many parameter changes")
   }
-  let draft = self.draft()
-  let seen = Map([])
-  for change in changes {
-    let (name, expression) = change
-    if seen.contains(name) {
-      raise Invalid("duplicate parameter `\{name}`")
-    }
-    seen[name] = ()
-    if !draft.table.has(name) {
-      raise Invalid("unknown parameter `\{name}`")
-    }
-    draft.set(name, expression, None, None, draft.table.values)
+  self.by_hand(design => design.give_parameters(changes))
+}
+
+///|
+/// Change parameters, and let the rules of the design's configurations follow, which may refuse
+/// it.
+fn Design::by_hand(
+  self : Design,
+  change : (Design) -> Followed raise DesignError,
+) -> Followed raise DesignError {
+  if self.rules().is_empty() {
+    return change(self)
   }
-  draft.done()
+  let next = self.copy()
+  let before = next.table()
+  let followed = change(next)
+  next.rules_after_edit(before)
+  self.become(next)
+  followed
 }
 
 ///|

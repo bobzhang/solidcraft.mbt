@@ -161,6 +161,7 @@ pub fn Setting::drive(
   id : UInt64,
   to : Array[Double],
   driven : Array[Int32],
+  measuring~ : Bool = false,
 ) -> Driven raise JointError {
   if assembly.rest.get("contact_enabled") is Some(True) {
     raise NotCovered(
@@ -183,8 +184,10 @@ pub fn Setting::drive(
       assembly
     } else {
       let mut exprs = j.exprs
-      for v, _ in held {
-        exprs = exprs.with_value(v.1, None)
+      if !measuring {
+        for v, _ in held {
+          exprs = exprs.with_value(v.1, None)
+        }
       }
       let q = Array::makei(to.length(), i => {
         start.get(i).unwrap_or(0.0) * (1.0 - t) + to[i] * t
@@ -206,7 +209,8 @@ pub fn Setting::drive(
     let first = place(t)
     let mut trial = first.0
     let mut solution = first.1
-    if !blocked &&
+    if !measuring &&
+      !blocked &&
       !solution.ungrounded.is_empty() &&
       self.cannot_move(trial, solution, id) is Some((_, true)) {
       blocked = true

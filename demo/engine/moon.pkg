@@ -8,6 +8,7 @@ import {
   "bobzhang/solidcraft/step",
   "bobzhang/solidcraft/regions",
   "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/profile",

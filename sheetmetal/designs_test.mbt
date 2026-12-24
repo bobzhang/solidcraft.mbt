@@ -864,7 +864,7 @@ test "numbers that are none are refused" {
 }
 
 ///|
-test "a sheet that runs into itself is not covered" {
+test "a sheet that runs into itself is built and says so" {
   let r = rule(1.0, 1.0)
   // 20 high walls either side of a plate 40 wide, each with a lip in: 30 deep they cross
   let m = plate(r, rect(0.0, 0.0, 40.0, 60.0))
@@ -883,18 +883,16 @@ test "a sheet that runs into itself is not covered" {
       feature="F4",
     )
   }
-  @debug.debug_inspect(
-    refusal(() => lips(19.0)),
-    content=(
-      #|"made"
-    ),
-  )
-  @debug.debug_inspect(
-    refusal(() => lips(30.0)),
-    content=(
-      #|"not supported yet: a sheet that runs into itself when folded"
-    ),
-  )
+  let clear = lips(19.0)
+  assert_true(clear.notes.is_empty() && !clear.sheet.is_crossed())
+  let crossed = lips(30.0)
+  assert_true(crossed.sheet.is_crossed())
+  assert_eq(crossed.notes, [
+    "the sheet runs into itself when folded: its volume counts what overlaps twice",
+  ])
+  // laid flat it is whole again
+  let flat = crossed.sheet.unfold(feature="F5")
+  assert_true(flat.notes.is_empty() && !flat.sheet.is_crossed())
 }
 
 ///|

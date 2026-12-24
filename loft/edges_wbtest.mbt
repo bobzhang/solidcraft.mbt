@@ -32,9 +32,7 @@ fn runs_through(
 test "a path along two edges of a block runs from the end nearest its start" {
   let picks = [v3(0.0, -5.0, 0.0), v3(5.0, 1.0, 0.0)]
   let corners = [v3(-5.0, -5.0, 0.0), v3(5.0, -5.0, 0.0), v3(5.0, 5.0, 0.0)]
-  assert_true(
-    runs_through(edge_path(block(), picks, v3(-6.0, -5.0, 0.0)), corners),
-  )
+  assert_true(runs_through(edge_path(block(), picks, v3(-6.0, -5.0, 0.0)), corners))
   let back = edge_path(block(), picks.rev(), v3(5.0, 6.0, 0.0))
   assert_true(runs_through(back, corners.rev()))
 }
@@ -66,9 +64,9 @@ test "a path round a block begins in the profile's plane" {
 ///|
 test "a path round a cylinder's rim is its circle" {
   let can = loft([
-      profile_on(up(0.0), ring_at(0.0, 0.0, 3.0)),
-      profile_on(up(4.0), ring_at(0.0, 0.0, 3.0)),
-    ]).brep
+    profile_on(up(0.0), ring_at(0.0, 0.0, 3.0)),
+    profile_on(up(4.0), ring_at(0.0, 0.0, 3.0)),
+  ]).brep
   let path = edge_path(can, [v3(0.0, 3.0, 4.0)], v3(0.0, -3.0, 4.0))
   let length = path.fold(init=0.0, (sum, s) => sum + s.length().unwrap_or(0.0))
   assert_true((length - 18.84955592153876).abs() <= 1.0e-9)
@@ -93,7 +91,7 @@ test "picks that make no path" {
   assert_eq(why([]), few)
   assert_eq(why([v3(@double.not_a_number, 0.0, 0.0)]), few)
   // as near to two edges
-  let tie = Ok(edge_path(block(), [v3(5.0, 5.0, 0.0)], v3(0.0, 0.0, 0.0))) catch {
+  let tie = try Ok(edge_path(block(), [v3(5.0, 5.0, 0.0)], v3(0.0, 0.0, 0.0))) catch {
     e => Err(e)
   }
   assert_true(tie is Err(Unsupported(_)))
@@ -118,7 +116,10 @@ test "a closed sketch path begins in the profile's plane" {
 
 ///|
 test "a rail through the middles is a centreline" {
-  let sections = [profile_on(up(0.0), sq(5.0)), profile_on(up(10.0), sq(3.0))]
+  let sections = [
+    profile_on(up(0.0), sq(5.0)),
+    profile_on(up(10.0), sq(3.0)),
+  ]
   assert_true(
     rail_through_middles(sections, [v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 10.0)]),
   )

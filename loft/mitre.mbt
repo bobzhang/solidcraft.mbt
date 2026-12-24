@@ -385,8 +385,7 @@ fn flattened(
       continue
     }
     // of the side of the profile any of them is known to be
-    let origin = match
-      group.iter().find_first(g => !(g.2 is Side(segments=[], ..))) {
+    let origin = match group.iter().find_first(g => !(g.2 is Side(segments=[], ..))) {
       Some(g) => g.2
       None => w.2
     }

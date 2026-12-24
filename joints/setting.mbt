@@ -330,6 +330,18 @@ pub fn Setting::origin_frame(
 }
 
 ///|
+/// The points a joint turns its parts about, in the world: A's origin with the joint's lateral
+/// offsets, and B's.
+pub fn Setting::pivots(
+  self : Setting,
+  j : Joint,
+) -> (@values.Vec3, @values.Vec3) raise JointError {
+  let at = (o : Origin) => self.world(o.occurrence).times(self.origin_frame(o))
+  let origin = @values.vec3(0.0, 0.0, 0.0)
+  (j.offset_frame_a(at(j.a)).point(origin), at(j.b).point(origin))
+}
+
+///|
 /// A's frame with the joint's lateral offsets.
 fn Joint::offset_frame_a(self : Joint, frame : Mat) -> Mat {
   if self.offset_x == 0.0 && self.offset_y == 0.0 {

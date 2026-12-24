@@ -25,11 +25,6 @@ pub fn Design::write_joints(
       "the design has captured positions, which its joints go with: they can't be changed here yet",
     )
   }
-  if root.get("configs") is Some(Object({ "columns": Array([_, ..]), .. })) {
-    raise Invalid(
-      "the design has configurations, which may set its joints: they can't be changed here yet",
-    )
-  }
   if !deleted.is_empty() &&
     assembly is Some(Object({ "studies": Array([_, ..]), .. })) {
     raise Invalid(
@@ -120,8 +115,13 @@ pub fn Design::write_joints(
       }
     }
   }
-  if edits.changes.is_empty() {
-    return
+  let next = if edits.changes.is_empty() {
+    self.copy()
+  } else {
+    self.with_edits(edits)
   }
-  self.become(self.with_edits(edits))
+  if !deleted.is_empty() {
+    next.forget_columns(c => c is SuppressJoint(id) && deleted.contains(id))
+  }
+  self.become(next)
 }
