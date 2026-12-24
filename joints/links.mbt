@@ -6,10 +6,21 @@
 const MAX_LINK_PASSES : Int32 = 64
 
 ///|
-/// b's value for a's value `x`, before b's limits. NaN for a cam, which is not covered.
+/// Whether b follows a table: a cam of this design, or one that came with a linked design.
+pub fn MotionLink::is_cam(self : MotionLink) -> Bool {
+  self.carried_cam || self.coupling is Some(Cam(_))
+}
+
+///|
+/// b's value for a's value `x`, before b's limits. No number for a cam without a whole table, so
+/// that b stays where it is.
 fn MotionLink::follow(self : MotionLink, x : Double) -> Double {
-  if self.coupling is Some(Cam(_)) {
-    @double.not_a_number
+  if self.is_cam() {
+    if self.lift.length() == CAM_SAMPLES {
+      lift_at(self.lift, x) + self.offset
+    } else {
+      @double.not_a_number
+    }
   } else {
     self.ratio * x + self.offset
   }
@@ -206,15 +217,19 @@ pub fn Setting::length_of(
 }
 
 ///|
-/// The ratio a link's coupling gives it, `None` for a plain link (`coupled`).
+/// The ratio a link's coupling gives it and a cam's table, empty for the others; `None` for a
+/// plain link (`coupling_values`).
 pub fn Setting::coupled(
   self : Setting,
-  joints : ArrayView[Joint],
+  assembly : Assembly,
   l : MotionLink,
-) -> Double? raise JointError {
+) -> (Double, Array[Double])? raise JointError {
   guard l.coupling is Some(coupling) else { return None }
+  if coupling is Cam(cam) {
+    return Some((1.0, self.cam_table(assembly, l, cam)))
+  }
   let angle = (id : UInt64, i : Int32) => {
-    joints.iter().find_first(j => j.id == id) is Some(j) && j.kind.is_angle(i)
+    assembly.joint(id) is Some(j) && j.kind.is_angle(i)
   }
   let turn_a = angle(l.a, l.ia)
   let turn_b = angle(l.b, l.ib)
@@ -227,24 +242,20 @@ pub fn Setting::coupled(
     }
   }
   let sign = (reverse : Bool) => if reverse { -1.0 } else { 1.0 }
-  Some(
-    match coupling {
-      Gear(ra~, rb~, internal~, reverse~) => {
-        if !(turn_a && turn_b) {
-          raise Invalid("gears couple two turns")
-        }
-        self.length_of(ra) /
-        self.length_of(rb) *
-        sign(!internal) *
-        sign(reverse)
+  let ratio = match coupling {
+    Gear(ra~, rb~, internal~, reverse~) => {
+      if !(turn_a && turn_b) {
+        raise Invalid("gears couple two turns")
       }
-      RackPinion(radius~, reverse~) =>
-        travel(self.length_of(radius)) * sign(reverse)
-      Screw(pitch~, reverse~) =>
-        travel(self.length_of(pitch) / TAU) * sign(reverse)
-      Cam(_) => raise NotCovered("This port can't work out a cam yet")
-    },
-  )
+      self.length_of(ra) / self.length_of(rb) * sign(!internal) * sign(reverse)
+    }
+    RackPinion(radius~, reverse~) =>
+      travel(self.length_of(radius)) * sign(reverse)
+    Screw(pitch~, reverse~) =>
+      travel(self.length_of(pitch) / TAU) * sign(reverse)
+    Cam(_) => 1.0
+  }
+  Some((ratio, []))
 }
 
 ///|

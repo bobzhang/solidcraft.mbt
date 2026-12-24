@@ -317,6 +317,7 @@ fn Work::classify(
       for o in patch {
         parts[o].side = Outside
       }
+      self.agreed(parts, patch, -1)
       continue
     }
     if best < 0 {
@@ -337,7 +338,54 @@ fn Work::classify(
       for o in patch {
         parts[o].side = if inside { Inside } else { Outside }
       }
+      self.agreed(parts, patch, best)
       break
+    }
+  }
+}
+
+///|
+/// Checks the side a patch was given on each of its parts but `told`, which it was told by: a
+/// cut that is missing joins what is inside to what is outside, and the shape would be wrong
+/// without a word. A part that can't be told is passed over.
+fn Work::agreed(
+  self : Work,
+  parts : Array[Part],
+  patch : Array[Int32],
+  told : Int32,
+) -> Unit raise BooleanError {
+  for o in patch {
+    let p = parts[o]
+    let f = self.faces[p.face]
+    if o == told || f.srf is Other(_) {
+      continue
+    }
+    let other = self.boxes[1 - f.op]
+    guard self.samples(p).get(0) is Some((q, _)) else { continue }
+    // (outside the other's box is outside)
+    if p.side is Outside && !other.holds(q, self.eps) {
+      continue
+    }
+    let inside = self.holds(1 - f.op, q) catch {
+      Ambiguous(_) => continue
+      e => raise e
+    }
+    if inside == (p.side is Inside) {
+      continue
+    }
+    // (no deeper than the tolerance they only touch there)
+    let shallow = self.faces
+      .iter()
+      .any(g => {
+        g.op != f.op &&
+        !(g.srf is Other(_)) &&
+        g.box.holds(q, 2.0 * self.eps) &&
+        g.srf.dist(q).abs() <= 2.0 * self.eps
+      })
+    if !shallow {
+      raise Ambiguous(
+        "face \{f.idx} is inside the other body near \{show_point(q)}, but joined to parts that aren't",
+      )
     }
   }
 }

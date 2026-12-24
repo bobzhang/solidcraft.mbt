@@ -735,24 +735,32 @@ fn blend_all(
           _ =>
             blend_to_ends(b, c, warning) catch {
               Refused(why) => raise Refused(why)
-              _ => raise e
+              _ => blend_seam_away(b, c, warning, before) catch { _ => raise e }
             }
         }
       // (an end that is laid wrong round a wall's seam may be built by what the blend takes off)
       Broken(why) | NotCovered(why) as e if !styled &&
         (
           why.contains(CURVED_CORNER) ||
+          why.contains(BESIDE_CURVED) ||
           why.contains("a loop open in its face's parameters")
-        ) => blend_to_ends(b, c, warning) catch { _ => raise e }
+        ) =>
+        blend_to_ends(b, c, warning) catch {
+          _ => blend_each_taken(b, c, warning, before) catch { _ => raise e }
+        }
       e => raise e
     }
   }
   let made = blend_or_past(body, cuts, style, blend, past)
-  if styled || curvature {
+  if curvature {
+    return rings_apart(body, cuts, made)
+  }
+  if styled {
     return made
   }
   let made = by_each_edge(body, cuts, made) catch { _ => made }
-  without_strips(made) catch {
+  let made = without_strips(made) catch { _ => made }
+  rounds_apart(body, cuts, made) catch {
     _ => made
   }
 }

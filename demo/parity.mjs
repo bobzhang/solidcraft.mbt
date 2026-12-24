@@ -21,6 +21,8 @@ const has = {
   tool: x => tools.has(x), sketch: x => drawing.has(x), constraint: x => constraints.has(x), kind: x => kinds.has(x),
   id: x => x.startsWith("t-") ? app.includes(`tool("${x.slice(2)}"`) : x.startsWith("n-") ? app.includes(`b("${x.slice(2)}"`) : page.includes(`id="${x}"`),
   text: x => app.includes(x), call: x => app.includes(x), fn: x => app.includes(`function ${x}(`), camera: () => app.includes("cam."),
+  // `part:NAME:text`: words in a file of web/parts that parts.js lists.
+  part: x => { const cut = x.indexOf(":"), name = x.slice(0, cut); return cut > 0 && read("web/parts.js").includes(`from "./parts/${name}.js"`) && read(`web/parts/${name}.js`).includes(x.slice(cut + 1)); },
 };
 for (const c of all) {
   if (!HAVE[c.have]) wrong.push(`${c.id}: "${c.have}" is no answer`);

@@ -81,6 +81,10 @@ fn Draft::is_pressed(self : Draft, face : DFace) -> Bool raise DressError {
       return true
     }
     for j in 0..<i {
+      // a round wall's own seam, there and back, is none
+      if face.surface is Cylinder(..) && at(uses, j).edge == a.edge {
+        continue
+      }
       if self.runs_back(a, at(uses, j), near) ||
         self.runs_back(at(uses, j), a, near) {
         return true

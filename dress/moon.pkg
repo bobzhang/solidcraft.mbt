@@ -19,3 +19,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
 } for "wbtest"
+
+import {
+  "bobzhang/solidcraft/loft",
+} for "test"

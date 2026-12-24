@@ -110,6 +110,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   }
   let places = document.placements(self.run.unplaced_at(self.marker))
   let names = WorldNames::new(document, self.own_bodies())
+  let elsewhere = self.parts_elsewhere()
   let out = []
   for body in self.own_bodies() {
     let look = match look_in(body_looks.get(body.name)) {
@@ -134,6 +135,15 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
           why = [..why, reason]
           break
         }
+      }
+      match elsewhere {
+        None => if !path.is_empty() { why = [..why, MAY_STAND_ELSEWHERE] }
+        Some(ids) =>
+          if path.any(id => ids.contains(id)) {
+            why = [..why, STANDS_ELSEWHERE]
+          } else if !ids.is_empty() && self.run.across {
+            why = [..why, POSED_ELSEWHERE]
+          }
       }
       let mut stands = at
       let shape = body.shape.at(at) catch {

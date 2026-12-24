@@ -395,6 +395,52 @@ fn same_surface(
 }
 
 ///|
+/// The height of a net's end over its axis: `z`, and how it leans with the frame's x and y
+/// where the end was cut aslant (as at a pipe's mitre).
+priv struct Level {
+  z : Double
+  x : Double
+  y : Double
+}
+
+///|
+fn Level::at(self : Level, x : Double, y : Double) -> Double {
+  self.z + (self.x * x + self.y * y)
+}
+
+///|
+/// The plane through a rim's points `(x, y, z)`; `None` where they don't lie in one that
+/// crosses the axis.
+fn Level::through(ps : Array[(Double, Double, Double)]) -> Level? {
+  let z = ps[0].2
+  if ps.iter().all(p => (p.2 - z).abs() <= 1.0e-6) {
+    return Some({ z, x: 0.0, y: 0.0, })
+  }
+  // by the two others that span the most with the first
+  let o = ps[0]
+  let mut best = 0.0
+  let mut level = None
+  for p in ps {
+    for q in ps {
+      let (a, b) = (p.0 - o.0, p.1 - o.1)
+      let (c, d) = (q.0 - o.0, q.1 - o.1)
+      let det = a * d - b * c
+      if det > best {
+        best = det
+        let (e, f) = (p.2 - o.2, q.2 - o.2)
+        let (x, y) = ((e * d - b * f) / det, (a * f - e * c) / det)
+        level = Some({ z: o.2 - (x * o.0 + y * o.1), x, y, })
+      }
+    }
+  }
+  guard level is Some(l) &&
+    ps.iter().all(p => (l.at(p.0, p.1) - p.2).abs() <= 1.0e-6) else {
+    return None
+  }
+  Some(l)
+}
+
+///|
 /// How a face's record parameters follow from its chart.
 priv enum FaceMap {
   /// `origin + u·du + v·dv`, with the inverse's rows.
@@ -406,8 +452,8 @@ priv enum FaceMap {
     spans~ : Array[ArcSpan],
     v0~ : Double,
     v1~ : Double,
-    z0~ : Double,
-    z1~ : Double,
+    z0~ : Level,
+    z1~ : Level,
   )
   /// Longitude on one parameter, on the other a sphere's latitude or the turn round a
   /// torus' tube.
@@ -510,18 +556,24 @@ fn read_surface(f : @brep.Face) -> (Srf, FaceMap, Double) {
 }
 
 ///|
-/// The face as a free-form net, if it has one that can be worked with.
-fn netted(
-  f : @brep.Face,
-  other : (Srf, FaceMap, Double),
-) -> (Srf, FaceMap, Double) {
-  let data : NetData? = match f.parameters() {
+/// The knots and rows of a face's net, if it has one.
+fn net_data(f : @brep.Face) -> NetData? {
+  match f.parameters() {
     RationalSpline(u_knots~, v_knots~, homogeneous~) =>
       Some((u_knots, v_knots, homogeneous))
     Spline(u_knots~, v_knots~, points~) =>
       Some((u_knots, v_knots, points.map(row => row.map(hom))))
     _ => None
   }
+}
+
+///|
+/// The face as a free-form net, if it has one that can be worked with.
+fn netted(
+  f : @brep.Face,
+  other : (Srf, FaceMap, Double),
+) -> (Srf, FaceMap, Double) {
+  let data = net_data(f)
   guard data is Some((uk, vk, rows)) else { return other }
   if (read_spun(data) catch { _ => None }) is Some(found) {
     return found
@@ -601,40 +653,41 @@ fn turned(f : @brep.Face, a : Axis) -> (FaceMap, Double)? {
   if hk.length() != 4 || hk[1] >= hk[2] {
     return None
   }
-  let heights = [0.0, 0.0]
+  let levels : Array[Level] = []
   let rims : Array[Array[(Double, Double, Double)]] = [[], []]
   for end in 0..<2 {
+    let points = []
     for i in 0..<n {
       guard at(i, end) is Some(h) && h.w > 0.0 else { return None }
       let (x, y, z) = a.in_frame(h.xyz().scale(1.0 / h.w))
-      if i == 0 {
-        heights[end] = z
-      } else if (z - heights[end]).abs() > 1.0e-6 {
-        return None
-      }
+      points.push((x, y, z))
       rims[end].push((x * h.w, y * h.w, h.w))
     }
+    guard Level::through(points) is Some(l) else { return None }
+    levels.push(l)
   }
+  let (z0, z1) = (levels[0], levels[1])
   // the wider rim gives the angles (the other may be a cone's apex)
   let radius = (rim : Array[(Double, Double, Double)]) => {
     @det.hypot(rim[0].0, rim[0].1) / rim[0].2
   }
   let (r0, r1) = (radius(rims[0]), radius(rims[1]))
   let (rim, r) = if r0 >= r1 { (rims[0], r0) } else { (rims[1], r1) }
-  if !(r > 1.0e-9) || heights[0] == heights[1] {
+  if !(r > 1.0e-9) || z0.z == z1.z {
+    return None
+  }
+  let lean = @det.hypot(z1.x - z0.x, z1.y - z0.y)
+  if (z0.x != 0.0 || z0.y != 0.0 || z1.x != 0.0 || z1.y != 0.0) &&
+    // (rulings of one length only: not a cone's, and none that all but vanishes)
+    !((r1 - r0).abs() <= 1.0e-6 && (z1.z - z0.z).abs() > r * lean + 1.0e-3) {
     return None
   }
   guard arc_spans(tk, rim.map(p => (p.0 / r, p.1 / r, p.2))) is Some(spans) else {
     return None
   }
-  let up = if heights[1] > heights[0] { 1.0 } else { -1.0 }
+  let up = if z1.z > z0.z { 1.0 } else { -1.0 }
   let sign = spans[0].dir * up * (if first { 1.0 } else { -1.0 })
-  Some(
-    (
-      Turned(first~, spans~, v0=hk[1], v1=hk[2], z0=heights[0], z1=heights[1]),
-      sign,
-    ),
-  )
+  Some((Turned(first~, spans~, v0=hk[1], v1=hk[2], z0~, z1~), sign))
 }
 
 ///|
@@ -785,8 +838,19 @@ fn FaceMap::param(
         None => 0.0
       }
       let z = (p - a.o).dot(a.z)
-      let g = (v1 - v0) / (z1 - z0)
-      order(first, u, v0 + (z - z0) * g, du * dth, d.dot(a.z) * g)
+      let (x, y, _) = a.in_frame(p)
+      let (lo, hi) = (z0.at(x, y), z1.at(x, y))
+      let g = (v1 - v0) / (hi - lo)
+      let (dx, dy) = (d.dot(a.x), d.dot(a.y))
+      let dlo = z0.x * dx + z0.y * dy
+      let dhi = z1.x * dx + z1.y * dy
+      order(
+        first,
+        u,
+        v0 + (z - lo) * g,
+        du * dth,
+        (d.dot(a.z) - dlo - (z - lo) * ((dhi - dlo) / (hi - lo))) * g,
+      )
     }
     Ball(first~, spans~, lat~) => {
       guard s is (Sphere(a, r~) | Torus(a, r~, ..)) else {

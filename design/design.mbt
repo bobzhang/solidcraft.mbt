@@ -418,6 +418,7 @@ fn Design::with_text(self : Design, text : String) -> Design raise DesignError {
 ///|
 /// Take over what `next`, made of this design, is.
 fn Design::become(self : Design, next : Design) -> Unit {
+  let next = next.numbered() catch { _ => next }
   self.text = next.text
   self.edited = next.edited
   self.table = next.table

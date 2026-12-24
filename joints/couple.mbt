@@ -7,8 +7,21 @@ pub(all) struct Linked {
   placed : Placed
   /// Its place among the motion links.
   link : Int32
-  /// b's value per a's, in the units the joints show: degrees and mm.
+  /// b's value per a's, in the units the joints show: degrees and mm. 1 for a cam.
   ratio : Double
+  /// How a cam's follower rides it.
+  ride : Ride?
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct Ride {
+  /// Whether it rides from the other side of its line, or turns to the cam the other way.
+  reverse : Bool
+  /// How far a sliding follower's line passes from the cam's axis, in mm.
+  off_axis : Double?
+  /// Its lowest and highest value over a turn of the cam, in degrees or mm.
+  travel : (Double, Double)?
 }
 
 ///|
@@ -18,6 +31,14 @@ pub(all) enum NewCoupling {
   Rack(radius~ : Size?)
   /// `pitch` is the travel of a turn.
   Thread(pitch~ : Size?)
+  /// b rides a's outline. `flip` is the other side than the one b is on now; left out, a cam that
+  /// is replaced keeps its side.
+  Cam(
+    profile~ : CamProfile?,
+    follower~ : Follower?,
+    tip~ : Origin?,
+    flip~ : Bool?,
+  )
 }
 
 ///|
@@ -119,6 +140,7 @@ fn Setting::with_link(
     placed: self.resolve({ ..assembly, links, }),
     link,
     ratio: l.ratio / assembly.ratio_scale((l.a, l.ia), (l.b, l.ib)),
+    ride: None,
   }
 }
 
@@ -165,9 +187,9 @@ pub fn Setting::link(
 }
 
 ///|
-/// Couples joints `a` and `b` as gears, a rack and its pinion, or a screw, b staying where it is
-/// (`joint.gear`, `joint.rack_pinion`, `joint.screw`). A screw may be one joint that turns and
-/// slides: then `a` is `b`.
+/// Couples joints `a` and `b` as gears, a rack and its pinion, a screw, or a cam and its follower,
+/// b staying where it is (`joint.gear`, `joint.rack_pinion`, `joint.screw`, `joint.cam`). A screw may
+/// be one joint that turns and slides: then `a` is `b`. `reverse` isn't for cams.
 pub fn Setting::couple(
   self : Setting,
   assembly : Assembly,
@@ -207,6 +229,8 @@ pub fn Setting::couple(
         )
     }
   }
+  // Where the parts are now, before the follower goes to its place.
+  let mut off_axis = None
   let old = match replace {
     Some(i) if i >= 0 && i < assembly.links.length() =>
       assembly.links[i].coupling
@@ -263,6 +287,14 @@ pub fn Setting::couple(
       let was = if old is Some(Screw(pitch~, ..)) { Some(pitch) } else { None }
       (turn_and_travel(), Screw(pitch=size(pitch, was, "pitch"), reverse~))
     }
+    Cam(profile~, follower~, tip~, flip~) => {
+      let was = if old is Some(Cam(cam)) { Some(cam) } else { None }
+      let (cam, off) = self.new_cam(
+        assembly, ja, jb, profile, follower, tip, flip, was,
+      )
+      off_axis = off
+      ((0, 0), Cam(cam))
+    }
   }
   let l = MotionLink::{
     a,
@@ -277,12 +309,91 @@ pub fn Setting::couple(
     carried_cam: false,
   }
   assembly.check_link(l, replace)
-  let l = { ..l, ratio: self.coupled(assembly.joints, l).unwrap_or(1.0), }
+  let (ratio, lift) = self.coupled(assembly, l).unwrap_or((1.0, []))
+  let l = { ..l, ratio, lift, }
   let vals = assembly.joint_values()
   let value = (v : Var) => value_at(vals, v).unwrap_or(0.0)
   let offset = value((b, ib)) - l.follow(value((a, ia)))
   if !@values.is_finite(offset) {
     raise Invalid("the coupling gives the driven joint no value where it is")
   }
-  self.with_link(assembly, { ..l, offset, }, replace)
+  let made = self.with_link(assembly, { ..l, offset, }, replace)
+  guard l.coupling is Some(Cam(cam)) else { return made }
+  let now = made.placed.written.assembly
+  let travel = match now.links.get(made.link) {
+    Some(l) => now.cam_travel(l)
+    None => None
+  }
+  { ..made, ride: Some({ reverse: cam.reverse, off_axis, travel, }), }
+}
+
+///|
+/// A cam from what is given, and from the one it replaces for the rest, and how far a sliding
+/// follower's line passes from its axis (`cam_cmd`).
+fn Setting::new_cam(
+  self : Setting,
+  assembly : Assembly,
+  a : Joint,
+  b : Joint,
+  profile : CamProfile?,
+  follower : Follower?,
+  tip : Origin?,
+  flip : Bool?,
+  old : Cam?,
+) -> (Cam, Double?) raise JointError {
+  if !(a.kind is Revolute) {
+    raise Invalid("the cam (a) turns on a revolute joint")
+  }
+  let swings = match b.kind {
+    Slider => false
+    Revolute => true
+    _ => raise Invalid("the follower (b) is a slider or a revolute joint")
+  }
+  let follower = match (follower, old) {
+    (Some(Roller(Expression(e))), _) => Roller(Expression(e.trim().to_owned()))
+    (Some(follower), _) => follower
+    (None, Some(old)) => old.follower
+    (None, None) => Knife
+  }
+  let tip = match (tip, old) {
+    (Some(tip), _) => Some(tip)
+    (None, Some(old)) => old.tip
+    (None, None) => None
+  }
+  if swings && tip is None && !(follower is Roller(Circle(_))) {
+    raise Invalid(
+      "an oscillating follower needs `tip`: its knife's point or its roller's centre ({circle: [x, y, z]} on the roller)",
+    )
+  }
+  let profile = match (profile, old) {
+    (Some(profile), _) => profile
+    (None, Some(old)) => old.profile
+    (None, None) =>
+      raise Invalid(
+        "`profile` is required: {sketch: id|name} or {edges: [[x, y, z], …]}",
+      )
+  }
+  let cam = Cam::{ profile, follower, tip, reverse: false, }
+  let link = MotionLink::{
+    a: a.id,
+    ia: 0,
+    b: b.id,
+    ib: 0,
+    ratio: 1.0,
+    offset: 0.0,
+    offset_expr: None,
+    coupling: None,
+    lift: [],
+    carried_cam: false,
+  }
+  let side = self.cam_side(assembly, link, cam)
+  let flip = match (flip, old) {
+    (Some(flip), _) => flip
+    (None, Some(old)) => side != old.reverse
+    (None, None) => false
+  }
+  let cam = { ..cam, reverse: side != flip, }
+  let s = self.cam_setup(assembly, link, cam)
+  let off = if swings { None } else { Some(s.at.cross(s.dir).abs()) }
+  (cam, off)
 }

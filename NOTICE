@@ -10,7 +10,7 @@ maintainers. The name is used only to say where the code comes from. None of
 SolidCraft's branding, icons or other artwork is included.
 
 1. From SolidCraft's own crates: union_find/, linalg/, sketch/, sketchedit/, regions/,
-   expr/, design/, inputs/, uses/, paramtext/, jsontext/, meshio/, bezier_spans in fit/,
+   expr/, design/, components/, configs/, timeline/, joints/, limits/, inputs/, uses/, paramtext/, jsontext/, meshio/, bezier_spans in fit/,
    the path and name checks in zip/, and the corner normals in mesh/; build/, dims/,
    sheetmetal/, thin/, counts/ and what between/ measures; the rules and messages of
    features in dress/, faces/ and surfaces/; and whole files in step/. The sketches in
@@ -30,7 +30,7 @@ SolidCraft's branding, icons or other artwork is included.
 
 2. From solidcore, SolidCraft's geometry kernel: values/, numerics/, geom/,
    profile/, nurbs/, the rest of fit/ and of mesh/, the interface of det/, brep/,
-   extrude/, primitives/, tess/, loft/, the rest of step/, and the ported parts of
+   extrude/, primitives/, tess/, loft/, network/, threads/, the rest of step/, and the ported parts of
    dress/ and boolean/.
    The comment at the top of each file says what it follows or that it is new.
    Some of the STEP files in the tests of step/ are from SolidCraft's repository, some
@@ -63,7 +63,8 @@ SolidCraft's branding, icons or other artwork is included.
    was written from the description of the TrueType format (the original uses the
    crate ttf-parser).
 
-5. The fonts in demo/web/fonts/, unchanged, for the texts of drawings:
+5. The fonts in demo/web/fonts/, unchanged, for the texts of sketches and
+   drawings:
    - Liberation Sans Regular. Digitized data copyright (c) 2010 Google Corporation
      with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc.
      with Reserved Font Name Liberation. SIL Open Font License 1.1

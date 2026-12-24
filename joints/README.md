@@ -23,6 +23,45 @@ Measured in SolidCraft 0.70.0:
 - **After any other change of the design the app solves once**: `resolve`, as
   `Model::solve_joints` in `build/` does.
 
+## Moving a part by a point
+
+`Setting::reach` brings a point of a part (and an axis, when one is given) as near to a target as
+the joints between it and the grounded parts let it, and says what stops it: `limits`,
+`stopped_by_loop`, or in `reason` why nothing can move. `scope` keeps the reach to the part's own
+joint or to its component. Like a drive it is not solved again.
+
+A drag is `take_hold`, a `drag_frame` for each place of the pointer and `let_go`. Every frame starts
+from the values the one before it ended with, and letting go keeps what the last one showed. A part
+on a ball joint to a fixed part turns like a trackball, as in SolidCraft's window by default.
+
+Refused: parts placed by a mirror, and designs with contact sets on.
+
+## Assembly constraints
+
+A constraint (`Setting::constrain`) is a joint of the kind its rule needs, with the rule in
+`Joint.constraint`. It starts where the parts are, so b moves no further than the rule asks. A
+tangent's `offset` is the gap over the radius, always kept as an expression.
+
+## Cams
+
+`Setting::couple` with `Cam` makes a joint that slides or turns (b) ride the outline of the part that a
+revolute joint (a) turns. The outline is a closed profile of a sketch, or edges picked on the part: one
+is enough, the loop goes on along the edges in its plane. What touches it is a knife, a roller or a
+flat face; one that swings needs its `tip`.
+
+- The follower's values over a turn are kept on the link as a table of 360, read between them by a
+  curve that goes past none. `refreshed` makes it again, so it follows the sketch and the parameters.
+- Its line goes through its tip where one is given. The guide is the side of its joint fewer moving
+  joints from what the cam turns against.
+- It rides from the side it is on now (`Ride::reverse`); `flip` is the other. A cam that is replaced
+  keeps what isn't given.
+- An outline that is missed at some angle, a follower that would jump, a cam on a part that slides and
+  an outline on a part the joint doesn't turn are refused as in SolidCraft.
+- A picked edge is the one nearest the point, however far; its name finds it again.
+
+`Setting` gets the outlines (`outline`), the boxes of components (`bounds`) and their names from
+`build/`.
+
 ## Occurrences the file doesn't list
 
 A component without a listed occurrence gets one when the design is read, with the next free id.
@@ -32,5 +71,5 @@ joint may take the id of a part. `build/` does this in every joint change.
 
 ## What is refused
 
-Cams, flexible linked components and origins that the `Setting` can't find are refused with a
+Flexible linked components and origins that the `Setting` can't find are refused with a
 message (`NotCovered`), and then no part of the design is moved.

@@ -9,14 +9,19 @@ fn FaceMap::point(self : FaceMap, s : Srf, q : @values.Vec2) -> @values.Vec3? {
     Flat(o, du, dv) => Some(along(along(o, q.x, du), q.y, dv))
     Turned(first~, v0~, v1~, z0~, z1~, ..) => {
       guard s.axis() is Some(a) else { return None }
-      let z = z0 +
-        ((if first { q.y } else { q.x }) - v0) * ((z1 - z0) / (v1 - v0))
+      let out = a.spoke(self.angle_at(q).x).0
+      // (only a cylinder's ends lean)
+      let r = if s is Cylinder(_, r~) { r } else { 0.0 }
+      let (x, y) = (r * out.dot(a.x), r * out.dot(a.y))
+      let (lo, hi) = (z0.at(x, y), z1.at(x, y))
+      let z = lo +
+        ((if first { q.y } else { q.x }) - v0) * ((hi - lo) / (v1 - v0))
       let r = match s {
         Cylinder(_, r~) => r
         Cone(_, r0~, k~, ..) => r0 + k * z
         _ => return None
       }
-      Some(along(along(a.o, z, a.z), r, a.spoke(self.angle_at(q).x).0))
+      Some(along(along(a.o, z, a.z), r, out))
     }
     Ball(first~, lat~, ..) => {
       guard s is (Sphere(a, r~) | Torus(a, r~, ..)) else { return None }

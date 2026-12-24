@@ -188,6 +188,8 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "cell_grid" => self.cell_grid_step(f)
     "living_hinge" => self.living_hinge_step(f)
     "dome" => self.dome_step(f)
+    "parting_draft" => self.parting_draft_step(f)
+    "boundary_fill" => self.boundary_fill_step(f)
     "finger_joint" => self.finger_joint_step(f)
     "vertex_chamfer" => self.vertex_chamfer_step(f)
     "replace_face" => self.replace_face_step(f)
@@ -197,6 +199,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_offset" => self.surface_offset_step(f)
     "surface_midsurface" => self.surface_midsurface_step(f)
     "surface_fillet" => self.surface_fillet_step(f)
+    "surface_chamfer" => self.surface_chamfer_step(f)
     "surface_blend" => self.surface_blend_step(f)
     "surface_trim" => self.surface_trim_step(f)
     "surface_loft" => self.surface_loft_step(f)
@@ -204,6 +207,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_extend" => self.surface_extend_step(f)
     "surface_match" => self.surface_match_step(f)
     "surface_network" => self.surface_network_step(f)
+    "surface_boundary" => self.surface_boundary_step(f)
     "stitch" => self.stitch_step(f)
     "unstitch" => self.unstitch_step(f)
     "reverse_normal" => self.reverse_normal_step(f)
@@ -248,6 +252,12 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "sheet_base" => self.sheet_base_step(f)
     "sheet_contour" => self.sheet_contour_step(f)
     "sheet_flange" => self.sheet_flange_step(f)
+    "sheet_fold" => self.sheet_fold_step(f)
+    "sheet_jog" => self.sheet_jog_step(f)
+    "sheet_tab" => self.sheet_tab_step(f)
+    "sheet_path" => self.sheet_path_step(f)
+    "sheet_corner_join" => self.sheet_corner_step(f)
+    "sheet_bead" => self.sheet_bead_step(f)
     "sheet_hem" => self.sheet_hem_step(f)
     "sheet_unfold" => self.sheet_unfold_step(f)
     "sheet_perforate" => self.sheet_perforate_step(f)
@@ -264,6 +274,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
       }
       self.bodies = self.bodies.filter(b => !names.contains(b.name))
     }
+    "capture_position" => self.capture_step(f)
     "construction_plane" | "construction_axis" | "construction_point" =>
       return self.construction_step(f)
     kind => raise NotCovered("the feature type `\{kind}`")
@@ -673,15 +684,26 @@ fn Run::extrude_step(self : Run, f : Feature) -> Unit raise Failure {
     Some(thin) => thin.regions
     None => {
       let picks = select_profiles(ss, pick, notes)
-      // Where the kernel fails, SolidCraft takes such slivers along (`with_slivers`).
-      if operation != "new_body" &&
-        @regions.with_slivers_between(ss.profiles.map(p => p.region), picks).length() !=
-        picks.length() {
-        raise NotCovered(
-          "an extrude of profiles with hairline slivers beside them",
+      let merged = @regions.merge_regions(picks)
+      if !merged.any(has_hairline_lobe) {
+        merged
+      } else {
+        // The kernel fails on such an outline, and SolidCraft then takes the slivers beside
+        // the profiles along (`with_slivers`). A new body it sometimes builds without them.
+        let with_slivers = @regions.with_slivers_between(
+          ss.profiles.map(p => p.region),
+          picks,
         )
+        let merged = @regions.merge_regions(with_slivers)
+        if operation == "new_body" ||
+          with_slivers.length() == picks.length() ||
+          merged.any(has_hairline_lobe) {
+          raise NotCovered(
+            "an extrude of profiles that meet in hairline slivers",
+          )
+        }
+        merged
       }
-      @regions.merge_regions(picks)
     }
   }
   let span = match end {
@@ -1274,6 +1296,33 @@ fn Run::pattern_places(
 }
 
 ///|
+/// The axis a circular pattern turns about: a point on it and its direction.
+fn Run::pattern_axis(
+  self : Run,
+  f : Feature,
+  p : Map[String, Json],
+) -> (@values.Vec3, @values.Vec3) raise Failure {
+  if field(p, "axis_ref") is Some(_) {
+    let line = self.model_axis(f, p.get("axis_ref"))
+    return (line.origin, line.dir)
+  }
+  if field(p, "axis_feature") is Some(_) {
+    let line = self.construction_axis(
+      f,
+      whole(p.get("axis_feature")).unwrap_or(0),
+    )
+    return (line.origin, line.dir)
+  }
+  let origin = self.triple(p.get("origin"), Length)
+  if ![origin.x, origin.y, origin.z].all(c => {
+      @values.is_finite(c) && c.abs() < 1.0e9
+    }) {
+    raise Invalid("the pattern's axis origin is out of range")
+  }
+  (origin, self.triple(p.get("axis"), Unitless))
+}
+
+///|
 /// The places of a pattern's copies, the original left out (`pattern_transforms`),
 /// and how many there are in a row across.
 fn Run::pattern_layout(
@@ -1289,16 +1338,7 @@ fn Run::pattern_layout(
   }
   match text("type", "") {
     "circular" => {
-      if field(p, "axis_ref") is Some(_) || field(p, "axis_feature") is Some(_) {
-        raise NotCovered("a pattern about an axis of the model")
-      }
-      let origin = self.triple(p.get("origin"), Length)
-      if ![origin.x, origin.y, origin.z].all(c => {
-          @values.is_finite(c) && c.abs() < 1.0e9
-        }) {
-        raise Invalid("the pattern's axis origin is out of range")
-      }
-      let axis = self.triple(p.get("axis"), Unitless)
+      let (origin, axis) = self.pattern_axis(f, p)
       let n = self.count_in(p, "count")
       let total = self.value_of(p, "angle", Angle)
       let full = (total.abs() - @values.TAU).abs() < 1.0e-9
@@ -1757,14 +1797,14 @@ fn Run::copies(
 fn Run::mirror_step(self : Run, f : Feature) -> Unit raise Failure {
   let bodies = f.names("bodies")
   if bodies.is_empty() {
-    let at = self.plane(f, f.fields.get("plane"), 0)
+    let at = self.plane(f, f.fields.get("plane"), 0, any_frame=true)
     ignore(self.feature_copies(f, [Some(Placement::reflection(at.plane))]))
     return
   }
   if !list_in(f.fields, "placements").is_empty() {
     raise NotCovered("a mirror of placed bodies")
   }
-  let at = self.plane(f, f.fields.get("plane"), 0)
+  let at = self.plane(f, f.fields.get("plane"), 0, any_frame=true)
   let before = self.bodies.length()
   self.copies(f, bodies, [Some(Placement::reflection(at.plane))])
   if is_on(f.fields, "combine") {
@@ -1807,6 +1847,9 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
   let tools = names.map(name => {
     guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
     let tool = self.bodies[i]
+    if tool.shape.metal is Some(m) && m.sheet.is_crossed() {
+      raise Failure::NotCovered("combining sheet metal that runs into itself")
+    }
     let world = self.world(tool)
     if world == into {
       return (tool, tool.shape)

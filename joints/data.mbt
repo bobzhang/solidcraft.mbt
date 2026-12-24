@@ -231,7 +231,7 @@ pub fn Exprs::value(self : Exprs, i : Int32) -> String? {
 
 ///|
 /// With value `i` following `e`, or nothing.
-fn Exprs::with_value(self : Exprs, i : Int32, e : String?) -> Exprs {
+pub fn Exprs::with_value(self : Exprs, i : Int32, e : String?) -> Exprs {
   let values = self.values.copy()
   if e is Some(_) {
     while values.length() <= i {
@@ -389,8 +389,8 @@ pub(all) enum Coupling {
   RackPinion(radius~ : Size, reverse~ : Bool)
   /// The travel of one turn.
   Screw(pitch~ : Size, reverse~ : Bool)
-  /// A cam, as its file says it.
-  Cam(Map[String, Json])
+  /// A follower that rides a cam: its values are in `MotionLink::lift`.
+  Cam(Cam)
 }
 
 ///|
@@ -405,7 +405,7 @@ pub(all) struct MotionLink {
   offset : Double
   offset_expr : String?
   coupling : Coupling?
-  /// A cam's follower over one turn.
+  /// A cam's follower over one turn of the cam, without the offset.
   lift : Array[Double]
   carried_cam : Bool
 }

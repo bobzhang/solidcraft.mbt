@@ -1,6 +1,6 @@
 // Ported from crates/engine/src/drawing_view_exact.rs and crates/engine/src/drawing_view_lines.rs:
-// the lines of a view's bodies on paper. The original draws bodies its exact lines can't (free
-// surfaces, mesh bodies) from their meshes; this port refuses those by name.
+// the lines of a view's bodies on paper. A body whose exact lines can't be drawn (free surfaces)
+// is drawn from its mesh, and so is every body such a one may stand in front of.
 
 ///|
 /// The chord a view's curves are cut to unless asked, in paper millimetres.
@@ -21,8 +21,13 @@ pub struct Shape {
   brep : @brep.Brep
   joins : Array[@counts.EdgeJoin]
   /// Prepared for views that hide tangent edges, and for those that show them.
-  priv mut hiding : @hlr.Prepared?
-  priv mut showing : @hlr.Prepared?
+  priv mut hiding : Result[@hlr.Prepared, Fallback]?
+  priv mut showing : Result[@hlr.Prepared, Fallback]?
+  /// The mesh last asked for, by its chord, and the same made ready for searching.
+  priv mut mesh : (Double, @tess.BodyMesh)?
+  priv mut part : (Double, MeshPart)?
+  /// The points of its display mesh.
+  priv mut rough : Array[Vec3]?
 }
 
 ///|
@@ -35,7 +40,15 @@ pub fn Shape::of(
   let joins = @counts.edge_joins(brep, @tess.body_size(brep), split_lines) catch {
     e => raise Invalid(e.message())
   }
-  { brep, joins, hiding: None, showing: None, }
+  {
+    brep,
+    joins,
+    hiding: None,
+    showing: None,
+    mesh: None,
+    part: None,
+    rough: None,
+  }
 }
 
 ///|
@@ -50,41 +63,38 @@ fn Shape::edge(self : Shape, e : Int32, tangent_edges : Bool) -> (Bool, Bool) {
 /// The body prepared for hidden lines, or why its exact lines can't be drawn.
 fn Shape::prepared(
   self : Shape,
-  name : String,
   tangent_edges : Bool,
-) -> @hlr.Prepared raise DrawingError {
+) -> Result[@hlr.Prepared, Fallback] {
   let kept = if tangent_edges { self.showing } else { self.hiding }
   if kept is Some(prepared) {
     return prepared
   }
-  let made = @hlr.prepare_unless_freeform(
-    @hlr.HlrBody::of_brep(self.brep),
-    options(),
-  ) catch {
-    e => raise NotYet("a view of the body \"\{name}\": \{e.message()}")
-  }
-  guard made is Some(prepared) &&
-    prepared.freeform_faces.is_empty() &&
-    prepared.unsupported_trims.is_empty() else {
-    raise NotYet(
-      "a view of the body \"\{name}\", which has faces the exact lines can't draw (free surfaces)",
-    )
+  let made : Result[@hlr.Prepared, Fallback] = try
+    @hlr.prepare_unless_freeform(@hlr.HlrBody::of_brep(self.brep), options())
+  catch {
+    _ => Err(Unread)
+  } noraise {
+    Some(prepared) if prepared.freeform_faces.is_empty() &&
+      prepared.unsupported_trims.is_empty() => Ok(prepared)
+    _ => Err(Unsupported)
   }
   if tangent_edges {
-    self.showing = Some(prepared)
+    self.showing = Some(made)
   } else {
-    // Left out of the body too, so that none covers a line it lies on.
-    let left_out = []
-    for e in 0..<self.joins.length() {
-      let (drawn, tangent) = self.edge(e, false)
-      if tangent && !drawn {
-        left_out.push(e)
+    if made is Ok(prepared) {
+      // Left out of the body too, so that none covers a line it lies on.
+      let left_out = []
+      for e in 0..<self.joins.length() {
+        let (drawn, tangent) = self.edge(e, false)
+        if tangent && !drawn {
+          left_out.push(e)
+        }
       }
+      prepared.omit_edges(left_out)
     }
-    prepared.omit_edges(left_out)
-    self.hiding = Some(prepared)
+    self.hiding = Some(made)
   }
-  prepared
+  made
 }
 
 ///|
@@ -129,6 +139,23 @@ pub struct ViewLines {
   covered : Int32
   /// Pieces whose visibility couldn't be told.
   uncertain : Int32
+  /// Per body, why its lines come from its mesh; nothing when they are exact.
+  from_mesh : Array[Fallback?]
+  /// Edges of exact bodies that came from the mesh all the same.
+  split_edges : Int32
+}
+
+///|
+/// What drew the view's bodies: `hidden_lines`, `mesh_projection` or both.
+pub fn ViewLines::provenance(self : ViewLines) -> String {
+  let meshed = self.from_mesh.filter(why => why is Some(_)).length()
+  if meshed == self.from_mesh.length() && meshed > 0 {
+    "mesh_projection"
+  } else if meshed > 0 || self.split_edges > 0 {
+    "hidden_lines_and_mesh_projection"
+  } else {
+    "hidden_lines"
+  }
 }
 
 ///|
@@ -140,24 +167,44 @@ pub fn view_lines(
   tangent_edges~ : Bool,
   chord~ : Double = CHORD_MM,
 ) -> ViewLines raise DrawingError {
+  let model_chord = chord / frame.scale.factor()
+  if !(finite(model_chord) && model_chord >= MIN_MODEL_CHORD_MM) {
+    let least = MIN_MODEL_CHORD_MM * frame.scale.factor()
+    raise Invalid(
+      "at \{frame.scale} a chord_mm of \{chord} asks the mesh for chords finer than \{MIN_MODEL_CHORD_MM} mm: give chord_mm \{least} or more",
+    )
+  }
+  if bodies.is_empty() {
+    return {
+      lines: [],
+      covered: 0,
+      uncertain: 0,
+      from_mesh: [],
+      split_edges: 0,
+    }
+  }
+  let basis = frame.basis
+  let prepared = bodies.map(b => b.shape.prepared(tangent_edges))
+  let from_mesh = drawn_from_mesh(bodies, prepared, basis, model_chord)
+  // The scene of the exact lines: every body they can read, those drawn from their meshes only
+  // to hide what is behind them.
   let shapes : Array[Shape] = []
   let defs : Array[@hlr.Prepared] = []
   let scene : Array[@hlr.Placement] = []
-  for b in bodies {
+  let members : Array[Int32] = []
+  for i, b in bodies {
+    guard prepared[i] is Ok(def) else { continue }
     let at = match shapes.search_by(s => physical_equal(s, b.shape)) {
       Some(at) => at
       None => {
-        defs.push(b.shape.prepared(b.name, tangent_edges))
+        defs.push(def)
         shapes.push(b.shape)
         shapes.length() - 1
       }
     }
+    members.push(i)
     scene.push({ body: at, rotation: b.rotation, translation: b.translation, })
   }
-  if scene.is_empty() {
-    return { lines: [], covered: 0, uncertain: 0, }
-  }
-  let basis = frame.basis
   let view : @hlr.View = { x: basis.x, y: basis.y, d: basis.y.cross(basis.x), }
   // The hidden lines measure x and y from the world's origin, the plane from its own.
   guard Similarity2::new(
@@ -168,23 +215,42 @@ pub fn view_lines(
     is Some(shift) else {
     raise view_error("a view's position is finite")
   }
-  let found = @hlr.hidden_lines(defs, scene, view, options()) catch {
-    e => raise NotYet("this view's exact lines: \{e.message()}")
-  }
-  // An edge drawn that the hidden lines don't have (a seam split on purpose, a curve cut along
-  // a jog) is drawn from the mesh by the original.
-  let seen = bodies.map(b => Array::make(b.shape.joins.length(), false))
-  for line in found.lines {
-    if line.source is Edge(edge~, ..) && edge < seen[line.placement].length() {
-      seen[line.placement][edge] = true
+  let found = if from_mesh.iter().all(why => why is Some(_)) {
+    []
+  } else {
+    @hlr.hidden_lines_of(
+      defs,
+      scene,
+      members.map(i => from_mesh[i] is None),
+      view,
+      options(),
+    ).lines catch {
+      _ => {
+        for i, why in from_mesh {
+          if why is None {
+            from_mesh[i] = Some(Refused)
+          }
+        }
+        []
+      }
     }
   }
+  // An edge drawn that the hidden lines don't have (a seam split on purpose, a curve cut along
+  // a jog) is drawn from the mesh.
+  let seen = bodies.map(b => Array::make(b.shape.joins.length(), false))
+  for line in found {
+    let body = members[line.placement]
+    if line.source is Edge(edge~, ..) && edge < seen[body].length() {
+      seen[body][edge] = true
+    }
+  }
+  let split : Array[(Int32, Int32)] = []
   for i, b in bodies {
-    for e in 0..<b.shape.joins.length() {
-      if b.shape.edge(e, tangent_edges).0 && !seen[i][e] {
-        raise NotYet(
-          "a view of the body \"\{b.name}\", whose edge \{e} the exact lines don't hold",
-        )
+    if from_mesh[i] is None {
+      for e in 0..<b.shape.joins.length() {
+        if b.shape.edge(e, tangent_edges).0 && !seen[i][e] {
+          split.push((i, e))
+        }
       }
     }
   }
@@ -192,12 +258,14 @@ pub fn view_lines(
   let mut uncertain = 0
   let mut pieces_in_all = 0
   let lines : Array[ViewLine] = []
-  for line in found.lines {
+  for line in found {
+    let body = members[line.placement]
+    if from_mesh[body] is Some(_) {
+      continue
+    }
     let source : @hlr.Source = match line.source {
       Edge(edge~, ..) => {
-        let (drawn, tangent) = bodies[line.placement].shape.edge(
-          edge, tangent_edges,
-        )
+        let (drawn, tangent) = bodies[body].shape.edge(edge, tangent_edges)
         if !drawn {
           continue
         }
@@ -228,12 +296,28 @@ pub fn view_lines(
     }
     if !pieces.is_empty() {
       pieces_in_all += pieces.length()
-      lines.push({ body: line.placement, source, pieces, })
+      lines.push({ body, source, pieces, })
+    }
+  }
+  if !split.is_empty() || from_mesh.iter().any(why => why is Some(_)) {
+    let (more, over) = meshed(
+      bodies,
+      frame,
+      hidden,
+      tangent_edges,
+      model_chord,
+      from_mesh.map(why => why is Some(_)),
+      split,
+    )
+    covered += over
+    for line in more {
+      pieces_in_all += line.pieces.length()
+      lines.push(line)
     }
   }
   require(
     pieces_in_all <= MAX_RECORDS,
-    "the view has more than \{MAX_RECORDS} line pieces: show fewer bodies or none of the hidden lines",
+    "the view has more than \{MAX_RECORDS} line pieces: \{SIMPLIFY_VIEW}",
   )
   // Each body's lines together, in the bodies' order.
   let sorted = []
@@ -244,7 +328,36 @@ pub fn view_lines(
       }
     }
   }
-  { lines: sorted, covered, uncertain, }
+  { lines: sorted, covered, uncertain, from_mesh, split_edges: split.length(), }
+}
+
+///|
+/// Per body, why it is drawn from its mesh: its exact lines can't be drawn, or one drawn from its
+/// mesh may hide it, which the exact lines can't see.
+fn drawn_from_mesh(
+  bodies : Array[ViewBody],
+  prepared : Array[Result[@hlr.Prepared, Fallback]],
+  basis : Plane,
+  chord : Double,
+) -> Array[Fallback?] raise DrawingError {
+  let from_mesh : Array[Fallback?] = prepared.map(made => {
+    match made {
+      Ok(_) => None
+      Err(why) => Some(why)
+    }
+  })
+  let outside = from_mesh.map(why => why is Some(_))
+  if outside.contains(true) && outside.contains(false) {
+    let boxes = ViewBoxes::new(bodies, basis, chord)
+    for i in 0..<bodies.length() {
+      for j in 0..<bodies.length() {
+        if from_mesh[i] is None && outside[j] && boxes.may_hide(j, i) {
+          from_mesh[i] = Some(InFront)
+        }
+      }
+    }
+  }
+  from_mesh
 }
 
 ///|

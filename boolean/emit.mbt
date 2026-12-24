@@ -770,7 +770,15 @@ fn Work::write_face(
       { ..r, domain: if first { (on, up) } else { (up, on) }, loops, }
     }
     _ => {
-      let ((u0, u1), (v0, v1)) = r.domain
+      // (joined to others, the face may reach past what it was, over all of its net)
+      let ((u0, u1), (v0, v1)) = if s.members.length() > 1 &&
+        net_data(r) is Some((uk, vk, _)) &&
+        uk is [ulo, .., uhi] &&
+        vk is [vlo, .., vhi] {
+        ((ulo, uhi), (vlo, vhi))
+      } else {
+        r.domain
+      }
       {
         ..r,
         domain: (

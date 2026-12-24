@@ -149,3 +149,76 @@ test "a sheet with what isn't drawn is shown but not written to a file" {
   assert_true(fails(() => picture.to_svg()))
   assert_true(fails(() => picture.to_dxf()))
 }
+
+///|
+/// `box_design` with its box in a component placed three times: moved, turned in a moved
+/// component, and turned about two axes.
+fn placed_boxes() -> String {
+  box_design
+  .replace(
+    old="\"features\":[",
+    new=(
+      #|"components":[{"id":1,"name":"Part"},{"id":5,"name":"Sub"}],"occurrences":[
+      #|{"component":1,"grounded":true,"id":11,"name":"Part:1","parent":0,"transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[80,30,10,1]]},
+      #|{"component":5,"grounded":false,"id":12,"name":"Sub:1","parent":0,"transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[-200,0,5,1]]},
+      #|{"component":1,"grounded":false,"id":13,"name":"Part:2","parent":5,"transform":[[0,1,0,0],[-1,0,0,0],[0,0,1,0],[0,50,0,1]]},
+      #|{"component":1,"grounded":false,"id":14,"name":"Part:3","parent":0,"transform":[[1,0,0,0],[0,0,1,0],[0,-1,0,0],[0,120,15,1]]}],"features":[
+    ),
+  )
+  .replace(
+    old="\"id\":1,\"name\":\"Box1\"",
+    new="\"component\":1,\"id\":1,\"name\":\"Box1\"",
+  )
+}
+
+///|
+test "bodies of placed components are drawn where their components stand" {
+  let (model, bodies) = bodies_of(placed_boxes())
+  let frame = bodies.frame(
+    @values.Plane::named("XY").unwrap(),
+    Scale::new(1.0, 1.0),
+    vec2(0.0, 0.0),
+  )
+  let shown = model.bodies()
+  assert_eq(bodies.bodies.length(), shown.length())
+  assert_eq(shown.length(), 3)
+  let boxes = view_lines(bodies.bodies, frame, hidden=true, tangent_edges=false)
+  let corner = frame.to_paper(vec3(0.0, 0.0, 0.0))
+  let wanted = [
+    (80.0, 30.0, 120.0, 60.0),
+    (0.0, 100.0, 40.0, 120.0),
+    (-230.0, 50.0, -200.0, 90.0),
+  ]
+  let found = Array::make(
+    3,
+    (
+      @double.infinity, @double.infinity, @double.neg_infinity, @double.neg_infinity,
+    ),
+  )
+  for line in boxes.lines {
+    for piece in line.pieces {
+      for seg in piece.path {
+        guard seg is Line(a~, b~) else { fail("a box has straight edges only") }
+        for p in [a, b] {
+          let (x, y) = (p.x - corner.x, p.y - corner.y)
+          let (x0, y0, x1, y1) = found[line.body]
+          found[line.body] = (
+            fmin(x0, x),
+            fmin(y0, y),
+            fmax(x1, x),
+            fmax(y1, y),
+          )
+        }
+      }
+    }
+  }
+  for i in 0..<3 {
+    let (a, b) = (found[i], wanted[i])
+    assert_true(
+      (a.0 - b.0).abs() < 1.0e-9 &&
+      (a.1 - b.1).abs() < 1.0e-9 &&
+      (a.2 - b.2).abs() < 1.0e-9 &&
+      (a.3 - b.3).abs() < 1.0e-9,
+    )
+  }
+}

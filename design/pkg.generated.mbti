@@ -5,9 +5,14 @@ import {
   "bobzhang/solidcraft/sketch",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitlang/core/set",
 }
 
 // Values
+pub fn and_list(Array[String]) -> String
+
+pub fn copy_name(String, (String) -> Bool) -> String
+
 pub fn settled(@sketch.Sketch) -> (@sketch.Sketch, String?)
 
 // Errors
@@ -19,6 +24,40 @@ pub fn DesignError::to_string(Self) -> String
 pub impl Show for DesignError
 
 // Types and methods
+pub struct Applied {
+  followed : Followed
+  rules : Array[(String, String, Bool)]
+}
+
+#derive(Eq)
+pub(all) enum Column {
+  Param(String)
+  Suppress(UInt64)
+  SuppressJoint(UInt64)
+  SuppressOccurrence(UInt64)
+  SuppressFolder(UInt64)
+  Material(String)
+  Appearance(String)
+  ComponentAppearance(UInt64)
+  FaceAppearance(@json.Json)
+}
+pub fn Column::to_json(Self) -> @json.Json
+
+pub struct ConfigRow {
+  id : UInt64
+  name : String
+  cells : Array[String]
+}
+
+pub struct ConfigTable {
+  columns : Array[(Column, String, String)]
+  rows : Array[ConfigRow]
+  active : String?
+  matches : Bool
+  rules : Array[@json.Json]
+  materials : Array[String]
+}
+
 pub struct Design {
   format : UInt32
   newer : Bool
@@ -26,40 +65,77 @@ pub struct Design {
   // private fields
 }
 pub fn Design::add_feature(Self, NewFeature) -> UInt64 raise DesignError
-pub fn Design::add_sketch(Self, @json.Json) -> UInt64 raise DesignError
+pub fn Design::add_sketch(Self, @json.Json, among? : Map[String, @json.Json]) -> UInt64 raise DesignError
+pub fn Design::ahead_of_used(Self, History) -> Array[(UInt64, Array[String])] raise DesignError
+pub fn Design::apply_row(Self, RowKey) -> Applied raise DesignError
 pub fn Design::blob(Self, String, limit? : Int32) -> Bytes? raise DesignError
 pub fn Design::change_parameters(Self, ArrayView[(String, String)]) -> Followed raise DesignError
+pub fn Design::check_quantity(Self, String) -> Unit raise DesignError
+pub fn Design::configurations(Self) -> ConfigTable raise DesignError
+pub fn Design::configure(Self, ArrayView[Column]) -> Unit raise DesignError
 pub fn Design::copy(Self) -> Self raise DesignError
 pub fn Design::delete_feature(Self, UInt64) -> Array[UInt64] raise DesignError
+pub fn Design::delete_row(Self, RowKey) -> Unit raise DesignError
 pub fn Design::drawings(Self) -> Array[@json.Json] raise DesignError
 pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
+pub fn Design::feature_fields(Self, UInt64) -> Map[String, @json.Json] raise DesignError
+pub fn Design::has_configurations(Self) -> Bool
+pub fn Design::history(Self) -> History raise DesignError
 pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
 pub fn Design::is_edited(Self) -> Bool
+pub fn Design::keep_body_names(Self, Map[UInt64, Array[String]]) -> Unit raise DesignError
 pub fn Design::kept_rounds(Self) -> Map[UInt64, KeptRound]
+pub fn Design::move_row(Self, RowKey, Int32) -> Unit raise DesignError
+pub fn Design::move_rule(Self, String, Int32?) -> Unit raise DesignError
+pub fn Design::not_in_table(Self, Self) -> Array[String] raise DesignError
 pub fn Design::open(Bytes) -> Self raise DesignError
 pub fn Design::parameter_users(Self, String) -> Array[String] raise DesignError
 pub fn Design::parameters(Self) -> Array[Parameter] raise DesignError
 pub fn Design::parameters_csv(Self) -> String raise DesignError
+pub fn Design::paste_features(Self, Array[UInt64], Map[UInt64, (Array[String], Array[String])], @set.Set[String], by? : (Double, Double, Double), at? : Int32) -> Array[Pasted] raise DesignError
+pub fn Design::place_occurrences(Self, ArrayView[(UInt64, Array[Array[Double]], Array[Array[Double]]?)]) -> Unit raise DesignError
+pub fn Design::put_rule(Self, @json.Json) -> Unit raise DesignError
+pub fn Design::redefine_feature(Self, UInt64, NewFeature, give? : Array[String]) -> Unit raise DesignError
+pub fn Design::remove_column(Self, Column) -> Unit raise DesignError
 pub fn Design::remove_parameter(Self, String) -> Unit raise DesignError
 pub fn Design::rename_feature(Self, UInt64, String) -> Unit raise DesignError
 pub fn Design::rename_parameter(Self, String, String) -> Int32 raise DesignError
 pub fn Design::replace(Self, Int32, @sketch.Sketch) -> Followed raise DesignError
 pub fn Design::restore(Self, Self) -> Unit raise DesignError
+pub fn Design::roll_to(Self, Int32) -> Unit raise DesignError
+pub fn Design::rolled_to(Self) -> Int32? raise DesignError
+pub fn Design::root(Self) -> Map[String, @json.Json] raise DesignError
+pub fn Design::row_is_as(Self, Self, UInt64) -> Bool
 pub fn Design::save(Self, saved_radii? : Map[UInt64, @json.Json]) -> Bytes raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
 pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
+pub fn Design::set_row(Self, RowKey, from? : RowKey, values? : ArrayView[(String, String)], rename? : String) -> UInt64 raise DesignError
 pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
+pub fn Design::sheet_rule_sizes(Self, String) -> (String, String)? raise DesignError
 pub fn Design::sketch(Self, Int32) -> @sketch.Opened raise DesignError
 pub fn Design::solved(Self, Int32) -> @sketch.Sketch raise DesignError
 pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError
+pub fn Design::take_history(Self, History) -> Unit raise DesignError
+pub fn Design::take_into_row(Self, key? : RowKey) -> (Array[String], Array[String]) raise DesignError
+pub fn Design::take_root(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::take_steps(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::units(Self) -> String raise DesignError
+pub fn Design::words(Self, String) -> String raise DesignError
 pub fn Design::write_joints(Self, @json.Json?, ArrayView[(UInt64, Array[Array[Double]])], deleted? : ArrayView[UInt64]) -> Unit raise DesignError
 pub fn Design::write_missing_occurrences(Self) -> Unit raise DesignError
 pub fn Design::write_sketch(Self, Int32, @sketch.Sketch, Map[String, String]) -> Followed raise DesignError
+
+#derive(Eq)
+pub struct Folder {
+  id : UInt64
+  mut name : String
+  mut parent : UInt64?
+  mut features : Array[UInt64]
+  mut joints : Array[UInt64]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Followed {
@@ -67,6 +143,23 @@ pub(all) struct Followed {
   placed : Array[Int32]
   left : Array[(Int32, String)]
 }
+
+pub struct History {
+  mut order : Array[UInt64]
+  mut folders : Array[Folder]
+  marker : Int32?
+  // private fields
+}
+pub fn History::copy(Self) -> Self
+pub fn History::group(Self, Array[UInt64], Array[UInt64], Array[UInt64], name? : String, place? : Place) -> UInt64 raise DesignError
+pub fn History::move_many(Self, Array[UInt64], Array[UInt64], UInt64?, Slot) -> Unit raise DesignError
+pub fn History::move_to_folder(Self, Array[UInt64], Array[UInt64], Array[UInt64], UInt64?) -> Array[String] raise DesignError
+pub fn History::name(Self, UInt64) -> String
+pub fn History::place(Self, UInt64) -> Int32 raise DesignError
+pub fn History::rename_folder(Self, UInt64, String) -> Unit raise DesignError
+pub fn History::reorder(Self, UInt64, Slot) -> (Int32, Int32) raise DesignError
+pub fn History::reorder_many(Self, Array[UInt64], Slot) -> Unit raise DesignError
+pub fn History::ungroup(Self, Array[UInt64]) -> Unit raise DesignError
 
 #derive(Eq, @debug.Debug)
 pub struct KeptRound {
@@ -100,12 +193,36 @@ pub struct Parameter {
 }
 
 #derive(@debug.Debug)
+pub struct Pasted {
+  from : UInt64
+  id : UInt64
+  name : String
+}
+
+pub(all) enum Place {
+  Around
+  Top
+  Inside(UInt64)
+}
+
+pub(all) enum RowKey {
+  Id(UInt64)
+  Name(String)
+}
+
+#derive(@debug.Debug)
 pub struct SavedSketch {
   id : UInt64
   name : String
   component : UInt64
   suppressed : Bool
   // private fields
+}
+
+pub(all) enum Slot {
+  Position(Int32)
+  After(UInt64)
+  Before(UInt64)
 }
 
 #derive(Eq, @debug.Debug)

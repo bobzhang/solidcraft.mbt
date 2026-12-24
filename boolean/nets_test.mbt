@@ -805,3 +805,30 @@ test "a thin wall between two lofts of many patches, open at both ends" {
     assert_eq(wall.shells.length(), 1)
   }
 }
+
+///|
+test "a plane that touches an apple in a circle about its hollow takes nothing" {
+  // x = 48 t² - 40 t³ is most at t = 0.8, 5.76 from the axis
+  let apple = egg([(0.0, 0.0), (0.0, 12.0), (16.0, 12.0), (8.0, 0.0)])
+  let top = 10.24
+  let (v, a) = @boolean.measure(apple.brep)
+  let wall = block(at(top, -15.0, -15.0), at(10.0, 30.0, 30.0))
+  let (w, b) = @boolean.measure(run(apple, wall, Difference))
+  assert_near(w / v, 1.0, 1.0e-12)
+  assert_near(b / a, 1.0, 1.0e-12)
+  let within = (length : Double) => {
+    told(
+      run(
+        apple,
+        rod(at(-1.0, 0.0, 0.0), still.x, 7.0, length + 1.0),
+        Intersection,
+      ),
+    )
+  }
+  let (touched, counts) = within(top)
+  let (long, others) = within(20.0)
+  assert_eq(touched.length(), 1)
+  assert_near(touched[0].0 / long[0].0, 1.0, 1.0e-10)
+  assert_near(touched[0].1 / long[0].1, 1.0, 1.0e-10)
+  assert_eq(counts, others)
+}

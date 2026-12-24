@@ -107,7 +107,7 @@ pub fn measure(b : @brep.Brep) -> (Double, Double) raise BooleanError {
         whole: true,
       } : Sheet)
   })
-  work.measure(sheets, work.boxes[0].center())
+  work.measure(sheets, work.boxes[0].center(), exact=true)
 }
 
 ///|

@@ -336,3 +336,23 @@ test "a polynomial that is flat along one side of the square" {
     of([0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0]).rim(1.0e-9) is None,
   )
 }
+
+///|
+test "a polynomial that is 0 along one side to the second order, and more so at its end" {
+  let on = (row : Array[Double], far : Array[Double]) => {
+    ({ du: 3, dv: 2, c: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, ..row, ..far], } : Bern).rim_to_an_end(
+      1.0e-6,
+    )
+  }
+  assert_true(on([1.0, 0.5, 1.0], [1.0, 1.0, 1.0]) == Some((false, false, 1)))
+  // (as where a round's corner leaves a cylinder it runs on from)
+  assert_true(on([0.0, 0.5, 1.0], [1.0, 1.0, 1.0]) == Some((false, false, 1)))
+  assert_true(
+    on([-1.0, -0.5, 0.0], [-1.0, -1.0, -1.0]) == Some((false, false, -1)),
+  )
+  // of both signs, 0 along a second side, or all but 0 there
+  assert_true(on([0.0, -0.1, 1.0], [1.0, 1.0, 1.0]) is None)
+  assert_true(on([0.0, 0.5, 1.0], [0.0, 1.0, 1.0]) is None)
+  assert_true(on([1.0e-5, 0.5, 1.0], [1.0e-4, 1.0, 1.0]) is None)
+  assert_true(on([0.0, 0.5, 1.0], [0.0, 0.0, 0.0]) is None)
+}

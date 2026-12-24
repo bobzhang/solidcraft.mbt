@@ -596,6 +596,16 @@ fn clipped_net(
   t1 : Double,
 ) -> (Array[Double], Array[@geom.HPoint]) raise DressError {
   let degree = knots.length() - net.length() - 1
+  // (an end that is off by the last digits is the end)
+  let snapped = (t : Double, k : Double) => {
+    if (t - k).abs() <= 1.0e-12 * (1.0 + k.abs()) {
+      k
+    } else {
+      t
+    }
+  }
+  let t0 = snapped(t0, at(knots, 0))
+  let t1 = snapped(t1, at(knots, knots.length() - 1))
   guard degree >= 1 &&
     degree <= 25 &&
     at(knots, 0) <= t0 &&

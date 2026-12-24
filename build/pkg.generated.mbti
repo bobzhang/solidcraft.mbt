@@ -4,6 +4,9 @@ package "bobzhang/solidcraft/build"
 import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/limits",
+  "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
 }
@@ -30,7 +33,9 @@ pub struct Body {
   sheet : Bool
   // private fields
 }
+pub fn Body::edge_names(Self) -> Array[String]
 pub fn Body::is_surface(Self) -> Bool
+pub fn Body::named_edges(Self) -> NamedEdges?
 
 pub struct Component {
   id : UInt64
@@ -42,6 +47,15 @@ pub(all) enum Constructed {
   Plane(@values.Plane)
   Axis(@values.Vec3, @values.Vec3)
   Point(@values.Vec3)
+}
+
+pub struct EdgeRound {
+  center : @values.Vec3
+  axis : @values.Vec3
+  radius : Double
+  start : @values.Vec3
+  end : @values.Vec3
+  angle : Double
 }
 
 #derive(Eq, @debug.Debug)
@@ -75,26 +89,79 @@ pub struct Holes {
 }
 pub fn Holes::at(Self, Placement) -> Self
 
+pub(all) enum JointPick {
+  Geometry(UInt64, PartPick)
+  Elsewhere(UInt64, @joints.Pick)
+}
+
 pub struct Model {
   design : @design.Design
   // private fields
 }
 pub fn Model::bodies(Self) -> Array[Shown]
+pub fn Model::cam_edges(Self, UInt64, Array[@values.Vec3]) -> @joints.CamProfile raise @joints.JointError
+pub fn Model::cam_sketch(Self, UInt64, index? : Int32) -> @joints.CamProfile raise @joints.JointError
 pub fn Model::components(Self) -> Array[Component]
+pub fn Model::constrain(Self, @joints.NewConstraint) -> @joints.Edited raise @joints.JointError
+pub fn Model::constraint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError
 pub fn Model::construction_spot(Self, UInt64) -> @values.Vec3?
 pub fn Model::constructions(Self) -> Array[(UInt64, Constructed)]
+pub fn Model::couple_joints(Self, UInt64, UInt64, @joints.NewCoupling, reverse? : Bool, replace? : Int32) -> @joints.Linked raise @joints.JointError
+pub fn Model::create_joint(Self, @joints.NewJoint) -> @joints.Edited raise @joints.JointError
+pub fn Model::create_joint_as_built(Self, @joints.Kind, UInt64, UInt64, at? : @joints.Origin, name? : String, limits? : Array[(String, String)?]) -> @joints.Edited raise @joints.JointError
+pub fn Model::delete_joints(Self, Array[UInt64]) -> @joints.Placed raise @joints.JointError
+pub fn Model::delete_link(Self, Int32) -> @joints.Placed raise @joints.JointError
+pub fn Model::drag_frame(Self, @joints.Drag, @values.Vec3) -> @joints.Reached raise @joints.JointError
+pub fn Model::drive_joint(Self, UInt64, @joints.Drive) -> @joints.Moved raise @joints.JointError
+pub fn Model::edit_constraint(Self, UInt64, @joints.ConstraintChange) -> @joints.Edited raise @joints.JointError
+pub fn Model::edit_joint(Self, UInt64, @joints.Change) -> @joints.Edited raise @joints.JointError
 pub fn Model::features(Self) -> ArrayView[FeatureResult]
+pub fn Model::group_rigidly(Self, Array[UInt64]) -> @joints.Grouped raise @joints.JointError
 pub fn Model::inputs(Self, Int32) -> Array[(String, String)]
+pub fn Model::joint_limits(Self, @limits.Ask) -> @limits.Limits raise @joints.JointError
+pub fn Model::joint_origin(Self, @joints.Setting, UInt64, PartPick, either_way? : Bool) -> @joints.Origin raise @joints.JointError
+pub fn Model::joint_setting(Self) -> @joints.Setting raise @joints.JointError
+pub fn Model::joint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError
+pub fn Model::joints(Self) -> @joints.Assembly raise @joints.JointError
+pub fn Model::let_go(Self, @joints.Drag) -> @joints.Reached raise @joints.JointError
+pub fn Model::limit_joint(Self, UInt64, Int32, (String, String)?) -> @joints.Edited raise @joints.JointError
+pub fn Model::link_joints(Self, (UInt64, Int32), (UInt64, Int32), Double, offset? : String, replace? : Int32) -> @joints.Linked raise @joints.JointError
 pub fn Model::marker(Self) -> Int32
 pub fn Model::of(@design.Design) -> Self raise @design.DesignError
 pub fn Model::open(Bytes) -> Self raise @design.DesignError
 pub fn Model::own_bodies(Self) -> ArrayView[Body]
 pub fn Model::own_parameters(Self, Int32) -> Array[(String, String)]
+pub fn Model::reach_point(Self, @joints.Target, carry? : @joints.Carry) -> @joints.Reached raise @joints.JointError
+pub fn Model::round_size(Self, UInt64, @values.Vec3) -> @joints.Size raise @joints.JointError
 pub fn Model::save(Self) -> Bytes raise @design.DesignError
 pub fn Model::set_marker(Self, Int32) -> Unit
 pub fn Model::set_parameter(Self, String, String) -> @design.Followed raise @design.DesignError
+pub fn Model::sketch_now(Self, UInt64) -> @sketch.Sketch?
+pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
+pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
+pub fn Model::take_hold(Self, UInt64, @values.Vec3) -> @joints.Drag raise @joints.JointError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
 pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError
+pub fn Model::write_poses(Self) -> Unit raise @design.DesignError
+
+pub(all) enum NamedEdge {
+  One(Int32, verified~ : Bool)
+  Pieces(Array[Int32])
+  Gone
+  Unsure
+}
+
+type NamedEdges
+pub fn NamedEdges::alike(Self, String) -> Array[Int32]
+pub fn NamedEdges::count(Self) -> Int32
+pub fn NamedEdges::ends(Self, Int32) -> (@values.Vec3, @values.Vec3)?
+pub fn NamedEdges::find(Self, String) -> NamedEdge
+pub fn NamedEdges::is_circle(Self, Int32) -> Bool
+pub fn NamedEdges::is_line(Self, Int32) -> Bool
+pub fn NamedEdges::name(Self, Int32) -> String
+pub fn NamedEdges::points(Self, Int32, Int32) -> Array[@values.Vec3]
+pub fn NamedEdges::round(Self, Int32) -> EdgeRound?
+pub fn NamedEdges::size(Self) -> Double
 
 pub enum Outcome {
   Sketch(plane~ : @values.Plane, stored~ : Bool)
@@ -102,6 +169,20 @@ pub enum Outcome {
   Suppressed
   NotCovered(String)
   Failed(String)
+}
+
+pub(all) enum PartPick {
+  OnFace(@values.Vec3, x~ : PickedX?)
+  OnCircle(@values.Vec3, z~ : @values.Vec3?, x~ : PickedX?)
+  OnEdge(@values.Vec3, on~ : @values.Vec3?, corner~ : @values.Vec3?, z~ : @values.Vec3?)
+  Between(@values.Vec3, @values.Vec3)
+  OnSketchPoint(UInt64, String, x~ : PickedX?)
+  OnConstruction(UInt64, at~ : @values.Vec3?, x~ : PickedX?)
+}
+
+pub(all) enum PickedX {
+  Towards(@values.Vec3)
+  FaceAt(@values.Vec3)
 }
 
 #derive(Eq, @debug.Debug)
@@ -155,6 +236,7 @@ pub struct SketchPlane {
   plane : @values.Plane
   stored : Bool
   left : Bool
+  loose : Bool
 }
 
 // Type aliases

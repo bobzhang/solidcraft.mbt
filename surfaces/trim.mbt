@@ -390,8 +390,22 @@ fn meet_face(
   if tool.support is Swept(_, _, _) {
     raise NotCovered("a cut by a spline wall carried on past its ends")
   }
-  let count = net.uses()
-  for i, e in net.edges {
+  if net.ends_on(tool, touch) {
+    Ends
+  } else {
+    Short
+  }
+}
+
+///|
+/// Whether the middle or an end of one of its boundary edges lies on the surface of `tool`.
+fn Net::ends_on(
+  self : Net,
+  tool : ToolFace,
+  touch : Double,
+) -> Bool raise SurfacesError {
+  let count = self.uses()
+  for i, e in self.edges {
     if at(count, i) != 1 {
       continue
     }
@@ -400,15 +414,15 @@ fn meet_face(
     for
       p in [
         middle,
-        at(net.vertices, e.ends.0).point,
-        at(net.vertices, e.ends.1).point,
+        at(self.vertices, e.ends.0).point,
+        at(self.vertices, e.ends.1).point,
       ] {
       if tool.support.field(p).abs() <= touch {
-        return Ends
+        return true
       }
     }
   }
-  Short
+  false
 }
 
 ///|
@@ -489,7 +503,12 @@ fn meet_sheet(
   if nearest.0 <= touch {
     return Ends
   }
-  match meet_face(x, face_tool(sheet, nearest.1), keep, tol) {
+  // ending on it is reaching it, which needs no cut to be tried
+  let tool = face_tool(sheet, nearest.1)
+  if !(tool.support is Swept(_, _, _)) && whole.ends_on(tool, touch) {
+    return Reaches
+  }
+  match meet_face(x, tool, keep, tol) {
     Short => Short
     _ => Reaches
   }
@@ -502,8 +521,8 @@ fn meet_sheet(
 /// sheet's (operand 0), keeping their names; sew the two with `stitch` for the feature's
 /// `stitch` option.
 ///
-/// With `extend`, a surface that stops short of the other is first extended to it, which is not
-/// covered; without, that is refused as the original refuses it.
+/// With `extend`, a surface that stops short of the other is first extended to it, its side
+/// nearest the other in its own surface; without, that is refused as the original refuses it.
 pub fn mutual_trim(
   a : @brep.Brep,
   b : @brep.Brep,
@@ -536,23 +555,147 @@ pub fn mutual_trim(
   let a_short = ma is Short || (ma is Reaches && mb is (Cut(_) | Ends))
   let b_short = mb is Short || (mb is Reaches && ma is (Cut(_) | Ends))
   for x in [(a_short, "first"), (b_short, "second")] {
-    if x.0 {
-      if extend_ {
-        raise NotCovered(
-          "extending the \{x.1} surface to meet the other in a trim",
-        )
-      }
+    if x.0 && !extend_ {
       raise Refused(
         "the \{x.1} surface does not reach the other one: extend it to meet",
       )
     }
   }
-  let made = (m : Meet, x) => {
+  let single = Net::of(a, 0).faces.length() == 1 &&
+    Net::of(b, 0).faces.length() == 1
+  // short of one surface, up to it; short of a sheet, up to that as it is once extended itself
+  let reach = (x, other, one : Bool, sheet : @brep.Brep, name) => {
+    let edges = Net::of(x, 0).nearest_side(if one { other } else { sheet }, one)
+    let limit : ExtendLimit = if one {
+      UpToFace(other, 0)
+    } else {
+      UpToBody(sheet)
+    }
+    extend_sheet(x, edges, Natural, limit) catch {
+      Refused(why) =>
+        if single {
+          raise Refused(why)
+        } else {
+          raise Refused(
+            "the \{name} surface can't be extended to meet the other one: \{why}",
+          )
+        }
+      e => raise e
+    }
+  }
+  let grown = (m : Made?, x) => {
+    match m {
+      Some(m) => m.body
+      None => x
+    }
+  }
+  let mut ga : Made? = None
+  let mut gb : Made? = None
+  if one_b || !one_a {
+    if a_short {
+      ga = Some(reach(a, b, one_b, b, "first"))
+    }
+    // of two single faces the second is met by the first as grown
+    if b_short && !(single && a_short) {
+      gb = Some(reach(b, a, one_a, grown(ga, a), "second"))
+    }
+  } else {
+    if b_short {
+      gb = Some(reach(b, a, one_a, a, "second"))
+    }
+    if a_short {
+      ga = Some(reach(a, b, one_b, grown(gb, b), "first"))
+    }
+  }
+  let made = (m : Meet, x, own : Made?, other : Made?, keep, name) => {
+    if own is Some(own) {
+      return own
+    }
+    let m = match (m, other) {
+      // what the other, extended, makes of it
+      (Reaches, Some(other)) => meet_sheet(x, other.body, keep, name, tol)
+      (Short, Some(other)) if single =>
+        meet_face(x, face_tool(other.body, 0), keep, tol)
+      _ => m
+    }
     match m {
       Cut(net) => net.made()
       Ends => Net::of(x, 0).made()
+      Short if single && extend_ =>
+        reach(x, grown(other, x), true, grown(other, x), name)
       _ => raise NotCovered("two sheets that reach past one another's edges")
     }
   }
-  (made(ma, a), made(mb, b))
+  (made(ma, a, ga, gb, keep_a, "first"), made(mb, b, gb, ga, keep_b, "second"))
+}
+
+///|
+/// The middles of the boundary edges on the side nearest `other`: `nearest_boundary_edge`, and
+/// for several faces `nearest_boundary_run`, the edge nearest and those that run on from it
+/// across the joins of its faces. Nearest by the surface of `other`'s face (`one`), else by the
+/// faces themselves.
+fn Net::nearest_side(
+  self : Net,
+  other : @brep.Brep,
+  one : Bool,
+) -> Array[@values.Vec3] raise SurfacesError {
+  let count = self.uses()
+  let middle = (e : NEdge) => {
+    curve_at(e.parameters(), (e.interval.0 + e.interval.1) / 2.0).0
+  }
+  let whole = Net::of(other, 0)
+  let tool = face_tool(other, 0)
+  let gap = (p : @values.Vec3) => {
+    if one {
+      return tool.support.field(p).abs()
+    }
+    let mut least = @double.infinity
+    for f in whole.faces {
+      least = fmin(least, whole.distance_to(f, p))
+    }
+    least
+  }
+  let rim = []
+  let joins = []
+  for i, e in self.edges {
+    if at(count, i) == 1 {
+      rim.push(e)
+    } else if at(count, i) > 1 {
+      joins.push(e.ends.0)
+      joins.push(e.ends.1)
+    }
+  }
+  let mut best : (Double, Int32)? = None
+  for k, e in rim {
+    let d = gap(middle(e))
+    if d.is_finite() && (best is None || (best is Some((b, _)) && d < b)) {
+      best = Some((d, k))
+    }
+  }
+  guard best is Some((_, first)) else {
+    raise Refused("the surface has no boundary edge to extend")
+  }
+  let run = [first]
+  if self.faces.length() > 1 {
+    let ends = at(rim, first).ends
+    let open = [(first, ends.0), (first, ends.1)]
+    while open.pop() is Some((from, v)) {
+      if !joins.contains(v) {
+        continue
+      }
+      let on = []
+      for k, e in rim {
+        if k != from && (e.ends.0 == v || e.ends.1 == v) {
+          on.push(k)
+        }
+      }
+      guard on is [k] else { continue }
+      if !run.contains(k) {
+        run.push(k)
+        let (s, e) = at(rim, k).ends
+        open.push((k, if s == v { e } else { s }))
+      }
+    }
+  }
+  run.map(k => middle(at(rim, k)))
 }

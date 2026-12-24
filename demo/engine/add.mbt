@@ -25,7 +25,10 @@ pub fn add(text : String) -> String {
     s.model.set_marker(s.model.features().length())
     let made = s.model
       .bodies()
-      .filter(b => b.component == 0 && !known.contains(b.name))
+      .filter(b => {
+        (b.component == 0 || b.component == s.active.component) &&
+        !known.contains(b.name)
+      })
       .map(b => b.name)
     if (made.length() > 1 || (step.kind == "pattern" && !made.is_empty())) &&
       names_made(step) is Some(kept) &&
@@ -81,9 +84,15 @@ pub fn try_set(name : String, expression : String) -> String {
 }
 
 ///|
-fn tried(change : (Session) -> Unit raise) -> String {
+/// Where the history stood before what is being tried.
+let stood : Ref[Int32] = Ref(0)
+
+///|
+/// Make a change to be taken back; `to` is how much of the history shows with it.
+fn tried(change : (Session) -> Unit raise, to? : Int32) -> String {
   untry()
   guard session.val is Some(s) else { return "No design is open." }
+  stood.val = s.model.marker()
   let before = s.model.design.copy() catch { e => return reason(e) }
   s.tried = Some(before)
   change(s) catch {
@@ -93,7 +102,7 @@ fn tried(change : (Session) -> Unit raise) -> String {
       return why
     }
   }
-  s.model.set_marker(s.model.features().length())
+  s.model.set_marker(to.unwrap_or(s.model.features().length()))
   ""
 }
 
@@ -105,7 +114,7 @@ pub fn untry() -> Unit {
   try {
     s.model.design.restore(before)
     s.model.update()
-    s.model.set_marker(s.model.features().length())
+    s.model.set_marker(stood.val)
     s.shown = s.model.bodies()
   } catch {
     _ => ()
@@ -119,6 +128,7 @@ fn add_step(
   names~ : Array[String] = [],
 ) -> @design.NewFeature raise {
   let feature = step_for(s, text, names~)
+  step_in_active(s, text, feature.fields)
   put_step(s, feature)
   feature
 }
@@ -245,6 +255,8 @@ fn new_feature(
         guard fields["extent"] is Object(extent) else { abort("an object") }
         if typed(given, "extent") == "through_all" {
           extent["through_all"] = true
+          extent["through_all_to_corner"] = true
+          extent["distance"] = "0"
         } else {
           let names = if typed(given, "direction") == "two_sides" {
             extent["distance2"] = Json::string(typed(given, "distance2"))
@@ -532,6 +544,7 @@ fn new_feature(
     }
     "shell" => {
       let (at, _, name) = picked_face(s, asked)
+      fields["body"] = Json::string(body_of(s, asked.get("face")).0.name)
       fields["faces"] = Json::array([point(at)])
       fields["face_names"] = Json::array([Json::string(name)])
       fields["thickness"] = Json::string(typed(given, "thickness"))
@@ -649,7 +662,7 @@ fn new_feature(
         inputs += 1
       }
       // With nothing to stand on, the cells are a body of their own.
-      if typed(given, "mode") == "raised" && !s.shown.any(b => b.component == 0) {
+      if typed(given, "mode") == "raised" && own_bodies(s).is_empty() {
         bodies = 1
       }
     }
@@ -827,9 +840,12 @@ fn new_feature(
       inputs = if kind == "delete_face" { 0 } else { 1 }
     }
     "fillet" | "chamfer" => {
-      let (points, names) = picked_edges(s, asked)
+      let (points, names) = picked_edges(s, asked, several=true)
       fields["edges"] = points
       fields["edge_names"] = names
+      if one_body(s, asked.get("edges")) is Some(name) {
+        fields["body"] = Json::string(name)
+      }
       if kind == "fillet" {
         fields["radius"] = Json::string(typed(given, "radius"))
         fields["overflow"] = "keep_edges"
@@ -970,10 +986,10 @@ fn plate_under(
   let points = area.map(r => @profile.Region2Geom::interior_point(r))
   let under = []
   let flush = []
-  // The design's own bodies come first: those of its components count when it has none.
-  let own = s.shown.any(b => b.component == 0)
+  // The bodies of the active component come first: others count when it has none.
+  let own = !own_bodies(s).is_empty()
   for b in s.shown {
-    guard (!own || b.component == 0) &&
+    guard (!own || b.component == s.active.component) &&
       b.brep is Some(brep) &&
       (Some(@tess.tessellate(brep, quality)) catch { _ => None }) is Some(mesh) &&
       @geom.points_bounds(mesh.positions) is Some((least, most)) else {
@@ -1505,14 +1521,19 @@ fn picked_wall(
 fn picked_edges(
   s : Session,
   asked : Map[String, Json],
+  several~ : Bool = false,
 ) -> (Json, Json) raise Unfit {
   guard asked.get("edges") is Some(Array([first, ..] as picked)) else {
     raise Unfit("Pick an edge.")
   }
-  let (b, brep) = body_of(s, Some(first))
   let points = []
   let names = []
+  let (first, _) = body_of(s, Some(first))
   for one in picked {
+    let (b, brep) = body_of(s, Some(one))
+    guard several || b.key == first.key else {
+      raise Unfit("Pick edges of one body.")
+    }
     guard one is Object({ "edge": Number(index, ..), "point": at, .. }) &&
       vec(Some(at)) is Some(at) &&
       brep.edges.get(index.to_int()) is Some(edge) else {
@@ -1528,12 +1549,26 @@ fn picked_edges(
     let faces = edge.uses
       .map(used => b.faces.get(used.face).map_or("", f => f.name))
       .filter(name => name != "")
-    faces.sort()
+    faces.sort_by((a, b) => a.lexical_compare(b))
     names.push(
       Json::string(if faces.length() == 2 { faces.join("|") } else { "" }),
     )
   }
   (Json::array(points), Json::array(names))
+}
+
+///|
+/// The body all the picked edges are on.
+fn one_body(s : Session, picked : Json?) -> String? raise Unfit {
+  let mut name : String? = None
+  for one in list_of(picked) {
+    let (b, _) = body_of(s, Some(one))
+    if name is Some(other) && other != b.name {
+      return None
+    }
+    name = Some(b.name)
+  }
+  name
 }
 
 ///|

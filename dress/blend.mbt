@@ -446,9 +446,6 @@ fn blend_edges(
               }
             } else {
               // between the new ends of the wall's edges on either side
-              guard q.pcurve is Spline(points=[_, _], ..) else {
-                raise NotCovered("an arc that is curved in its wall")
-              }
               let count = l.length()
               let end_of = (u : DUse, last : Bool) => {
                 let (t0, t1) = at(draft.edges, u.edge).interval
@@ -459,8 +456,20 @@ fn blend_edges(
               let y = end_of(at(l, (p + 1) % count), false)
               let (x, y) = if forward { (x, y) } else { (y, x) }
               wall_uv[k] = x
-              let run = at(draft.edges, edge).interval
-              out.push({ edge, forward, pcurve: straight2(run, x, y), })
+              let new = at(draft.edges, edge)
+              let pcurve = if q.pcurve is Spline(points=[_, _], ..) {
+                straight2(new.interval, x, y)
+              } else {
+                beside_arc(
+                  f.surface,
+                  at(draft.edges, q.edge),
+                  q.pcurve,
+                  new,
+                  x,
+                  y,
+                )
+              }
+              out.push({ edge, forward, pcurve, })
             }
           }
           None =>

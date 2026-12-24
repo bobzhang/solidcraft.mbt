@@ -179,6 +179,72 @@ fn Bern::rim(self : Bern, by : Double) -> (Bool, Bool, Int32)? {
 }
 
 ///|
+/// As `rim`, for a side along which it is 0 all but exactly (within `by`), when it leaves
+/// that to a higher order at an end.
+fn Bern::rim_to_an_end(self : Bern, by : Double) -> (Bool, Bool, Int32)? {
+  if self.du < 2 || self.dv < 2 {
+    return None
+  }
+  for second in [false, true] {
+    for high in [false, true] {
+      if self.leaves(second, high, by) is Some(sign) {
+        return Some((second, high, sign))
+      }
+    }
+  }
+  None
+}
+
+///|
+/// The sign of the polynomial off a side along which it is 0 to the second order (all but
+/// exactly, within `by`), when none of its numbers has the other: then it is 0 nowhere in
+/// the inside, though it may be to a higher order at the side's ends. On each of the other
+/// sides one has to stand out, or it might be 0 all along that one too.
+fn Bern::leaves(self : Bern, second : Bool, high : Bool, by : Double) -> Int32? {
+  let mut lo = 0.0
+  let mut hi = 0.0
+  // the most on the far side, and on those at either end
+  let most = FixedArray::make(3, 0.0)
+  for i in 0..<=self.du {
+    for j in 0..<=self.dv {
+      let (k, last, l, end) = if second {
+        (j, self.dv, i, self.du)
+      } else {
+        (i, self.du, j, self.dv)
+      }
+      let k = if high { last - k } else { k }
+      let x = self.c[i * (self.dv + 1) + j]
+      if k < 2 {
+        if !(x.abs() <= by) {
+          return None
+        }
+        continue
+      }
+      lo = dmin(x, lo)
+      hi = dmax(x, hi)
+      if k == last {
+        most[0] = dmax(x.abs(), most[0])
+      }
+      if l == 0 {
+        most[1] = dmax(x.abs(), most[1])
+      }
+      if l == end {
+        most[2] = dmax(x.abs(), most[2])
+      }
+    }
+  }
+  if most.iter().any(x => !(x > 1.0e3 * by)) {
+    None
+  } else if lo >= -by {
+    Some(1)
+  } else if hi <= by {
+    Some(-1)
+  } else {
+    None
+  }
+}
+
+///|
 /// The polynomial along a side of the square: `u` 0 or 1 (`second` false), `v` 0 or 1.
 fn Bern::side(self : Bern, second : Bool, high : Bool) -> Bern {
   let n = self.dv + 1

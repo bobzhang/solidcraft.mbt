@@ -687,3 +687,152 @@ test "blocks and rods on one grid, where edges lie along the lines rods touch in
     assert_near(rest + common, one, 1.0e-8 * one)
   }
 }
+
+///|
+test "a bore that comes out just beside the line it touches the top in" {
+  // (the crumb beyond that line would be 0.004 wide and 4e-6 thick)
+  let post = as_body(
+    run(
+      block(at(0.0, 0.0, 0.0), at(47.5, 55.0, 5.0)),
+      rod(at(47.5, 37.5, 0.0), still.z, 7.5, 17.5),
+      Union,
+    ),
+  )
+  inspect(
+    app(
+      post,
+      rod(at(54.995646772172904, 15.0, 15.0), still.y, 2.5, 22.5),
+      Difference,
+      15678.063268,
+      7075.39437974,
+    ),
+    // (12 31 21 in the app; with seams left out of the count both have 11 27 18)
+    content="12 30 20",
+  )
+}
+
+///|
+test "a rod that touches a block along its edge has that line too" {
+  // (counts of both bodies together, before seams are left out)
+  let seen = [false, true].map(middle => {
+    let y = if middle { -5.0 } else { 0.0 }
+    let b = block(at(-10.0, y, 0.0), at(18.0, 10.0, 12.0))
+    [(-2.0, 5.0), (2.0, 5.0), (-2.0, 20.0)].map(z => {
+      let r = rod(at(12.0, 0.0, z.0), still.z, 4.0, z.1)
+      let volume = 2160.0 + 16.0 * PI * z.1
+      app(b, r, Union, volume, 1032.0 + 32.0 * PI + 8.0 * PI * z.1)
+    })
+  })
+  // the rod's end is on the edge's side, both are, or neither
+  debug_inspect(
+    seen,
+    content=(
+      #|[
+      #|  ["9 18 13", "10 20 14", "9 15 10"],
+      #|  ["9 19 14", "10 18 12", "9 15 10"],
+      #|]
+    ),
+  )
+}
+
+///|
+/// A rod about the z axis whose top leans, as a pipe's end does at a mitre: `h (1 + s x)` high.
+/// Its side's net runs from the level rim to the leaning one.
+fn mitred(r : Double, h : Double, s : Double) -> Body raise {
+  let b = rod(at(0.0, 0.0, 0.0), still.z, r, h).brep
+  let up = (p : @values.Vec3) => at(p.x, p.y, p.z * (1.0 + s * p.x))
+  let mut top : @brep.Curve? = None
+  let faces = b.faces.map(f => {
+    match (f.surface, f.nurbs) {
+      (Cylinder(..), Some(RationalSpline(u_knots~, v_knots~, homogeneous=rows))) => {
+        let rows = rows.map(row => {
+          row.map(q => {
+            let p = up(at(q.x / q.w, q.y / q.w, q.z / q.w))
+            ({ x: q.x, y: q.y, z: p.z * q.w, w: q.w, } : @geom.HPoint)
+          })
+        })
+        top = Some(
+          RationalSpline(knots=u_knots, homogeneous=rows.map(row => row[1])),
+        )
+        {
+          ..f,
+          nurbs: Some(RationalSpline(u_knots~, v_knots~, homogeneous=rows)),
+        }
+      }
+      (Plane(origin~, u_axis~, v_axis~), _) =>
+        {
+          ..f,
+          surface: PlaneThrough(
+            origin=up(origin),
+            u_point=up(origin + u_axis),
+            v_point=up(origin + v_axis),
+          ),
+        }
+      _ => fail("a rod's face")
+    }
+  })
+  let edges = b.edges.map(e => {
+    match e.curve {
+      Line(start~, end~) =>
+        { ..e, curve: @brep.Curve::Line(start=up(start), end=up(end)), }
+      _ =>
+        if b.vertices[e.vertices.0].point.z > 0.0 && top is Some(c) {
+          { ..e, curve: c, nurbs: None, }
+        } else {
+          e
+        }
+    }
+  })
+  let vertices = b.vertices.map(v => { ..v, point: up(v.point), })
+  as_body({ ..b, faces, edges, vertices, })
+}
+
+///|
+test "a rod with a mitred end is a cylinder like any other" {
+  let (r, h, s) = (3.0, 8.0, 0.2)
+  let pipe = mitred(r, h, s)
+  let area = PI * r * r
+  let lean = (1.0 + h * h * s * s).sqrt()
+  let side = 2.0 * PI * r * h
+  let (v, a) = @boolean.measure(pipe.brep)
+  assert_near(v / (area * h), 1.0, 1.0e-12)
+  assert_near(a / (area * (1.0 + lean) + side), 1.0, 1.0e-12)
+  // cut across below the lean, and lengthwise through the axis
+  inspect(
+    app(
+      pipe,
+      block(at(-9.0, -9.0, 2.0), at(18.0, 18.0, 20.0)),
+      Difference,
+      area * 2.0,
+      2.0 * area + 4.0 * PI * r,
+    ),
+    content="3 3 2",
+  )
+  inspect(
+    app(
+      pipe,
+      block(at(0.0, -9.0, -1.0), at(9.0, 18.0, 20.0)),
+      Intersection,
+      h * (0.5 * area + s * 2.0 / 3.0 * r * r * r),
+      0.5 * area * (1.0 + lean) + 2.0 * r * h + r * h * (PI + 2.0 * s * r),
+    ),
+    content="5 9 6",
+  )
+  // through the leaning rim, along the axis and across it
+  for
+    tool in [
+      ball(at(3.0, 0.5, 12.0), 2.0),
+      rod(at(2.0, 1.0, -1.0), still.z, 1.5, 20.0),
+      rod(at(1.0, -9.0, 8.5), still.y, 1.5, 18.0),
+      block(at(1.0, 1.0, 5.0), at(9.0, 9.0, 3.0)),
+    ] {
+    let mut sum = 0.0
+    for op in [@boolean.Op::Difference, Intersection] {
+      let part = run(pipe, tool, op)
+      assert_true(agree(part))
+      sum += @boolean.measure(part).0
+    }
+    assert_near(sum / v, 1.0, 1.0e-9)
+    assert_true(agree(run(pipe, tool, Union)))
+  }
+}

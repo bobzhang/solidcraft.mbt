@@ -354,10 +354,15 @@ fn search(
   // they touch along a side of the cell and are apart but there
   let rim_of = (cell : Cell) => {
     guard skin is Some(w) &&
-      b.steep(cell.at.w.c.fold(init=inf, (m, x) => dmin(x, m))) is Some(k) &&
-      cell.f.rim(k * FIT * eps) is Some((second, high, sign)) else {
+      b.steep(cell.at.w.c.fold(init=inf, (m, x) => dmin(x, m))) is Some(k) else {
       return None
     }
+    let by = k * FIT * eps
+    let side = match cell.f.rim(by) {
+      Some(r) => Some(r)
+      None => cell.f.rim_to_an_end(1.0e-6 * by)
+    }
+    guard side is Some((second, high, sign)) else { return None }
     let (f, g) = (
       w.foot(cell.at.on_side(second, high, 0.0)),
       w.foot(cell.at.on_side(second, high, 1.0)),

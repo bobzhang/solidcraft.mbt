@@ -1,0 +1,116 @@
+// Not a port (see error.mbt): surfaces that miss touching, or being equal, by next to nothing.
+// Such a pair may be refused; what is built has to be right.
+
+///|
+/// `a op b` when the engine builds it: the volume, after checking the shape against itself.
+fn built(a : Body, b : Body, op : @boolean.Op) -> Double? raise {
+  let r = @boolean.boolean(a.brep, b.brep, op) catch { _ => return None }
+  match r.body {
+    None => Some(0.0)
+    Some(s) => {
+      assert_true(agree(s))
+      Some(@boolean.measure(s).0)
+    }
+  }
+}
+
+///|
+/// Checks what the three operations build of a pair against each other, and tells how many did.
+fn balanced(
+  a : Body,
+  b : Body,
+  common : Double,
+  within : Double,
+) -> Int32 raise {
+  let v = @boolean.measure(a.brep).0
+  let w = @boolean.measure(b.brep).0
+  let mut n = 0
+  for
+    pair in [
+      (@boolean.Op::Union, v + w - common),
+      (Difference, v - common),
+      (Intersection, common),
+    ] {
+    if built(a, b, pair.0) is Some(x) {
+      assert_near(x, pair.1, within)
+      n += 1
+    }
+  }
+  n
+}
+
+///|
+test "a rod that all but touches a wall" {
+  let wall = block(at(-20.0, 3.0, 0.0), at(40.0, 10.0, 10.0))
+  let got = []
+  for gap in [1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-9, 0.0] {
+    for side in [1.0, -1.0] {
+      // over the wall by `gap` for side 1, short of it for -1
+      let pipe = rod(at(0.0, gap * side, -2.0), still.z, 3.0, 14.0)
+      let common = if side > 0.0 {
+        // the sliver: 4/3 √(2r) gap^1.5, times the height
+        4.0 / 3.0 * (6.0 * gap).sqrt() * gap * 10.0
+      } else {
+        0.0
+      }
+      got.push(balanced(pipe, wall, common, 1.0e-5 + common * 1.0e-3))
+    }
+  }
+  inspect(
+    got.map(n => n.to_string()).join(" "),
+    content="3 3 3 3 3 3 3 3 3 3 3 3 3 3",
+  )
+}
+
+///|
+test "crossing pipes of all but equal width" {
+  let a = rod(at(0.0, 0.0, -10.0), still.z, 3.0, 20.0)
+  // two equal pipes at right angles share 16/3 r³
+  let share = 16.0 / 3.0 * 27.0
+  let got = []
+  for more in [1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-9, 0.0] {
+    let b = rod(at(-10.0, 0.0, 0.0), still.x, 3.0 + more, 20.0)
+    // the share grows by no more than the wider pipe's skin
+    got.push(balanced(a, b, share, 1.0e-6 + 100.0 * more))
+  }
+  // a width apart by about the tolerance: neither the same pipe nor a safe crossing
+  inspect(got.map(n => n.to_string()).join(" "), content="3 3 0 3 3 3 3")
+}
+
+///|
+/// A box about the z axis through its corner, turned by `deg`.
+fn turned_box(deg : Double, w : Double, d : Double, h : Double) -> Body raise {
+  let (s, c) = @det.sin_cos(deg * PI / 180.0)
+  let b = block(at(0.0, 0.0, 0.0), at(w, d, h))
+  b.moved({
+    x: @values.vec3(c, s, 0.0),
+    y: @values.vec3(-s, c, 0.0),
+    z: still.z,
+    at: at(0.0, 0.0, 0.0),
+  })
+}
+
+///|
+/// Two boxes that share a corner line, one turned away from flush by next to nothing: they have
+/// a wedge in common that the engine once lost without a word, in all three results.
+test "a wedge between two boxes is there or the pair is refused" {
+  let wide = 100.0
+  let high = 50.0
+  let got = []
+  for
+    deg in [
+      0.01, 0.02, 0.03, 0.035, 0.037, 0.04, 0.045, 0.05, 0.051, 0.052, 0.055, 0.06,
+      0.1, 1.0,
+    ] {
+    let a = turned_box(-deg, wide, 4.0, high)
+    let b = block(at(0.0, -10.0, 0.0), at(wide, 10.0, high))
+    // two right-angled triangles on the boxes' long sides
+    let (s, c) = @det.sin_cos(deg * PI / 180.0)
+    let share = wide * wide * (s / (1.0 + c)) * high
+    got.push(balanced(a, b, share, 2.0e-5 * wide * high))
+  }
+  inspect(
+    got.map(n => n.to_string()).join(" "),
+    content="0 0 0 2 0 0 0 0 0 3 3 3 3 3",
+  )
+}

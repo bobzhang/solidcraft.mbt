@@ -17,6 +17,7 @@ fn Anchor::point(self : Anchor, s : Double) -> @values.Vec2 {
 
 ///|
 /// What a bend ends with.
+#derive(Eq)
 priv enum Relief {
   /// Nothing cut.
   Bare
@@ -24,6 +25,9 @@ priv enum Relief {
   Notched
   /// The end carries on both panels' sides.
   Outlined
+  /// The end keeps off a plane: its normal along the joint, toward the material and toward the
+  /// second panel, and its offset from the first anchor's origin.
+  Torn(@values.Vec3, Double)
   Slot(width~ : Double, depth~ : Double, round~ : Bool)
 }
 
@@ -56,12 +60,12 @@ priv struct Bend {
 }
 
 ///|
-/// Two panels parted along an edge both have, each cut back by a mitre.
+/// Two panels parted along an edge both have, each cut back from it.
 priv struct Rip {
   a : (@values.Vec2, @values.Vec2)
   b : (@values.Vec2, @values.Vec2)
   turn : Double
-  gap : Double
+  lap : Lap
 }
 
 ///|
@@ -88,6 +92,8 @@ priv enum Source {
   ByBend
   /// From an open profile's line, with others by bends.
   Lined
+  /// By a fold, from another panel: which, the fold, and its place among the fold's pieces.
+  Parted(Int32, String, Int32)
 }
 
 ///|
@@ -97,6 +103,8 @@ priv struct Panel {
   /// In the panel's chart: the sheet's surface, its material `thickness` deep along z.
   region : @values.Region2
   made : Source
+  /// It has a place of its own: its maker put it there, and no fold turned it since.
+  placed : Bool
 }
 
 ///|
@@ -119,6 +127,8 @@ priv enum Part {
   End(Int32, Bool)
   TabFace(Int32, Bool)
   Relief(Int32, Int32)
+  /// A bead's, and which of its faces.
+  OnBead(Int32, String)
 }
 
 ///|
@@ -157,8 +167,13 @@ struct Sheet {
   loose : Array[(Int32, @values.Region2)]
   /// The panel the flat is laid out from: unfolded, it stays where it is folded.
   laid : Int32
+  /// Where that panel's chart lies in the flat, once a fold has turned the panel itself.
+  flat_place : @geom.Rigid3?
+  beads : Array[Bead]
   perforations : Array[Perforation]
   unfolded : Bool
+  /// Its last build ran into itself.
+  crossed : Bool
   /// The names of the faces it had when it was last built.
   known : Array[(Part, String)]
 }
@@ -176,6 +191,7 @@ fn Sheet::copy(self : Sheet) -> Sheet {
     corner_reliefs: self.corner_reliefs.copy(),
     bend_reliefs: self.bend_reliefs.copy(),
     loose: self.loose.copy(),
+    beads: self.beads.copy(),
     perforations: self.perforations.copy(),
   }
 }
@@ -187,6 +203,12 @@ pub fn Sheet::is_unfolded(self : Sheet) -> Bool {
 }
 
 ///|
+/// Whether the sheet as last built runs into itself.
+pub fn Sheet::is_crossed(self : Sheet) -> Bool {
+  self.crossed
+}
+
+///|
 pub fn Sheet::rule(self : Sheet) -> Rule {
   self.rule
 }
@@ -194,7 +216,11 @@ pub fn Sheet::rule(self : Sheet) -> Rule {
 ///|
 /// The sheet of a body that was moved, turned but not mirrored or scaled, by `by`.
 pub fn Sheet::moved(self : Sheet, by : @geom.Rigid3) -> Sheet {
-  { ..self, place: self.place.then(by), }
+  {
+    ..self,
+    place: self.place.then(by),
+    flat_place: self.flat_place.map(p => p.then(by)),
+  }
 }
 
 ///|
@@ -271,28 +297,19 @@ fn Sheet::places(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
     guard j.kind is Bent(bend) else {
       raise Broken("a panel hanging from a rip")
     }
-    let rule = self.rule
-    // the bend turns its second panel about the first; the other way about, by its inverse
-    let o = lifted(j.a.origin, 0.0)
-    let x = lifted(j.a.dir, 0.0)
-    let y = v3(0.0, 0.0, 1.0)
-    let z = lifted(-j.a.dir.left(), 0.0)
-    let turn = if bend.toward { 1.0 } else { -1.0 }
-    let (sin, cos) = @det.sin_cos(bend.angle)
-    let into = z.scale(cos) + y.scale(sin * turn)
-    let up = y.scale(cos) - z.scale(sin * turn)
-    let w = bend.wrap(rule, bend.angle, 0.0)
-    let foot = o + y.scale(w.x) + z.scale(w.y) - into.scale(bend.setback(rule))
-    // the second chart's axes: its anchor runs along x, its material on the anchor's right
-    let bd = j.b.dir
-    let left = -into
-    let cx = x.scale(bd.x) - left.scale(bd.y)
-    let cy = x.scale(bd.y) + left.scale(bd.x)
-    let shift = foot - cx.scale(j.b.origin.x) - cy.scale(j.b.origin.y)
-    let b_in_a : @geom.Rigid3 = { x: cx, y: cy, z: up, shift, }
+    let b_in_a = step_across(j, bend, self.rule)
     let step = if forward { b_in_a } else { b_in_a.inverse() }
     step.then(from)
   })
+}
+
+///|
+/// Where the chart of the panel the flat is laid out from lies in it.
+fn Sheet::laid_place(self : Sheet) -> @geom.Rigid3 raise SheetError {
+  match self.flat_place {
+    Some(p) => p
+    None => at(self.places(), self.laid)
+  }
 }
 
 ///|

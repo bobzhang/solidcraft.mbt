@@ -310,3 +310,39 @@ test "pipes that part from a shared rim, as the app has them" {
     }
   }
 }
+
+///|
+/// The joined ring's wall is one face made of pieces of both, and its new net starts elsewhere
+/// than either's: the face's domain has to follow the net.
+test "a ring joined to its own half is a ring again" {
+  let t = ring(at(0.0, 0.0, 0.0), 10.0, 3.0)
+  let half = as_body(
+    run(t, block(at(0.0, -20.0, -20.0), at(40.0, 40.0, 40.0)), Difference),
+  )
+  let again = as_body(run(half, t, Union))
+  assert_true(agree(again.brep))
+  let whole = @boolean.measure(t.brep)
+  assert_near(@boolean.measure(again.brep).0 / whole.0, 1.0, 1.0e-9)
+  let dome = as_body(
+    run(
+      ball(at(6.37, -0.652, -1.765), 15.0),
+      block(at(-50.0, -50.0, -50.0), at(100.0, 49.0, 100.0)),
+      Difference,
+    ),
+  )
+  for
+    tool in [
+      dome,
+      ball(at(-8.0, 6.0, 1.0), 4.0),
+      block(at(-20.0, 1.0, -1.0), at(40.0, 30.0, 30.0)),
+    ] {
+    for op in [@boolean.Op::Union, Difference, Intersection] {
+      let (v, a) = @boolean.measure(run(t, tool, op))
+      let joined = run(again, tool, op)
+      let (w, b) = @boolean.measure(joined)
+      assert_true(agree(joined))
+      assert_near(w / v, 1.0, 1.0e-8)
+      assert_near(b / a, 1.0, 1.0e-7)
+    }
+  }
+}

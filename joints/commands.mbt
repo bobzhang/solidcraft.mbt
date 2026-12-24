@@ -97,7 +97,7 @@ fn filled(e : String?) -> String? {
 
 ///|
 /// An entry's value, in mm or radians.
-fn Setting::entry(
+pub fn Setting::entry(
   self : Setting,
   e : String,
   angle : Bool,

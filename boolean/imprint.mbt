@@ -111,17 +111,34 @@ fn Work::imprint(
       continue
     }
     for id in self.draw(t.first, t.second, t.along, t.both, soft=true) {
-      let p = self.arcs[id].middle()
-      guard ours.iter().find_first(i => self.sheet_holds(sheets[i], p))
-        is Some(i) &&
-        theirs.iter().find_first(i => self.sheet_holds(sheets[i], p)) is Some(j) &&
-        !uses.contains(id) else {
-        continue
+      let a = self.arcs[id]
+      let p = a.middle()
+      // (it may run along an edge of one of them: then that is the other's too)
+      let mut arc = id
+      for o in uses.keys() {
+        let b = self.arcs[o]
+        if ((a.v0 == b.v0 && a.v1 == b.v1) || (a.v0 == b.v1 && a.v1 == b.v0)) &&
+          a.same_run(b, 4.0 * self.eps) {
+          arc = o
+          break
+        }
       }
+      let users = uses.get_or_default(arc, []).map(u => u.0)
+      // the face that has it already, or the one it is in the inside of
+      let of = (l : Array[Int32]) => {
+        match l.iter().find_first(i => users.contains(i)) {
+          Some(i) => Some(i)
+          None => l.iter().find_first(i => self.sheet_holds(sheets[i], p))
+        }
+      }
+      guard of(ours) is Some(i) && of(theirs) is Some(j) else { continue }
       for k in [i, j] {
+        if users.contains(k) {
+          continue
+        }
         let l = new.get_or_init(k, () => [])
-        if !l.contains(id) {
-          l.push(id)
+        if !l.contains(arc) {
+          l.push(arc)
         }
       }
     }

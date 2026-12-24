@@ -327,6 +327,55 @@ fn size_in(json : Json) -> Size raise JointError {
 }
 
 ///|
+fn CamProfile::read(json : Json) -> CamProfile raise JointError {
+  let f = Fields::of(json, "a cam's profile")
+  let texts = (name : String) => {
+    f.items(name).map(v => text_in(v, "a cam's `\{name}`"))
+  }
+  match text_in(f.need("type"), "a cam's profile's type") {
+    "sketch" =>
+      Sketch(
+        sketch=whole_in(f.need("sketch"), "a cam's sketch"),
+        curves=texts("curves"),
+      )
+    "edges" =>
+      Edges(
+        occurrence=whole_in(f.need("occurrence"), "an occurrence"),
+        picks=f.items("picks").map(v => vector_in(v, "a cam's edge")),
+        names=texts("names"),
+      )
+    other =>
+      raise NotCovered(
+        "This port can't read a cam's profile of type `\{other}` yet",
+      )
+  }
+}
+
+///|
+fn CamProfile::to_json(self : CamProfile) -> Json {
+  let out : Map[String, Json] = Map([])
+  let texts = (name : String, list : Array[String]) => {
+    if !list.is_empty() {
+      out[name] = Json::array(list.map(v => Json::string(v)))
+    }
+  }
+  match self {
+    Sketch(sketch~, curves~) => {
+      out["type"] = "sketch"
+      out["sketch"] = id_json(sketch)
+      texts("curves", curves)
+    }
+    Edges(occurrence~, picks~, names~) => {
+      out["type"] = "edges"
+      out["occurrence"] = id_json(occurrence)
+      out["picks"] = Json::array(picks.map(vector_json))
+      texts("names", names)
+    }
+  }
+  Json::object(out)
+}
+
+///|
 fn coupling_in(json : Json?) -> Coupling? raise JointError {
   guard json is Some(json) else { return None }
   let f = Fields::of(json, "a coupling")
@@ -346,7 +395,29 @@ fn coupling_in(json : Json?) -> Coupling? raise JointError {
       )
     "screw" =>
       Some(Screw(pitch=size_in(f.need("pitch")), reverse=f.flag("reverse")))
-    "cam" => Some(Cam(f.left))
+    "cam" =>
+      Some(
+        Cam({
+          profile: CamProfile::read(f.need("profile")),
+          follower: match f.take("follower") {
+            None => Knife
+            Some(json) => {
+              let f = Fields::of(json, "a cam's follower")
+              match text_in(f.need("type"), "a cam's follower's type") {
+                "knife" => Knife
+                "roller" => Roller(size_in(f.need("radius")))
+                "flat" => Flat
+                other =>
+                  raise NotCovered(
+                    "This port can't read a cam's follower of type `\{other}` yet",
+                  )
+              }
+            }
+          },
+          tip: f.take("tip").map(Origin::read),
+          reverse: f.flag("reverse"),
+        }),
+      )
     other =>
       raise NotCovered("This port can't read a coupling of type `\{other}` yet")
   }
@@ -646,11 +717,16 @@ fn coupling_json(coupling : Coupling) -> Json {
       out["pitch"] = size_json(pitch)
       put_flag(out, "reverse", reverse)
     }
-    Cam(fields) => {
+    Cam(cam) => {
       out["type"] = "cam"
-      for name, value in fields {
-        out[name] = value
+      out["profile"] = cam.profile.to_json()
+      out["follower"] = match cam.follower {
+        Knife => { "type": "knife" }
+        Roller(radius) => { "type": "roller", "radius": size_json(radius) }
+        Flat => { "type": "flat" }
       }
+      put(out, "tip", cam.tip, o => o.to_json())
+      put_flag(out, "reverse", cam.reverse)
     }
   }
   Json::object(out)

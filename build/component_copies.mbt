@@ -172,6 +172,8 @@ fn Document::component_in(
   if own == c {
     return None
   }
+  self.looked.insert(own)
+  self.looked.insert(c)
   let down = (path : ArrayView[Occurrence]) => {
     path.fold(init=Placement::identity(), (m, o) => m.times(o.transform))
   }

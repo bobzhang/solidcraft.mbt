@@ -100,6 +100,14 @@ fn change(
           @sketchedit.fillet(sk, [corner], size, at?=picked)
         })
         ((made, [text]), report)
+      } else if typed(asked, "slant").trim() != "" {
+        guard session.val is Some(s) else { raise Unfit("No design is open.") }
+        let slanted = typed(asked, "slant").trim().to_owned()
+        let slant = typed_value(s, slanted, true) * 180.0 / @math.PI
+        let (made, report) = @sketchedit.edit(sk, sk => {
+          @sketchedit.chamfer(sk, [corner], size, second=Angle(slant))
+        })
+        ((made, [text, slanted]), report)
       } else if typed(asked, "second").trim() is "" {
         let shared = new_shared(sk)
         let (made, report) = @sketchedit.edit(sk, sk => {

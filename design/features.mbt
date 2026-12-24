@@ -56,8 +56,8 @@ pub fn Design::add_feature(
   if id == 0 {
     id = 1
   }
-  let mut named = 0
-  let mut input = 0
+  // Its name and its inputs' take the lowest numbers that are free.
+  let numbers : Set[Int32] = Set([])
   let mut body = 0
   for list in ["components", "occurrences"] {
     for item in list_at(root, list) {
@@ -80,11 +80,10 @@ pub fn Design::add_feature(
       id = theirs + 1
     }
     if other.get("name") is Some(String(name)) {
-      named = Int32::max(named, number_after(feature.title, name))
-    }
-    for name in list_at(other, "param_names") {
-      if name is String(name) {
-        input = Int32::max(input, number_after("d", name))
+      let base = feature.title.to_lower()
+      let number = number_after(base, name.to_lower())
+      if name.to_lower() == "\{base}\{number}" {
+        numbers.insert(number)
       }
     }
     for name in list_at(other, "body_names") {
@@ -93,8 +92,9 @@ pub fn Design::add_feature(
       }
     }
   }
-  for row in table.rows() {
-    input = Int32::max(input, number_after("d", row.name))
+  let mut named = 1
+  while numbers.contains(named) {
+    named += 1
   }
   if id >= 9007199254740991 {
     raise Invalid("document too large")
@@ -102,13 +102,13 @@ pub fn Design::add_feature(
   let value = feature.fields.copy()
   value["type"] = Json::string(feature.kind)
   value["id"] = Json::number(id.to_double())
-  value["name"] = Json::string("\{feature.title}\{named + 1}")
+  value["name"] = Json::string("\{feature.title}\{named}")
   if !value.contains("suppressed") {
     value["suppressed"] = Json::boolean(false)
   }
   if feature.inputs > 0 {
     value["param_names"] = Json::array(
-      Array::makei(feature.inputs, i => Json::string("d\{input + 1 + i}")),
+      free_input_names(table, feature.inputs).map(n => Json::string(n)),
     )
   }
   if feature.bodies > 0 && !value.contains("body_names") {
@@ -226,17 +226,39 @@ pub fn Design::sheet_rule(
 }
 
 ///|
+/// The thickness and the bend radius of the sheet metal rule `name`, as they are written.
+pub fn Design::sheet_rule_sizes(
+  self : Design,
+  name : String,
+) -> (String, String)? raise DesignError {
+  self.settle()
+  guard parse(self.text) is Object(root) &&
+    root.get("sheet") is Some(Object(sheet)) else {
+    return None
+  }
+  for rule in list_at(sheet, "rules") {
+    if rule is Object(rule) && text_at(rule, "name") == name {
+      return Some((text_at(rule, "thickness"), text_at(rule, "bend_radius")))
+    }
+  }
+  None
+}
+
+///|
 /// Add an empty sketch on `plane`, as files have planes, and give its id.
 /// `write_sketch` fills it.
 pub fn Design::add_sketch(
   self : Design,
   plane : Json,
+  among~ : Map[String, Json] = {},
 ) -> UInt64 raise DesignError {
-  let empty = parse(@sketch.Sketch::new().save())
+  let fields = among.copy()
+  fields["plane"] = plane
+  fields["sketch"] = parse(@sketch.Sketch::new().save())
   self.add_feature({
     kind: "sketch",
     title: "Sketch",
-    fields: { "plane": plane, "sketch": empty },
+    fields,
     // The distance of a plane beside another has a name, as other inputs do.
     inputs: if plane is Object({ "type": String("offset"), .. }) {
       1
@@ -260,7 +282,12 @@ pub fn Design::write_sketch(
   self.settle()
   let table = self.table()
   let sketch = sketch.copy()
-  let mut input = self.last_input(table)
+  let fresh = free_input_names(
+    table,
+    sketch.constraints
+    .filter(c => c.param is None && c.kind.value() is Some(_))
+    .length(),
+  )
   let rows = []
   let formulas = []
   let first = []
@@ -276,8 +303,7 @@ pub fn Design::write_sketch(
         name
       }
       None => {
-        input += 1
-        let name = "d\{input}"
+        let name = fresh.remove(0)
         let unit = if angle { "deg" } else { table.units }
         rows.push(
           Json::object({
@@ -309,26 +335,6 @@ pub fn Design::write_sketch(
     return followed
   }
   self.change_parameters(formulas)
-}
-
-///|
-/// The highest number of the parameters `d1`, `d2`… the design has given out.
-fn Design::last_input(self : Design, table : Table) -> Int32 raise DesignError {
-  let mut input = 0
-  if parse(self.text) is Object(root) {
-    for other in list_at(root, "features") {
-      guard other is Object(other) else { continue }
-      for name in list_at(other, "param_names") {
-        if name is String(name) {
-          input = Int32::max(input, number_after("d", name))
-        }
-      }
-    }
-  }
-  for row in table.rows() {
-    input = Int32::max(input, number_after("d", row.name))
-  }
-  input
 }
 
 ///|

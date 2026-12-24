@@ -249,6 +249,28 @@ test "a parameter named after what is a unit now gets another name" {
 }
 
 ///|
+/// `v77/thread-series`.
+test "a modelled thread was cut into the wall as it is before format 77" {
+  let a =
+    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
+    #|{"id":1,"name":"Cylinder1","type":"cylinder","base":["0","0","0"],"axis":[0,0,1],"radius":"4.8","height":"14","operation":"new_body","body_names":["Body1"]},
+    #|{"id":2,"name":"thread2","type":"thread","face":[4.8,0,7],"modeled":true,"designation":"M10","continuous_flanks":true,"start_on_face":true}]}
+  builds(a, 66, [("Body1", 894.614820336547)], within=1.0e-6)
+  let b =
+    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
+    #|{"id":1,"name":"Box1","type":"box","corner":["-10","-10","0"],"length":"20","width":"20","height":"12","operation":"new_body","body_names":["Body1"]},
+    #|{"id":2,"name":"Cylinder2","type":"cylinder","base":["0","0","-1"],"axis":[0,0,1],"radius":"4.25","height":"14","operation":"cut"},
+    #|{"id":3,"name":"thread3","type":"thread","face":[4.25,0,6],"modeled":true,"designation":"M10","tip":"end","cone_tip":false,"continuous_flanks":true}]}
+  builds(b, 66, [("Body1", 4007.3816943080683)], within=1.0e-6)
+  let c =
+    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
+    #|{"id":1,"name":"Box1","type":"box","corner":["-10","-10","0"],"length":"20","width":"20","height":"12","operation":"new_body","body_names":["Body1"]},
+    #|{"id":2,"name":"Cylinder2","type":"cylinder","base":["0","0","-1"],"axis":[0,0,1],"radius":"4.8","height":"14","operation":"cut"},
+    #|{"id":3,"name":"thread3","type":"thread","face":[4.8,0,6],"modeled":true,"designation":"M10","tip":"start","cone_tip":false,"continuous_flanks":true,"start_on_face":true,"handedness":"left"}]}
+  builds(c, 66, [("Body1", 4012.3754283177873)], within=1.0e-6)
+}
+
+///|
 test "what an older design means and this port can't do is refused" {
   let a =
     #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
