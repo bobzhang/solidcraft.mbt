@@ -22,6 +22,10 @@ pub(all) struct Setting {
   images : Map[UInt64, UInt64]
   /// Copies a suppressed or shortened pattern no longer places.
   inactive : Array[UInt64]
+  /// What links keep of the designs they link to.
+  trees : Array[LinkTree]
+  /// Where flexible occurrences show the parts inside them, in order (`poses_in_order`).
+  poses : Array[PlacedPose]
   /// An expression's value, in mm or radians.
   eval : (String, @expr.Kind) -> Double raise JointError
   /// The frame of an origin that needs the model, in the coordinates of its part. It is given the
@@ -71,21 +75,27 @@ pub type Worlds = @sorted_map.SortedMap[UInt64, Mat]
 const MAX_VALUE : Double = 1.0e9
 
 ///|
+/// How deep a placement goes.
+const MAX_PLACEMENT_DEPTH : Int32 = 64
+
+///|
 /// How deep occurrences are followed.
 const MAX_DEPTH : Int32 = 1000
 
 ///|
-/// `Setting::parts` by occurrence, and by component its first occurrence.
+/// `Setting::parts` by occurrence, by component its first occurrence, and the poses by the
+/// occurrence they are for.
 priv struct Index {
   by_id : Map[UInt64, Part]
   first_of : Map[UInt64, UInt64]
+  poses : Poses
 }
 
 ///|
-fn Index::of(parts : ArrayView[Part]) -> Index {
+fn Index::of(setting : Setting) -> Index {
   let by_id = Map([])
   let first_of = Map([])
-  for p in parts {
+  for p in setting.parts {
     if !by_id.contains(p.id) {
       by_id[p.id] = p
     }
@@ -93,7 +103,7 @@ fn Index::of(parts : ArrayView[Part]) -> Index {
       first_of[p.component] = p.id
     }
   }
-  { by_id, first_of, }
+  { by_id, first_of, poses: Poses::of(setting.poses), }
 }
 
 ///|
@@ -108,6 +118,9 @@ fn Index::first(self : Index, c : UInt64) -> Part? {
 ///|
 /// An occurrence's placement in the world, through its parents (`occurrence_world`).
 fn Index::world(self : Index, occurrence : UInt64) -> Mat {
+  if !self.poses.by.is_empty() {
+    return self.along(self.chain(occurrence))
+  }
   let mut m = Mat::identity()
   let mut at = self.by_id.get(occurrence)
   for _ in 0..<MAX_DEPTH {
@@ -167,7 +180,7 @@ fn Index::solved_world(
 ///|
 /// An occurrence's placement in the world.
 pub fn Setting::world(self : Setting, occurrence : UInt64) -> Mat {
-  Index::of(self.parts).world(occurrence)
+  Index::of(self).world(occurrence)
 }
 
 ///|
@@ -199,6 +212,21 @@ fn Setting::inside_transform(
     return m
   }
   let mut component = self.component_of(o.occurrence)
+  if !self.poses.is_empty() {
+    let index = Index::of(self)
+    let path = index.chain(o.occurrence).map(p => p.id)
+    for id in o.inside {
+      guard index.by_id.get(id) is Some(p) && p.parent == component else {
+        raise Invalid(
+          "joint origin: its part is no longer in that sub-assembly",
+        )
+      }
+      path.push(id)
+      m = m.times(index.poses.in_parent(path, p.transform))
+      component = p.component
+    }
+    return m
+  }
   for id in o.inside {
     let found = self.parts
       .iter()

@@ -12,6 +12,12 @@ pub fn activate(@build.Model, UInt64, path? : Array[UInt64]) -> Active raise @ti
 
 pub fn activate_parent(@build.Model, Active) -> Active raise @timeline.Refused
 
+pub fn align(@build.Model, UInt64, Spot, Spot, onto? : Bool, coaxial? : Bool, flip? : Bool, path? : Array[UInt64], move_grounded? : Bool) -> Unit raise @timeline.Refused
+
+pub fn break_link(@build.Model, UInt64) -> Array[String] raise @timeline.Refused
+
+pub fn capture_position(@build.Model, Active, Array[Captured], joints? : Array[CapturedJoint], name? : String) -> UInt64 raise @timeline.Refused
+
 pub fn copy_bodies(@build.Model, Active, Array[(String, Array[UInt64]?)], UInt64, path? : Array[UInt64]) -> Array[String] raise @timeline.Refused
 
 pub fn copy_occurrence(@build.Model, Active, UInt64, parent? : UInt64, by? : (Double, Double, Double), in_place? : Bool, path? : Array[UInt64], parent_path? : Array[UInt64]) -> UInt64 raise @timeline.Refused
@@ -67,6 +73,22 @@ pub(all) struct Active {
 }
 pub fn Active::design() -> Self
 
+pub(all) struct Captured {
+  occurrence : UInt64
+  by : FixedArray[String]
+  origin : FixedArray[String]?
+  axis : (Double, Double, Double)?
+  angle : String?
+  world : Bool
+  path : Array[UInt64]?
+}
+
+pub(all) struct CapturedJoint {
+  joint : UInt64
+  values : Array[Double]
+  exprs : Array[String?]
+}
+
 pub struct Deleted {
   components : Array[UInt64]
   features : Array[UInt64]
@@ -78,6 +100,11 @@ pub(all) struct Motion {
   origin : (Double, Double, Double)
   axis : (Double, Double, Double)
   angle : Double
+}
+
+pub(all) struct Spot {
+  at : (Double, Double, Double)
+  way : (Double, Double, Double)?
 }
 
 // Type aliases

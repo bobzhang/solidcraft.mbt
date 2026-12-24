@@ -54,7 +54,7 @@ fn Net::ring(
   steps : Int32,
 ) -> Array[@values.Vec2] raise SurfacesError {
   let out = []
-  for u in l {
+  for k, u in l {
     let (a, b) = at(self.edges, u.edge).interval
     let n = match u.pcurve {
       Spline(points=[_, _], ..) => 1
@@ -64,6 +64,12 @@ fn Net::ring(
       let s = i.to_double() / n.to_double()
       let t = if u.forward { a + (b - a) * s } else { b - (b - a) * s }
       out.push(pcurve_at(u.pcurve, t).0)
+    }
+    // a pole is a whole side of the parameters
+    let end = self.use_uv(u).1.0
+    let next = self.use_uv(at(l, (k + 1) % l.length())).0.0
+    if end.dist2(next) > 1.0e-7 {
+      out.push(end)
     }
   }
   out
@@ -184,6 +190,7 @@ fn meetings(
   e : NEdge,
   tool : Support,
   tol : Double,
+  ends? : (@values.Vec3) -> Bool raise SurfacesError,
 ) -> (Array[Double], Bool) raise SurfacesError {
   let c = e.parameters()
   let (a, b) = e.interval
@@ -265,6 +272,31 @@ fn meetings(
       }
     }
   }
+  // the least of `sign * f` between two parameters
+  let least_in = (sign : Double, t0 : Double, t1 : Double) => {
+    let mut lo = t0
+    let mut hi = t1
+    for _ in 0..<90 {
+      let p = lo + (hi - lo) * 0.381966011250105
+      let q = hi - (hi - lo) * 0.381966011250105
+      if sign * f(p) <= sign * f(q) {
+        hi = q
+      } else {
+        lo = p
+      }
+    }
+    let t = (lo + hi) / 2.0
+    (t, sign * f(t))
+  }
+  // whether the tool only touches the edge at `t`, and its own edge passes there: that is one
+  // place, and not the two where it comes near and leaves
+  let touches = (t : Double, least : Double) => {
+    if least.abs() <= TOUCH && ends is Some(ends) {
+      ends(curve_at(c, t).0)
+    } else {
+      false
+    }
+  }
   // stretches within `tol`: passed through somewhere, or left on the side they came from
   let mut i = 0
   while i < n {
@@ -290,8 +322,13 @@ fn meetings(
         let sign = if x > 0.0 { 1.0 } else { -1.0 }
         let g = s => sign * f(s) - tol
         out.retain(t => t < lo || t > hi)
-        out.push(zero(g, lo, at(marks, i)))
-        out.push(zero(g, at(marks, j), hi))
+        let (t, least) = if i == j { least_in(sign, lo, hi) } else { (lo, tol) }
+        if touches(t, least) {
+          out.push(t)
+        } else {
+          out.push(zero(g, lo, at(marks, i)))
+          out.push(zero(g, at(marks, j), hi))
+        }
       }
     }
     i = j + 1
@@ -307,20 +344,10 @@ fn meetings(
       sign * z > tol &&
       y.abs() <= x.abs() &&
       y.abs() <= z.abs() {
-      let mut lo = at(marks, i - 1)
-      let mut hi = at(marks, i + 1)
-      for _ in 0..<90 {
-        let p = lo + (hi - lo) * 0.381966011250105
-        let q = hi - (hi - lo) * 0.381966011250105
-        if sign * f(p) <= sign * f(q) {
-          hi = q
-        } else {
-          lo = p
-        }
-      }
-      let t = (lo + hi) / 2.0
-      let least = sign * f(t)
-      if least <= tol {
+      let (t, least) = least_in(sign, at(marks, i - 1), at(marks, i + 1))
+      if touches(t, least) {
+        out.push(t)
+      } else if least <= tol {
         // through and back, or into the band and out of it
         let level = if least < -tol { 0.0 } else { tol }
         let g = s => sign * f(s) - level
@@ -332,6 +359,14 @@ fn meetings(
   out.sort()
   (out, false)
 }
+
+///|
+/// How near a tool's surface comes to an edge where it touches it in one point, in millimetres.
+const TOUCH : Double = 1.0e-8
+
+///|
+/// The angle under which two curves count as starting along one line.
+const TANGENT : Double = 1.0e-7
 
 ///|
 /// A place on a face where a cut can start or end.
@@ -360,6 +395,8 @@ priv struct Parted {
   seams : Map[Int32, Bool]
   /// How many faces fell into pieces.
   cut : Int32
+  /// Whether a cut ended inside a face it did not part.
+  loose : Bool
 }
 
 ///|
@@ -382,6 +419,16 @@ fn Section::mark(
     }
     Level(_) => (0.0, q.x)
     Posts => (q.x, q.y)
+    Drawn(list, _) => {
+      let mut best = (0.0, 0.0, @double.infinity)
+      for i, l in list {
+        let (s, far) = l.mark(chart, q)
+        if far < best.2 {
+          best = (i.to_double(), s, far)
+        }
+      }
+      (best.0, best.1)
+    }
   }
 }
 
@@ -391,18 +438,54 @@ fn Net::cut_by(
   self : Net,
   tools : Array[ToolFace],
   tol : Double,
+  after? : Parted,
+  only? : Array[Int32],
 ) -> Parted raise SurfacesError {
+  // the faces to cut: all, or the pieces of those listed
+  let wanted = Array::makei(self.faces.length(), i => {
+    match only {
+      None => true
+      Some(l) =>
+        l.contains(
+          match after {
+            Some(x) => at(x.source, i)
+            None => i
+          },
+        )
+    }
+  })
+  let in_reach : Map[Int32, Bool] = Map([])
+  for i, f in self.faces {
+    if at(wanted, i) {
+      for l in f.loops {
+        for u in l {
+          in_reach[u.edge] = true
+        }
+      }
+    }
+  }
+  let loose : Ref[Bool] = { val: false, }
   let on : Array[Map[Int32, Bool]] = tools.map(_ => Map([]))
-  let seams : Map[Int32, Bool] = Map([])
+  // what an earlier cut parted stays parted
+  let seams : Map[Int32, Bool] = match after {
+    Some(x) => x.seams.copy()
+    None => Map([])
+  }
   // the edges split where a tool's face crosses them
   let count = self.edges.length()
   for e in 0..<count {
+    if !in_reach.contains(e) {
+      continue
+    }
     let edge = at(self.edges, e)
     let c = edge.parameters()
     let cuts : Array[(Double, Int32)] = []
     let along = []
     for j, tool in tools {
-      let (ts, whole) = meetings(edge, tool.support, tol)
+      let (ts, whole) = meetings(edge, tool.support, tol, ends=p => {
+        tool.bound is Some((net, g)) &&
+        net.rim_distance(at(net.faces, g).loops, p) <= tol
+      })
       for v in [edge.ends.0, edge.ends.1] {
         let p = at(self.vertices, v).point
         if tool.support.field(p).abs() <= tol && tool.reaches(p, tol) {
@@ -442,7 +525,11 @@ fn Net::cut_by(
         at(on, j)[v] = true
       }
     }
+    let seam = seams.contains(e)
     for p in self.split_edge(e, cuts) {
+      if seam {
+        seams[p] = true
+      }
       let (a, b) = at(self.edges, p).interval
       let middle = curve_at(at(self.edges, p).parameters(), (a + b) / 2.0).0
       for tool in along {
@@ -458,8 +545,11 @@ fn Net::cut_by(
   for j, tool in tools {
     guard tool.bound is Some((net, g)) else { continue }
     for i in 0..<faces {
+      if !at(wanted, i) {
+        continue
+      }
       let f = at(self.faces, i)
-      let chart = f.chart()
+      let chart = f.any_chart()
       let support = chart.support()
       for l in at(net.faces, g).loops {
         for u in l {
@@ -517,7 +607,11 @@ fn Net::cut_by(
   let mut cut = 0
   for i in 0..<faces {
     let f = at(self.faces, i)
-    let pieces = self.cut_face(f, tools, on, at(extra, i), seams, tol)
+    let pieces = if at(wanted, i) {
+      self.cut_face(f, tools, on, at(extra, i), seams, loose, tol)
+    } else {
+      None
+    }
     match pieces {
       None => {
         made.push(f)
@@ -538,7 +632,16 @@ fn Net::cut_by(
   for f in made {
     self.faces.push(f)
   }
-  { source, seams, cut, }
+  match after {
+    None => { source, seams, cut, loose: loose.val, }
+    Some(x) =>
+      {
+        source: source.map(i => at(x.source, i)),
+        seams,
+        cut: cut + x.cut,
+        loose: loose.val || x.loose,
+      }
+  }
 }
 
 ///|
@@ -558,7 +661,7 @@ fn Net::rim_marks(
     if !f.loops.iter().any(l => l.iter().any(u => u.edge == e)) {
       continue
     }
-    let support = f.chart().support()
+    let support = f.any_chart().support()
     for l in at(net.faces, g).loops {
       for u in l {
         let rim = at(net.edges, u.edge)
@@ -630,6 +733,7 @@ fn Net::cut_face(
   on : Array[Map[Int32, Bool]],
   extra : Array[(Int32, Node)],
   seams : Map[Int32, Bool],
+  loose : Ref[Bool],
   tol : Double,
 ) -> Array[Array[Array[NUse]]]? raise SurfacesError {
   // the corners of the face: a seam's vertex is two of them
@@ -646,7 +750,11 @@ fn Net::cut_face(
     nodes.push({ uv, vertex, })
     nodes.length() - 1
   }
+  // where the boundary passes a pole, one point along a whole side of the parameters: the half
+  // edge after each one that ends there
+  let jumps : Map[Int32, Int32] = Map([])
   for l in f.loops {
+    let first = halves.length()
     for u in l {
       let (a, b) = self.use_ends(u)
       let (p, q) = self.use_uv(u)
@@ -654,12 +762,18 @@ fn Net::cut_face(
       let to = node_at(b, q.0)
       halves.push({ use_: u, from, to, leave: p.1, arrive: q.1, twin: -1, })
     }
+    for h in first..<halves.length() {
+      let next = if h + 1 < halves.length() { h + 1 } else { first }
+      if at(halves, h).to != at(halves, next).from {
+        jumps[h] = next
+      }
+    }
   }
   let boundary = halves.length()
   for x in extra {
     node_at(x.1.vertex, x.1.uv) |> ignore
   }
-  let chart = f.chart()
+  let chart = f.any_chart()
   for j, tool in tools {
     let marks = at(on, j)
     let mine = []
@@ -673,7 +787,7 @@ fn Net::cut_face(
     if mine.is_empty() && !self.may_ring(f, chart, tool) {
       continue
     }
-    let section = Section::of(chart, tool.support)
+    let section = Section::on(f, chart, tool.support, tol)
     if section is Nowhere {
       continue
     }
@@ -708,9 +822,19 @@ fn Net::cut_face(
     }
   }
   if !halves.iter().any(h => h.twin >= 0 && !(gone.get(h.twin) == Some(true))) {
+    loose.val = true
     return None
   }
-  Some(self.trace(nodes, halves, gone))
+  for h, next in jumps {
+    let ends = [at(halves, h).to, at(halves, next).from]
+    for k in boundary..<halves.length() {
+      let x = at(halves, k)
+      if !at(gone, k) && (ends.contains(x.from) || ends.contains(x.to)) {
+        raise NotCovered("a cut through a point where the surface closes")
+      }
+    }
+  }
+  Some(self.trace(nodes, halves, gone, jumps))
 }
 
 ///|
@@ -721,6 +845,14 @@ fn Net::may_ring(
   chart : Chart,
   tool : ToolFace,
 ) -> Bool raise SurfacesError {
+  // a curve no form describes may close anywhere
+  if chart is Bent(_) || tool.support is Bent(_) {
+    return true
+  }
+  ignore(Section::of(chart, tool.support)) catch {
+    NotCovered(_) => return true
+    e => raise e
+  }
   guard chart is Flat(_, _, _) && !(tool.support is Plane(_, _)) else {
     return false
   }
@@ -754,7 +886,7 @@ fn Net::may_ring(
       let p = plain(at(form.points, 0))
       [p - z.scale((p - q).dot(n) / along)]
     }
-    Plane(_, _) => []
+    _ => []
   }
   for p in points {
     let uv = chart.own(chart.find(p))
@@ -792,7 +924,10 @@ fn Net::lay(
       let (a, b) = w.ends()
       1.0e-6 * (b - a)
     }
+    Bent(_) => 1.0e-6
   }
+  // trails are told apart by their numbers
+  let apart = if section is Drawn(_, _) { 0.5 } else { apart }
   // in order along each line
   marks.sort_by((x, y) => {
     if (x.0 - y.0).abs() > apart {
@@ -804,6 +939,7 @@ fn Net::lay(
       }
     }
   })
+  let mut line = 0
   let stretch = (k0 : Int32, k1 : Int32, s0 : Double, s1 : Double) => {
     let n0 = at(nodes, k0)
     let n1 = at(nodes, k1)
@@ -817,6 +953,7 @@ fn Net::lay(
       }
       Trace(form) => chart.find(curve_at(form.curve(), (s0 + s1) / 2.0).0)
       Level(v) => v2((s0 + s1) / 2.0, v)
+      Drawn(list, on) => at(list, line).at(chart, on, (s0 + s1) / 2.0)
       Nowhere => return
     }
     let p = chart.point(middle)
@@ -824,7 +961,16 @@ fn Net::lay(
     if !inside || !tool.reaches(p, tol) {
       return
     }
-    self.lay_edge(chart, section, (k0, k1), (s0, s1), nodes, halves, seams)
+    self.lay_edge(
+      chart,
+      section,
+      line,
+      (k0, k1),
+      (s0, s1),
+      nodes,
+      halves,
+      seams,
+    )
   }
   let n = marks.length()
   match section {
@@ -848,6 +994,7 @@ fn Net::lay(
         self.lay_edge(
           chart,
           section,
+          0,
           (k, k),
           (0.0, 2.0 * PI),
           nodes,
@@ -882,6 +1029,61 @@ fn Net::lay(
       }
       // the curve's own ends inside the face part nothing
     }
+    Drawn(list, on) =>
+      for i, l in list {
+        line = i
+        let own = marks.filter(m => m.0 == i.to_double())
+        let count = (l.points.length() - 1).to_double()
+        if own.is_empty() {
+          if !l.closed {
+            continue
+          }
+          // a loop inside the face and the tool, or outside one of them
+          let mut inside = true
+          for k in 0..<8 {
+            let q = l.at(chart, on, count * k.to_double() / 8.0)
+            let p = chart.point(q)
+            if self.place(f.loops, chart.own(q), p, tol) != In ||
+              !tool.reaches(p, tol) {
+              inside = false
+              break
+            }
+          }
+          if inside {
+            let q = l.at(chart, on, 0.0)
+            let vertex = self.vertices.length()
+            self.vertices.push({
+              point: chart.point(q),
+              tolerance: self.tolerance,
+            })
+            nodes.push({ uv: chart.own(q), vertex, })
+            let k = nodes.length() - 1
+            self.lay_edge(
+              chart,
+              section,
+              i,
+              (k, k),
+              (0.0, count),
+              nodes,
+              halves,
+              seams,
+            )
+          }
+          continue
+        }
+        let last = own.length()
+        for j in 0..<last {
+          if j + 1 == last && !l.closed {
+            break
+          }
+          let (_, s0, k0) = at(own, j)
+          let (_, s1, k1) = at(own, (j + 1) % last)
+          let s1 = if j + 1 == last { s1 + count } else { s1 }
+          if s1 - s0 > 1.0e-6 {
+            stretch(k0, k1, s0, s1)
+          }
+        }
+      }
     _ =>
       for i in 1..<n {
         let (l0, s0, k0) = at(marks, i - 1)
@@ -899,6 +1101,7 @@ fn Net::lay_edge(
   self : Net,
   chart : Chart,
   section : Section,
+  line : Int32,
   ends : (Int32, Int32),
   span : (Double, Double),
   nodes : Array[Node],
@@ -942,6 +1145,25 @@ fn Net::lay_edge(
       let edge = edge_along(form, vertices, self.tolerance)
       (edge, straight(edge.interval))
     }
+    (Drawn(list, on), _) => {
+      let (space, flat) = at(list, line).fitted(
+        chart,
+        on,
+        (s0, s1),
+        (chart.own(n0.uv), chart.own(n1.uv)),
+      )
+      let flat = if chart is Wall({ crossed: true, .. }) {
+        {
+          ..flat,
+          points: flat.points.map(p => {
+            ({ x: p.y, y: p.x, z: 0.0, w: 1.0, } : @geom.HPoint)
+          }),
+        }
+      } else {
+        flat
+      }
+      (edge_along(space, vertices, self.tolerance), flat.flat())
+    }
     _ => raise Broken("a section that doesn't fit its face")
   }
   self.edges.push(edge)
@@ -976,6 +1198,7 @@ fn Net::trace(
   nodes : Array[Node],
   halves : Array[Half],
   gone : Array[Bool],
+  jumps : Map[Int32, Int32],
 ) -> Array[Array[Array[NUse]]] raise SurfacesError {
   let out_of : Array[Array[Int32]] = nodes.map(_ => [])
   for h, x in halves {
@@ -984,27 +1207,73 @@ fn Net::trace(
     }
   }
   let next = (h : Int32) => {
+    if jumps.get(h) is Some(k) {
+      return k
+    }
     let x = at(halves, h)
+    // clockwise from the way back, through the face
+    let turn = (back : @values.Vec2, way : @values.Vec2) => {
+      @det.atan2(way.cross2(back), way.x * back.x + way.y * back.y)
+    }
     let back = -x.arrive
     let mut best = (@double.infinity, -1)
+    let mut alike = false
     for k in at(out_of, x.to) {
-      let y = at(halves, k)
-      // clockwise from the way back, through the face
-      let turn = @det.atan2(
-        y.leave.cross2(back),
-        y.leave.x * back.x + y.leave.y * back.y,
-      )
-      let turn = if k == x.twin {
+      let t = turn(back, at(halves, k).leave)
+      let t = if k == x.twin {
         2.0 * PI
-      } else if turn.abs() <= 1.0e-10 {
-        raise NotCovered("a cut that touches an edge without crossing it")
-      } else if turn < 0.0 {
-        turn + 2.0 * PI
+      } else if t.abs() <= TANGENT {
+        alike = true
+        continue
+      } else if t < 0.0 {
+        t + 2.0 * PI
       } else {
-        turn
+        t
       }
-      if turn < best.0 {
-        best = (turn, k)
+      if (t - best.0).abs() <= TANGENT {
+        alike = true
+      }
+      if t < best.0 {
+        best = (t, k)
+      }
+    }
+    if alike {
+      // some start along one line: told apart by where they are a little way on
+      let mut step = @double.infinity
+      let ways = [(h, false)]
+      for k in at(out_of, x.to) {
+        ways.push((k, true))
+      }
+      for w in ways {
+        let ((p, _), (q, _)) = self.use_uv(at(halves, w.0).use_)
+        step = fmin(step, p.dist2(q))
+      }
+      if !(step > 0.0) {
+        raise NotCovered("a cut that touches an edge without crossing it")
+      }
+      let on = (k : Int32, leaving : Bool) => {
+        let u = at(halves, k).use_
+        let ((p, d), (q, e)) = self.use_uv(u)
+        let (a, b) = at(self.edges, u.edge).interval
+        let (o, d) = if leaving { (p, d) } else { (q, e) }
+        let s = 1.0e-3 * step / @det.hypot(d.x, d.y)
+        let t = if leaving == u.forward { a + s } else { b - s }
+        pcurve_at(u.pcurve, t).0 - o
+      }
+      let back = on(h, false)
+      best = (@double.infinity, -1)
+      for k in at(out_of, x.to) {
+        let t = if k == x.twin { 2.0 * PI } else { turn(back, on(k, true)) }
+        if t.abs() <= TANGENT || (t - best.0).abs() <= TANGENT {
+          raise NotCovered("a cut that touches an edge without crossing it")
+        }
+        let t = if t < 0.0 { t + 2.0 * PI } else { t }
+        if (t - best.0).abs() <= TANGENT {
+          raise NotCovered("a cut that touches an edge without crossing it")
+        }
+        if t < best.0 {
+          best = (t, k)
+        }
       }
     }
     guard best.1 >= 0 else { raise Broken("a loop that doesn't close") }
@@ -1061,7 +1330,7 @@ fn Net::trace(
 ///|
 /// A point well inside a face.
 fn Net::inner_point(self : Net, f : NFace) -> @values.Vec3 raise SurfacesError {
-  let chart = f.chart()
+  let chart = f.any_chart()
   guard uv_box(f.loops) is Some(((u0, u1), (v0, v1))) else {
     raise Broken("a face with no size")
   }
@@ -1124,7 +1393,7 @@ fn Net::distance_to(
   f : NFace,
   p : @values.Vec3,
 ) -> Double raise SurfacesError {
-  let chart = f.chart()
+  let chart = f.any_chart()
   let q = chart.find(p)
   let foot = chart.point(q)
   if self.place(f.loops, chart.own(q), foot, 0.0) != Out {

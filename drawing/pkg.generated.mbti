@@ -149,19 +149,25 @@ pub struct Drawing {
   // private fields
 }
 pub fn Drawing::add_base(Self, UInt64, NamedView, @values.Vec2?, ViewSettings, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_detail(Self, UInt64, Region, @values.Vec2?, Scale?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_dimension(Self, UInt64, Array[Picked], NewDimension, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_sheet(Self, String, Paper, BorderProfile?, IdSource, title_block? : Bool) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_standard(Self, UInt64, NamedView, Scale?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::boundary(Self, UInt64, Bodies) -> @geom.Aabb2 raise DrawingError
 pub fn Drawing::layout(Self, Sheet) -> SheetLayout? raise DrawingError
 pub fn Drawing::missing_on(Self, UInt64) -> Array[String]
+pub fn Drawing::move_dimension(Self, UInt64, @values.Vec2, Bodies) -> Self raise DrawingError
 pub fn Drawing::move_view(Self, UInt64, @values.Vec2, apart? : Bool) -> Self raise DrawingError
 pub fn Drawing::new(String, Paper, BorderProfile?, Projection, Array[UInt64], IdSource, title_block? : Bool) -> Self raise DrawingError
+pub fn Drawing::pick(Self, UInt64, @values.Vec2, Bodies) -> Picked? raise DrawingError
 pub fn Drawing::picture(Self, UInt64, () -> Result[Bodies, DrawingError], () -> Result[Subject, DrawingError], Lettering?) -> SheetPicture raise DrawingError
 pub fn Drawing::read(@json.Json) -> Self raise DrawingError
+pub fn Drawing::remove_dimension(Self, UInt64) -> Self raise DrawingError
 pub fn Drawing::remove_view(Self, UInt64) -> Self raise DrawingError
 pub fn Drawing::resolve(Self, UInt64) -> ResolvedView raise DrawingError
 pub fn Drawing::room(Self, Sheet) -> Room raise DrawingError
+pub fn Drawing::set_dimension(Self, UInt64, decimals? : Int32, text? : String) -> Self raise DrawingError
 pub fn Drawing::set_view(Self, UInt64, ViewSettings) -> Self raise DrawingError
 pub fn Drawing::sheet(Self, UInt64) -> Sheet?
 pub fn Drawing::to_json(Self) -> @json.Json
@@ -265,6 +271,15 @@ pub fn NamedView::basis(Self) -> @values.Plane
 pub fn NamedView::name(Self) -> String
 pub fn NamedView::of_name(String) -> Self?
 
+pub(all) struct NewDimension {
+  direction : String
+  at : @values.Vec2?
+  diameter : Bool?
+  other_side : Bool
+  decimals : Int32
+}
+pub fn NewDimension::usual() -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum ObjectKind {
   SheetBorder
@@ -310,6 +325,12 @@ pub(all) enum PaperSize {
   Custom(Double, Double)
 }
 
+pub struct Picked {
+  line : Array[@values.Vec2]
+  kind : String
+  // private fields
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct PlacedGlyph {
   x : Double
@@ -337,6 +358,12 @@ pub(all) enum Projection {
 pub fn Projection::name(Self) -> String
 pub fn Projection::of_name(String) -> Self?
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Region {
+  Circle(centre~ : @values.Vec2, radius~ : Double)
+  Rectangle(min~ : @values.Vec2, max~ : @values.Vec2)
+}
+
 pub struct ResolvedView {
   source : UInt64
   basis : @values.Plane
@@ -345,6 +372,7 @@ pub struct ResolvedView {
   tangent_edges : Bool
   line_group : LineGroup
   rotation : Double
+  detail : (Region, Bool)?
 }
 pub fn ResolvedView::drawn(Self) -> @values.Plane
 
@@ -420,10 +448,19 @@ pub struct SheetPicture {
   scene : Scene
   views : Array[ShownView]
   missing : Array[String]
+  dimensions : Array[ShownDimension]
   // private fields
 }
 pub fn SheetPicture::to_dxf(Self) -> String raise DrawingError
 pub fn SheetPicture::to_svg(Self) -> String raise DrawingError
+
+pub struct ShownDimension {
+  id : UInt64
+  view : UInt64
+  box : @geom.Aabb2
+  decimals : Int32
+  text : String
+}
 
 pub struct ShownView {
   id : UInt64
@@ -526,7 +563,7 @@ pub enum ViewKind {
   Auxiliary(UInt64, @values.Vec2)
   Looking(UInt64, @values.Vec3)
   Section(UInt64)
-  Detail(UInt64)
+  Detail(UInt64, Region, Bool)
   Flat(UInt64)
 }
 pub fn ViewKind::name(Self) -> String

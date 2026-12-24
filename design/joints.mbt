@@ -128,11 +128,12 @@ pub fn Design::write_joints(
 
 ///|
 /// Writes where captured positions put occurrences, each with its four columns and, when it has
-/// none yet, those it had before the first of them. Not a change of its own: the design is as
-/// much edited as before.
+/// none yet, those it had before the first of them, with the design's joints as they are then.
+/// Not a change of its own: the design is as much edited as before.
 pub fn Design::place_occurrences(
   self : Design,
   placements : ArrayView[(UInt64, Array[Array[Double]], Array[Array[Double]]?)],
+  assembly~ : Json? = None,
 ) -> Unit raise DesignError {
   guard parse(self.text) is Object(root) else {
     raise Invalid("not a SolidCraft design (expected a JSON object)")
@@ -164,6 +165,10 @@ pub fn Design::place_occurrences(
         None => edits.add_fields(items[i], [("base_transform", matrix(first))])
       }
     }
+  }
+  if assembly is Some(assembly) &&
+    edits.places.field(edits.places.root(), "assembly") is Some(at) {
+    edits.put(at, assembly)
   }
   let edited = self.edited
   self.become(self.with_edits(edits))

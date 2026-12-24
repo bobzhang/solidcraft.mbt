@@ -161,8 +161,12 @@ priv struct Run {
   /// In a design with captured positions and joints, the first step made with the parts where they
   /// are now.
   mut posed_from : Int32
-  /// Whether a step looked at where more than one component stands.
-  mut across : Bool
+  /// Whether captured positions and joints put the parts where it can't be worked out.
+  mut astray : Bool
+  /// In a design with both, the parts as its file has them, and as they stand at each marker
+  /// asked for.
+  mut filed : Array[Occurrence]?
+  settled_at : Map[Int32, Settled?]
 }
 
 ///|

@@ -93,7 +93,7 @@ pub fn Design::parameter_users(Self, String) -> Array[String] raise DesignError
 pub fn Design::parameters(Self) -> Array[Parameter] raise DesignError
 pub fn Design::parameters_csv(Self) -> String raise DesignError
 pub fn Design::paste_features(Self, Array[UInt64], Map[UInt64, (Array[String], Array[String])], @set.Set[String], by? : (Double, Double, Double), at? : Int32) -> Array[Pasted] raise DesignError
-pub fn Design::place_occurrences(Self, ArrayView[(UInt64, Array[Array[Double]], Array[Array[Double]]?)]) -> Unit raise DesignError
+pub fn Design::place_occurrences(Self, ArrayView[(UInt64, Array[Array[Double]], Array[Array[Double]]?)], assembly? : @json.Json?) -> Unit raise DesignError
 pub fn Design::put_rule(Self, @json.Json) -> Unit raise DesignError
 pub fn Design::redefine_feature(Self, UInt64, NewFeature, give? : Array[String]) -> Unit raise DesignError
 pub fn Design::remove_column(Self, Column) -> Unit raise DesignError

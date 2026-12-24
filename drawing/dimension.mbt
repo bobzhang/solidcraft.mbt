@@ -458,7 +458,7 @@ fn Drawing::dimension_items(
   }
   let usual = self.view_ends(d.view)
   let on : OnView = {
-    frame: bodies.frame(view.drawn(), view.scale, vec2(0.0, 0.0)),
+    frame: bodies.view_frame(view, vec2(0.0, 0.0)),
     items,
     rotation: view.rotation,
     group: view.line_group,

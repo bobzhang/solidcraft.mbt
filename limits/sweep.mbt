@@ -153,7 +153,12 @@ fn Scene::changes(
     .iter()
     .zip(end.assembly.joints.iter())
     .all(j => j.0.values == j.1.values)
-  if transforms.is_empty() && same {
+  let poses = if end.setting.poses == self.setting.poses {
+    None
+  } else {
+    Some(end.setting.poses)
+  }
+  if transforms.is_empty() && poses is None && same {
     return None
   }
   let joints = end.assembly.joints.map(j => {
@@ -165,6 +170,7 @@ fn Scene::changes(
   })
   Some({
     transforms,
-    assembly: { ..end.assembly, joints, rest: self.assembly.rest, },
+    poses,
+    assembly: { ..end.assembly, joints, rest: self.assembly.posed(poses).rest, },
   })
 }

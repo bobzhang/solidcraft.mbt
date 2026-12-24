@@ -68,29 +68,34 @@ fn Joint::value_index(self : Joint, turn : Bool) -> Int32? {
 ///|
 /// Whether `l` may be added, or be put in place of link `replace`: a value follows one other
 /// at most, and none follows itself through the others.
-fn Assembly::check_link(
-  self : Assembly,
+fn Setting::check_link(
+  self : Setting,
+  assembly : Assembly,
   l : MotionLink,
   replace : Int32?,
 ) -> Unit raise JointError {
   match replace {
     Some(i) =>
-      if i < 0 || i >= self.links.length() {
+      if i < 0 || i >= assembly.links.length() {
         raise Invalid("no such motion link")
       }
     None =>
-      if self.links.length() >= MAX_JOINTS {
+      if assembly.links.length() >= MAX_JOINTS {
         raise Invalid("too many motion links")
       }
   }
+  self.free_link(l.a, l.b)
+  if replace is Some(i) {
+    self.free_link(assembly.links[i].a, assembly.links[i].b)
+  }
   let others = []
-  for i, k in self.links {
+  for i, k in assembly.links {
     if replace != Some(i) {
       others.push(k)
     }
   }
   let name = (id : UInt64) => {
-    match self.joint(id) {
+    match assembly.joint(id) {
       Some(j) => j.name
       None => ""
     }
@@ -182,7 +187,7 @@ pub fn Setting::link(
     lift: [],
     carried_cam: false,
   }
-  assembly.check_link(l, replace)
+  self.check_link(assembly, l, replace)
   self.with_link(assembly, l, replace)
 }
 
@@ -308,7 +313,7 @@ pub fn Setting::couple(
     lift: [],
     carried_cam: false,
   }
-  assembly.check_link(l, replace)
+  self.check_link(assembly, l, replace)
   let (ratio, lift) = self.coupled(assembly, l).unwrap_or((1.0, []))
   let l = { ..l, ratio, lift, }
   let vals = assembly.joint_values()

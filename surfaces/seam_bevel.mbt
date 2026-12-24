@@ -30,7 +30,8 @@ pub(all) struct SeamBevel {
   first : Made
   /// The bevels of each seam alone.
   bevels : Array[Made]
-  /// One of them ends at a slant along a cubic, which the app fits only roughly.
+  /// One of them ends at a slant along a cubic, with the point both its feet are square to past
+  /// one of the faces: the app's is a little different.
   rough : Bool
 }
 
@@ -318,6 +319,7 @@ fn Net::by_angle(
           }
           Some((flat(frame.origin - o), r))
         }
+      Bent(_) => raise NotCovered("a bevel beside a spline surface")
     }
   }
   let miss = NotCovered("a chamfer angle that never reaches the other face")
@@ -503,6 +505,7 @@ fn Net::from_seam(
       }
       p => (p - frame.origin).dot(z).abs()
     }
+    Bent(_) => raise NotCovered("a bevel beside a spline surface")
   }
 }
 
@@ -768,6 +771,7 @@ fn Bevelling::foot(
         }
         (moved, pcurve)
       }
+      Bent(_) => raise NotCovered("a bevel beside a spline surface")
     }
   }
   net.edges.push(made.0)
@@ -913,7 +917,7 @@ priv struct Strip {
   face : Made
   /// How far a point is from it.
   far : (@values.Vec3) -> Double raise SurfacesError
-  /// It ends at a slant along a cubic.
+  /// The app's is a little different (`SeamBevel::rough`).
   rough : Bool
 }
 
@@ -1015,14 +1019,15 @@ fn Bevelling::cone(
 /// For a run of seam edges in line from vertex `v0` to `v1`, bevelled: the larger distance of
 /// the two faces from the point both feet are square to, and how far past its ends the bevel's
 /// trace is continued at least where an edge beside the seam leans back over it (0 where none
-/// does): `extend_trace_to_its_rails` and `oblique_end_reach` of `trace_reach.rs`.
+/// does): `extend_trace_to_its_rails` and `oblique_end_reach` of `trace_reach.rs`; and whether
+/// that point lies past one of the faces.
 fn Bevelling::trace_reach(
   self : Bevelling,
   head : (SeamEdge, Bool),
   tail : (SeamEdge, Bool),
   v0 : Int32,
   v1 : Int32,
-) -> (Double, Double) raise SurfacesError {
+) -> (Double, Double, Bool) raise SurfacesError {
   let net = self.net
   let s = head.0
   let t = at(net.edges, s.edge).middle()
@@ -1050,7 +1055,8 @@ fn Bevelling::trace_reach(
       }
     }
   }
-  (least, if most > 0.0 { 2.0 * most + size } else { 0.0 })
+  let reach = if most > 0.0 { 2.0 * most + size } else { 0.0 }
+  (least, reach, across < 0.0 || other < 0.0)
 }
 
 ///|
@@ -1154,9 +1160,11 @@ fn Bevelling::flat(
     }
   }
   let (a, b, c, d) = (place(f0), place(f1), place(g1), place(g0))
-  let lo = fmin(a.x, d.x)
-  let hi = fmax(b.x, c.x)
-  let (least, reach) = self.trace_reach(head, tail, v0, v1)
+  // the app traces the bevel from the farther of the seam's end and the two feet to the other's
+  let seam = (v : Int32) => place(at(net.vertices, v).point).x
+  let lo = fmin(seam(v0), fmin(a.x, d.x))
+  let hi = fmax(seam(v1), fmax(b.x, c.x))
+  let (least, reach, past) = self.trace_reach(head, tail, v0, v1)
   // the bevel's surface runs over [0, 1] both ways: across, and along its trace continued
   let scale = v2(
     1.0 / (hi - lo + 2.0 * fmax(0.5 * (hi - lo), reach)),
@@ -1210,7 +1218,8 @@ fn Bevelling::flat(
     seam: head.0.seam,
     face: made,
     far,
-    rough: ends.iter().any(e => e is Cubic(..)),
+    // there the app's own differs from this by up to some 1e-6
+    rough: past && ends.iter().any(e => e is Cubic(..)),
   }
 }
 

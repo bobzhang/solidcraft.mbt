@@ -91,6 +91,7 @@ pub fn Holes::at(Self, Placement) -> Self
 
 pub(all) enum JointPick {
   Geometry(UInt64, PartPick)
+  OnCopy(Array[UInt64], PartPick)
   Elsewhere(UInt64, @joints.Pick)
 }
 
@@ -131,6 +132,7 @@ pub fn Model::of(@design.Design) -> Self raise @design.DesignError
 pub fn Model::open(Bytes) -> Self raise @design.DesignError
 pub fn Model::own_bodies(Self) -> ArrayView[Body]
 pub fn Model::own_parameters(Self, Int32) -> Array[(String, String)]
+pub fn Model::parts_known(Self) -> Bool
 pub fn Model::reach_point(Self, @joints.Target, carry? : @joints.Carry) -> @joints.Reached raise @joints.JointError
 pub fn Model::round_size(Self, UInt64, @values.Vec3) -> @joints.Size raise @joints.JointError
 pub fn Model::save(Self) -> Bytes raise @design.DesignError
@@ -139,7 +141,7 @@ pub fn Model::set_parameter(Self, String, String) -> @design.Followed raise @des
 pub fn Model::sketch_now(Self, UInt64) -> @sketch.Sketch?
 pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
-pub fn Model::take_hold(Self, UInt64, @values.Vec3) -> @joints.Drag raise @joints.JointError
+pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64]) -> @joints.Drag raise @joints.JointError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
 pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError
 pub fn Model::write_poses(Self) -> Unit raise @design.DesignError

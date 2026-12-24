@@ -523,7 +523,7 @@ fn Drawing::sheet_scale(self : Drawing, id : UInt64) -> Scale? {
   if !base.is_empty() {
     return most(base.map(view => view.scale))
   }
-  let other = on.filter(view => !(view.kind is Detail(_)))
+  let other = on.filter(view => !(view.kind is Detail(_, _, _)))
   most((if other.is_empty() { on } else { other }).map(drawn))
 }
 

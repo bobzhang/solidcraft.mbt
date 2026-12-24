@@ -741,6 +741,17 @@ fn DressError::is_a_corner(self : DressError) -> Bool {
 }
 
 ///|
+/// Whether a valley's end is another matter than the ends of ridges.
+fn DressError::is_at_a_valley(self : DressError) -> Bool {
+  self is NotCovered(why) &&
+  (
+    why.contains("a ridge and a valley blended to one corner") ||
+    why.contains("a blend along an arc that ends at a slanted face") ||
+    why.contains("a blend that ends where its edge runs on smoothly")
+  )
+}
+
+///|
 /// Whether the blends reach something behind the faces beside them.
 fn DressError::is_hidden(self : DressError) -> Bool {
   self is NotCovered(why) && why.contains(HIDDEN)

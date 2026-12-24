@@ -28,6 +28,8 @@ fn parts_only(parts : Array[Part]) -> Setting {
     copies: Map([]),
     images: Map([]),
     inactive: [],
+    trees: [],
+    poses: [],
     eval: (e, kind) => {
       @expr.eval_with(e, name => raise ExprError("unknown parameter `\{name}`")).to_kind(
         kind,

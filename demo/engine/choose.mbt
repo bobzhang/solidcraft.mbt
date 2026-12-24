@@ -82,7 +82,7 @@ fn add_decided(
     }
     built.val = operation
     put_step(s, step)
-    s.model.set_marker(s.model.features().length())
+    s.model.set_marker(present(s))
   }
   let settle = (operation : String) => {
     last_choice.val = operation
@@ -100,7 +100,17 @@ fn add_decided(
     }
   }
   // Whether what was joined does not touch what it was joined to, as the build says.
-  let apart = s.model.features().last() is Some(f) &&
+  let newest = s.model
+    .features()
+    .iter()
+    .fold(init=None, (best : @build.FeatureResult?, f) => {
+      if best is Some(b) && b.id > f.id {
+        best
+      } else {
+        Some(f)
+      }
+    })
+  let apart = newest is Some(f) &&
     f.notes.any(note => note.contains("separate pieces"))
   let after = own_bodies(s)
   if apart ||

@@ -26,11 +26,14 @@ extend @values.Vec3 with @geom.Vec3Geom::{
 extend @values.Seg2 with @profile.Seg2Geom::{
   bounds,
   check,
+  closest_param,
   end,
   length,
+  part,
   point_at,
   polyline,
   similar,
+  split_at,
   split_half,
   start,
 }

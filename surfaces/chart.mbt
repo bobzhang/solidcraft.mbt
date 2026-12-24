@@ -8,6 +8,8 @@ priv enum Chart {
   /// Origin, and the unit axes of u and v.
   Flat(@values.Vec3, @values.Vec3, @values.Vec3)
   Wall(Wall)
+  /// Any other spline surface, by its own parameters.
+  Bent(Finder)
 }
 
 ///|
@@ -80,6 +82,31 @@ fn NFace::chart(self : NFace) -> Chart raise SurfacesError {
 }
 
 ///|
+/// `chart`, and for a spline surface that is no wall its own parameters.
+fn NFace::any_chart(self : NFace) -> Chart raise SurfacesError {
+  self.chart() catch {
+    NotCovered(_) as e =>
+      match self.parameters() {
+        Spline(..) | RationalSpline(..) as g => Bent(Finder::of(g))
+        _ => raise e
+      }
+    e => raise e
+  }
+}
+
+///|
+/// The parameters of the point of the surface nearest `p`.
+fn Finder::at_nearest(
+  self : Finder,
+  p : @values.Vec3,
+) -> @values.Vec2 raise SurfacesError {
+  guard self.nearest(p) is Some((uv, _)) else {
+    raise NotCovered("a point no place of the surface is nearest to")
+  }
+  uv
+}
+
+///|
 fn wall_of(
   along : Array[Double],
   up : Array[Double],
@@ -145,6 +172,7 @@ fn Chart::point(
     Wall(w) =>
       curve_at(w.form.curve(), q.x).0 +
       w.rise.scale((q.y - w.v0) / (w.v1 - w.v0))
+    Bent(f) => f.run_on(q).0
   }
 }
 
@@ -163,6 +191,7 @@ fn Chart::find(
       let (s, _) = nearest_on(w.form.curve(), w.ends(), foot)
       v2(s, w.v0 + share * (w.v1 - w.v0))
     }
+    Bent(f) => f.at_nearest(p)
   }
 }
 
@@ -175,6 +204,8 @@ priv enum Support {
   Round(@values.Vec3, @values.Vec3, Double)
   /// A curve, its ends, and the unit direction it is swept along, square to it.
   Swept(Form, (Double, Double), @values.Vec3)
+  /// Any other spline surface.
+  Bent(Finder)
 }
 
 ///|
@@ -188,6 +219,7 @@ fn Chart::support(self : Chart) -> Support raise SurfacesError {
         None => Swept(w.form, w.ends(), z)
       }
     }
+    Bent(f) => Bent(f)
   }
 }
 
@@ -213,6 +245,28 @@ fn Support::field(
         far
       } else {
         -far
+      }
+    }
+    Bent(f) => {
+      // far from the surface only the side is of use
+      let q = if f.outside(p) > 0.05 * f.high.dist(f.low) {
+        let mut best = (@double.infinity, v2(0.0, 0.0))
+        for x in f.starts {
+          let d = x.0 - p
+          let far = d.dot(d)
+          if far < best.0 {
+            best = (far, x.1)
+          }
+        }
+        best.1
+      } else {
+        f.at_nearest(p)
+      }
+      let (s, su, sv) = surface_at(f.surface, q.x, q.y)
+      if (p - s).dot(su.cross(sv)) >= 0.0 {
+        p.dist(s)
+      } else {
+        -p.dist(s)
       }
     }
   }
@@ -246,6 +300,79 @@ priv enum Section {
   Level(Double)
   /// Straight lines up a wall.
   Posts
+  /// Curves followed point by point, on the tool too.
+  Drawn(Array[Trail], Reach)
+}
+
+///|
+/// Where `tool` meets the face `f`, whose parameters are `chart`'s.
+fn Section::on(
+  f : NFace,
+  chart : Chart,
+  tool : Support,
+  tol : Double,
+) -> Section raise SurfacesError {
+  let exact : Section? = if chart is Bent(_) || tool is Bent(_) {
+    None
+  } else {
+    Some(Section::of(chart, tool)) catch {
+      NotCovered(_) => None
+      e => raise e
+    }
+  }
+  if exact is Some(x) {
+    return x
+  }
+  guard uv_box(f.loops) is Some(((u0, u1), (v0, v1))) else { return Nowhere }
+  let (lo, hi) = (chart.own(v2(u0, v0)), chart.own(v2(u1, v1)))
+  // a little past the face where its surface goes on
+  let (dx, dy) = ((hi.x - lo.x) * 1.0e-3, (hi.y - lo.y) * 1.0e-3)
+  let wide = ((lo.x - dx, hi.x + dx), (lo.y - dy, hi.y + dy))
+  let within = (a : (Double, Double), b : (Double, Double)) => {
+    (fmax(a.0, b.0), fmin(a.1, b.1))
+  }
+  let box = match chart {
+    Flat(_, _, _) => wide
+    Wall(w) => (within(wide.0, w.ends()), wide.1)
+    Bent(s) => {
+      // not past a side that is one point
+      let ((a, b), (c, d)) = s.box
+      let side = (p : @values.Vec2, q : @values.Vec2) => {
+        let o = chart.point(p)
+        o.dist(chart.point(q)) > tol ||
+        o.dist(chart.point(p + (q - p).scale(0.37))) > tol
+      }
+      let part = (
+        (
+          if side(v2(a, c), v2(a, d)) {
+            wide.0.0
+          } else {
+            fmax(wide.0.0, a)
+          },
+          if side(v2(b, c), v2(b, d)) {
+            wide.0.1
+          } else {
+            fmin(wide.0.1, b)
+          },
+        ),
+        (
+          if side(v2(a, c), v2(b, c)) {
+            wide.1.0
+          } else {
+            fmax(wide.1.0, c)
+          },
+          if side(v2(a, d), v2(b, d)) {
+            wide.1.1
+          } else {
+            fmin(wide.1.1, d)
+          },
+        ),
+      )
+      part
+    }
+  }
+  let reach = Reach::of(tool)
+  Drawn(trails(chart, reach, box, tol), reach)
 }
 
 ///|
@@ -301,6 +428,7 @@ fn Section::of(f : Chart, tool : Support) -> Section raise SurfacesError {
       } else {
         raise NotCovered("a cut where two curved walls cross")
       }
+    _ => raise NotCovered("a cut across a spline surface")
   }
 }
 

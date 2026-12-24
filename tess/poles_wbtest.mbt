@@ -320,3 +320,25 @@ test "a cone's apex has the normal of each of its triangles" {
   }
   assert_true(count > 8)
 }
+
+///|
+test "a small patch is a pole where a line of it is shorter than the reach" {
+  // 4 × 3 control points; the side v = 0 is a millionth of a millimetre long, no single point.
+  let rows = Array::makei(4, i => {
+    Array::makei(3, j => {
+      let wide = if j == 0 { 1.0e-6 } else { 5.0 * j.to_double() }
+      @geom.HPoint::{
+        x: wide * i.to_double() / 3.0,
+        y: j.to_double(),
+        z: 0.0,
+        w: 1.0,
+      }
+    })
+  })
+  let cubic = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+  let s = EvalSurface::Nurbs(NurbsForm::of(cubic, quadratic, rows).unwrap())
+  assert_true(s.pole({ x: 0.3, y: 0.0, }, 0, 1.0e-5))
+  assert_false(s.pole({ x: 0.3, y: 0.0, }, 0, 1.0e-7))
+  assert_false(s.pole({ x: 0.3, y: 0.0, }, 1, 1.0e-5))
+  assert_false(s.pole({ x: 0.3, y: 0.5, }, 0, 1.0e-5))
+}

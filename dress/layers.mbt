@@ -1,0 +1,118 @@
+// New in this port, not ported: rounds of valleys that end where a flat face beside them meets a
+// wall that goes on past it, as at the top of an arm on a post whose foot is a cone. The
+// original's blend executives (solidcore-blend) carry the flat face on over the round and stop it
+// there; here the body is cut in two along that plane, the round made on the part it is on, with
+// three faces at its end, and the other part put back.
+
+///|
+/// The body with the valleys `cuts`, all on one side of a flat face at an end where four faces
+/// meet, rounded by `blend` on that side alone.
+fn blend_in_layer(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  blend : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError,
+) -> Dressed raise DressError {
+  let no = () => NotCovered("a valley that doesn't end at a flat face")
+  let draft = Draft::hollow(body)
+  let corners = draft.corners()
+  let mut top : Int32? = None
+  for c in cuts {
+    guard c.2 is Round(_) && draft.convex(c.1) == Some(false) else {
+      raise no()
+    }
+    let e = at(draft.edges, c.1)
+    let (a, b) = draft.edge_faces(c.1)
+    for v in [e.ends.0, e.ends.1] {
+      let here = at(corners, v)
+      if here.length() == 3 {
+        continue
+      }
+      guard here.length() == 4 else { raise no() }
+      let flat : Array[Int32] = []
+      for h in here {
+        if h.0 != a && h.0 != b && at(draft.faces, h.0).surface is Plane(..) {
+          flat.push(h.0)
+        }
+      }
+      guard flat is [f] && (top is None || top == Some(f)) else { raise no() }
+      top = Some(f)
+    }
+  }
+  guard top is Some(top) else { raise no() }
+  let (o, n) = draft.flat_face(top)
+  for c in cuts {
+    guard (at(draft.edges, c.1).middle() - o).dot(n) < -1.0e-6 else {
+      raise no()
+    }
+  }
+  let mut size = 0.0
+  for v in draft.vertices {
+    size = fmax(size, (v.point - o).len())
+  }
+  // (a wall may bulge past the corners)
+  let size = 4.0 * (size + 1.0)
+  let all : Array[ToolFace] = Array::makei(body.faces.length(), i => Carried(i))
+  let (low, low_faces) = cut_behind(
+    body,
+    all,
+    { point: o, normal: n, face: top, },
+    o,
+    size,
+  )
+  let (high, high_faces) = cut_behind(
+    body,
+    all,
+    { point: o, normal: -n, face: top, },
+    o,
+    size,
+  )
+  let named = (kinds : Array[ToolFace], i : Int32) => {
+    match at(kinds, i) {
+      Carried(f) | Wall(f) => Operand(f)
+      _ => raise too_large()
+    }
+  }
+  let now = Draft::hollow(low)
+  let here : Array[(Int32, Int32, Cut)] = []
+  for c in cuts {
+    let middle = at(draft.edges, c.1).middle()
+    let mut found : Int32? = None
+    for i, e in now.edges {
+      if (e.middle() - middle).len() < 1.0e-9 {
+        found = Some(i)
+      }
+    }
+    guard found is Some(edge) else { raise no() }
+    here.push((c.0, edge, c.2))
+  }
+  let made = blend(low, here)
+  let (whole, from) = combined(made.body, high, Union)
+  let faces = from.map(list => {
+    match list {
+      [(0, i), ..] =>
+        match at(made.faces, i) {
+          Operand(k) => named(low_faces, k)
+          Blend(edge~, pick~) => {
+            guard place_of(here, h => h.1 == edge) is Some(k) else {
+              raise Broken("a blend without its edge")
+            }
+            Blend(edge=cuts[k].1, pick~)
+          }
+          _ => raise no()
+        }
+      [(1, i), ..] => named(high_faces, i)
+      _ => raise Broken("a face of no origin")
+    }
+  })
+  let after = Draft::of(whole)
+  let (v, _) = after.measure()
+  let (v0, _) = Draft::of(made.body).measure()
+  let (v1, _) = Draft::of(high).measure()
+  guard (v - v0 - v1).abs() <= 1.0e-9 * v else { raise no() }
+  after.check_joined()
+  whole.validate_built() catch {
+    e => raise Broken(e.to_string())
+  }
+  { body: whole, faces, warning, }
+}

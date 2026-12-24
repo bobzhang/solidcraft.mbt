@@ -5,7 +5,12 @@ export default page => {
   const FILL = { from_bodies: "Each into a new component", move_bodies: "Move them into", copy_bodies: "Copy them into" };
   let all = { components: [], occurrences: [], active: { component: 0, path: [] } }, mode = "list", chosen = 0, why = "";
   let fill = null; // { act, component, bodies: [keys] }
+  let steps = null; // the ids of steps to take into the chosen one
+  let texts = null; // what is typed for the part list: { key: text }
+  let line = null; // { occurrence, name, spots: [two clicked places], same } a part brought to another
   let move = null; // { act: "move" | "place", occurrence, by: [3 texts], axis, angle }
+  const KEYS = [["part_number", "Part number"], ["description", "Description"], ["revision", "Revision"], ["material", "Material"], ["finish", "Finish"], ["bom_quantity", "Quantity"]];
+  const COUNTS = [["normal", "A part of its own"], ["phantom", "Only what is in it"], ["reference", "Not at all"], ["purchased", "A bought part"], ["inseparable", "One welded part"]];
   const comp = id => all.components.find(c => c.id === id);
   const name = id => comp(id)?.name || page.state.name || "Design";
   const places = id => all.occurrences.filter(o => o.component === id);
@@ -29,11 +34,14 @@ export default page => {
     await read();
     page.say(why || (all.active.component ? `New steps and sketches go into ${name(id)}.` : "New steps and sketches go into the design itself."));
   }
-  const show = (to, id = chosen) => { mode = to; chosen = id; why = ""; fill = move = null; page.preview(); page.mark({}); page.open(me); page.redraw(); };
+  const show = (to, id = chosen) => { mode = to; chosen = id; why = ""; fill = move = steps = texts = line = null; page.preview(); page.mark({}); page.open(me); page.redraw(); };
 
   const begin = act => { show("fill"); fill = { act, component: act === "from_bodies" ? 0 : chosen, bodies: [] }; page.redraw(); };
-  const moved = () => ({ act: move.act, occurrence: move.occurrence, by: move.by.map(number), axis: { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }[move.axis], angle: number(move.angle), world: true });
-  const bad = () => ![...move.by, move.angle].every(x => Number.isFinite(number(x)));
+  // A step of the timeline keeps the texts, which may name parameters.
+  const degrees = text => Number.isFinite(number(text)) ? `${number(text)} deg` : text;
+  const captured = () => ({ act: "capture", moves: [{ occurrence: move.occurrence, by: move.by, axis: { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }[move.axis], angle: degrees(move.angle), world: true }] });
+  const moved = () => move.step ? captured() : ({ act: move.act, occurrence: move.occurrence, by: move.by.map(number), axis: { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }[move.axis], angle: number(move.angle), world: true });
+  const bad = () => !move.step && ![...move.by, move.angle].every(x => Number.isFinite(number(x)));
   const attempt = () => { if (bad()) return; const mine = move; page.preview("try_component", JSON.stringify(moved())).then(answer => { if (mine !== move) return; why = answer || ""; const at = document.querySelector("#components-why"); if (at) at.textContent = why; }); };
   const start = (act, o) => { show("move"); move = { act, occurrence: o.id, name: o.name, by: ["0", "0", "0"], axis: "Z", angle: "0" }; page.redraw(); };
 
@@ -67,10 +75,38 @@ export default page => {
     return [el("h3", { textContent: c.name }), ...(c.kept ? [p("It belongs to a linked design, which keeps it as it is.")] : []),
       page.field("Name", c.name, x => { to = x; }),
       acts(b("Rename", "Its places follow", () => change("Renaming the component", { act: "rename", component: c.id, name: to })), on ? b("Work on the design", "New steps go into the design itself again", () => work(0)) : b("Work on it", "New steps and sketches go into it", () => work(c.id), c.virtual), b("New one in it", "A component inside this one", () => create(c.id))),
-      acts(b("Move bodies into it", "They stay where they are", () => begin("move_bodies")), b("Copy bodies into it", "The bodies themselves stay", () => begin("copy_bodies")), color),
+      acts(b("Move bodies into it", "They stay where they are", () => begin("move_bodies")), b("Copy bodies into it", "The bodies themselves stay", () => begin("copy_bodies")), b("Take steps into it", "Sketches and steps, with the bodies they make", () => { show("steps"); steps = []; page.redraw(); }), b("For the part list", "Its part number, material and how it counts", () => { show("texts"); texts = {}; page.redraw(); }), color, b("Next colour", "The one after its own", () => change("Colouring the component", { act: "next_color", component: c.id }))),
+      ...(all.occurrences.some(o => o.parent === c.id) ? [acts(b("Unlock what is in it", "Its parts can move on their own again", () => change("Unlocking it", { act: "unlock", component: c.id })))] : []),
+      ...(c.linked !== null ? [p(`Linked to ${c.linked || "a design without a file"}. What changes there is not read here.`), acts(b("Break the link", "It keeps the bodies it has, and can be changed here", async () => { const done = await change("Breaking the link", { act: "break_link", component: c.id }); page.say(done ? done.notes.join(" ") : why); }))] : []),
       el("h4", { textContent: own.length === 1 ? "Its place" : `Its ${own.length} places` }),
-      ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Place again", "One more of the same", () => start("place", o)), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded }))))),
+      ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Bring to", "Click a place on it and one on another part: they meet", () => { show("align"); line = { occurrence: o.id, name: o.name, spots: [], same: false }; page.redraw(); }, o.grounded), b("Place again", "One more of the same", () => start("place", o)), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded }))), inside(o))),
       said(), acts(b("Delete", "The component, all its places and the steps in it", async () => { if (await change("Deleting the component", { act: "delete", component: c.id })) show("list", 0); }), b("Back", "To the list of components", () => show("list", 0)))];
+  }
+
+  /** What a placement sits in; it stays where it is when that changes. */
+  const inside = o => {
+    const x = pick("Sits in", String(o.parent), [["0", page.state.name || "Design"], ...order().filter(([c]) => c.id !== o.component).map(([c, depth]) => [String(c.id), "\u00a0".repeat(depth * 2) + c.name])], async v => { if (!await change(`Moving ${o.name}`, { act: "reparent", occurrence: o.id, parent: +v })) page.redraw(); });
+    x.lastChild.id = x.firstChild.htmlFor = `components-sits-${o.id}`;
+    const counts = pick("Counts as", o.bom_type || "", [["", "Its component does"], ...COUNTS], async v => { if (!await change(`Changing ${o.name}`, { act: "bom_type", occurrence: o.id, bom_type: v || null })) page.redraw(); });
+    counts.lastChild.id = counts.firstChild.htmlFor = `components-counts-${o.id}`;
+    return el("div", {}, x, counts);
+  };
+
+  function paneSteps() {
+    return [el("h3", { textContent: `Steps into ${name(chosen)}` }), p("The bodies they make go along, and all stays where it is."),
+      el("ul", { className: "list" }, ...page.state.features.slice(0, 1000).map(f => el("li", {}, el("label", {}, el("input", { type: "checkbox", checked: steps.includes(f.id), onchange: e => { steps = e.target.checked ? [...steps, f.id] : steps.filter(id => id !== f.id); page.redraw(); } }), " " + f.name)))),
+      said(), acts(Object.assign(b("Do it", "", async () => { if (await change("Moving the steps", { act: "move_features", component: chosen, features: steps })) show("one"); }, !steps.length), { className: "primary" }), back())];
+  }
+
+  function paneTexts() {
+    const kept = comp(chosen).metadata || {}, built = kept.part_number_expression;
+    const field = ([key, label], i) => page.field(label, texts[key] ?? (typeof kept[key] === "string" ? kept[key] : ""), x => { texts[key] = x; }, key === "bom_quantity" ? "What one place counts as, such as 4 or 2.5 m. One piece when empty." : key === "part_number" && built ? `Made of ${built}. Typing another ends that.` : undefined);
+    return [el("h3", { textContent: `${name(chosen)} in the part list` }), ...KEYS.map(field),
+      pick("Counts as", texts.bom_type ?? (COUNTS.some(([k]) => k === kept.bom_type) ? kept.bom_type : "normal"), COUNTS, v => { texts.bom_type = v === "normal" ? "" : v; }),
+      said(), acts(Object.assign(b("Keep it", "", async () => {
+        if (!Object.keys(texts).length) return show("one");
+        if (await change("Changing the part list", { act: "properties", component: chosen, set: texts })) show("one");
+      }), { className: "primary" }), back())];
   }
 
   function paneFill() {
@@ -85,11 +121,16 @@ export default page => {
       }, !n), { className: "primary" }), back())];
   }
 
+  function stepTick(again) {
+    const tick = el("input", { type: "checkbox", id: "components-step", checked: !!move.step, onchange: () => again(on => { move.step = on; })(tick.checked) });
+    return el("div", { className: "tick" }, tick, el("label", { htmlFor: tick.id, textContent: "As a step of the timeline" }));
+  }
+
   function paneMove() {
     const { act } = move, again = f => x => { f(x); attempt(); };
     return [el("h3", { textContent: act === "move" ? `Move ${move.name}` : `Place ${move.name} again` }),
       ...["X", "Y", "Z"].map((a, i) => page.field(`By ${a}`, move.by[i], again(x => { move.by[i] = x; }), i === 2 ? "In mm." : undefined)),
-      ...(act === "move" ? [pick("Turn about", move.axis, [["X", "X"], ["Y", "Y"], ["Z", "Z"]], again(v => { move.axis = v; })), page.field("Angle", move.angle, again(x => { move.angle = x; }), "In degrees, about the axis through the origin.")] : []),
+      ...(act === "move" ? [pick("Turn about", move.axis, [["X", "X"], ["Y", "Y"], ["Z", "Z"]], again(v => { move.axis = v; })), page.field("Angle", move.angle, again(x => { move.angle = x; }), "In degrees, about the axis through the origin."), stepTick(again)] : []),
       said(), acts(b(act === "move" ? "Move" : "Place", "", async () => {
         if (bad()) { why = "Give how far as numbers."; return page.redraw(); }
         const text = moved();
@@ -98,21 +139,44 @@ export default page => {
       }), back())];
   }
 
+  const meet = () => JSON.stringify({ act: "align", occurrence: line.occurrence, spots: line.spots, same: line.same });
+  const tryLine = () => { const mine = line; page.preview("try_component", meet()).then(answer => { if (mine !== line) return; why = answer || ""; const at = document.querySelector("#components-why"); if (at) at.textContent = why; }); };
+  function paneLine() {
+    const n = line.spots.length, same = el("input", { type: "checkbox", id: "components-same", checked: line.same, onchange: () => { line.same = same.checked; if (n === 2) tryLine(); } });
+    return [el("h3", { textContent: `Bring ${line.name} to` }),
+      p(["Click a face or an edge of it.", "Click the place on another part to bring it to.", "They meet there. Two round places line up."][n]),
+      el("div", { className: "tick" }, same, el("label", { htmlFor: same.id, textContent: "Facing the same way" })),
+      said(), acts(Object.assign(b("Bring it there", "", async () => { const text = JSON.parse(meet()); page.preview(); if (await change("Moving it", text)) show("one"); }, n < 2), { className: "primary" }),
+        b("Pick again", "", () => { page.preview(); line.spots = []; why = ""; page.redraw(); }, !n), back())];
+  }
+
   const me = {
     icons: { components: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="8.5" y="13.5" width="7" height="7" rx="1"/>' },
     menu: { title: "Assembly", icon: "components", items: () => [
       ["components", "Components", "Their names, places and bodies", () => show("list", 0)],
       ["components", "New component", "Empty, in the one that is worked on", () => create(all.active.component)],
       ["components", "Components from bodies", "Each body gets one of its own", () => { chosen = 0; begin("from_bodies"); }],
+      ["components", "Sketches to their parts", "Those drawn on a part's face go into that part", async () => {
+        const done = await change("Moving the sketches", { act: "sketches_to_parts" });
+        page.say(done ? `${done.moved.length} ${done.moved.length === 1 ? "sketch" : "sketches"} moved, ${done.stayed.length} stayed.` : why);
+      }],
     ] },
-    render: () => (mode === "one" && comp(chosen) ? paneOne() : mode === "fill" && fill ? paneFill() : mode === "move" && move ? paneMove() : paneList()),
+    render: () => (mode === "one" && comp(chosen) ? paneOne() : mode === "fill" && fill ? paneFill() : mode === "steps" && steps ? paneSteps() : mode === "texts" && texts && comp(chosen) ? paneTexts() : mode === "move" && move ? paneMove() : mode === "align" && line ? paneLine() : paneList()),
     click(hit) {
+      if (mode === "align" && line && hit.body != null && line.spots.length < 2) {
+        const { key: body, path } = page.state.bodies[hit.body], { point } = hit;
+        if (!line.spots.length && !path?.includes(line.occurrence)) { why = `That is not on ${line.name}.`; return page.redraw(); }
+        why = "";
+        line.spots.push(hit.edge != null && hit.edge >= 0 ? { body, edge: hit.edge, point } : { body, face: hit.face, point });
+        if (line.spots.length === 2) tryLine();
+        return page.redraw();
+      }
       if (mode !== "fill" || hit.body == null) return;
       const key = page.state.bodies[hit.body].key, at = fill.bodies.indexOf(key);
       at < 0 ? fill.bodies.push(key) : fill.bodies.splice(at, 1);
       page.redraw();
     },
-    closed() { mode = "list"; fill = move = null; why = ""; },
+    closed() { mode = "list"; fill = move = steps = texts = line = null; why = ""; },
     changed(opened) { if (opened) { chosen = 0; mode = "list"; } if (page.state?.components.length || all.components.length) read(); },
     /** What is worked on, where it is not the design itself. */
     tree: () => (all.active.component ? [el("div", { className: "row on", style: "padding-left:8px", title: "New steps and sketches go into it. Click for its panel.", onclick: () => show("one", all.active.component) }, el("span", { className: "name", textContent: `Working on ${name(all.active.component)}` }), el("button", { title: "Work on the design itself", textContent: "×", onclick: e => { e.stopPropagation(); work(0); } }))] : []),

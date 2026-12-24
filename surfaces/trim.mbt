@@ -10,6 +10,9 @@ pub(all) enum TrimTool {
   Face(@brep.Brep, Int32)
   /// A whole sheet as it is, ending where it ends.
   Sheet(@brep.Brep)
+  /// Chains of curves drawn on a plane, swept both ways along a direction (the plane's normal
+  /// when none), an open chain running straight on past its ends.
+  Curves(@values.Plane, Array[Array[@values.Seg2]], @values.Vec3?)
 }
 
 ///|
@@ -273,6 +276,9 @@ pub fn trim(
     raise NotCovered("trimming a solid")
   }
   keep.check()
+  if tool is Curves(plane, chains, along) {
+    return net.cut_by_curves(plane, chains, along, keep, body.tolerance)
+  }
   let (tools, side, tol) = match tool {
     Plane(p) => {
       guard frame_ok(p) else {
@@ -295,6 +301,7 @@ pub fn trim(
       }
       (sheet_tools(b), None, meeting_tol(body, b))
     }
+    Curves(_, _, _) => raise Broken("curves are cut with on their own")
   }
   let parted = net.cut_by(tools, tol)
   match side {

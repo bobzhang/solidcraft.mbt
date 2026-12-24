@@ -74,8 +74,8 @@ pub fn NamedEdges::find(self : NamedEdges, name : String) -> NamedEdge {
 }
 
 ///|
-/// The edges whose names differ from `name` in their numbers alone: which of them has which number
-/// is the kernel's choice, not the name's.
+/// The edges whose names differ from `name` in the kernel's numbers alone: which of them has which
+/// number may differ from SolidCraft's.
 pub fn NamedEdges::alike(self : NamedEdges, name : String) -> Array[Int32] {
   let name = without_numbers(name)
   let out = []
@@ -88,14 +88,21 @@ pub fn NamedEdges::alike(self : NamedEdges, name : String) -> Array[Int32] {
 }
 
 ///|
-/// A name without its `#2` of edges and `~2` of split faces.
+/// A name without the numbers a kernel gives: `#2` of edges, `~2` of split faces and the `6` of
+/// `F2:face:6`.
 fn without_numbers(name : String) -> String {
   let chars = name.to_array()
   let out = StringBuilder()
   let mut i = 0
   while i < chars.length() {
     let mut j = i + 1
-    if chars[i] is ('#' | '~') {
+    let numbered = chars[i] is ('#' | '~') ||
+      (
+        chars[i] == ':' &&
+        i >= 5 &&
+        chars[i - 5:i].to_owned() == [':', 'f', 'a', 'c', 'e']
+      )
+    if numbered {
       while j < chars.length() && chars[j] is ('0'..<='9') {
         j += 1
       }

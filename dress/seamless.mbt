@@ -175,6 +175,12 @@ fn Draft::use_ends(
 }
 
 ///|
+/// The parameter of the same place between 0 and `turn`.
+fn within_turn(u : Double, turn : Double) -> Double {
+  fmin(fmax(u - (u / turn).floor() * turn, 0.0), turn)
+}
+
+///|
 /// The cylinder's walls beside `first` across seams; `None` where it has none.
 fn Draft::unwrapped(self : Draft, first : Int32) -> Unwrapped? raise DressError {
   let base = at(self.faces, first)
@@ -193,14 +199,15 @@ fn Draft::unwrapped(self : Draft, first : Int32) -> Unwrapped? raise DressError 
       knots=quarter_knots(length),
       homogeneous=net,
     )
-    let mut fits = u0 >= -1.0e-9 * length && u1 <= length * (1.0 + 1.0e-9)
+    let mut fits = u1 - u0 <= length * (1.0 + 1.0e-9)
     for k in 0..<=8 {
       let u = u0 + (u1 - u0) * k.to_double() / 8.0
       let (p, _, _) = surface_at(form, u, v0)
       let r = p - frame.origin
       let flat = p - axis.scale(r.dot(axis))
       fits = fits &&
-        (curve_at(curve, u).0 - flat).len() < 1.0e-9 * (1.0 + radius)
+        (curve_at(curve, within_turn(u, length)).0 - flat).len() <
+        1.0e-9 * (1.0 + radius)
     }
     if fits {
       turn = length
@@ -231,7 +238,7 @@ fn Draft::unwrapped(self : Draft, first : Int32) -> Unwrapped? raise DressError 
         knots=quarter_knots(turn),
         homogeneous=circle_net(frame.origin, frame.x_axis, frame.y_axis, radius),
       )
-      let q = curve_at(c, u).0 catch { _ => return false }
+      let q = curve_at(c, within_turn(u, turn)).0 catch { _ => return false }
       (q + axis.scale(low + rise * v) - p).len() < 1.0e-9 * (1.0 + radius)
     })
   }
@@ -336,11 +343,13 @@ fn Draft::unwrapped(self : Draft, first : Int32) -> Unwrapped? raise DressError 
 
 ///|
 /// The body with the seams of the wall `first` out of the way of the edges `run`, and the edges
-/// that became part of another; `None` where it has none.
+/// that became part of another; `None` where it has none. `place`: where round it the new seam is
+/// to be.
 fn Draft::unseamed(
   self : Draft,
   first : Int32,
   run : Array[Int32],
+  place? : Double,
 ) -> (Draft, Map[Int32, Int32])? raise DressError {
   guard self.unwrapped(first) is Some(flat) else { return None }
   let turn = flat.turn
@@ -353,6 +362,9 @@ fn Draft::unseamed(
   }
   guard round == 2 && flat.loops is [one, two] && one.1 == -two.1 else {
     raise NotCovered("a wall with a seam and a hole")
+  }
+  if place is Some(place) {
+    return self.seamed_at(first, flat, one, two, [place])
   }
   // the new seam: opposite the run's middle, or near there, where no edge is cut to a sliver
   let mut from = @double.infinity
@@ -376,9 +388,29 @@ fn Draft::unseamed(
   }
   guard to - from < 0.9 * turn else { return None }
   let middle = 0.5 * (from + to)
-  for part in [0.5, 0.48, 0.52, 0.45, 0.55] {
-    let place = middle + part * turn
-    guard (to - from) * 0.5 < 0.45 * turn else { break }
+  guard (to - from) * 0.5 < 0.45 * turn else { return None }
+  self.seamed_at(
+    first,
+    flat,
+    one,
+    two,
+    [0.5, 0.48, 0.52, 0.45, 0.55].map(part => middle + part * turn),
+  )
+}
+
+///|
+/// The body with the seam of the wall `first`, laid out in `flat` with the two loops round it, at
+/// the first of `places` where it cuts no edge to a sliver.
+fn Draft::seamed_at(
+  self : Draft,
+  first : Int32,
+  flat : Unwrapped,
+  one : (Array[DUse], Double),
+  two : (Array[DUse], Double),
+  places : Array[Double],
+) -> (Draft, Map[Int32, Int32])? raise DressError {
+  let turn = flat.turn
+  for place in places {
     let out = {
       ..self,
       vertices: self.vertices.copy(),
@@ -386,7 +418,7 @@ fn Draft::unseamed(
       faces: self.faces.copy(),
     }
     let cut = try {
-      for l in flat.loops {
+      for l in [one, two] {
         out.cut_loop_at(l.0, place, turn)
       }
       true

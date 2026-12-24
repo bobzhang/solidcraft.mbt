@@ -10,6 +10,7 @@ test "drawing in steps gives the view that drawing at once gives" {
     tangent_edges: true,
     line_group: Mm0_5,
     rotation: 30.0,
+    detail: None,
   }
   let steps = []
   while bodies.ahead(view~) is Some(step) {

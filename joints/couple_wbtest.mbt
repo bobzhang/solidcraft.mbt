@@ -206,5 +206,5 @@ test "a plain link is given in degrees and mm" {
       "moving values at those indices",
     ),
   )
-  assert_eq(a.without_link(0).links.length(), 0)
+  assert_eq(parts_only([]).without_link(a, 0).links.length(), 0)
 }

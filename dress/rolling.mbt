@@ -290,7 +290,13 @@ fn ring_lengths(
 fn Rolling::place(self : Rolling, s : Double) -> @values.Vec3 raise DressError {
   guard self.lengths.last() is Some(whole) else {
     let (curve, (a, b)) = at(self.pieces, 0)
-    return curve_at(curve, a + (b - a) * s).0
+    let t = a + (b - a) * s
+    guard past_spline(curve, t) is Some(from) else {
+      return curve_at(curve, t).0
+    }
+    // on past its end straight, from where `station` finds both faces again
+    let (p, d) = curve_at(curve, from)
+    return p + d.scale(t - from)
   }
   let s = s + self.shift
   let want = (s - s.floor()) * whole
@@ -324,6 +330,25 @@ fn Rolling::place(self : Rolling, s : Double) -> @values.Vec3 raise DressError {
 }
 
 ///|
+const NO_ONWARD : String = "an edge that doesn't go on past its end"
+
+///|
+/// The end of a spline that `t` is past.
+fn past_spline(curve : @brep.Curve, t : Double) -> Double? {
+  guard curve is (Spline(knots~, ..) | RationalSpline(knots~, ..)) &&
+    (knots.get(0), knots.last()) is (Some(low), Some(high)) else {
+    return None
+  }
+  if t < low {
+    Some(low)
+  } else if t > high {
+    Some(high)
+  } else {
+    None
+  }
+}
+
+///|
 /// The three planes' common point: `n` times it is `h`.
 fn meet_of(
   n : (@values.Vec3, @values.Vec3, @values.Vec3),
@@ -347,17 +372,26 @@ fn Rolling::station(self : Rolling, s : Double) -> Rolled raise DressError {
     return known
   }
   let mut e = self.place(s)
+  // how far off its faces it may be before it is laid on both
+  let near_by = if self.lengths.is_empty() &&
+    self.pieces.get(0) is Some((curve, (a, b))) &&
+    past_spline(curve, a + (b - a) * s) is Some(_) {
+    self.radius
+  } else {
+    1.0e-6
+  }
   let start = (f : Wall, last : @values.Vec2?) => {
     let near = match last {
       Some(uv) => Some(f.foot_near(e, uv)) catch { _ => None }
       None => None
     }
-    if near is Some(uv) && (f.outward(uv).0 - e).len() < 1.0e-6 {
+    if near is Some(uv) && (f.outward(uv).0 - e).len() < near_by {
       return uv
     }
     let (uv, _) = f.face.foot(e)
     let uv = f.foot_near(e, uv)
-    guard (f.outward(uv).0 - e).len() < 1.0e-6 else {
+    guard (f.outward(uv).0 - e).len() < near_by else {
+      guard near_by == 1.0e-6 else { raise NotCovered(NO_ONWARD) }
       raise Broken("an edge off its faces")
     }
     uv
@@ -382,12 +416,19 @@ fn Rolling::station(self : Rolling, s : Double) -> Rolled raise DressError {
   }
   let along = unit_of(cross)
   // the edge itself, where the two walls meet
-  for _ in 0..<4 {
+  for _ in 0..<(if near_by == 1.0e-6 { 4 } else { 30 }) {
     let (p, n) = self.a.outward(ea)
     let (q, m) = self.b.outward(eb)
     e = e + meet_of((n, m, along), (-(e - p).dot(n), -(e - q).dot(m), 0.0))
     ea = self.a.foot_near(e, ea)
     eb = self.b.foot_near(e, eb)
+  }
+  guard near_by == 1.0e-6 ||
+    (
+      (self.a.outward(ea).0 - e).len() < 1.0e-9 &&
+      (self.b.outward(eb).0 - e).len() < 1.0e-9
+    ) else {
+    raise NotCovered(NO_ONWARD)
   }
   let side = if self.convex { -1.0 } else { 1.0 }
   let off = side * self.radius
@@ -633,14 +674,25 @@ fn Rolling::crossings(
 }
 
 ///|
-/// The volume between the round, the edge and the two faces.
-fn Rolling::between(self : Rolling, ribs : Ribs) -> Double raise DressError {
+/// The volume between the round, the edge and the two faces, from the section at `low` to the one
+/// at `high`.
+fn Rolling::between(
+  self : Rolling,
+  ribs : Ribs,
+  low~ : Double = 0.0,
+  high~ : Double = 1.0,
+) -> Double raise DressError {
   let mut sum = 0.0
   let mut signs = (false, false)
   // the splines piece by piece: their derivatives are off by turns within each
   let known = distinct(ribs.knots)
   for i in 1..<known.length() {
-    gauss(at(known, i - 1), at(known, i), rule=gauss_4, (s, ws) => {
+    let from = fmax(at(known, i - 1), low)
+    let to = fmin(at(known, i), high)
+    if from >= to {
+      continue
+    }
+    gauss(from, to, rule=gauss_4, (s, ws) => {
       gauss(0.0, 1.0, (x, wx) => {
         let (g0, g1, onward) = ribs.growth(Round(self.radius), s, x)
         if onward > 0.0 {
@@ -654,9 +706,9 @@ fn Rolling::between(self : Rolling, ribs : Ribs) -> Double raise DressError {
   }
   let h = 2.0e-5
   let steps = 16 * self.pieces.length()
-  let part = 1.0 / steps.to_double()
+  let part = (high - low) / steps.to_double()
   for j in 0..<steps {
-    let from = part * j.to_double()
+    let from = low + part * j.to_double()
     gauss(from, from + part, (s, ws) => {
       // between each wall and its chord
       let (k0, k, k1) = (
@@ -672,18 +724,7 @@ fn Rolling::between(self : Rolling, ribs : Ribs) -> Double raise DressError {
         }
         // the chord from the edge to the contact on side `a`, back to the edge on side `b`, laid
         // on the wall
-        let place = (k : Rolled, y : Double) => {
-          let (c, on, from) = if side {
-            (k.p, k.on.0, k.from.0)
-          } else {
-            (k.q, k.on.1, k.from.1)
-          }
-          let x = if side { y } else { 1.0 - y }
-          f.onto(
-            k.e.scale(1.0 - x) + c.scale(x),
-            v2(from.x + (on.x - from.x) * x, from.y + (on.y - from.y) * x),
-          )
-        }
+        let place = (k : Rolled, y : Double) => f.beside(side, k, y)
         gauss(0.0, 1.0, (y, wy) => {
           let across = (place(k, y + h) - place(k, y - h)).scale(0.5 / h)
           let ps = (place(k1, y) - place(k0, y)).scale(0.5 / h)
@@ -696,6 +737,27 @@ fn Rolling::between(self : Rolling, ribs : Ribs) -> Double raise DressError {
   // it turns back where the edge bends more tightly than the round
   guard !(signs.0 && signs.1) else { raise too_large() }
   sum
+}
+
+///|
+/// The place `y` on the wall of side `a` or of side `b` between a section's edge and its contact,
+/// under their chord: from the edge on side `a`, back to it on side `b`.
+fn Wall::beside(
+  self : Wall,
+  side : Bool,
+  k : Rolled,
+  y : Double,
+) -> @values.Vec3 raise DressError {
+  let (c, on, from) = if side {
+    (k.p, k.on.0, k.from.0)
+  } else {
+    (k.q, k.on.1, k.from.1)
+  }
+  let x = if side { y } else { 1.0 - y }
+  self.onto(
+    k.e.scale(1.0 - x) + c.scale(x),
+    v2(from.x + (on.x - from.x) * x, from.y + (on.y - from.y) * x),
+  )
 }
 
 ///|
@@ -760,7 +822,11 @@ fn blend_rolling(
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
   let tolerance = BLEND_TOLERANCE * draft.tolerance
-  let chain = draft.closed_chain(picked, chained)
+  let chain = draft.closed_chain(picked, chained) catch {
+    NotCovered(why) if why == CURVED_CHAIN =>
+      return blend_rolling_open(body, picked, radius, warning, chained)
+    e => raise e
+  }
   if chain_faces(draft, chain) is Some((a, b)) {
     return blend_rolling_ring(draft, before, chain, (a, b), radius, warning)
   }

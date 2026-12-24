@@ -81,7 +81,9 @@ pub enum ViewKind {
   Auxiliary(UInt64, Vec2)
   Looking(UInt64, Vec3)
   Section(UInt64)
-  Detail(UInt64)
+  /// A region of its parent, in the coordinates of its plane, and whether its outline is drawn
+  /// round the detail itself.
+  Detail(UInt64, Region, Bool)
   /// A body's flat pattern.
   Flat(UInt64)
 }
@@ -96,7 +98,7 @@ pub fn ViewKind::parent(self : ViewKind) -> UInt64? {
     | Auxiliary(parent, _)
     | Looking(parent, _)
     | Section(parent)
-    | Detail(parent) => Some(parent)
+    | Detail(parent, _, _) => Some(parent)
   }
 }
 
@@ -108,7 +110,7 @@ pub fn ViewKind::name(self : ViewKind) -> String {
     Pictorial(_, _, _, _) => "pictorial"
     Auxiliary(_, _) | Looking(_, _) => "auxiliary"
     Section(_) => "section"
-    Detail(_) => "detail"
+    Detail(_, _, _) => "detail"
     Flat(_) => "flat"
   }
 }
@@ -722,7 +724,11 @@ fn read_kind(json : Json) -> ViewKind raise DrawingError {
     }
     "detail" => {
       only(["parent", "boundary", "border"])
-      Detail(id("parent"))
+      let border = match given(inner, "border") {
+        Some(json) => as_bool(json, "border")
+        None => false
+      }
+      Detail(id("parent"), read_region(needed(inner, "boundary")), border)
     }
     "flat" => {
       only(["source", "body", "turn"])
@@ -812,7 +818,6 @@ fn read_view(json : Json) -> View raise DrawingError {
   }
   match kind {
     Section(_) => not_yet.push("section views")
-    Detail(_) => not_yet.push("detail views")
     Flat(_) => not_yet.push("views of a flat pattern")
     _ => ()
   }
@@ -1029,7 +1034,7 @@ fn Drawing::can_project_from(
     "not supported yet: a view made from a flat pattern view",
   )
   require(
-    !(chain[0].kind is Detail(_)),
+    !(chain[0].kind is Detail(_, _, _)),
     "not supported yet: a view made from a detail view",
   )
 }
@@ -1154,7 +1159,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
         apart, "a section view is placed at a point: it has no side to line up on",
       )
     }
-    Detail(parent) => {
+    Detail(parent, region, _) => {
       ignore(self.chain(view.id))
       self.can_project_from(parent)
       unturned(parent)
@@ -1162,6 +1167,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
       require(
         apart, "a detail view is placed at a point: it isn't lined up with its parent",
       )
+      ignore(region.checked())
     }
   }
 }
@@ -1184,6 +1190,8 @@ pub struct ResolvedView {
   tangent_edges : Bool
   line_group : LineGroup
   rotation : Double
+  /// The region a detail view shows, on its plane, and whether its outline is drawn round it.
+  detail : (Region, Bool)?
 }
 
 ///|
@@ -1241,10 +1249,14 @@ pub fn Drawing::resolve(
         pictorial_basis(basis, right, up, self.projection, axonometry)
       Auxiliary(_, toward) => auxiliary_basis(basis, toward, self.projection)
       Looking(_, look) => looking_basis(basis, look)
-      Base(_, _) | Section(_) | Detail(_) | Flat(_) => basis
+      Base(_, _) | Section(_) | Detail(_, _, _) | Flat(_) => basis
     }
   }
   let scale = self.scale_of(id)
+  let detail = match chain[0].kind {
+    Detail(_, region, border) => Some((region.checked(), border))
+    _ => None
+  }
   let line_group = match chain.iter().filter_map(v => v.line_group).head() {
     Some(group) => group
     None =>
@@ -1266,6 +1278,7 @@ pub fn Drawing::resolve(
     tangent_edges,
     line_group,
     rotation: chain[0].rotation,
+    detail,
   }
 }
 
@@ -1312,7 +1325,7 @@ fn View::needs_letter(self : View) -> Bool {
   (self.rotation != 0.0 && !(self.kind is Flat(_))) ||
   (match self.kind {
     Projected(_, _) => self.place is At(_)
-    Section(_) | Auxiliary(_, _) | Looking(_, _) | Detail(_) => true
+    Section(_) | Auxiliary(_, _) | Looking(_, _) | Detail(_, _, _) => true
     Base(_, _) | Pictorial(_, _, _, _) | Flat(_) => false
   })
 }
@@ -1551,7 +1564,6 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
       parent.sheet == id {
       match view.kind {
         Section(_) => out.push("the cutting line of a section view")
-        Detail(_) => out.push("the outline of a detail view")
         _ => ()
       }
     }

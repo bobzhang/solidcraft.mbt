@@ -265,22 +265,24 @@ fn Strip::level_place(
 
 ///|
 /// A cubic through `f` over [0, 1] with `f`'s slopes; `breaks`: where inside (0, 1), in order,
-/// `f` isn't smooth.
+/// `f` isn't smooth; `short`: these may be near each other.
 fn fitted(
   f : (Double) -> @values.Vec3 raise DressError,
   breaks~ : Array[Double] = [],
   pieces~ : Int32 = LEVEL_PIECES,
+  short~ : Bool = false,
 ) -> (Array[Double], Array[@values.Vec3]) raise DressError {
-  let e = 1.0e-3
   let knots = [0.0, 0.0, 0.0, 0.0]
   let points : Array[@values.Vec3] = [f(0.0)]
   let ends = [0.0, ..breaks, 1.0]
   for k in 1..<ends.length() {
     let lo = at(ends, k - 1)
     let hi = at(ends, k)
-    guard hi - lo > 0.01 else {
+    guard hi - lo > (if short { 1.0e-3 } else { 0.01 }) else {
       raise NotCovered("an arc in pieces too short to fit")
     }
+    // (closer together in a short piece)
+    let e = if hi - lo > 0.01 { 1.0e-3 } else { 0.1 * (hi - lo) }
     // the slope at `t` from places between `lo` and `hi` alone
     let slope = (t : Double) => {
       if t - 2.0 * e >= lo && t + 2.0 * e <= hi {

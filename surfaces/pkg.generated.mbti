@@ -3,6 +3,7 @@ package "bobzhang/solidcraft/surfaces"
 
 import {
   "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/faces",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
@@ -60,6 +61,8 @@ pub fn revolve_sheet(@values.Plane, Array[Array[@values.Seg2]], @values.Vec2, @v
 pub fn round_seam(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
 
 pub fn round_seam_on_solid(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
+
+pub fn split_faces(@brep.Brep, Array[Int32], @faces.SplitTool) -> @faces.Split raise SurfacesError
 
 pub fn stitch(Array[@brep.Brep], Double) -> Made raise SurfacesError
 
@@ -193,6 +196,7 @@ pub(all) enum TrimTool {
   Plane(@values.Plane)
   Face(@brep.Brep, Int32)
   Sheet(@brep.Brep)
+  Curves(@values.Plane, Array[Array[@values.Seg2]], @values.Vec3?)
 }
 
 // Type aliases

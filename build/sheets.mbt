@@ -904,6 +904,51 @@ fn points_of(f : Feature, name : String) -> Array[@values.Vec3] raise Failure {
 }
 
 ///|
+/// The sketch curves a trim cuts with, all but the construction ones when it names none, and
+/// what tells them from others.
+fn Run::trim_curves(
+  self : Run,
+  f : Feature,
+  c : Map[String, Json],
+) -> (@surfaces.TrimTool, String) raise Failure {
+  let ss = self.sketch_for(f, whole(c.get("sketch")).unwrap_or(0), live=true)
+  let named = []
+  for json in list_in(c, "curves") {
+    guard json is String(id) else {
+      raise Failure::Invalid("damaged design: `curves` is not a list of names")
+    }
+    named.push(id)
+  }
+  let ids = if named.is_empty() {
+    ss.sketch.curves.filter(k => !k.construction).map(k => k.id)
+  } else {
+    named
+  }
+  let chains = curve_chains(ss, ids)
+  if chains.is_empty() {
+    raise Failure::Invalid("sketch `\{ss.name}` has no curves to trim with")
+  }
+  if field(c, "face_normal") is Some(True) {
+    raise Failure::NotCovered(
+      "a trim by curves dropped square onto the surface",
+    )
+  }
+  let along = if field(c, "direction") is Some(_) {
+    Some(vector_in(c, "direction"))
+  } else {
+    None
+  }
+  let way = match along {
+    Some(d) => vec_key(d)
+    None => ""
+  }
+  (
+    Curves(ss.plane, chains, along),
+    "curves \{ss.revision} \{ids.join(",")} \{plane_key(ss.plane)} \{way}",
+  )
+}
+
+///|
 fn Run::surface_trim_step(self : Run, f : Feature) -> Unit raise Failure {
   let name = f.text("body", "")
   let (i, body, brep) = self.sheet_named(name)
@@ -924,11 +969,18 @@ fn Run::surface_trim_step(self : Run, f : Feature) -> Unit raise Failure {
         "give a cutting sheet, a tool face or curves, not several tools",
       )
     }
-    raise Failure::NotCovered("a trim by curves")
   }
   // A tool is met where it is seen from the feature's component; a plane is in the sheet's
   // own frame.
-  let placed = if by_body is Some(_) || by_face is Some(_) {
+  let by_curves = match field(f.fields, "curves") {
+    None => None
+    Some(Object(c)) => Some(c)
+    Some(_) =>
+      raise Failure::Invalid("damaged design: `curves` is not an object")
+  }
+  let placed = if by_body is Some(_) ||
+    by_face is Some(_) ||
+    by_curves is Some(_) {
     self.seen_from(f, body)
   } else {
     Placement::identity()
@@ -967,6 +1019,10 @@ fn Run::surface_trim_step(self : Run, f : Feature) -> Unit raise Failure {
     }
     (None, Some(_)) =>
       raise Failure::Invalid("damaged design: `tool` is not a face")
+    (None, None) if by_curves is Some(c) => {
+      let (tool, key) = self.trim_curves(f, c)
+      (tool, key, None)
+    }
     (None, None) => {
       let seat = self.plane(f, f.fields.get("plane"), 0)
       if seat.left {

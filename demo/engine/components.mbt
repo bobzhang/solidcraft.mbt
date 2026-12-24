@@ -38,7 +38,18 @@ fn three(
 /// - `color`: `component`, `color` [r, g, b] or none; `history`: `component`, `hidden`
 /// - `place`: `occurrence`, `parent`, `by`, `in_place`
 /// - `move`: `occurrence`, `by`, `origin`, `axis`, `angle` in degrees, `world`
+/// - `align`: `occurrence`, `spots`, two places as `solid.align` picks them, the first on the part;
+///   `same`: facing the same way
+/// - `capture`: a step that moves parts from there on: `name`, `moves`, each as `move` but with
+///   texts for `by`, `origin` and `angle`, which may name parameters, and `path`; `joints`, each
+///   with `joint`, `values` in mm and radians, `exprs` in their place
+/// - `reparent`: `occurrence`, `parent`, `path`, `parent_path`
+/// - `move_sketches`, `move_features`: `features`, `component`; `unlock`: `component`
+/// - `break_link`: `component`; answers `{notes}`, what to say of it
+/// - `sketches_to_parts`: `features`, all sketches when none are given; answers `{moved, stayed}`
 /// - `ground`: `occurrence`, `on`
+/// - `properties`: `component`, `set` {part_number, description, …} as `@components.set_properties`
+///   takes it; `bom_type`: `occurrence`, `bom_type` or none; `next_color`: `component`
 ///
 /// Ids are numbers. The answer is "" or what was made: `{component, occurrence}`,
 /// `{components}` or `{bodies}`.
@@ -85,6 +96,11 @@ fn bodies_asked(
     }
   }
   out
+}
+
+///|
+fn features(given : Map[String, Json]) -> Array[UInt64] {
+  places_in(given.get("features")).unwrap_or([])
 }
 
 ///|
@@ -199,6 +215,190 @@ fn change_components(s : Session, text : String) -> String raise {
         },
         world=says("world"),
       )
+    }
+    "align" => {
+      let occurrence = need("occurrence")
+      let spots = list_of(given.get("spots"))
+      guard spots
+        is [Object({ "body": String(key), .. }), Object(_) as onto, ..] &&
+        s.shown.iter().find_first(b => b.key == key) is Some(first) else {
+        raise Unfit(
+          "Click a place on the part that moves, and one to bring it to.",
+        )
+      }
+      guard first.path.search(occurrence) is Some(depth) else {
+        raise Unfit("Click the first place on the part that moves.")
+      }
+      let fields = Map([])
+      let turned = says("same")
+      align_step(
+        s,
+        {
+          "onto": "body",
+          "way": if turned {
+            "same"
+          } else {
+            "opposite"
+          },
+          "angle": "",
+        },
+        { "spots": Json::array(spots) },
+        fields,
+      )
+      |> ignore
+      let one = (name : String) => {
+        vec(fields.get(name)).map(v => (v.x, v.y, v.z))
+      }
+      guard one("from") is Some(from) && one("to") is Some(to) else {
+        raise Unfit("Click a face, an edge or a corner.")
+      }
+      let flat = fields.contains("to_plane")
+      let way = if flat {
+        let (_, n, _) = picked_face(s, { "face": onto })
+        Some((n.x, n.y, n.z))
+      } else {
+        one("to_normal")
+      }
+      @components.align(
+        model,
+        occurrence,
+        { at: from, way: one("from_normal"), },
+        { at: to, way, },
+        onto=flat,
+        coaxial=fields.contains("coaxial"),
+        flip=fields.contains("flip"),
+        path=first.path[:depth + 1].to_owned(),
+      )
+    }
+    "capture" => {
+      let texts : (Json?) -> FixedArray[String] raise Unfit = value => {
+        guard value is Some(Array([x, y, z])) else {
+          raise Unfit("Give three numbers.")
+        }
+        [text_of(Some(x)), text_of(Some(y)), text_of(Some(z))]
+      }
+      let moves = []
+      if given.get("moves") is Some(Array(items)) {
+        for item in items {
+          guard item is Object(item) &&
+            id_of(item.get("occurrence")) is Some(occurrence) else {
+            raise Unfit("Say which occurrence.")
+          }
+          moves.push(@components.Captured::{
+            occurrence,
+            by: match item.get("by") {
+              None => ["0", "0", "0"]
+              by => texts(by)
+            },
+            origin: match item.get("origin") {
+              None => None
+              at => Some(texts(at))
+            },
+            axis: match item.get("axis") {
+              None => None
+              axis => Some(three(axis, (0, 0, 1)))
+            },
+            angle: match item.get("angle") {
+              None => None
+              angle => Some(text_of(angle))
+            },
+            world: item.get("world") == Some(true),
+            path: places_in(item.get("path")),
+          })
+        }
+      }
+      let joints = []
+      if given.get("joints") is Some(Array(items)) {
+        for item in items {
+          guard item is Object(item) && id_of(item.get("joint")) is Some(joint) else {
+            raise Unfit("Say which joint.")
+          }
+          joints.push(@components.CapturedJoint::{
+            joint,
+            values: match item.get("values") {
+              Some(Array(list)) =>
+                list.map(v => {
+                  guard v is Number(x, ..) else {
+                    raise Unfit("Give the joint's values as numbers.")
+                  }
+                  x
+                })
+              _ => []
+            },
+            exprs: match item.get("exprs") {
+              Some(Array(list)) =>
+                list.map(e => if e is String(e) { Some(e) } else { None })
+              _ => []
+            },
+          })
+        }
+      }
+      let id = @components.capture_position(
+        model,
+        s.active,
+        moves,
+        joints~,
+        name?=given.get("name").map(name => text_of(Some(name))),
+      )
+      out = Json::object({ "feature": Json::number(id.to_double()) }).stringify()
+    }
+    "reparent" =>
+      @components.reparent(
+        model,
+        s.active,
+        need("occurrence"),
+        id("parent").unwrap_or(0),
+        path?=places_in(given.get("path")),
+        parent_path?=places_in(given.get("parent_path")),
+      )
+      |> ignore
+    "move_sketches" =>
+      @components.move_sketches(model, features(given), need("component"))
+    "sketches_to_parts" => {
+      let (went, stay) = @components.sketches_to_parts(
+        model,
+        if given.contains("features") {
+          Some(features(given))
+        } else {
+          None
+        },
+      )
+      out = Json::object({
+        "moved": ids(went),
+        "stayed": Json::array(
+          stay.map(one => {
+            Json::object({
+              "sketch": Json::number(one.0.to_double()),
+              "why": Json::string(one.1),
+            })
+          }),
+        ),
+      }).stringify()
+    }
+    "move_features" =>
+      @components.move_features(model, features(given), to) |> ignore
+    "properties" => {
+      let set = match given.get("set") {
+        Some(Object(set)) => set
+        _ => Map([])
+      }
+      @components.set_properties(model, s.active, need("component"), set)
+      |> ignore
+    }
+    "bom_type" => {
+      let kind = match given.get("bom_type") {
+        None | Some(Null) => None
+        Some(kind) => Some(text_of(Some(kind)))
+      }
+      @components.set_bom_type(model, need("occurrence"), kind)
+    }
+    "next_color" => @components.cycle_color(model, need("component")) |> ignore
+    "unlock" => @components.unlock(model, need("component"))
+    "break_link" => {
+      let said = @components.break_link(model, need("component"))
+      out = Json::object({
+        "notes": Json::array(said.map(t => Json::string(t))),
+      }).stringify()
     }
     "ground" => @components.ground(model, need("occurrence"), says("on"))
     _ => raise Unfit("There is no such change of the components.")

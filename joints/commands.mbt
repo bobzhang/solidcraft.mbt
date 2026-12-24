@@ -300,10 +300,11 @@ fn check_alignment(
 /// Refuses two origins on one occurrence, and a side on a mirror image.
 fn Setting::check_sides(
   self : Setting,
+  assembly : Assembly,
   a : Origin,
   b : Origin,
 ) -> Unit raise JointError {
-  if a.occurrence == b.occurrence {
+  if !self.check_inside(assembly, a, b) && a.occurrence == b.occurrence {
     raise Invalid(
       "a joint needs two different occurrences: both origins are on one component; give each part a component of its own first (component.from_bodies)",
     )
@@ -500,7 +501,11 @@ fn Placed::after(self : Placed, before : Placed) -> Placed {
     !self.written.transforms.iter().any(now => now.0 == t.0)
   })
   transforms.append(self.written.transforms)
-  { ..self, written: { ..self.written, transforms, }, }
+  let poses = match self.written.poses {
+    Some(poses) => Some(poses)
+    None => before.written.poses
+  }
+  { ..self, written: { ..self.written, transforms, poses, }, }
 }
 
 ///|
@@ -512,8 +517,12 @@ fn Setting::add(
   valued : Bool,
 ) -> Edited raise JointError {
   room_for(assembly.joints.length(), 1)
-  self.check_sides(j.a, j.b)
-  let mut j = j
+  let mut j = {
+    ..j,
+    a: self.through_subassembly(j.a),
+    b: self.through_subassembly(j.b),
+  }
+  self.check_sides(assembly, j.a, j.b)
   if !valued &&
     (
       j.starts_where_it_is() ||
@@ -802,9 +811,9 @@ pub fn Setting::rigid_group(
   let made = []
   for k, other in occurrences[1:] {
     let w = self.world(other)
-    let a = self.held_at(first, w)
-    let b = self.held_at(other, w)
-    self.check_sides(a, b)
+    let a = self.through_subassembly(self.held_at(first, w))
+    let b = self.through_subassembly(self.held_at(other, w))
+    self.check_sides(assembly, a, b)
     let id = id + k.to_uint64()
     made.push(id)
     joints.push({
@@ -822,7 +831,12 @@ pub fn Setting::rigid_group(
       }
     }
   }
-  { placed, joints: made, settled: placed.written.transforms.is_empty(), }
+  {
+    placed,
+    joints: made,
+    settled: placed.written.transforms.is_empty() &&
+    placed.written.poses is None,
+  }
 }
 
 ///|
@@ -835,6 +849,7 @@ pub fn Setting::set_limits(
   ends : (String, String)?,
 ) -> Edited raise JointError {
   let j = assembly.find_joint(id)
+  self.free_joint(assembly, id)
   let n = j.kind.count()
   if index < 0 || index >= n {
     raise Invalid("no such value")
@@ -867,6 +882,7 @@ pub fn Setting::delete(
 ) -> Placed raise JointError {
   for id in ids {
     ignore(assembly.find_joint(id))
+    self.free_joint(assembly, id, deleting=true)
   }
   let keeps = (key : Map[String, Json]) => {
     match key.get("joint") {
@@ -921,14 +937,16 @@ fn Assembly::studies_with(
 
 ///|
 /// Without motion link `index`.
-pub fn Assembly::without_link(
-  self : Assembly,
+pub fn Setting::without_link(
+  self : Setting,
+  assembly : Assembly,
   index : Int32,
 ) -> Assembly raise JointError {
-  if index < 0 || index >= self.links.length() {
+  if index < 0 || index >= assembly.links.length() {
     raise Invalid("no such motion link")
   }
-  let links = self.links.copy()
-  ignore(links.remove(index))
-  { ..self, links, }
+  let links = assembly.links.copy()
+  let l = links.remove(index)
+  self.free_link(l.a, l.b)
+  { ..assembly, links, }
 }

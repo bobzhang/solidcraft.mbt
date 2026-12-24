@@ -7,9 +7,12 @@ priv struct Session {
   name : String
   /// The unit of its lengths, such as `mm` or `in`.
   units : String
-  /// Copies of the design from before each change, and after those undone.
-  undo : Array[@design.Design]
-  redo : Array[@design.Design]
+  /// Copies of the design from before each change, and after those undone, each with why its
+  /// joints were not solved.
+  undo : Array[(@design.Design, String)]
+  redo : Array[(@design.Design, String)]
+  /// Why the joints could not put the parts in place after the last change, or "".
+  mut unsettled : String
   /// The bodies the page was last told of, by the index it has for them.
   mut shown : Array[@build.Shown]
   /// Measures by body and revision, so a body is measured once.
@@ -18,6 +21,8 @@ priv struct Session {
   mut tried : @design.Design?
   /// The component that is worked on, and where.
   mut active : @components.Active
+  /// The design when it last had the values of a row of its configurations, or was opened.
+  mut configured : @design.Design?
 }
 
 ///|
@@ -81,26 +86,49 @@ pub fn open(length : Int32, name : String) -> String {
     },
     undo: [],
     redo: [],
+    unsettled: "",
     shown: [],
     measured: Map([]),
     tried: None,
     active: @components.Active::design(),
+    configured: if model.design.has_configurations() {
+      Some(model.design.copy()) catch {
+        _ => None
+      }
+    } else {
+      None
+    },
   })
   ""
 }
 
 ///|
+/// How many features the design is now after: all, unless its file has the history rolled back.
+fn present(s : Session) -> Int32 {
+  let all = s.model.features().length()
+  match (s.model.design.rolled_to() catch { _ => None }) {
+    Some(n) => n
+    None => all
+  }
+}
+
+///|
 /// Change the design with `change` and build what that touches. A change that fails
-/// leaves the design as it was.
-fn changed(change : (Session) -> Unit raise) -> String {
+/// leaves the design as it was. Its joints are solved again, unless the change does that itself.
+fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
   guard session.val is Some(s) else { return "No design is open." }
   let before = s.model.design.copy() catch { e => return reason(e) }
+  let unsettled = s.unsettled
   try {
     change(s)
     s.model.update()
+    if solve {
+      settle_joints(s)
+    }
   } catch {
     e => {
       let why = reason(e)
+      s.unsettled = unsettled
       try {
         s.model.design.restore(before)
         s.model.update()
@@ -113,10 +141,22 @@ fn changed(change : (Session) -> Unit raise) -> String {
   if s.undo.length() >= MOST_UNDO {
     s.undo.remove(0) |> ignore
   }
-  s.undo.push(before)
+  s.undo.push((before, unsettled))
   s.redo.clear()
-  s.model.set_marker(s.model.features().length())
+  s.model.set_marker(present(s))
   ""
+}
+
+///|
+/// Put the parts where the joints hold them after a change, where the history stands. Where
+/// that can't be worked out they stay put, and `unsettled` says why.
+fn settle_joints(s : Session) -> Unit {
+  s.model.set_marker(present(s))
+  s.unsettled = try s.model.solve_joints() |> ignore catch {
+    e => reason(unjointed(e))
+  } noraise {
+    _ => ""
+  }
 }
 
 ///|
@@ -255,16 +295,19 @@ fn step_at(s : Session, index : Int32) -> UInt64 raise Unfit {
 
 ///|
 fn swap(
-  from : (Session) -> Array[@design.Design],
-  to : (Session) -> Array[@design.Design],
+  from : (Session) -> Array[(@design.Design, String)],
+  to : (Session) -> Array[(@design.Design, String)],
 ) -> Unit {
-  guard session.val is Some(s) && from(s).pop() is Some(kept) else { return }
+  guard session.val is Some(s) && from(s).pop() is Some((kept, unsettled)) else {
+    return
+  }
   try {
     let now = s.model.design.copy()
     s.model.design.restore(kept)
     s.model.update()
-    to(s).push(now)
-    s.model.set_marker(s.model.features().length())
+    to(s).push((now, s.unsettled))
+    s.unsettled = unsettled
+    s.model.set_marker(present(s))
   } catch {
     _ => ()
   }
@@ -287,7 +330,17 @@ pub fn redo() -> Unit {
 #export_name("marker")
 pub fn marker(n : Int32) -> Unit {
   if session.val is Some(s) {
-    s.model.set_marker(n.clamp(min=0, max=s.model.features().length()))
+    let n = n.clamp(min=0, max=s.model.features().length())
+    // The history of a design that was saved rolled back is where its file says.
+    if (s.model.design.rolled_to() catch { _ => None }) is Some(at) && at != n {
+      try {
+        s.model.design.roll_to(n)
+        s.model.update()
+      } catch {
+        _ => ()
+      }
+    }
+    s.model.set_marker(n)
   }
 }
 
@@ -354,6 +407,9 @@ pub fn state() -> String {
       "opacity": Json::number(b.opacity),
       "sheet": Json::boolean(b.sheet),
       "by": Json::array(b.features.map(whole)),
+    }
+    if !b.path.is_empty() {
+      out["path"] = Json::array(b.path.map(id => Json::number(id.to_double())))
     }
     // Where each of several places of one body is, row by row: the page draws one mesh there.
     if places.get(b.own_revision) is Some(n) && n > 1 {
@@ -423,6 +479,7 @@ pub fn state() -> String {
     "units": Json::string(s.units),
     "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
+    "unsettled": Json::string(s.unsettled),
     "edited": Json::boolean(!s.undo.is_empty()),
     "canUndo": Json::boolean(!s.undo.is_empty()),
     "canRedo": Json::boolean(!s.redo.is_empty()),

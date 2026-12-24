@@ -118,7 +118,12 @@ pub fn Model::open(bytes : Bytes) -> Model raise @design.DesignError {
 pub fn Model::of(design : @design.Design) -> Model raise @design.DesignError {
   let run = Run::new(design, None)
   let results = run.evaluate()
-  { design, run, results, marker: run.document.marker, }
+  let model = { design, run, results, marker: run.document.marker, }
+  if model.settle_captures() {
+    model.work_out()
+  }
+  model.stand()
+  model
 }
 
 ///|
@@ -133,6 +138,16 @@ pub fn evaluate(
 /// Works the design out again after a change made to `design` itself. What was made from
 /// the same is kept, the same object.
 pub fn Model::update(self : Model) -> Unit raise @design.DesignError {
+  self.work_out()
+  // What captured positions and joints moved, the steps after them see.
+  if self.settle_captures() {
+    self.work_out()
+  }
+  self.stand()
+}
+
+///|
+fn Model::work_out(self : Model) -> Unit raise @design.DesignError {
   let run = Run::new(self.design, Some(self.run))
   self.results = run.evaluate()
   self.run = run
@@ -181,6 +196,7 @@ pub fn Model::set_marker(self : Model, n : Int32) -> Unit {
   let last = self.results.length()
   self.marker = if n < 0 { 0 } else if n > last { last } else { n }
   self.run.take_pose(self.marker)
+  self.stand()
 }
 
 ///|
@@ -325,7 +341,9 @@ fn Run::new(
     placed_by: Map([]),
     poses: [],
     posed_from: 0,
-    across: false,
+    astray: false,
+    filed: None,
+    settled_at: Map([]),
     old_patches: [],
   }
 }
@@ -352,10 +370,9 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
         self.check_sides(f)
         self.document.looked.clear()
         let outcome = self.step(self.renumbered(f))
-        self.document.looked.insert(f.component)
-        if self.document.looked.length() > 1 {
-          self.across = true
-          if i < self.posed_from {
+        if i < self.posed_from {
+          self.document.looked.insert(f.component)
+          if self.document.looked.length() > 1 {
             self.doubts.push(POSED_ELSEWHERE)
           }
         }

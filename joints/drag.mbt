@@ -5,6 +5,7 @@
 /// A drag under way: what a frame leaves for the next.
 struct Drag {
   occurrence : UInt64
+  path : Array[UInt64]
   /// The point held, in the world where the design has the part, and in the part.
   at : @values.Vec3
   own : @values.Vec3
@@ -27,15 +28,17 @@ priv struct Pivot {
 
 ///|
 /// Takes hold of a part at a point of the world. A part on a ball joint to a fixed part turns like
-/// a trackball; `corners` are those of the box round its bodies, in its component.
+/// a trackball; `corners` are those of the box round its bodies, in its component. `path` says which
+/// copy of a part placed more than once, from the root down.
 pub fn Setting::take_hold(
   self : Setting,
   assembly : Assembly,
   occurrence : UInt64,
   at : @values.Vec3,
   corners~ : Array[@values.Vec3] = [],
+  path~ : Array[UInt64] = [],
 ) -> Drag raise JointError {
-  let world = self.world(occurrence)
+  let world = self.shown_at(occurrence, path)
   guard world.inverse() is Some(inverse) else {
     raise Invalid("occurrence transform")
   }
@@ -60,6 +63,7 @@ pub fn Setting::take_hold(
   }
   {
     occurrence,
+    path,
     at,
     own: inverse.point(at),
     pivot,
@@ -86,6 +90,7 @@ fn Drag::target(
 ) -> Target {
   {
     ..Target::new(self.occurrence, self.at, to),
+    path: self.path,
     axis: z.map(z => (world.axis(2), z)),
     from: self.shown,
   }
@@ -137,13 +142,13 @@ pub fn Setting::drag_frame(
   drag.pointer = to
   let r = self.reach(
     assembly,
-    drag.target(self.world(drag.occurrence), aim, z),
+    drag.target(self.shown_at(drag.occurrence, drag.path), aim, z),
     carry=drag.carry,
   )
   if r.reason is Some(_) {
     return r
   }
-  drag.world = self.moved(r.placed.written).world(drag.occurrence)
+  drag.world = self.moved(r.placed.written).shown_at(drag.occurrence, drag.path)
   let shown = []
   for j in r.placed.written.assembly.joints {
     if assembly.joint(j.id) is Some(was) && was.values != j.values {
@@ -175,6 +180,6 @@ pub fn Setting::let_go(
   let z = drag.pivot.map(_ => drag.world.axis(2))
   self.reach(
     assembly,
-    drag.target(self.world(drag.occurrence), drag.point(), z),
+    drag.target(self.shown_at(drag.occurrence, drag.path), drag.point(), z),
   )
 }

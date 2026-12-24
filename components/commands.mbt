@@ -409,53 +409,111 @@ pub fn move_occurrence(
   path? : Array[UInt64],
   move_grounded~ : Bool = false,
 ) -> Unit raise @timeline.Refused {
-  edit(model, tree => {
-    let o = tree.need_occurrence(id)
-    let name = text_at(o, "name")
-    if o.get("grounded") == Some(true) && !move_grounded {
-      refuse(
-        "\{name} is grounded: unground it first (occurrence.ground; a design's first part is grounded when it is made)",
-      )
-    }
-    if tree.held(o) is Some(top) {
-      let top = tree.name(top)
-      if tree.keeper("occurrences", id) is Some(_) {
+  @timeline.changing(model, () => {
+    let (name, to) = edit(model, tree => {
+      let o = tree.need_occurrence(id)
+      let name = text_at(o, "name")
+      if o.get("grounded") == Some(true) && !move_grounded {
         refuse(
-          "\{name} is inside the linked subassembly \{top}, which places it: move \{top}, or drive the joints of a flexible occurrence of it (joint.drive)",
+          "\{name} is grounded: unground it first (occurrence.ground; a design's first part is grounded when it is made)",
         )
       }
-      refuse(
-        "\{name} is held in \{top} by a rigid group: move \{top}, or Unlock Contents (component.unlock) first",
-      )
-    }
-    if tree.has_joints() {
-      refuse(
-        "the design has joints, which may put \{name} back where they hold it: it can't be moved here yet",
-      )
-    }
-    if tree.root.get("assembly") is Some(Object(assembly)) &&
-      objects(assembly, "mirrors").any(m => id_at(m, "occurrence") == id) {
-      refuse("\{name} is placed by a mirror: move what it mirrors")
-    }
-    let delta = motion.matrix()
-    let delta = if world {
-      let path = tree.path_to(o, path)
-      guard tree.along(path[:path.length() - 1]) is Some((_, frame)) else {
-        refuse("that placement is gone")
+      if tree.held(o) is Some(top) {
+        let top = tree.name(top)
+        if tree.keeper("occurrences", id) is Some(_) {
+          refuse(
+            "\{name} is inside the linked subassembly \{top}, which places it: move \{top}, or drive the joints of a flexible occurrence of it (joint.drive)",
+          )
+        }
+        refuse(
+          "\{name} is held in \{top} by a rigid group: move \{top}, or Unlock Contents (component.unlock) first",
+        )
       }
-      guard frame.inverse() is Some(back) else {
-        refuse("parent frame is singular")
+      if tree.root.get("assembly") is Some(Object(assembly)) &&
+        objects(assembly, "mirrors").any(m => id_at(m, "occurrence") == id) {
+        refuse("\{name} is placed by a mirror: move what it mirrors")
       }
-      back.times(delta).times(frame)
-    } else {
-      delta
-    }
-    let next = delta.times(place_of(o))
-    if !next.is_placement() {
-      refuse("move transform exceeds supported numeric range")
-    }
-    put(o, next)
+      let delta = motion.matrix()
+      let delta = if world {
+        let path = tree.path_to(o, path)
+        guard tree.along(path[:path.length() - 1]) is Some((_, frame)) else {
+          refuse("that placement is gone")
+        }
+        guard frame.inverse() is Some(back) else {
+          refuse("parent frame is singular")
+        }
+        back.times(delta).times(frame)
+      } else {
+        delta
+      }
+      let next = delta.times(place_of(o))
+      if !next.is_placement() {
+        refuse("move transform exceeds supported numeric range")
+      }
+      put(o, next)
+      (name, next)
+    })
+    stay_moved(model, id, name, to)
   })
+}
+
+///|
+/// Solves the joints after a move, which must hold: `after_joints` puts the part back otherwise.
+fn stay_moved(
+  model : @build.Model,
+  id : UInt64,
+  name : String,
+  to : @joints.Mat,
+) -> Unit raise @timeline.Refused {
+  if !read(model).has_joints() {
+    return
+  }
+  let held = try {
+    model.solve_joints() |> ignore
+    model.parts_known()
+  } catch {
+    e => {
+      ignore(e)
+      false
+    }
+  } noraise {
+    known => known
+  }
+  if !held {
+    refuse(
+      "the design has joints that can't be worked out here, which may put \{name} back where they hold it: it can't be moved here yet",
+    )
+  }
+  let tree = read(model)
+  let now = place_of(tree.need_occurrence(id))
+  let (now, to) = (now.columns(), to.columns())
+  if now
+    .mapi((i, c) => c.mapi((j, v) => (v - to[i][j]).abs()).all(d => d <= 1.0e-6))
+    .all(x => x) {
+    return
+  }
+  let on = match tree.root.get("assembly") {
+    Some(Object(assembly)) =>
+      objects(assembly, "joints")
+      .filter(j => {
+        !(j.get("suppressed") == Some(true)) &&
+        ["a", "b"]
+        .iter()
+        .any(side => {
+          j.get(side) is Some(Object(side)) && id_at(side, "occurrence") == id
+        })
+      })
+      .map(j => text_at(j, "name"))
+    _ => []
+  }
+  let on = if on.is_empty() {
+    ""
+  } else {
+    "Joints on \{name}: \{on.join(", ")}. "
+  }
+  refuse(
+    "\{on}The joints put \{name} back where they hold it. To move it, change the joint or its value, or move what it is held to",
+  )
 }
 
 ///|
@@ -524,6 +582,9 @@ pub fn listed(
         "virtual": Json::boolean(is_virtual(c)),
         "steps": Json::number(steps.get(id).unwrap_or(0).to_double()),
         "kept": Json::boolean(tree.keeper("components", id) is Some(_)),
+        "linked": tree
+        .linked(id)
+        .map_or(Json::null(), path => Json::string(path)),
       }),
     )
   }

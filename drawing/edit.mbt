@@ -482,10 +482,9 @@ pub fn Drawing::boundary(
 ) -> Aabb2 raise DrawingError {
   let resolved = self.resolve(id)
   let bodies = self.source_bodies(resolved, () => Ok(bodies))
-  let basis = resolved.drawn()
   bodies
-  .frame(basis, resolved.scale, self.view_centre(id))
-  .boundary(bodies.measure(basis))
+  .view_frame(resolved, self.view_centre(id))
+  .boundary(bodies.shown_box(resolved))
 }
 
 ///|
@@ -638,7 +637,7 @@ pub fn Drawing::set_view(
 }
 
 ///|
-/// The drawing without view `id` and the views made from it. Refused while something this port
+/// The drawing without view `id`, the views made from it and their dimensions. Refused while something this port
 /// can't take away with them is on one of them.
 pub fn Drawing::remove_view(
   self : Drawing,
@@ -659,7 +658,7 @@ pub fn Drawing::remove_view(
   }
   let names = [..gone.iter()].map(encode_id)
   for key, value in self.record {
-    if key != "views" && value is Array(items) {
+    if key != "views" && key != "dimensions" && value is Array(items) {
       for item in items {
         if mentions(item, names) {
           raise NotYet(
@@ -672,7 +671,18 @@ pub fn Drawing::remove_view(
   let kept = self
     .stored("views")
     .filter(item => !(stored_id(item) is Some(id) && gone.contains(id)))
-  self.with_fields([("views", Json::array(kept))])
+  let dimensions = self
+    .stored("dimensions")
+    .filter(item => {
+      !(item is Object({ "view": String(view), .. }) &&
+      decode_id(view) is Some(view) &&
+      gone.contains(view))
+    })
+  let changes = [("views", Json::array(kept))]
+  if self.record.contains("dimensions") {
+    changes.push(("dimensions", Json::array(dimensions)))
+  }
+  self.with_fields(changes)
 }
 
 ///|

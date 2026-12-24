@@ -27,7 +27,7 @@ fn object_in(json : Json?) -> Map[String, Json] {
 
 ///|
 /// Every place a component is shown at: the occurrences it goes through, and where that
-/// puts it.
+/// puts it. A part inside a flexible occurrence stands where that has its copy.
 fn Document::placements(
   self : Document,
   left_out : Set[UInt64],
@@ -40,6 +40,15 @@ fn Document::placements(
         None => inside[o.parent] = [o]
       }
     }
+  }
+  let (_, saved) = @joints.read_linked(self.root) catch { _ => ([], []) }
+  let poses = @joints.Poses::of(saved)
+  let posed = (path : Array[UInt64], own : Placement) => {
+    if saved.is_empty() {
+      return own
+    }
+    guard @joints.Mat::from_columns(own.columns) is Some(m) else { return own }
+    Placement::{ columns: poses.in_parent(path, m).columns(), }
   }
   let out : Map[UInt64, Array[(Array[UInt64], Placement)]] = Map([])
   out[0] = [([], Placement::identity())]
@@ -55,7 +64,7 @@ fn Document::placements(
         if total < MAX_SHOWN {
           total += 1
           let path = [..path, o.id]
-          let at = at.times(o.transform)
+          let at = at.times(posed(path, o.transform))
           match out.get(o.component) {
             Some(places) => places.push((path, at))
             None => out[o.component] = [(path, at)]
@@ -110,7 +119,6 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   }
   let places = document.placements(self.run.unplaced_at(self.marker))
   let names = WorldNames::new(document, self.own_bodies())
-  let elsewhere = self.parts_elsewhere()
   let out = []
   for body in self.own_bodies() {
     let look = match look_in(body_looks.get(body.name)) {
@@ -136,14 +144,8 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
           break
         }
       }
-      match elsewhere {
-        None => if !path.is_empty() { why = [..why, MAY_STAND_ELSEWHERE] }
-        Some(ids) =>
-          if path.any(id => ids.contains(id)) {
-            why = [..why, STANDS_ELSEWHERE]
-          } else if !ids.is_empty() && self.run.across {
-            why = [..why, POSED_ELSEWHERE]
-          }
+      if self.run.astray && !path.is_empty() {
+        why = [..why, MAY_STAND_ELSEWHERE]
       }
       let mut stands = at
       let shape = body.shape.at(at) catch {

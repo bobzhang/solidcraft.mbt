@@ -751,6 +751,251 @@ pub fn MotionLink::to_json(self : MotionLink) -> Json {
 }
 
 ///|
+/// A placement as designs keep it: four columns.
+fn placement_in(json : Json) -> Mat? {
+  guard json is Array(columns) && columns.length() == 4 else { return None }
+  let out = []
+  for column in columns {
+    guard column is Array(cells) && cells.length() == 4 else { return None }
+    let numbers = []
+    for cell in cells {
+      guard cell is Number(x, ..) else { return None }
+      numbers.push(x)
+    }
+    out.push(numbers)
+  }
+  Mat::from_columns(out)
+}
+
+///|
+/// The poses of a design's `assembly` that are placements.
+fn read_poses(json : Json?) -> Array[PlacedPose] {
+  guard json is Some(Array(items)) else { return [] }
+  let out = []
+  for item in items {
+    guard item
+      is Object({ "occurrence": o, "inner": inner, "transform": m, .. } as f) else {
+      continue
+    }
+    let pose = try {
+      let through = match f.get("through") {
+        Some(Array(ids)) => ids.map(id => whole_in(id, "an occurrence"))
+        _ => []
+      }
+      Some(
+        (
+          whole_in(o, "an occurrence"),
+          through,
+          whole_in(inner, "an occurrence"),
+        ),
+      )
+    } catch {
+      _ => None
+    }
+    if pose is Some((occurrence, through, inner)) &&
+      placement_in(m) is Some(transform) &&
+      transform.is_placement() {
+      out.push({ occurrence, through, inner, transform, })
+    }
+  }
+  out
+}
+
+///|
+fn PlacedPose::to_json(self : PlacedPose) -> Json {
+  let out : Map[String, Json] = Map([])
+  out["occurrence"] = id_json(self.occurrence)
+  if !self.through.is_empty() {
+    out["through"] = Json::array(self.through.map(id_json))
+  }
+  out["inner"] = id_json(self.inner)
+  out["transform"] = Json::array(
+    self.transform.columns().map(c => Json::array(c.map(x => Json::number(x)))),
+  )
+  Json::object(out)
+}
+
+///|
+/// The whole numbers a design keeps by number, in order (`BTreeMap<u64, u64>`).
+fn ids_by_id(json : Json?) -> Array[(UInt64, UInt64)] raise JointError {
+  guard json is Some(Object(of)) else { return [] }
+  let out = []
+  for key, v in of {
+    out.push((id_of_key(key), whole_in(v, "a linked id")))
+  }
+  out.sort_by_key(e => e.0)
+  out
+}
+
+///|
+fn id_of_key(key : String) -> UInt64 raise JointError {
+  @string.parse_uint64(key) catch {
+    _ => raise Invalid("the design's `links`")
+  }
+}
+
+///|
+fn id_list(json : Json?) -> Array[UInt64] raise JointError {
+  guard json is Some(Array(list)) else { return [] }
+  list.map(v => whole_in(v, "a linked id"))
+}
+
+///|
+/// What the links of a design keep of their designs, and the poses of the parts in flexible
+/// occurrences; without what is not sound (`settle_links`).
+pub fn read_linked(
+  root : Map[String, Json],
+) -> (Array[LinkTree], Array[PlacedPose]) raise JointError {
+  guard root.get("links") is Some(Object(links)) else { return ([], []) }
+  let tops = []
+  for key, link in links {
+    if link is Object({ "tree": Object(tree), .. }) {
+      tops.push((id_of_key(key), tree))
+    }
+  }
+  if tops.is_empty() {
+    return ([], [])
+  }
+  tops.sort_by_key(t => t.0)
+  let linked = Set([])
+  for key, _ in links {
+    linked.insert(id_of_key(key))
+  }
+  let items = (json : Json?) => {
+    match json {
+      Some(Array(list)) =>
+        list.filter_map(v => if v is Object(o) { Some(o) } else { None })
+      _ => []
+    }
+  }
+  let parents : Map[UInt64, UInt64] = Map([])
+  for c in items(root.get("components")) {
+    if c.get("id") is Some(id) {
+      parents[whole_in(id, "a component")] = match c.get("parent") {
+        Some(p) => whole_in(p, "a component")
+        None => 0
+      }
+    }
+  }
+  let placed : Map[UInt64, (UInt64, UInt64)] = Map([])
+  for o in items(root.get("occurrences")) {
+    if o is { "id": id, "component": component, .. } {
+      placed[whole_in(id, "an occurrence")] = (
+        whole_in(component, "a component"),
+        match o.get("parent") {
+          Some(p) => whole_in(p, "a component")
+          None => 0
+        },
+      )
+    }
+  }
+  let assembly = match root.get("assembly") {
+    Some(Object(assembly)) => assembly
+    _ => Map([])
+  }
+  let sides : Map[UInt64, (UInt64, UInt64)] = Map([])
+  for j in items(assembly.get("joints")) {
+    if j is { "id": id, "a": Object(a), "b": Object(b), .. } {
+      let on = (side : Map[String, Json]) => {
+        match side.get("occurrence") {
+          Some(o) => whole_in(o, "an occurrence")
+          None => 0UL
+        }
+      }
+      sides[whole_in(id, "a joint")] = (on(a), on(b))
+    }
+  }
+  let within = (component : UInt64, top : UInt64) => {
+    let mut at = component
+    for _ in 0..<=MAX_PLACEMENT_DEPTH {
+      match parents.get(at) {
+        Some(parent) if parent == top => return true
+        Some(parent) if parent != 0 && parent != at => at = parent
+        _ => return false
+      }
+    } nobreak {
+      false
+    }
+  }
+  // Each kept occurrence with the linked component that keeps it, and the flexible ones.
+  let keeper : Map[UInt64, UInt64] = Map([])
+  let flexible : Set[UInt64] = Set([])
+  let components : Set[UInt64] = Set([])
+  let joints : Set[UInt64] = Set([])
+  let trees = []
+  for t in tops {
+    let (top, tree) = t
+    let mine = Set([])
+    for e in ids_by_id(tree.get("components")) {
+      let c = e.1
+      if c != top &&
+        !linked.contains(c) &&
+        within(c, top) &&
+        !components.contains(c) {
+        components.insert(c)
+        mine.insert(c)
+      }
+    }
+    let occurrences = []
+    for e in ids_by_id(tree.get("occurrences")) {
+      if placed.get(e.1) is Some((component, parent)) &&
+        mine.contains(component) &&
+        (parent == top || mine.contains(parent)) &&
+        !keeper.contains(e.1) {
+        keeper[e.1] = top
+        occurrences.push(e.1)
+      }
+    }
+    let kept = (ids : Array[UInt64]) => {
+      ids.filter(o => keeper.get(o) == Some(top))
+    }
+    let moving = []
+    if tree.get("flexible") is Some(Object(of)) {
+      for occurrence, own in of {
+        let id = id_of_key(occurrence)
+        if placed.get(id) is Some((component, _)) && component == top {
+          moving.push((id, own))
+        }
+      }
+    }
+    moving.sort_by_key(e => e.0)
+    let by = Map([])
+    for e in moving {
+      let own = []
+      for joint in ids_by_id(Some(e.1)) {
+        if sides.get(joint.1) == Some((e.0, e.0)) && !joints.contains(joint.1) {
+          joints.insert(joint.1)
+          own.push(joint.1)
+        }
+      }
+      by[e.0] = own
+      flexible.insert(e.0)
+    }
+    trees.push({
+      component: top,
+      occurrences,
+      flexible: by,
+      fixed: kept(id_list(tree.get("fixed"))),
+      nested: kept(id_list(tree.get("nested"))),
+    })
+  }
+  let poses = read_poses(assembly.get("poses")).filter(p => {
+    let kept = keeper.get(p.inner)
+    kept is Some(_) &&
+    p.through.length() <= MAX_PLACEMENT_DEPTH &&
+    p.through.iter().all(under => keeper.get(under) == kept) &&
+    (
+      (
+        flexible.contains(p.occurrence) &&
+        placed.get(p.occurrence).map(o => o.0) == kept
+      ) ||
+      keeper.get(p.occurrence) == kept
+    )
+  })
+  (trees, poses_in_order(poses))
+}
+
+///|
 /// `None` when there is nothing to save: a design without joints has no `assembly`.
 pub fn Assembly::to_json(self : Assembly) -> Json? {
   let out : Map[String, Json] = Map([])

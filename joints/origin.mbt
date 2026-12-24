@@ -169,7 +169,7 @@ fn Setting::part_axis(
 ///|
 /// The path of an occurrence, the outermost first (`occurrence_path`).
 pub fn Setting::path_of(self : Setting, occurrence : UInt64) -> Array[UInt64] {
-  let index = Index::of(self.parts)
+  let index = Index::of(self)
   let path = []
   let mut at = index.by_id.get(occurrence)
   for _ in 0..<64 {

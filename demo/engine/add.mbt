@@ -30,7 +30,10 @@ pub fn add(text : String) -> String {
         !known.contains(b.name)
       })
       .map(b => b.name)
-    if (made.length() > 1 || (step.kind == "pattern" && !made.is_empty())) &&
+    if (
+        made.length() > 1 ||
+        (step.kind is ("pattern" | "mirror") && !made.is_empty())
+      ) &&
       names_made(step) is Some(kept) &&
       kept < made.length() {
       s.model.design.restore(before)
@@ -53,8 +56,13 @@ fn names_made(step : @design.NewFeature) -> Int32? {
     | "thicken"
     | "split"
     | "sheet_base"
+    | "mirror"
     | "pattern"
-    | "boundary_fill") else {
+    | "boundary_fill"
+    | "unstitch"
+    | "patch"
+    | "surface_sweep"
+    | "surface_loft") else {
     return None
   }
   Some(
@@ -89,20 +97,32 @@ let stood : Ref[Int32] = Ref(0)
 
 ///|
 /// Make a change to be taken back; `to` is how much of the history shows with it.
-fn tried(change : (Session) -> Unit raise, to? : Int32) -> String {
+fn tried(
+  change : (Session) -> Unit raise,
+  to? : Int32,
+  solve~ : Bool = true,
+) -> String {
   untry()
   guard session.val is Some(s) else { return "No design is open." }
   stood.val = s.model.marker()
   let before = s.model.design.copy() catch { e => return reason(e) }
   s.tried = Some(before)
-  change(s) catch {
+  let unsettled = s.unsettled
+  try {
+    change(s)
+    // Up to a step in the middle of the history the parts stay where they are.
+    if solve && to is None {
+      settle_joints(s)
+      s.unsettled = unsettled
+    }
+  } catch {
     e => {
       let why = reason(e)
       untry()
       return why
     }
   }
-  s.model.set_marker(to.unwrap_or(s.model.features().length()))
+  s.model.set_marker(to.unwrap_or(present(s)))
   ""
 }
 
@@ -208,6 +228,8 @@ fn new_feature(
   }
   let mut inputs = 0
   let mut bodies = 0
+  // The kind of the step in files.
+  let mut saved = kind
   let mut more = 0
   match kind {
     "box" => {
@@ -253,7 +275,26 @@ fn new_feature(
           "distance": typed(given, "distance"),
         }
         guard fields["extent"] is Object(extent) else { abort("an object") }
-        if typed(given, "extent") == "through_all" {
+        if typed(given, "extent") == "to" {
+          let (_, at, name) = pick_on(
+            s,
+            given.get("up_to"),
+            "the face to stop at",
+          )
+          extent["distance"] = "0"
+          extent["to"] = at
+          fields["face_names"] = Json::array([name])
+          if !no_length(s, typed(given, "to_offset")) {
+            extent["to_offset"] = Json::string(typed(given, "to_offset"))
+            more += 1
+          }
+          if typed(given, "beyond") == "yes" {
+            extent["extend_to_face"] = true
+          }
+          if typed(given, "operation") == "join" {
+            extent["to_body_apart"] = true
+          }
+        } else if typed(given, "extent") == "through_all" {
           extent["through_all"] = true
           extent["through_all_to_corner"] = true
           extent["distance"] = "0"
@@ -856,11 +897,28 @@ fn new_feature(
       }
       inputs = 1
     }
+    "mirror" | "pattern" if typed(given, "what") == "steps" =>
+      inputs = body_step(s, kind, given, [], [], fields)
     "move" | "mirror" | "pattern" | "scale" | "remove" | "combine" | "split" => {
       let picked = picked_bodies(s, asked)
       inputs = body_step(s, kind, given, picked, picked_shown(s, asked), fields)
     }
-    _ => raise Unfit("There is no tool \{kind}.")
+    _ =>
+      match surface_fields(s, kind, given, fields) {
+        Some((asked, made)) => {
+          inputs = asked
+          bodies = made
+        }
+        None =>
+          match fitting_fields(s, kind, given, asked, fields) {
+            Some((as_kind, asked, made)) => {
+              saved = as_kind
+              inputs = asked
+              bodies = made
+            }
+            None => raise Unfit("There is no tool \{kind}.")
+          }
+      }
   }
   if kind is ("cylinder" | "cone" | "coil") {
     fields["axis"] = match typed(given, "axis") {
@@ -877,7 +935,7 @@ fn new_feature(
       fields["name_kept_by"] = []
     }
   }
-  { kind, title, fields, inputs, bodies, }
+  { kind: saved, title, fields, inputs, bodies, }
 }
 
 ///|
@@ -1617,6 +1675,27 @@ fn copy_names(s : Session, bodies : Array[String]) -> Json {
 }
 
 ///|
+/// The steps of the history a mirror or pattern repeats, when it is not for bodies.
+fn steps_given(s : Session, given : Map[String, Json]) -> Json raise Unfit {
+  if typed(given, "what") != "steps" {
+    return []
+  }
+  guard given.get("steps") is Some(Array([_, ..] as ids)) else {
+    raise Unfit("Tick the steps to repeat.")
+  }
+  let known = s.model.features()
+  Json::array(
+    ids.map(id => {
+      let id = text_of(Some(id))
+      guard known.iter().find_first(f => f.id.to_string() == id) is Some(step) else {
+        raise Unfit("A step to repeat is not there any more.")
+      }
+      Json::number(step.id.to_double())
+    }),
+  )
+}
+
+///|
 /// The fields of a step on whole bodies, and how many inputs it has.
 fn body_step(
   s : Session,
@@ -1676,6 +1755,29 @@ fn body_step(
       n += 1
     }
     fields["body_names"] = [Json::string("\{body} (\{n})")]
+    match typed(given, "along") {
+      "face" => {
+        let (tool, at, name) = pick_on(
+          s,
+          given.get("tool"),
+          "the face to split along",
+        )
+        fields["plane"] = { "type": "origin", "name": "XY" }
+        fields["tool"] = { "body": Json::string(tool.name), "point": at }
+        fields["face_names"] = Json::array([name])
+        return 0
+      }
+      "line" => {
+        let along = sketch_in(s, typed(given, "path_sketch"))
+        let (line, _, _) = bend_line(s, along)
+        fields["plane"] = { "type": "origin", "name": "XY" }
+        fields["sketch"] = Json::number(along.id.to_double())
+        fields["line"] = Json::string(line)
+        fields["whole_curves"] = true
+        return 0
+      }
+      _ => ()
+    }
     let plane : Json = plane_choice(s, typed(given, "plane"))
     let offset = typed(given, "offset").trim().to_owned()
     fields["plane"] = if no_length(s, offset) {
@@ -1685,7 +1787,9 @@ fn body_step(
     }
     return if no_length(s, offset) { 0 } else { 1 }
   }
-  fields["bodies"] = Json::array(picked.map(n => Json::string(n)))
+  if !picked.is_empty() {
+    fields["bodies"] = Json::array(picked.map(n => Json::string(n)))
+  }
   match kind {
     "remove" => 0
     "scale" => {
@@ -1697,9 +1801,11 @@ fn body_step(
       1
     }
     "mirror" => {
-      fields["features"] = []
+      fields["features"] = steps_given(s, given)
       fields["plane"] = plane_choice(s, typed(given, "plane"))
-      fields["body_names"] = copy_names(s, picked)
+      if !picked.is_empty() {
+        fields["body_names"] = copy_names(s, picked)
+      }
       0
     }
     "move" => {
@@ -1720,8 +1826,31 @@ fn body_step(
       4
     }
     _ => {
-      fields["features"] = []
+      fields["features"] = steps_given(s, given)
       fields["blend_copies_together"] = true
+      if typed(given, "shape") == "path" {
+        let along = sketch_in(s, typed(given, "path_sketch"))
+        let pattern : Map[String, Json] = {
+          "type": "path",
+          "path_sketch": Json::number(along.id.to_double()),
+          "path": path_in(s, along),
+          "count": text("count"),
+          "spacing": text("spacing"),
+        }
+        if typed(given, "over") == "whole" {
+          pattern["extent"] = true
+        }
+        if typed(given, "way") == "other" {
+          pattern["flip"] = true
+        }
+        if typed(given, "turning") == "path" {
+          pattern["orient"] = true
+        }
+        pattern["follow_frame"] = true
+        pattern["from_seed"] = true
+        fields["pattern"] = Json::object(pattern)
+        return 2
+      }
       if typed(given, "shape") == "circular" {
         fields["pattern"] = {
           "type": "circular",

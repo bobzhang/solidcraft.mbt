@@ -258,7 +258,9 @@ fn Net::run_turned(
   guard self.faces is [f] else {
     raise NotCovered("extending one of several turned faces")
   }
-  let uses = f.whole_loop()
+  guard f.whole_loop() is Some(uses) else {
+    raise NotCovered("extending a trimmed spline surface")
+  }
   let sides = uses.map(u => u.side(f))
   guard self.skins() is [skin] && skin.turned() is Some(turned) else {
     raise NotCovered(

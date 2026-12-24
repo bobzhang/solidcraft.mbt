@@ -303,8 +303,13 @@ fn Geometry::solid(self : Geometry, body : Int32) -> Solid {
 ///|
 /// Where a body stands in the world.
 fn Geometry::frame(self : Geometry, body : Int32, pose : Pose) -> @joints.Mat {
+  let path = self.bodies[body].path
+  if !pose.setting.poses.is_empty() &&
+    pose.setting.path_world(path) is Some(frame) {
+    return frame.times(self.solid(body).offset)
+  }
   let mut frame = @joints.Mat::identity()
-  for id in self.bodies[body].path {
+  for id in path {
     if pose.setting.parts.iter().find_first(p => p.id == id) is Some(p) {
       frame = frame.times(p.transform)
     }
