@@ -282,6 +282,10 @@ of their parameters each: `node demo/check.mjs`.
 - A draft can come out wrong without a word in three cases: where a sloped hole or post closes
   to a point too soon, where it slopes walls below a smooth run of chamfers (SolidCraft refuses
   both), and where a sloped wall runs through the pole of a sphere.
+- Designs saved by older versions of SolidCraft: a few steps meant something else then, and
+  SolidCraft converts them when it opens the file. This version doesn't convert all of them.
+  A fillet with automatic corners saved before file format 80 can come out with other
+  corners than in SolidCraft; other steps are being checked.
 
 **Limits to know of.**
 
