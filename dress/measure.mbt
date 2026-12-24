@@ -132,6 +132,26 @@ fn DFace::gaps(
 }
 
 ///|
+/// Every loop ends in (u, v) where it starts, without a step.
+fn DFace::closes(self : DFace, draft : Draft) -> Bool raise DressError {
+  let ((u0, u1), (v0, v1)) = self.domain
+  let least = 1.0e-7 * fmax((u1 - u0).abs(), (v1 - v0).abs())
+  for l in self.loops {
+    for i, q in l {
+      let next = at(l, (i + 1) % l.length())
+      let (a0, a1) = at(draft.edges, q.edge).interval
+      let (b0, b1) = at(draft.edges, next.edge).interval
+      let (p, _) = pcurve_at(q.pcurve, if q.forward { a1 } else { a0 })
+      let (r, _) = pcurve_at(next.pcurve, if next.forward { b0 } else { b1 })
+      guard fmax((r.x - p.x).abs(), (r.y - p.y).abs()) <= least else {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
 /// The distinct knots of a rational spline of `count` control points, with each span in four
 /// where its degree is that of a curvature-continuous section (`smooth.mbt`): its weight comes
 /// to nothing at complex parameters too near the span for one rule over all of it.
@@ -201,6 +221,17 @@ fn face_measure(
     )
   }
   let u0 = face.domain.0.0
+  let v0 = face.domain.1.0
+  // across v where u runs over many spans, as along a thread's turns
+  let upward = u_breaks.length() > 16 &&
+    u_breaks.length() > 4 * v_breaks.length() &&
+    face.closes(draft)
+  // a cylinder's or cone's straight lines need no more than four points
+  let ruled = match surface {
+    RationalSpline(v_knots~, homogeneous~, ..) =>
+      v_knots.length() - at(homogeneous, 0).length() == 2
+    _ => false
+  }
   let mut volume = 0.0
   let mut area = 0.0
   let flat = match surface {
@@ -247,12 +278,28 @@ fn face_measure(
       for k in 1..<cuts.length() {
         gauss(at(cuts, k - 1), at(cuts, k), (t, w) => {
           let (p, d) = pcurve_at(pcurve, t)
-          let dv = d.y * w * sign
+          let dv = (if upward { -d.x } else { d.y }) * w * sign
           if dv != 0.0 {
             match flat {
               Some((height, size)) => {
                 volume += height * (p.x - u0) * dv
                 area += size * (p.x - u0) * dv
+              }
+              None if upward => {
+                let vs = cut_at(v0, p.y, v_breaks)
+                for j in 1..<vs.length() {
+                  gauss(
+                    rule=if ruled { gauss_4 } else { gauss_16 },
+                    at(vs, j - 1),
+                    at(vs, j),
+                    (v, wv) => {
+                      let (s, su, sv) = surface_at(surface, p.x, v)
+                      let n = su.cross(sv)
+                      volume += (s - about).dot(n) * wv * dv
+                      area += n.len() * wv * dv
+                    },
+                  )
+                }
               }
               None => {
                 let us = cut_at(u0, p.x, u_breaks)

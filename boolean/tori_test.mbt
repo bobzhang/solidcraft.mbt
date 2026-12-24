@@ -250,3 +250,63 @@ test "random rings on the axes" {
   }
   inspect(pairs(12, 60, any), content="60 right, 0 wrong, 0 refused")
 }
+
+///|
+test "pipes that part from a shared rim, as the app has them" {
+  // a straight pipe up the z axis that goes on in a quarter bend towards -x
+  let pipe = (big : Double) => {
+    let bend = @boolean.boolean(
+        ring(at(0.0, 0.0, 0.0), big, 10.0).moved({
+          x: at(1.0, 0.0, 0.0),
+          y: at(0.0, 0.0, 1.0),
+          z: at(0.0, -1.0, 0.0),
+          at: at(-big, 0.0, 25.0),
+        }).brep,
+        block(at(-big, -20.0, 25.0), at(big + 20.0, 40.0, big + 20.0)).brep,
+        Intersection,
+      ).body
+    guard bend is Some(bend) else { fail("no bend") }
+    as_body(
+      run(as_body(bend), rod(at(0.0, 0.0, 0.0), still.z, 10.0, 25.0), Union),
+    )
+  }
+  let about = (s : Double, c : Double) => {
+    let m : Motion = {
+      x: at(c, s, 0.0),
+      y: at(-s, c, 0.0),
+      z: still.z,
+      at: at(0.0, 0.0, 0.0),
+    }
+    m
+  }
+  let one = pipe(30.0)
+  let tall = rod(at(0.0, 0.0, 0.0), still.z, 10.0, 70.0)
+  for
+    x in [
+      // the mirror image, a wider bend the other way, one in another plane, to the same side,
+      // and a pipe that goes straight on
+      (
+        one.moved(about(0.0, -1.0)),
+        [32314.4729005, 9656.08466486, 13002.3035707],
+      ),
+      (
+        pipe(45.0).moved(about(0.0, -1.0)),
+        [39302.7850022, 9242.19346579, 13416.1947698],
+      ),
+      (
+        pipe(45.0).moved(about(-0.8, -0.6)),
+        [39028.7516045, 8968.16006803, 13690.2281676],
+      ),
+      (pipe(50.0), [36269.6447015, 3741.6520648, 18916.7361708]),
+      (tall, [29785.2522979, 7794.10372275, 14864.2845129]),
+    ] {
+    for tilt in [still, { state: 11, }.motion(8.0)] {
+      let (a, b) = (one.moved(tilt), x.0.moved(tilt))
+      for k, op in ([Union, Difference, Intersection] : Array[@boolean.Op]) {
+        let body = run(a, b, op)
+        assert_near(@boolean.measure(body).0 / x.1[k], 1.0, 1.0e-9)
+        assert_true(agree(body))
+      }
+    }
+  }
+}

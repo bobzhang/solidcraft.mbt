@@ -68,7 +68,11 @@ fn Strip::extent(self : Strip) -> Extent raise DressError {
     if e.level is Some(level) {
       // against a round wall the end may bulge past both its corners
       for i in 0..<=64 {
-        let (t, _) = self.section_place(level.flat, i.to_double() / 64.0)
+        let (t, _) = self.section_place(
+          level.flat,
+          i.to_double() / 64.0,
+          grazes=level.grazes,
+        )
         let s = ((level.track)(t) - self.start).dot(self.d)
         if k == 0 {
           low = fmin(low, s)

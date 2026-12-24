@@ -132,9 +132,19 @@ test "a low step with something on it" {
   let notch = @primitives.make_box(v3(9.5, 9.5, 8.0), v3(1.0, 1.0, 4.0)).brep
   let notched = less(b, notch)
   for keep in [true, false] {
-    refused_too_large(() => {
-      fillet(standing, at_points([(10.0, 10.5, 4.0)]), 2.0, keep_edges=keep)
-    })
+    // the app's numbers
+    let made = fillet(
+        standing,
+        at_points([(10.0, 10.5, 4.0)]),
+        2.0,
+        keep_edges=keep,
+      ).body
+    let (v, a) = if keep {
+      (4097.61914643, 1630.97128992)
+    } else {
+      (4091.09227139, 1631.39097934)
+    }
+    measures("a round", made, v, a, 1.0e-9)
     refused_too_large(() => {
       chamfer(standing, at_points([(10.0, 10.5, 4.0)]), 2.0, keep_edges=keep)
     })

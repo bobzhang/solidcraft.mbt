@@ -283,6 +283,8 @@ fn Turned::record(
         Torus(frame~, major_radius=major, minor_radius=minor, tube_start=0.0),
         Some(form),
       )
+    // the net is the surface itself
+    Swept => (form, None)
   }
   let (u, v) = (net.u(), net.v())
   (surface, nurbs, ((u.lo, u.hi), (v.lo, v.hi)), (1.0, 1.0))

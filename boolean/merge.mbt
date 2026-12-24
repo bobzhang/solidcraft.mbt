@@ -261,13 +261,14 @@ fn Work::merge_faces(
     if halves.is_empty() {
       raise NotCovered("faces that merge into a closed one without an edge")
     }
-    for loops in self.regions(f, self.walk(f, halves)) {
+    let regions = self.regions(f, self.walk(f, halves))
+    for loops in regions {
       out.push({
         face: s.face,
-        members: if group.length() == 1 {
+        members: if group.length() == 1 || regions.length() == 1 {
           members
         } else {
-          self.members_of(sheets, group, loops, members)
+          self.members_of(f, sheets, group, loops, regions, members)
         },
         forward: s.forward,
         loops,
@@ -290,26 +291,49 @@ fn Work::joined(_self : Work, up : Array[Int32], r : Int32) -> Bool {
 }
 
 ///|
-/// The operand faces that gave the boundary of one of a group's regions; all of the
-/// group's when none did.
+/// The operand faces that make up one of a group's regions: those that gave its boundary,
+/// and those that lie within it with nothing left of their own; all of the group's when
+/// there are none.
 fn Work::members_of(
-  _self : Work,
+  self : Work,
+  f : Fac,
   sheets : Array[Sheet],
   group : Array[Int32],
   loops : Array[Array[Half]],
+  regions : Array[Array[Array[Half]]],
   all : Array[Int32],
 ) -> Array[Int32] {
+  let has = (region : Array[Array[Half]], arc : Int32) => {
+    region.iter().any(m => m.iter().any(k => k.arc == arc))
+  }
+  let mut paths = None
   let out = []
   for i in group {
     let t = sheets[i]
-    if t.loops
-      .iter()
-      .any(l => {
-        l
-        .iter()
-        .any(h => loops.iter().any(m => m.iter().any(k => k.arc == h.arc)))
-      }) &&
-      !out.contains(t.face) {
+    let arcs = t.loops.flatten().map(h => h.arc)
+    let mine = if arcs.iter().any(a => has(loops, a)) {
+      true
+    } else if arcs.is_empty() ||
+      arcs.iter().any(a => regions.iter().any(r => has(r, a))) {
+      false
+    } else {
+      // every edge of it is gone, so the middle of any is inside
+      let within = match paths {
+        Some(p) => p
+        None => {
+          let p = loops.map(l => self.loop_chart(f, l))
+          paths = Some(p)
+          p
+        }
+      }
+      let p = self.arcs[arcs[0]].middle()
+      let near = match loops {
+        [[h, ..], ..] if !h.angle.x.is_nan() => h.angle
+        _ => f.middle
+      }
+      inside_path(f.srf, within, f.srf.chart(p, near))
+    }
+    if mine && !out.contains(t.face) {
       out.push(t.face)
     }
   }
@@ -434,7 +458,7 @@ fn Work::merge_edges(
       .any(u => {
         let f = self.faces[sheets[u.0].face]
         // nor on the end of an axis, where the seam and every angle meet
-        let pole = f.srf is (Sphere(x, ..) | Cone(x, ..)) &&
+        let pole = f.srf is (Sphere(x, ..) | Cone(x, ..) | Spun({ a: x, .. })) &&
           !(x.turn(self.verts[v]) is Some((rho, _)) && rho > self.eps)
         pole || (f.srf.turns() && f.on_seam(self.verts[v]))
       }) {

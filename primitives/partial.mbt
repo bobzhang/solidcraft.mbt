@@ -16,11 +16,28 @@ fn Flat::carried(self : Flat, by : Placement) -> Flat? {
 }
 
 ///|
-/// The straight line with an end that lies closer than the tolerance to the axis put on it
-/// (`ends_on_axis`).
+/// The straight or free-form curve with an end that lies closer than the tolerance to the
+/// axis put on it (`ends_on_axis`).
 fn with_pole(c : EdgeCurve, base : Vec3, axis : Vec3) -> EdgeCurve {
-  guard c is Straight(_) else { return c }
+  if c is Round(_) {
+    return c
+  }
   let (start, end) = c.ends()
+  if c is Free(curve) {
+    let n = curve.points.length()
+    return Free({
+      ..curve,
+      points: curve.points.mapi((i, q) => {
+        let p = if i == 0 { start } else { end }
+        let d = axis_distance(base, axis, p)
+        if (i == 0 || i == n - 1) && d > 0.0 && d < BODY_TOL {
+          weighted(base + times(axis, axial_of(base, axis, p)), q.w)
+        } else {
+          q
+        }
+      }),
+    })
+  }
   let (a, b) = (
     axis_distance(base, axis, start),
     axis_distance(base, axis, end),

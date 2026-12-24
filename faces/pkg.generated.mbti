@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn delete_faces(@brep.Brep, Array[Int32], heal? : Bool, grow? : Bool, apart? : Array[Int32]) -> Edited raise FacesError
+pub fn delete_faces(@brep.Brep, Array[Int32], heal? : Bool, grow? : Bool, apart? : Array[Int32], stiff? : (Int32, Int32) -> Bool) -> Edited raise FacesError
 
 pub fn distances(@brep.Brep, @values.Vec3) -> Array[Double] raise FacesError
 

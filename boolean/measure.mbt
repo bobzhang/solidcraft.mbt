@@ -160,6 +160,7 @@ fn loop_measure(
               r * r * si,
             )
           }
+          Spun(u) => u.rim(v, th, w)
           _ => (0.0, 0.0)
         }
       }
@@ -192,6 +193,7 @@ fn loop_measure(
             Some(if y < 0.0 { -0.5 * PI * r } else { 0.5 * PI * r })
           }
           Cone(_, r0~, k~, ..) => Some(-r0 / k)
+          Spun(u) => Some(u.pole(0.5 * (g.a.y + g.b.y)))
           _ => None
         }
         if pole is Some(w) {

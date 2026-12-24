@@ -579,7 +579,11 @@ fn strip_end(
     plan : (@values.Vec3) -> Plan raise DressError,
   ) => {
     let (n, _, back) = strip.side_values(flat)
-    let track = strip.plan(flat).crossing(plan(n), n, vertex)
+    let own = strip.plan(flat)
+    let wall = plan(n)
+    let out = section.d.scale(if here == 0 { -1.0 } else { 1.0 })
+    let grazing = own.grazing(wall, n, vertex, out)
+    let track = grazing.unwrap_or_else(() => own.crossing(wall, n, vertex))
     let on_flat = (track(back) - strip.start).dot(strip.d)
     let at_vertex = (vertex - strip.start).dot(strip.d)
     let end : StripEnd = {
@@ -594,7 +598,7 @@ fn strip_end(
       vertices: (-1, -1),
       edge: -1,
       outward: true,
-      level: Some({ flat, track, }),
+      level: Some({ flat, track, grazes: grazing is Some(_), }),
     }
     end
   }

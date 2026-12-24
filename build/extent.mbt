@@ -497,8 +497,19 @@ fn Run::object_level(
         found.push((h, body.name))
       }
     }
+    // A face that is a piece now, or another piece than it was, is found as face edits find it.
+    if found.is_empty() &&
+      here.is_identity() &&
+      self.bodies.all(b => self.world(b).is_identity()) &&
+      FaceFinder::new(self, f).locate(None, name, object.point) is At(b, i) &&
+      EdgeTable::of(self.bodies[b].shape) is Some(table) {
+      guard level(table.brep.faces[i].surface, back) is Some(h) else {
+        raise NotCovered("an extrude to a curved or slanted face")
+      }
+      found.push((h, self.bodies[b].name))
+    }
     guard found is [first, ..] else {
-      if loose || needs_more(name) || self.unsure {
+      if loose || self.unsure || (needs_more(name) && !self.unheard_of(name)) {
         raise NotCovered("finding the face `\{elided(name)}` again")
       }
       raise reselect(f, name)
@@ -532,6 +543,18 @@ fn Run::object_level(
   } else {
     raise NotCovered("an extrude to an unnamed face")
   }
+}
+
+///|
+/// Whether a piece's name is of a face that no body has any part of: however SolidCraft looks for
+/// a piece, it starts from the faces with its stem.
+fn Run::unheard_of(self : Run, name : String) -> Bool {
+  let stem = strip_piece(name)
+  name.contains("#[") &&
+  !needs_more(stem) &&
+  self.bodies.all(body => {
+    EdgeTable::of(body.shape) is Some(table) && table.with_stem(name).is_empty()
+  })
 }
 
 ///|

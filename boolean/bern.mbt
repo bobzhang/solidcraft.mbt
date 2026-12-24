@@ -146,6 +146,39 @@ fn Bern::sign(self : Bern, by : Double) -> Int32 {
 }
 
 ///|
+/// The side along which the polynomial is 0 to the second order, to within `by`, when it has
+/// one sign everywhere else: as `side` tells them, and the sign.
+fn Bern::rim(self : Bern, by : Double) -> (Bool, Bool, Int32)? {
+  if self.du < 2 || self.dv < 2 {
+    return None
+  }
+  let n = self.dv + 1
+  for second in [false, true] {
+    for high in [false, true] {
+      let mut lo = inf
+      let mut hi = -inf
+      let mut flat = true
+      for i in 0..<=self.du {
+        for j in 0..<=self.dv {
+          let (k, last) = if second { (j, self.dv) } else { (i, self.du) }
+          let x = self.c[i * n + j]
+          if (if high { last - k } else { k }) < 2 {
+            flat = flat && x.abs() <= by
+          } else {
+            lo = dmin(x, lo)
+            hi = dmax(x, hi)
+          }
+        }
+      }
+      if flat && (lo > by || hi < -by) {
+        return Some((second, high, if lo > by { 1 } else { -1 }))
+      }
+    }
+  }
+  None
+}
+
+///|
 /// The polynomial along a side of the square: `u` 0 or 1 (`second` false), `v` 0 or 1.
 fn Bern::side(self : Bern, second : Bool, high : Bool) -> Bern {
   let n = self.dv + 1
@@ -312,6 +345,6 @@ fn Srf::equation(self : Srf, p : Coords) -> Bern? {
       let s = flat.mix(1.0, z.mul(z), 1.0).mix(1.0, w, (big - r) * (big + r))
       Some(s.mul(s).mix(1.0, flat.mul(w), -4.0 * big * big))
     }
-    Wall(_) | Net(_) | Other(_) => None
+    Wall(_) | Net(_) | Spun(_) | Other(_) => None
   }
 }

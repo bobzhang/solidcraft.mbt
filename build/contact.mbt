@@ -352,8 +352,19 @@ fn come_within(
             return true
           }
         }
-        // Of free-form faces only the meshes tell.
-        _ => if !unsure { unsure = close(f, g) || close(g, f) }
+        // Of free-form faces only the meshes tell, but where a corner or an edge (as the
+        // point a turned curve ends in) comes to a plain face.
+        (s, t) => {
+          if t is Some(t) && (corners_reach(a, g, t) || edges_reach(a, f, g, t)) {
+            return true
+          }
+          if s is Some(s) && (corners_reach(b, f, s) || edges_reach(b, g, f, s)) {
+            return true
+          }
+          if !unsure {
+            unsure = close(f, g) || close(g, f)
+          }
+        }
       }
     }
   }

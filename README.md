@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 273,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 286,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -253,20 +253,21 @@ vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 177 | 95 | 0 |
-| 52 example parts and assemblies | 38 | 14 | 0 |
+| 288 test designs, most made to try one hard case each | 196 | 75 | 0 |
+| 52 example parts and assemblies | 40 | 12 | 0 |
 
-14 more test designs come out as the source this port was made from has them, by its own
+15 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 9,657 of them. 8,431 came out the same. The others:
+feature each, were built here and in the app: 11,226 of them. 9,619 came out the same. The others:
 
-- 1144 where this port refuses a step
-- 48 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 19 differ in the number of edges or corners
-- 11 where the app refuses a step and this port builds it
+- 1387 where this port refuses a step
+- 101 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 22 differ in the number of edges or corners
+- 90 where the app refuses a step and this port builds it
 - 4 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 3 where a step fails here and not in the app
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
@@ -277,12 +278,12 @@ of their parameters each: `node demo/check.mjs`.
   several bodies take five to fifteen.
 - Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.
 - The order of a body's faces is not the app's; their names are.
-- Joints, imported meshes, forms, threads and frames are not covered.
+- Threads are kept as a note on their wall; the groove itself is not cut. Joints, imported
+  meshes, forms and frames are not covered.
 - Where a ring only just touches an edge, the app leaves a sliver of an edge and this port
   refuses.
-- Two known faults: hollowing a body so that two walls meet can give too much area (the
-  volume is right), and a round on a part of a boss's rim, without the edges that run on
-  from it, can stop short.
+- A known fault: some faces the app refuses to delete, because a curved edge beside them
+  would have to stretch, are deleted here.
 - When a cut leaves a body in pieces, which piece keeps the name can differ from the app.
   This port says so where it can't tell.
 

@@ -147,7 +147,7 @@ fn Work::hulls(
           box.join(self.arcs[h.arc].box)
         }
       }
-      if self.faces[s.face].srf is (Sphere(_, ..) | Other(_)) {
+      if self.faces[s.face].srf is (Sphere(_, ..) | Spun(_) | Other(_)) {
         box.join(self.faces[s.face].box)
       }
     }

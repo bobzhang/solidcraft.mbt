@@ -74,51 +74,160 @@ fn blend_canals(
 ) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
+  if draft.cut_by_seam(run) {
+    return blend_unseamed(draft, before, run) catch {
+      _ => blend_canals_on(draft, before, run)
+    }
+  }
   blend_canals_on(draft, before, run) catch {
-    NotCovered(_) as first => {
-      let walls : Array[Int32] = []
-      for c in run {
-        let (a, b) = draft.edge_faces(c.1)
-        for f in [a, b] {
-          if at(draft.faces, f).surface is Cylinder(..) && !walls.contains(f) {
-            walls.push(f)
-          }
-        }
-      }
-      guard walls.get(0) is Some(wall) else { raise first }
-      let moved = draft.unseamed(wall, run.map(c => c.1)) catch {
+    // (a chamfer in two pieces has other offsets on each than the one along both)
+    NotCovered(_) as first if run.length() == 1 || first_cut(run) is Round(_) =>
+      blend_unseamed(draft, before, run) catch {
         _ => raise first
       }
-      guard moved is Some((draft, gone)) else { raise first }
-      let left : Array[(Int32, Int32, Cut)] = []
-      for c in run {
-        let edge = gone.get(c.1).unwrap_or(c.1)
-        if !left.iter().any(o => o.1 == edge) {
-          left.push((c.0, edge, c.2))
-        }
-      }
-      // the same body still
-      let (same, _) = draft.measure()
-      guard (same - before).abs() <= 1.0e-9 * before.abs() else { raise first }
-      let made = blend_canals_on(draft, before, left) catch { _ => raise first }
-      // by the edges as they were picked
-      let faces = made.faces.map(f => {
-        match f {
-          Blend(edge~, pick~) => {
-            for c in run {
-              if gone.get(c.1).unwrap_or(c.1) == edge {
-                return Blend(edge=c.1, pick~)
-              }
-            }
-            f
-          }
-          _ => f
-        }
-      })
-      { ..made, faces, }
-    }
     e => raise e
   }
+}
+
+///|
+fn first_cut(run : Array[(Int32, Int32, Cut)]) -> Cut raise DressError {
+  at(run, 0).2
+}
+
+///|
+/// Whether two edges of an open run are one that a wall's seam cuts in two, and the smaller
+/// piece of the wall lies no farther from its edge than the blend's size: there the original
+/// has one blend along both, elsewhere one on either side.
+fn Draft::cut_by_seam(
+  self : Draft,
+  run : Array[(Int32, Int32, Cut)],
+) -> Bool raise DressError {
+  let wall_of = (edge : Int32) => {
+    let (a, b) = self.edge_faces(edge)
+    if at(self.faces, a).surface is Plane(..) {
+      (b, a)
+    } else {
+      (a, b)
+    }
+  }
+  for c in run {
+    let (wall, flat) = wall_of(c.1)
+    guard at(self.faces, wall).surface is Cylinder(frame~, radius~) else {
+      continue
+    }
+    let axis = frame.x_axis.cross(frame.y_axis)
+    let (p, q) = at(self.edges, c.1).ends
+    let joined = run
+      .iter()
+      .any(o => {
+        o.1 != c.1 &&
+        ({
+          let (other, base) = wall_of(o.1)
+          let (r, s) = at(self.edges, o.1).ends
+          base == flat &&
+          other != wall &&
+          (p == r || p == s || q == r || q == s) &&
+          at(self.faces, other).surface is Cylinder(frame=f, radius=r) &&
+          (r - radius).abs() < 1.0e-9 * radius &&
+          axis.cross(f.x_axis.cross(f.y_axis)).len() < 1.0e-9 &&
+          axis.cross(f.origin - frame.origin).len() < 1.0e-9 * radius
+        })
+      })
+    guard joined else { continue }
+    let size = match c.2 {
+      Round(r) => r
+      Flat(_, on_wall) => on_wall
+    }
+    let edge = at(self.edges, c.1)
+    let mut far = 0.0
+    for l in at(self.faces, wall).loops {
+      for q in l {
+        let ends = at(self.edges, q.edge).ends
+        for v in [ends.0, ends.1] {
+          far = fmax(far, edge.distance_to(at(self.vertices, v).point))
+        }
+      }
+    }
+    if far <= size {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// How far the place `p` lies from an edge.
+fn DEdge::distance_to(
+  self : DEdge,
+  p : @values.Vec3,
+) -> Double raise DressError {
+  let curve = self.nurbs.unwrap_or(self.curve)
+  let (t0, t1) = self.interval
+  let mut best = @double.infinity
+  let mut t = t0
+  for k in 0..<=64 {
+    let s = t0 + (t1 - t0) * k.to_double() / 64.0
+    let far = (curve_at(curve, s).0 - p).len()
+    if far < best {
+      best = far
+      t = s
+    }
+  }
+  for _ in 0..<20 {
+    let (q, d) = curve_at(curve, t)
+    guard d.dot(d) > 0.0 else { break }
+    t = fmin(fmax(t + (p - q).dot(d) / d.dot(d), t0), t1)
+  }
+  fmin(best, (curve_at(curve, t).0 - p).len())
+}
+
+///|
+/// The run blended with the seam of a wall of its elsewhere.
+fn blend_unseamed(
+  draft : Draft,
+  before : Double,
+  run : Array[(Int32, Int32, Cut)],
+) -> Dressed raise DressError {
+  let no = () => NotCovered("a wall whose seam stays where it is")
+  let walls : Array[Int32] = []
+  for c in run {
+    let (a, b) = draft.edge_faces(c.1)
+    for f in [a, b] {
+      if at(draft.faces, f).surface is Cylinder(..) && !walls.contains(f) {
+        walls.push(f)
+      }
+    }
+  }
+  guard walls.get(0) is Some(wall) else { raise no() }
+  guard draft.unseamed(wall, run.map(c => c.1)) is Some((draft, gone)) else {
+    raise no()
+  }
+  let left : Array[(Int32, Int32, Cut)] = []
+  for c in run {
+    let edge = gone.get(c.1).unwrap_or(c.1)
+    if !left.iter().any(o => o.1 == edge) {
+      left.push((c.0, edge, c.2))
+    }
+  }
+  // the same body still
+  let (same, _) = draft.measure()
+  guard (same - before).abs() <= 1.0e-9 * before.abs() else { raise no() }
+  let made = blend_canals_on(draft, before, left)
+  // by the edges as they were picked
+  let faces = made.faces.map(f => {
+    match f {
+      Blend(edge~, pick~) => {
+        for c in run {
+          if gone.get(c.1).unwrap_or(c.1) == edge {
+            return Blend(edge=c.1, pick~)
+          }
+        }
+        f
+      }
+      _ => f
+    }
+  })
+  { ..made, faces, }
 }
 
 ///|

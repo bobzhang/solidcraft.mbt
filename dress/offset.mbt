@@ -278,7 +278,51 @@ fn Draft::moved(
         )
       }
       RationalSpline(knots~, homogeneous~) => {
-        let homogeneous = evened(homogeneous)
+        if self.mitre((f, g)) is Some(center) && at(delta, f) == at(delta, g) {
+          // two like rounds, their axes meeting: everything grows from where they meet
+          let k = at(scale, f)
+          let about = (p : @values.Vec3) => center + (p - center).scale(k)
+          let net : @brep.Curve = RationalSpline(
+            knots~,
+            homogeneous=homogeneous.map(h => {
+              let p = about(v3(h.x / h.w, h.y / h.w, h.z / h.w))
+              let q : @geom.HPoint = {
+                x: p.x * h.w,
+                y: p.y * h.w,
+                z: p.z * h.w,
+                w: h.w,
+              }
+              q
+            }),
+          )
+          let (curve, nurbs) : (@brep.Curve, @brep.Curve?) = match e.curve {
+            Ellipse(frame~, radii~) =>
+              (
+                Ellipse(
+                  frame={ ..frame, origin: about(frame.origin), },
+                  radii=(radii.0 * k, radii.1 * k),
+                ),
+                Some(net),
+              )
+            _ => (net, None)
+          }
+          ignore(
+            out.edge({
+              curve,
+              nurbs,
+              interval: e.interval,
+              ends: e.ends,
+              tolerance: place,
+            }),
+          )
+          continue
+        }
+        // an arc that runs evenly over its walls' own parameters is left as it is
+        let homogeneous = if self.runs_evenly(i) {
+          homogeneous
+        } else {
+          evened(homogeneous)
+        }
         let plain = (k : Int32) => {
           at(self.faces, k).surface is (Plane(..) | Cylinder(..))
         }
@@ -553,6 +597,33 @@ fn Draft::moved_cylinder(
   let list : Array[DUse] = []
   for q in at(f.loops, 0) {
     let old = at(self.edges, q.edge)
+    if !(old.nurbs.unwrap_or(old.curve) is (Line(..) | Spline(_))) &&
+      self.mitre(self.sides_of(q.edge)) is Some(center) {
+      // the same angles, the heights grown from where the axes meet
+      let mid = (center - frame.origin).dot(z)
+      let lift = (v : Double) => {
+        let h = h0 + (v - v0) * (h1 - h0) / (v1 - v0)
+        v0 + (mid + (h - mid) * scale - h0) * (v1 - v0) / (h1 - h0)
+      }
+      let pcurve : @brep.Curve2 = match q.pcurve {
+        Spline(knots~, points~) =>
+          Spline(knots~, points=points.map(p => v2(p.x, lift(p.y))))
+        RationalSpline(knots~, homogeneous~) =>
+          RationalSpline(
+            knots~,
+            homogeneous=homogeneous.map(p => { ..p, y: lift(p.y / p.z) * p.z, }),
+          )
+      }
+      for k in 0..<=8 {
+        let t = old.interval.0 +
+          (old.interval.1 - old.interval.0) * k.to_double() / 8.0
+        let v = pcurve_at(pcurve, t).0.y
+        lo = fmin(lo, v)
+        hi = fmax(hi, v)
+      }
+      list.push({ ..q, pcurve, })
+      continue
+    }
     let e = at(out.edges, q.edge)
     let (p, _) = pcurve_at(q.pcurve, old.interval.0)
     let (r, _) = pcurve_at(q.pcurve, old.interval.1)
@@ -602,4 +673,54 @@ fn DFace::turned(self : DFace) -> DFace raise DressError {
     raise NotCovered("a cylinder without its spline form")
   }
   { ..{ ..self, forward: false, }.facing_out(), forward: !self.forward, }
+}
+
+///|
+/// Where the axes of two cylinders with one radius meet, that share an edge; both have to curve
+/// the same way.
+fn Draft::mitre(
+  self : Draft,
+  faces : (Int32, Int32),
+) -> @values.Vec3? raise DressError {
+  guard faces.0 != faces.1 &&
+    at(self.faces, faces.0).surface is Cylinder(frame=a, radius=r) &&
+    at(self.faces, faces.1).surface is Cylinder(frame=b, radius=s) &&
+    (r - s).abs() < 1.0e-9 &&
+    self.bulges(faces.0) == self.bulges(faces.1) else {
+    return None
+  }
+  let x = a.x_axis.cross(a.y_axis)
+  let y = b.x_axis.cross(b.y_axis)
+  let across = x.cross(y)
+  let size = across.dot(across)
+  guard size > 1.0e-6 else { return None }
+  let off = b.origin - a.origin
+  let p = a.origin + x.scale(off.cross(y).dot(across) / size)
+  let q = b.origin + y.scale(off.cross(x).dot(across) / size)
+  if (p - q).len() < 1.0e-9 * (1.0 + r) {
+    Some(p)
+  } else {
+    None
+  }
+}
+
+///|
+/// Whether an edge is a straight line in the parameters of each round face it is on, the ends
+/// of its interval at the line's ends.
+fn Draft::runs_evenly(self : Draft, edge : Int32) -> Bool {
+  let mut some = false
+  for f in self.faces {
+    if f.surface is Plane(..) {
+      continue
+    }
+    for l in f.loops {
+      for q in l {
+        if q.edge == edge {
+          guard q.pcurve is Spline(points=[_, _], ..) else { return false }
+          some = true
+        }
+      }
+    }
+  }
+  some
 }

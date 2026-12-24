@@ -13,6 +13,9 @@ const PI : Double = 3.141592653589793
 const FRAC_PI_2 : Double = 1.5707963267948966
 
 ///|
+const FRAC_1_SQRT_2 : Double = 0.7071067811865476
+
+///|
 const TAU : Double = 6.283185307179586
 
 ///|

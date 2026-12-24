@@ -445,7 +445,7 @@ fn Turned::feet(self : Turned, p : Vec3) -> Array[(Vec2, Double)] {
   let heights = match self.profile {
     Straight(line) => [line.drop(flat).0]
     Round(ring) => Polar::new(ring).drop(flat).map(found => found.0)
-    Free(_) => return out
+    Free(curve) => curve.feet(flat)
   }
   let (u_span, v_span) = (self.net.u(), self.net.v())
   for a in angles {
@@ -590,6 +590,9 @@ fn nearest_knot(knots : Array[Double], t : Double) -> Double {
 /// The (u, v) line of an edge that runs round the axis or along the profile
 /// (`drop_iso_curve`); `None` for any other curve.
 fn Turned::drop_iso(self : Turned, c : EdgeCurve) -> Nurb? {
+  if self.kind is Swept {
+    return self.drop_side(c)
+  }
   let span = c.span()
   let start = c.eval(span.lo)
   let feet = self.feet(start)

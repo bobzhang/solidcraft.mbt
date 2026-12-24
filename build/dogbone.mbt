@@ -344,6 +344,13 @@ fn BoneBody::of(brep : @brep.Brep) -> BoneBody {
   for i in twice {
     forward[i] = None
   }
+  // `forward` tells of the surface a face's outlines are drawn on, which may be a net that
+  // faces the other way.
+  for i, face in brep.faces {
+    if net_faces_back(face) {
+      forward[i] = forward[i].map(f => !f)
+    }
+  }
   let outward = brep.faces.mapi((i, face) => {
     guard face.surface is (Plane(..) | PlaneThrough(..)) &&
       flat_side(face.surface) is Some((_, n)) &&
@@ -354,6 +361,54 @@ fn BoneBody::of(brep : @brep.Brep) -> BoneBody {
     Some(if along { n } else { -n })
   })
   { brep, outward, forward, }
+}
+
+///|
+/// Whether the net a flat, round or pointed face is drawn on faces against its surface.
+fn net_faces_back(face : @brep.Face) -> Bool {
+  let net = match face.nurbs {
+    Some(Spline(points~, ..)) => points
+    Some(RationalSpline(homogeneous~, ..)) =>
+      homogeneous.map(row => {
+        row.map(h => @values.vec3(h.x, h.y, h.z).scale(1.0 / h.w))
+      })
+    _ => return false
+  }
+  let normal = (p : @values.Vec3) => {
+    match analytic_of(face.surface) {
+      Some(Flat(_, n)) => Some(n)
+      Some(Round(o, axis, _)) => {
+        let q = p - o
+        Some(q - axis.scale(q.dot(axis)))
+      }
+      // A cone's surface may be beyond its apex, where its natural normal is turned too.
+      Some(Pointed(apex, axis, _)) => {
+        let q = p - apex
+        Some(q - axis.scale(q.dot(axis)))
+      }
+      _ => None
+    }
+  }
+  let rows = net.length()
+  guard rows >= 2 && net[0].length() >= 2 else { return false }
+  let cols = net[0].length()
+  let mut most = 0.0
+  for corner in [(0, 0), (rows - 1, 0), (0, cols - 1), (rows - 1, cols - 1)] {
+    let (i, j) = corner
+    guard net.get(i) is Some(row) && row.get(j) is Some(p) else { continue }
+    let (i2, si) = if i == 0 { (1, 1.0) } else { (i - 1, -1.0) }
+    let (j2, sj) = if j == 0 { (1, 1.0) } else { (j - 1, -1.0) }
+    guard net[i2].get(j) is Some(a) &&
+      row.get(j2) is Some(b) &&
+      normal(p) is Some(n) else {
+      continue
+    }
+    let along = (a - p).cross(b - p).dot(n) * si * sj
+    if along.abs() > most.abs() {
+      most = along
+    }
+  }
+  most < 0.0
 }
 
 ///|

@@ -11,7 +11,7 @@
 /// What `surfaces` refuses, as this package says it.
 fn sheet_failure(e : @surfaces.SurfacesError, doing : String) -> Failure {
   match e {
-    Refused(why) => Kernel(why)
+    Refused(why) => refused(why)
     NotCovered(why) | Broken(why) => NotCovered("\{doing}: \{why}")
   }
 }

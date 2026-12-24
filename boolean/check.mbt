@@ -37,6 +37,11 @@ fn FaceMap::point(self : FaceMap, s : Srf, q : @values.Vec2) -> @values.Vec3? {
       Some(along(w.base.at(u).0, (v - v0) / (v1 - v0) * rise, w.z))
     }
     Direct(w) => Some(w.jet(q.x, q.y).p)
+    Turning(first~, ..) => {
+      guard s is Spun(w) else { return None }
+      let v = if first { q.y } else { q.x }
+      Some(w.lift({ x: w.r * self.angle_at(q).x, y: w.l * (v - w.lo), }))
+    }
     Unknown => None
   }
 }

@@ -1,0 +1,196 @@
+// New in this port, not ported: blends beside holes and bosses, with the numbers SolidCraft 1.0.1's
+// own app gives for the same designs.
+
+///|
+fn pin(
+  r : Double,
+  h : Double,
+  x : Double,
+  y : Double,
+  z : Double,
+) -> @brep.Brep raise {
+  @primitives.make_cylinder(v3(x, y, z), v3(0.0, 0.0, 1.0), r, h).brep
+}
+
+///|
+fn with_pin(
+  body : @brep.Brep,
+  pin : @brep.Brep,
+  op : @boolean.Op,
+) -> @brep.Brep raise {
+  combined(body, pin, op).0
+}
+
+///|
+fn plate() -> @brep.Brep raise {
+  @primitives.make_box(v3(0.0, 0.0, 0.0), v3(30.0, 30.0, 12.0)).brep
+}
+
+///|
+fn step() -> @brep.Brep raise {
+  let wall = @primitives.make_box(v3(0.0, 18.0, 12.0), v3(30.0, 12.0, 10.0)).brep
+  with_pin(plate(), wall, Union)
+}
+
+///|
+test "a round and a chamfer over holes beside an outer edge" {
+  let edge = at_points([(15.0, 0.0, 12.0)])
+  let hole = with_pin(plate(), pin(0.5, 8.0, 15.0, 1.5, 7.0), Difference)
+  let made = fillet(hole, edge, 3.0)
+  measures("in it", made.body, 10738.4589405, 3211.72114897, 2.0e-9)
+  assert_eq(made.body.faces.length(), 9)
+  // each wall and floor is still the operand's
+  for i in 0..<hole.faces.length() {
+    assert_true(made.faces.contains(Operand(i)))
+  }
+  let through = with_pin(plate(), pin(0.5, 20.0, 15.0, 1.5, -2.0), Difference)
+  let made = fillet(through, edge, 3.0).body
+  measures("through", made, 10732.9611534, 3232.14150122, 2.0e-9)
+  let over = with_pin(plate(), pin(0.5, 8.0, 15.0, 2.8, 7.0), Difference)
+  let made = chamfer(over, edge, 3.0).body
+  measures("across the rail", made, 10661.2546112, 3192.88922513, 1.0e-9)
+  let two = with_pin(hole, pin(0.5, 8.0, 8.0, 1.5, 7.0), Difference)
+  let made = fillet(two, edge, 3.0).body
+  measures("two", made, 10734.8603769, 3225.9334616, 2.0e-9)
+}
+
+///|
+test "a round over a boss beside an outer edge" {
+  let edge = at_points([(15.0, 0.0, 12.0)])
+  let boss = with_pin(plate(), pin(0.5, 8.0, 15.0, 1.5, 10.0), Union)
+  let made = fillet(boss, edge, 3.0).body
+  measures("a boss", made, 10747.0983203, 3217.59355379, 2.0e-9)
+}
+
+///|
+test "holes and bosses across the rail at an inner edge" {
+  let edge = at_points([(15.0, 18.0, 12.0)])
+  let boss = with_pin(step(), pin(0.5, 9.0, 15.0, 14.6, 10.0), Union)
+  measures(
+    "a round and a boss",
+    fillet(boss, edge, 3.0).body,
+    14463.4402672,
+    4067.22507936,
+    2.0e-9,
+  )
+  measures(
+    "a chamfer and a boss",
+    chamfer(boss, edge, 3.0).body,
+    14540.4961373,
+    4058.21083854,
+    1.0e-9,
+  )
+  let hole = with_pin(step(), pin(0.5, 9.0, 15.0, 14.6, 6.0), Difference)
+  measures(
+    "a chamfer and a hole",
+    chamfer(hole, edge, 3.0).body,
+    14530.2859611,
+    4055.154445,
+    1.0e-9,
+  )
+  let hole = with_pin(step(), pin(0.5, 9.0, 15.0, 16.5, 6.0), Difference)
+  measures(
+    "a round and a hole all in it",
+    fillet(hole, edge, 3.0).body,
+    14452.9016797,
+    4065.31921943,
+    2.0e-9,
+  )
+}
+
+///|
+test "holes and bosses the original loses" {
+  let lost = (what : String, x : String) => {
+    "refused: SMLib fillet: operation: solidcore: blend_call: the round would remove the \{what} inside its band at \{x}, which it cannot keep yet: round it smaller, or make the \{what} after the round"
+  }
+  let edge = at_points([(15.0, 18.0, 12.0)])
+  let boss = with_pin(step(), pin(0.5, 9.0, 15.0, 16.5, 10.0), Union)
+  assert_eq(
+    outcome(() => fillet(boss, edge, 3.0)),
+    lost("boss", "(15, 16.5, 12)"),
+  )
+  // which a chamfer covers without a word: not made here
+  assert_eq(
+    outcome(() => chamfer(boss, edge, 3.0)),
+    "not covered: a blend that reaches a hole or a cavity behind its faces",
+  )
+  // across the line from the rim's vertex, and beside it
+  let post = @primitives.make_cylinder(
+      v3(0.0, 0.0, 0.0),
+      v3(0.0, 0.0, 1.0),
+      20.0,
+      10.0,
+    ).brep
+  let top = at_points([(-11.770022, 16.169928, 10.0)])
+  let (c, s) = (16.35736386315955 / 20.0, 11.50811224520348 / 20.0)
+  let on = with_pin(post, pin(0.5, 4.0, 18.5 * c, 18.5 * s, 8.0), Difference)
+  let said = outcome(() => fillet(on, top, 3.0))
+  assert_true(
+    said.has_prefix(
+      "refused: SMLib fillet: operation: solidcore: blend_call: the round would remove the hole inside its band at (15.13056157342258",
+    ),
+  )
+  let beside = with_pin(
+    post,
+    pin(0.5, 4.0, 18.5 * c - 0.53 * s, 18.5 * s + 0.53 * c, 8.0),
+    Difference,
+  )
+  measures(
+    "beside it",
+    fillet(beside, top, 3.0).body,
+    12330.5555969,
+    3608.86665918,
+    2.0e-9,
+  )
+}
+
+///|
+test "a round over a low step that would end within a boss rolls past" {
+  let low = poly(
+    [
+      (0.0, 0.0),
+      (20.0, 0.0),
+      (20.0, 10.0),
+      (10.0, 10.0),
+      (10.0, 10.5),
+      (0.0, 10.5),
+    ],
+    20.0,
+  )
+  let edge = at_points([(10.0, 10.5, 4.0)])
+  let pin = @primitives.make_box(v3(8.4, 10.25, 9.0), v3(0.5, 2.0, 0.5)).brep
+  let slot = @primitives.make_box(v3(8.4, 7.5, 9.0), v3(0.5, 4.0, 0.5)).brep
+  for
+    c in [
+      (with_pin(low, pin, Union), 4089.53242399, 1625.08500409),
+      (with_pin(low, slot, Difference), 4088.34492399, 1627.1011417),
+    ] {
+    let made = fillet(c.0, edge, 2.0, keep_edges=true)
+    measures("rolled", made.body, c.1, c.2, 1.0e-9)
+    assert_eq(
+      made.warning,
+      "Couldn't keep the edge here, so the round rolls past it.",
+    )
+    refused_too_large(() => chamfer(c.0, edge, 2.0))
+  }
+}
+
+///|
+/// `a_tapered_round_beside_a_cavity_saved_by_0_69_0_stays_clear_of_it` of the original's
+/// blend_fit.rs, with the app's numbers.
+test "a tapered round beside a cavity stays clear of it" {
+  let block = @primitives.make_box(v3(0.0, 0.0, 0.0), v3(7.2, 20.0, 20.0)).brep
+  let hollow = @primitives.make_box(v3(2.0, 2.0, 10.0), v3(3.2, 16.0, 8.0)).brep
+  let b = with_pin(block, hollow, Difference)
+  let made = fillet_tapered(b, at_points([(7.2, 10.0, 20.0)]), 7.0)
+  let (v, _) = measure(made.body)
+  let corner = 1.0 - PI / 4.0
+  let want = 7.2 * 400.0 - 3.2 * 128.0 - 20.0 * corner * 6.48 * 6.48
+  assert_true((v - want).abs() <= 1.0e-3)
+  // (the app fits its surface)
+  measures("tapered", made.body, 2290.17593334, 1711.95277966, 1.0e-7)
+  assert_eq(
+    made.warning,
+    "the radius tapers to the room on 1 of 1 edges, down to 6.48 mm",
+  )
+}

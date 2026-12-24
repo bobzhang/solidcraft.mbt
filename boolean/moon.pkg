@@ -12,6 +12,8 @@ import {
 } for "wbtest"
 
 import {
+  "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/dress",
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/loft",

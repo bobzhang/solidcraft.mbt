@@ -61,105 +61,28 @@ fn Model::sets(
 }
 
 ///|
-/// The least distance between two edges' curves, by points along them.
-fn Model::between(
-  self : Model,
-  a : Array[Int32],
-  b : Array[Int32],
-) -> Double raise FacesError {
-  let spots = (list : Array[Int32]) => {
-    let out = []
-    for e in list {
-      let path = self.edge(e).path
-      for i in 0..<=48 {
-        out.push(path.at(i.to_double() / 48.0).0)
-      }
-    }
-    out
-  }
-  let p = spots(a)
-  let q = spots(b)
-  let mut least = 1.0e300
-  for x in p {
-    for y in q {
-      least = fmin(least, (x - y).len())
-    }
-  }
-  least
-}
-
-///|
-/// How wide a face is from the edges `rim` of it to its other loops, or across.
-fn Model::width_from(
-  self : Model,
-  f : MFace,
-  rim : Array[Int32],
-) -> Double raise FacesError {
-  let mut least = 1.0e300
-  for l in f.loops {
-    let own = l.filter_map(u => {
-      let users = l.filter(x => x.edge == u.edge).length()
-      if rim.contains(u.edge) || users > 1 {
-        None
-      } else {
-        Some(u.edge)
-      }
-    })
-    if !own.is_empty() {
-      least = fmin(least, self.between(rim, own))
-    }
-  }
-  if least < 1.0e299 {
-    return least
-  }
-  // a disc
-  let mut most = 0.0
-  for e in rim {
-    let path = self.edge(e).path
-    let p = path.at(0.0).0
-    for i in 1..<16 {
-      most = fmax(most, (path.at(i.to_double() / 16.0).0 - p).len())
-    }
-  }
-  most
-}
-
-///|
-/// Whether a band of one face between two others may be taken for a round or a chamfer. The
-/// original's rule: a round may; a cone or a cylinder between two turned faces may (a groove);
-/// else it must be narrower than both its neighbours, and a cylinder beside a cone is the wall.
+/// Whether a band between two others may be closed by running them on until they meet: a
+/// groove between two round walls, a round, or a chamfer (see band.mbt).
 fn Closing::is_bevel(
   self : Closing,
   a : Side,
   b : Side,
 ) -> Bool raise FacesError {
-  guard self.gone is [i] else { return true }
-  let f = self.model.face(i)
-  let turned = (s : Sup) => s is (Cyl(_, _, _) | Cone(_, _, _) | Ball(_, _))
-  let sa = self.sup(a)
-  let sb = self.sup(b)
-  match f.sup {
-    Ring(_, _, _, _) | Ball(_, _) => return true
-    Other(s) => return s.contains("blend")
-    Plane(_, _) => return true
-    _ => ()
+  if self.is_groove(a, b) {
+    return true
   }
-  if turned(sa) && turned(sb) {
-    // the dovetail's wall and bevel are no groove
-    return !(f.sup is Cyl(_, _, _) &&
-      (sa is Cone(_, _, _)) != (sb is Cone(_, _, _)))
+  guard self.gone is [i] else {
+    // several: rounds and what lies between them
+    return self.gone.any(i => {
+      !(self.model.face(i).sup is (Cyl(_, _, _) | Cone(_, _, _) | Plane(_, _)))
+    })
   }
-  if sa is Cone(_, _, _) || sb is Cone(_, _, _) {
-    // a wall, or two cones neither of which is told from the other
-    return false
+  match self.model.face(i).sup {
+    Ring(_, _, _, _) | Ball(_, _) as s =>
+      self.smooth_to(s, a) && self.smooth_to(s, b)
+    Other(s) => s.contains("blend")
+    _ => self.is_chamfer(a, b)
   }
-  let rim = (s : Side) => s.arc.map(k => at(self.walks.nodes, k).use_.edge)
-  let ra = rim(a)
-  let rb = rim(b)
-  let wide = self.model.between(ra, rb)
-  let slack = 1.0e-6 * fmax(self.model.size, 1.0)
-  wide < self.model.width_from(self.model.face(a.face), ra) - slack &&
-  wide < self.model.width_from(self.model.face(b.face), rb) - slack
 }
 
 ///|
@@ -231,6 +154,7 @@ fn Model::heal_set(
   self : Model,
   gone : Array[Int32],
   near : Reach,
+  stiff : (Int32, Int32) -> Bool,
 ) -> Model raise FacesError {
   let c : Closing = { model: self, walks: self.walks(), gone, tries: 4000, }
   let rings = c.rings()
@@ -259,6 +183,22 @@ fn Model::heal_set(
       )
       return false
     }
+    if flat && c.stretches(rings, p, stiff) is Some(f) {
+      last = Refused("face \{f} has a curved edge that would have to stretch")
+      return true
+    }
+    // a gap in a part turn, round walls beside it
+    if !flat && rings is [r] && r.sides.length() > 1 && p.points.length() > 0 {
+      if c.loses_flat(r, near, p.points) is Some(f) {
+        last = Refused(self.loses_words(f))
+        return true
+      }
+      if p.points.any(q => !near.holds(q) || c.at_a_tip(r, q)) &&
+        self.curved_beside(gone) is Some(f) {
+        last = Refused(self.curved_refusal(gone, f))
+        return false
+      }
+    }
     let m = c.carry_out(p) catch {
       Broken(s) => raise Broken(s)
       e => {
@@ -267,6 +207,12 @@ fn Model::heal_set(
       }
     }
     m.keeps(self, gone) catch {
+      e => {
+        last = e
+        return false
+      }
+    }
+    m.whole_faces(self, gone) catch {
       e => {
         last = e
         return false
@@ -352,6 +298,14 @@ fn Model::heal_set(
   // a chamfer's cone over a wall is run on by a boolean (run_cone_on)
   if rings is [a, b] &&
     [a, b].any(r => r.sides is [s] && c.sup(s) is Cone(_, _, _)) {
+    if last is Refused(why) &&
+      why == OPEN_GAP &&
+      gone is [i] &&
+      self.face(i).sup is (Cone(_, _, _) | Ring(_, _, _, _)) &&
+      !c.narrows_to_flat(a.sides[0], b.sides[0]) &&
+      self.curved_beside(gone) is Some(f) {
+      raise Refused(self.curved_refusal(gone, f))
+    }
     raise last
   }
   if self.stopped_at(gone, rings.length()) is Some(f) {
@@ -572,6 +526,27 @@ fn Model::beside_round(
 }
 
 ///|
+/// The first face beside the deleted ones that isn't flat: `curved_neighbour`.
+fn Model::curved_beside(
+  self : Model,
+  gone : Array[Int32],
+) -> Int32? raise FacesError {
+  let mut first : Int32? = None
+  for fs in self.users() {
+    if fs.iter().any(i => gone.contains(i)) {
+      for i in fs {
+        if !gone.contains(i) &&
+          !(self.face(i).sup is Plane(_, _)) &&
+          (first is None || (first is Some(k) && i < k)) {
+          first = Some(i)
+        }
+      }
+    }
+  }
+  first
+}
+
+///|
 /// Port of `curved_refusal`: the original's words where the round face `f` beside the deleted
 /// ones can't close the gap. Not told apart: a face that carries a picked chain on.
 fn Model::curved_refusal(
@@ -787,7 +762,11 @@ fn Model::rejoin(self : Model, gone : Array[Int32]) -> Model? raise FacesError {
 }
 
 ///|
-fn Model::heal(self : Model, gone : Array[Int32]) -> Model raise FacesError {
+fn Model::heal(
+  self : Model,
+  gone : Array[Int32],
+  stiff : (Int32, Int32) -> Bool,
+) -> Model raise FacesError {
   let joined = Some(self.rejoin(gone)) catch {
     Broken(s) => raise Broken(s)
     _ => None
@@ -811,14 +790,14 @@ fn Model::heal(self : Model, gone : Array[Int32]) -> Model raise FacesError {
     if self.to_the_pole(gone) is Some(m) {
       return m
     }
-    return self.heal_set(gone, near) catch {
+    return self.heal_set(gone, near, stiff) catch {
       Refused(why) if why == OPEN_GAP =>
         raise Refused(self.curved_refusal(gone, f))
       e => raise e
     }
   }
   for set in sets {
-    m = m.heal_set(set, near)
+    m = m.heal_set(set, near, stiff)
   }
   m
 }
@@ -991,7 +970,7 @@ fn Model::run_cone_on(
         }
       }
     }
-    let plain = self.heal([..gone, ..chamfers]) catch {
+    let plain = self.heal([..gone, ..chamfers], (_, _) => false) catch {
       Broken(s) => raise Broken(s)
       _ => raise Unsupported(failed)
     }
@@ -1069,13 +1048,18 @@ fn turned(
 
 ///|
 /// The body without `faces`, the gap closed by extending the faces round it (see close.mbt).
-fn healed(body : @brep.Brep, gone : Array[Int32]) -> Edited raise FacesError {
+fn healed(
+  body : @brep.Brep,
+  gone : Array[Int32],
+  stiff : (Int32, Int32) -> Bool,
+) -> Edited raise FacesError {
   let model = Model::of(body)
   let mut refused : FacesError = Refused(OPEN_GAP)
   let plain = Some(
     {
-      let (body, faces) = model.heal(gone).finish()
-      ({ body, faces, added: [], } : Edited)
+      let (made, faces) = model.heal(gone, stiff).finish()
+      model.stays_near(body, made, gone)
+      ({ body: made, faces, added: [], } : Edited)
     },
   ) catch {
     e => {
@@ -1356,13 +1340,16 @@ fn Model::loses_a_boundary(
 /// body is left open as a sheet. The faces on the same surface joined to a picked one go with
 /// it (`apart` lists the pieces of faces divided on purpose, which stay on their own). With
 /// `grow`, faces that could not stand without those picked are taken along where the picks
-/// alone don't heal; `added` lists them.
+/// alone don't heal; `added` lists them. `stiff` tells of two faces whether the original keeps
+/// the edge between them as a spline, however straight it is: its healing between flat faces
+/// refuses to stretch one.
 pub fn delete_faces(
   body : @brep.Brep,
   faces : Array[Int32],
   heal~ : Bool = true,
   grow~ : Bool = false,
   apart~ : Array[Int32] = [],
+  stiff~ : (Int32, Int32) -> Bool = (_, _) => false,
 ) -> Edited raise FacesError {
   let picked = check_faces(body, faces)
   let model = Model::of(body)
@@ -1381,7 +1368,7 @@ pub fn delete_faces(
     return ({ body, faces, added: joined, } : Edited).whole()
   }
   let mut refused : FacesError = Refused(OPEN_GAP)
-  let made = Some(healed(body, all)) catch {
+  let made = Some(healed(body, all, stiff)) catch {
     e => {
       refused = e
       None
@@ -1406,7 +1393,7 @@ pub fn delete_faces(
       if more.is_empty() || more.length() + all.length() >= body.faces.length() {
         continue
       }
-      let made = Some(healed(body, [..all, ..more])) catch { _ => None }
+      let made = Some(healed(body, [..all, ..more], stiff)) catch { _ => None }
       if made is Some(made) {
         return { ..made.whole(), added: [..joined, ..more], }
       }

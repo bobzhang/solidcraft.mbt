@@ -23,6 +23,87 @@ priv enum Plan {
 priv struct Level {
   flat : Int32
   track : (Double) -> @values.Vec3 raise DressError
+  /// Whether the edge runs on smoothly into the wall it ends on, so that the place of the end
+  /// moves as the square root of the distance.
+  grazes : Bool
+}
+
+///|
+/// Where an edge moving into the flat face comes to a wall that it runs on into smoothly at
+/// `vertex`: it leaves the part there, further out the deeper it is. `out`: along the edge out of
+/// its end. None where they aren't tangent. The original's app ends such a blend so.
+fn Plan::grazing(
+  self : Plan,
+  wall : Plan,
+  n : @values.Vec3,
+  vertex : @values.Vec3,
+  out : @values.Vec3,
+) -> ((Double) -> @values.Vec3 raise DressError)? raise DressError {
+  let not_out = "a blend that ends where its edge runs on smoothly"
+  match (self, wall) {
+    (Along(d~, rate~, ..), Round(center~, radius~, rate=0.0)) => {
+      let side = if out.dot(d) > 0.0 { 1.0 } else { -1.0 }
+      let r = vertex - center
+      guard r.dot(d).abs() < 1.0e-6 * radius else { return None }
+      let turn = -2.0 * (r - d.scale(r.dot(d))).dot(rate)
+      let fall = rate.dot(rate)
+      guard turn > 1.0e-3 * radius else { raise NotCovered(not_out) }
+      Some(t => {
+        // r^2 less the square of how far off the centre the moved edge passes
+        let h = turn - fall * t
+        guard t >= 0.0 && h > 1.0e-6 * radius else { raise too_large() }
+        vertex + rate.scale(t) + d.scale(side * (t * h).sqrt())
+      })
+    }
+    (Round(center~, radius~, rate~), Along(d~, rate=still, ..)) => {
+      guard still.len() == 0.0 else { return None }
+      let side = if out.dot(d) > 0.0 { 1.0 } else { -1.0 }
+      guard (vertex - center).dot(d).abs() < 1.0e-6 * radius else {
+        return None
+      }
+      guard rate > 0.0 else { raise NotCovered(not_out) }
+      Some(t => {
+        guard t >= 0.0 else { raise too_large() }
+        vertex + d.scale(side * (t * rate * (2.0 * radius + rate * t)).sqrt())
+      })
+    }
+    (Round(center~, radius~, rate~), Round(center=o, radius=q, rate=0.0)) => {
+      let far = (o - center).len()
+      guard far > 1.0e-6 * (radius + q) else { return None }
+      let x = (o - center).scale(1.0 / far)
+      let y = n.cross(x)
+      guard (vertex - center).dot(y).abs() < 1.0e-6 * fmin(radius, q) else {
+        return None
+      }
+      let side = if out.dot(y) > 0.0 { 1.0 } else { -1.0 }
+      // of (q^2 - (far - r)^2) ((far + r)^2 - q^2) the factor that is 0 at first, over t
+      let (first, other) = if (far - radius - q).abs() < 1.0e-6 * far {
+        (
+          t => rate * (2.0 * q - rate * t),
+          t => (far + radius + rate * t + q) * (far + radius + rate * t - q),
+        )
+      } else if radius > q {
+        (
+          t => -rate * (2.0 * q + rate * t),
+          t => (far + radius + rate * t + q) * (far + radius + rate * t - q),
+        )
+      } else {
+        (
+          t => rate * (2.0 * q + rate * t),
+          t => (q - far + radius + rate * t) * (q + far - radius - rate * t),
+        )
+      }
+      guard first(0.0) > 0.0 else { raise NotCovered(not_out) }
+      Some(t => {
+        let r = radius + rate * t
+        let a = (far * far + r * r - q * q) / (2.0 * far)
+        let h = first(t) * other(t) / (4.0 * far * far)
+        guard t >= 0.0 && h > 1.0e-8 * radius else { raise too_large() }
+        center + x.scale(a) + y.scale(side * (t * h).sqrt())
+      })
+    }
+    _ => None
+  }
 }
 
 ///|
@@ -147,6 +228,7 @@ fn Strip::section_place(
   self : Strip,
   flat : Int32,
   x : Double,
+  grazes~ : Bool = false,
 ) -> (Double, Double) {
   let (_, _, wide) = self.side_values(flat)
   let (_, _, deep) = self.side_values(2 - flat)
@@ -155,7 +237,11 @@ fn Strip::section_place(
     return (wide * a, deep * b)
   }
   match self.cut {
-    Flat(_, _) => (wide * (1.0 - x), deep * x)
+    Flat(_, _) => {
+      // where it grazes a wall, so that the square root of the first runs evenly, as a round's
+      let left = if grazes { (1.0 - x) * (1.0 - x) } else { 1.0 - x }
+      (wide * left, deep * (if grazes { x * (2.0 - x) } else { x }))
+    }
     Round(_) => {
       let a = (1.0 - x) * (1.0 - x)
       let c = x * x
@@ -172,7 +258,7 @@ fn Strip::level_place(
   level : Level,
   x : Double,
 ) -> @values.Vec3 raise DressError {
-  let (t, h) = self.section_place(level.flat, x)
+  let (t, h) = self.section_place(level.flat, x, grazes=level.grazes)
   let (_, down, _) = self.side_values(2 - level.flat)
   (level.track)(t) + down.scale(h)
 }
@@ -282,7 +368,17 @@ fn Strip::level_pcurve(
     w => {
       let u = if outward { w } else { 1.0 - w }
       let x = if level.flat == 0 { u } else { 1.0 - u }
-      let (t, _) = self.section_place(level.flat, x)
+      let (t, _) = self.section_place(level.flat, x, grazes=level.grazes)
+      let u = if level.grazes && self.cut is Flat(_, _) {
+        let x = x * (2.0 - x)
+        if level.flat == 0 {
+          x
+        } else {
+          1.0 - x
+        }
+      } else {
+        u
+      }
       v3(u, along((level.track)(t)), 0.0)
     },
     pieces=self.level_pieces(),
@@ -353,7 +449,11 @@ fn Strip::widened(self : Strip) -> Strip raise DressError {
     if e.level is Some(level) {
       let mut last = 0.0
       for i in 0..<=32 {
-        let (t, _) = self.section_place(level.flat, i.to_double() / 32.0)
+        let (t, _) = self.section_place(
+          level.flat,
+          i.to_double() / 32.0,
+          grazes=level.grazes,
+        )
         let a = arc.angle_of(self.start, (level.track)(t))
         low = fmin(low, a)
         high = fmax(high, a)
@@ -445,12 +545,13 @@ fn Strip::level_volume(self : Strip, flat : Int32) -> Double raise DressError {
       }
     }
   }
+  let grazes = self.ends.iter().any(e => e.level is Some({ grazes: true, .. }))
   let e = 1.0e-3
   for i in 0..<8 {
     let a = i.to_double() / 8.0
     gauss(a, a + 0.125, (x, w) => {
-      let (t, h) = self.section_place(flat, x)
-      let inset = (x : Double) => self.section_place(flat, x).0
+      let (t, h) = self.section_place(flat, x, grazes~)
+      let inset = (x : Double) => self.section_place(flat, x, grazes~).0
       let slope = (
           8.0 * (inset(x - e) - inset(x + e)) -
           (inset(x - 2.0 * e) - inset(x + 2.0 * e))

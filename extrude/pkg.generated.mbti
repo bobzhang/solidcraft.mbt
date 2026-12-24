@@ -3,6 +3,7 @@ package "bobzhang/solidcraft/extrude"
 
 import {
   "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
 }
@@ -15,6 +16,8 @@ pub fn extrude_region(@values.Plane, @values.Region2, Double, Double, one_curve?
 pub fn extrude_regions(@values.Plane, ArrayView[@values.Region2], Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Array[Extruded] raise ExtrudeError
 
 pub fn extrude_tapered(@values.Plane, @values.Region2, Double, Double, Double, corners? : CornerRule, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Extruded? raise ExtrudeError
+
+pub fn profile_curves(@values.Plane, Array[@values.Seg2], (Int32) -> Bool) -> Array[(Array[Int32], ProfileCurve?)] raise ExtrudeError
 
 pub fn wedge(@values.Vec3, @values.Vec3, (Double, Double), (Double, Double)) -> @brep.Brep raise ExtrudeError
 
@@ -44,6 +47,13 @@ pub(all) enum FaceOrigin {
   StartCap
   EndCap
   Side(loop_~ : Int32, segments~ : Array[Int32])
+}
+
+pub(all) struct ProfileCurve {
+  degree : Int32
+  knots : Array[Double]
+  points : Array[@geom.HPoint]
+  rational : Bool
 }
 
 // Type aliases

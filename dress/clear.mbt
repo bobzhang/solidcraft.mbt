@@ -72,9 +72,19 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
         beside,
       }
     }
-    let square = self.ends.iter().all(e => e.level is None)
-    let t0 = arc.axis.cross(out)
-    let t1 = out.scale(-@det.sin(arc.angle)) + t0.scale(@det.cos(arc.angle))
+    // from the plane at one end to that at the other, or as far as an end that isn't square runs
+    let (low, high) = match arc.wide {
+      Some(wide) => (wide.low, wide.high)
+      None => (0.0, arc.angle)
+    }
+    let ends_known = arc.wide is Some(_) ||
+      self.ends.iter().all(e => e.level is None)
+    let y_axis = arc.axis.cross(out)
+    let ahead = (a : Double) => {
+      out.scale(-@det.sin(a)) + y_axis.scale(@det.cos(a))
+    }
+    let (t0, t1) = (ahead(low), ahead(high))
+    let angle = high - low
     return {
       depth: q => {
         let r = q - arc.center
@@ -82,11 +92,11 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
         let flat = r - arc.axis.scale(h)
         let p = out.scale(flat.len() - arc.radius) + arc.axis.scale(h)
         let d = section_depth(p, a, b, self.center, radius, 0.0)
-        if !square || arc.angle > 2.0 * PI - 1.0e-9 {
+        if !ends_known || angle > 2.0 * PI - 1.0e-9 {
           return d
         }
         let (x, y) = (-r.dot(t0), r.dot(t1))
-        fmax(d, if arc.angle <= PI { fmax(x, y) } else { fmin(x, y) })
+        fmax(d, if angle <= PI { fmax(x, y) } else { fmin(x, y) })
       },
       size,
       beside,

@@ -167,8 +167,10 @@ pub fn fillet_to_fit(
   let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   let room = if draft.one_group(edges) {
-    room_between(draft, edges) catch {
-      _ => None
+    let flat = room_between(draft, edges) catch { _ => None }
+    match flat {
+      Some(_) => flat
+      None => draft.room_around(edges) catch { _ => None }
     }
   } else {
     None

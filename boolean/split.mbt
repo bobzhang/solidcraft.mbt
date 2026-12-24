@@ -56,6 +56,8 @@ fn turn_frame(
     Cone(a, k~, ..) if !(a.turn(p) is Some((rho, _)) && rho > 1.0e-7) =>
       // the apex, seen along the axis
       a.z.scale(if k > 0.0 { -sign } else { sign })
+    Spun(w) if w.foot(p).rho <= 1.0e-7 =>
+      w.a.z.scale(if w.foot(p).n.dot(w.a.z) < 0.0 { -sign } else { sign })
     _ => s.grad(p).scale(sign)
   }
   let x = unit_or_z(n.any_perp())

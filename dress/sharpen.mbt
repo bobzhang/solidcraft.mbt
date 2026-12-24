@@ -250,7 +250,7 @@ fn Draft::without(
         // the same parameters at the new ends
         let run = (b - a).scale(1.0 / (t1 - t0))
         let start = a - run.scale(t0)
-        let (g, h) = self.edge_faces(i)
+        let (g, h) = self.sides_of(i)
         let curve : @brep.Curve = if g == h {
           Spline(knots=[t0, t0, t1, t1], points=[a, b])
         } else {
@@ -379,7 +379,7 @@ fn Draft::sharp_vertex(
       e.nurbs.unwrap_or(e.curve) is (Line(..) | Spline(_)) else {
       continue
     }
-    let (g, h) = self.edge_faces(i)
+    let (g, h) = self.sides_of(i)
     if at(dead, g) || at(dead, h) {
       continue
     }
@@ -394,4 +394,24 @@ fn Draft::sharp_vertex(
     }
   }
   raise NotCovered("a wall as thick as a round it follows")
+}
+
+///|
+/// The two faces of an edge, twice the same for a seam.
+fn Draft::sides_of(
+  self : Draft,
+  edge : Int32,
+) -> (Int32, Int32) raise DressError {
+  let found : Array[Int32] = []
+  for i, f in self.faces {
+    for l in f.loops {
+      for q in l {
+        if q.edge == edge {
+          found.push(i)
+        }
+      }
+    }
+  }
+  guard found is [a, b] else { raise NotCovered("an edge without two faces") }
+  (a, b)
 }

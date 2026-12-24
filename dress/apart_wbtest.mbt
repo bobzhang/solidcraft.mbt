@@ -272,3 +272,49 @@ test "a shell opened beside a wall that moves the other way" {
     (20, 52, 34),
   )
 }
+
+///|
+/// With the app's numbers.
+test "a pocket whose floor's wall comes to lie on the bottom's" {
+  let cut = (
+    size : (Double, Double, Double),
+    at : (Double, Double, Double),
+    pocket : (Double, Double, Double),
+    open : (Double, Double, Double),
+    t : Double,
+  ) => {
+    let v = (p : (Double, Double, Double)) => v3(p.0, p.1, p.2)
+    let box = @primitives.make_box(v3(0.0, 0.0, 0.0), v(size)).brep
+    let hole = @primitives.make_box(v(at), v(pocket)).brep
+    shell(combined(box, hole, Difference).0, FacePicks::at([v(open)]), t).body
+  }
+  // opened at the side
+  let made = cut(
+    (48.0, 45.0, 26.0),
+    (10.0, 24.0, 6.0),
+    (10.0, 11.0, 32.0),
+    (48.0, 43.8, 16.3),
+    3.0,
+  )
+  measures("side", made, 24300.0, 16082.0, 1.0e-9)
+  assert_eq(made.faces.length(), 20)
+  // and at the pocket's wall
+  let made = cut(
+    (44.0, 50.0, 12.0),
+    (25.0, 9.0, 4.0),
+    (7.0, 11.0, 18.0),
+    (32.0, 14.7, 8.3),
+    2.0,
+  )
+  measures("pocket", made, 12144.0, 11982.0, 1.0e-9)
+  assert_eq(made.faces.length(), 21)
+  // opened beside a wall that the hollow runs close by only past the opening
+  let made = cut(
+    (34.0, 47.0, 17.0),
+    (10.0, 9.0, -2.0),
+    (12.0, 12.0, 21.0),
+    (16.0, 9.0, 5.666666666666667),
+    1.5,
+  )
+  measures("beside", made, 8457.0, 11363.0, 1.0e-9)
+}

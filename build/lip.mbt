@@ -48,7 +48,13 @@ fn Run::lip_step(self : Run, f : Feature) -> Unit raise Failure {
     Some(String(body)) => Some(body)
     _ => None
   }
-  let picked = self.picked_faces(f, "Lip", owner, [at], f.names("face_names"))
+  let gone = "the plastic feature's placement is no longer on its body face"
+  let unnamed = f.names("face_names").get(0).unwrap_or("") == ""
+  let picked = self.picked_faces(f, "Lip", owner, [at], f.names("face_names")) catch {
+    Invalid(why) if unnamed && why.has_prefix("Lip: no face of ") =>
+      raise Invalid(gone)
+    e => raise e
+  }
   let i = picked.body
   let target = self.bodies[i].name
   guard self.bodies[i].shape.brep is Some(brep) else {
@@ -59,12 +65,10 @@ fn Run::lip_step(self : Run, f : Feature) -> Unit raise Failure {
     raise NotCovered("a lip on a body of another component")
   }
   // A named face is found wherever it is now; a mere point has to be on the body.
-  if f.names("face_names").get(0).unwrap_or("") == "" {
+  if unnamed {
     let near = fmax(exact_size(brep) * 1.0e-5, 1.0e-4)
     if !face_distances(brep, at).any(d => d <= near) {
-      raise Invalid(
-        "the plastic feature's placement is no longer on its body face",
-      )
+      raise Invalid(gone)
     }
   }
   let face = picked.faces[0]

@@ -125,7 +125,23 @@ fn turned_surface(
         turned_torus(c, ring, base, axis, degrees, tol, axis_tol)
       }
     }
-    Free(_) => None
+    Free(curve) => {
+      // the frame's x points to the start, or past it where the curve starts on the axis
+      let span = curve.span()
+      let off = (t : Double) => {
+        radial_of(base, axis, curve.evaluate(span.at(t)), axis_tol)
+      }
+      guard (match off(0.0) {
+          Some(x) => Some(x)
+          None => off(0.45)
+        })
+        is Some(x) else {
+        return None
+      }
+      let origin = base + times(axis, axial_of(base, axis, start))
+      let frame : Placement = { origin, x, y: axis.cross(x), }
+      turned_face(Swept, frame, degrees, c).map(f => (f, false))
+    }
   }
 }
 
@@ -340,6 +356,9 @@ fn turn_whole(
           c = Straight(line)
         }
       }
+    }
+    if c is Free(_) {
+      c = with_pole(c, base, axis)
     }
     if profile.length() == 1 {
       c = circle_at_axis(c, base, axis)

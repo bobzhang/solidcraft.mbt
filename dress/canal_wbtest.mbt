@@ -150,6 +150,41 @@ test "a slanted flat's edge that a seam cuts" {
 }
 
 ///|
+/// The original has one round along both pieces where the wall's smaller one is no wider than
+/// the round's radius, and one on either side elsewhere; for a chamfer the second is refused.
+test "how many blends an edge has that a seam cuts" {
+  let long = at_points([(91.6515, 40.0, 50.0)])
+  let count = (d : Dressed) => {
+    d.faces.iter().filter(f => f is Blend(..)).count()
+  }
+  for
+    c in [
+      (0.4, 60.0, 2.7, 2),
+      (0.4, 60.0, 2.8, 1),
+      (0.4, 60.0, 3.5, 1),
+      (0.25, 61.5, 4.6, 2),
+      (0.25, 61.5, 4.8, 1),
+    ] {
+    let (lean, far, r, blends) = c
+    let y = far - lean * 50.0
+    let made = fillet(
+      slanted_flat(lean, far),
+      at_points([((10000.0 - y * y).sqrt(), y, 50.0)]),
+      r,
+      tangent_chain=true,
+    )
+    assert_eq((r, count(made)), (r, blends))
+  }
+  let made = chamfer(slanted_flat(0.4, 60.0), long, 3.5, tangent_chain=true)
+  measures("", made.body, 2342431.94251, 105747.842058, 1.0e-9)
+  inspect(count(made), content="1")
+  let made = outcome(() => {
+    chamfer(slanted_flat(0.4, 60.0), long, 2.5, tangent_chain=true)
+  })
+  inspect(made.has_prefix("not covered"), content="true")
+}
+
+///|
 /// chamfer-open-rim-inclined-hole-0.67.0.sc: the slanted bore's mouth cut open to one side, the
 /// bore's seam just under one end.
 test "a slanted bore's open mouth chamfered" {

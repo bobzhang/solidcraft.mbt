@@ -76,49 +76,70 @@ priv struct NetFoot {
 }
 
 ///|
-/// The Bernstein polynomials of degree `n` at `t` with their first two derivatives.
-fn bernstein(n : Int32, t : Double) -> Array[(Double, Double, Double)] {
+/// Room for the polynomials of one parameter and of the other, and for a row of powers:
+/// points of nets are asked for so often that making it anew each time takes half the time.
+let room : (FixedArray[Double], FixedArray[Double], FixedArray[Double]) = (
+  FixedArray::make(3 * 50, 0.0),
+  FixedArray::make(3 * 50, 0.0),
+  FixedArray::make(50, 0.0),
+)
+
+///|
+/// The Bernstein polynomials of degree `n` (at most 48) at `t` with their first two
+/// derivatives, three numbers for each, into `out`.
+fn bernstein(n : Int32, t : Double, out : FixedArray[Double]) -> Unit {
   let g = 1.0 - t
-  let row = (m : Int32) => {
-    let out = Array::make(n + 1, 0.0)
-    if m < 0 {
-      return out
-    }
-    let b = binomials[m]
-    let mut x = 1.0
-    for i in 0..<(m + 1) {
-      out[i] = b[i] * x
-      x *= t
-    }
-    let mut y = 1.0
-    for i in 0..<(m + 1) {
-      out[m - i] *= y
-      y *= g
-    }
-    out
+  for i in 0..<(3 * (n + 1)) {
+    out[i] = 0.0
   }
-  let (a, b, c) = (row(n), row(n - 1), row(n - 2))
-  let k = n.to_double()
-  Array::makei(n + 1, i => {
-    let at = (x : Array[Double], i : Int32) => {
-      if i >= 0 && i <= n {
-        x[i]
-      } else {
-        0.0
+  // those of degree m, each added to the three places it counts in
+  let put = (m : Int32, k : Int32, i : Int32, x : Double) => {
+    match n - m {
+      0 => out[3 * i + k] = x
+      1 => {
+        let a = n.to_double() * x
+        out[3 * i + 1] -= a
+        out[3 * (i + 1) + 1] += a
+      }
+      _ => {
+        let a = n.to_double() * (n - 1).to_double() * x
+        out[3 * i + 2] += a
+        out[3 * (i + 1) + 2] -= 2.0 * a
+        out[3 * (i + 2) + 2] += a
       }
     }
-    (
-      a[i],
-      k * (at(b, i - 1) - b[i]),
-      k * (k - 1.0) * (at(c, i - 2) - 2.0 * at(c, i - 1) + c[i]),
-    )
-  })
+  }
+  for k in 0..<3 {
+    let m = n - k
+    if m < 0 {
+      break
+    }
+    let b = binomials[m]
+    // t^i (1 - t)^(m - i)
+    let row = room.2
+    for i in 0..<(m + 1) {
+      row[i] = 1.0
+    }
+    let mut x = 1.0
+    let mut y = 1.0
+    for i in 0..<(m + 1) {
+      row[i] *= x
+      row[m - i] *= y
+      x *= t
+      y *= g
+    }
+    for i in 0..<(m + 1) {
+      put(m, k, i, b[i] * row[i])
+    }
+  }
 }
 
 ///|
 fn NetPatch::jet(self : NetPatch, s : Double, t : Double) -> Jet {
   let (n, m) = (self.at.x.du, self.at.x.dv)
-  let (bs, bt) = (bernstein(n, s), bernstein(m, t))
+  let (bs, bt, _) = room
+  bernstein(n, s, bs)
+  bernstein(m, t, bt)
   // sums over the net of the six products, for x, y, z and w
   let sum = (c : Array[Double]) => {
     let mut a = 0.0
@@ -131,20 +152,20 @@ fn NetPatch::jet(self : NetPatch, s : Double, t : Double) -> Jet {
       let mut x = 0.0
       let mut y = 0.0
       let mut z = 0.0
+      let row = i * (m + 1)
       for j in 0..<(m + 1) {
-        let k = c[i * (m + 1) + j]
-        let b = bt[j]
-        x += k * b.0
-        y += k * b.1
-        z += k * b.2
+        let k = c[row + j]
+        x += k * bt[3 * j]
+        y += k * bt[3 * j + 1]
+        z += k * bt[3 * j + 2]
       }
-      let b = bs[i]
-      a += b.0 * x
-      u += b.1 * x
-      uu += b.2 * x
-      v += b.0 * y
-      uv += b.1 * y
-      vv += b.0 * z
+      let (b0, b1, b2) = (bs[3 * i], bs[3 * i + 1], bs[3 * i + 2])
+      a += b0 * x
+      u += b1 * x
+      uu += b2 * x
+      v += b0 * y
+      uv += b1 * y
+      vv += b0 * z
     }
     (a, u, v, uu, uv, vv)
   }
@@ -457,6 +478,10 @@ fn Coords::turnings(
 /// A direction, and the angle within which every vector lies about it (π when it is too
 /// wide to tell).
 fn cone_of(d : Array[@values.Vec3]) -> (@values.Vec3, Double) {
+  // (none at a pole, where a whole row of them is nothing but rounding: what lies between the
+  // others and nothing has the others' directions)
+  let most = d.fold(init=0.0, (m, v) => dmax(v.len(), m))
+  let d = d.filter(v => v.len() > 1.0e-12 * most)
   let mut sum = @values.vec3_zero
   for v in d {
     sum = sum + unit_or_z(v)
@@ -474,16 +499,68 @@ fn cone_of(d : Array[@values.Vec3]) -> (@values.Vec3, Double) {
 }
 
 ///|
-/// The point of a cell nearest `p`, as the patch's own parameters.
+/// The point of a cell nearest `p`, as the patch's own parameters, looked for from the
+/// cell's middle.
 fn Net::nearest_in(
   self : Net,
   c : NetCell,
   p : @values.Vec3,
 ) -> (Double, Double, Double) {
+  self.nearest_from(c, p, 0.5 * (c.s0 + c.s1), 0.5 * (c.t0 + c.t1))
+}
+
+///|
+/// The point of the net at `p`, looked for from parameters near it; `None` when there is
+/// none within 1e-5, or it is at a side of its patch and not on it.
+fn Net::here(
+  self : Net,
+  p : @values.Vec3,
+  near : @values.Vec2,
+) -> (Double, Double)? {
+  let (at, _) = self.params(near)
+  let mut k = 0
+  for i, q in self.patches {
+    if at.x >= q.u0 && at.y >= q.v0 {
+      k = i
+    }
+  }
+  let q = self.patches[k]
+  let cell : NetCell = {
+    patch: k,
+    s0: 0.0,
+    s1: 1.0,
+    t0: 0.0,
+    t1: 1.0,
+    c: p,
+    r: 0.0,
+  }
+  let (s, t, d) = self.nearest_from(
+    cell,
+    p,
+    clamp((at.x - q.u0) / (q.u1 - q.u0), 0.0, 1.0),
+    clamp((at.y - q.v0) / (q.v1 - q.v0), 0.0, 1.0),
+  )
+  let within = s > 0.0 && s < 1.0 && t > 0.0 && t < 1.0
+  if d < (if within { 1.0e-5 } else { 1.0e-8 }) {
+    Some((q.u0 + s * (q.u1 - q.u0), q.v0 + t * (q.v1 - q.v0)))
+  } else {
+    None
+  }
+}
+
+///|
+/// The point of a cell nearest `p`, as the patch's own parameters, looked for from `s`, `t`.
+fn Net::nearest_from(
+  self : Net,
+  c : NetCell,
+  p : @values.Vec3,
+  s : Double,
+  t : Double,
+) -> (Double, Double, Double) {
   let patch = self.patches[c.patch]
   let (a, b) = (patch.u1 - patch.u0, patch.v1 - patch.v0)
-  let mut s = 0.5 * (c.s0 + c.s1)
-  let mut t = 0.5 * (c.t0 + c.t1)
+  let mut s = s
+  let mut t = t
   let mut j = patch.jet(s, t)
   let mut d = j.p.dist(p)
   for _ in 0..<40 {
@@ -697,11 +774,24 @@ fn Net::chart(
   p : @values.Vec3,
   near : @values.Vec2,
 ) -> @values.Vec2 {
-  let f = self.foot(p)
-  let th = self.angles(f.u + f.past.x, f.v + f.past.y)
+  let th = match self.here(p, near) {
+    Some((u, v)) => self.angles(u, v)
+    None => {
+      let f = self.foot(p)
+      self.angles(f.u + f.past.x, f.v + f.past.y)
+    }
+  }
+  // (past the end of an open net, however far, is not round to its other end)
+  let one = (th : Double, near : Double, turn : Double) => {
+    if turn > 4.0 {
+      near_angle(th, near)
+    } else {
+      th
+    }
+  }
   {
-    x: self.rho.x * near_angle(th.x, near.x),
-    y: self.rho.y * near_angle(th.y, near.y),
+    x: self.rho.x * one(th.x, near.x, self.turn.x),
+    y: self.rho.y * one(th.y, near.y, self.turn.y),
   }
 }
 
@@ -729,6 +819,30 @@ fn Jet::along(self : Jet, d : @values.Vec3) -> (Double, Double) {
   let det = e * g - f * f
   let (x, y) = (d.dot(self.u), d.dot(self.v))
   ((x * g - y * f) / det, (e * y - f * x) / det)
+}
+
+///|
+/// The way the distance from the net grows fastest: its normal, turned a little past an open
+/// end, where the straight lines the net runs on by turn with the end they start from.
+fn Net::grad(self : Net, p : @values.Vec3) -> @values.Vec3 {
+  let f = self.foot(p)
+  let (x, y) = (f.past.x, f.past.y)
+  if x == 0.0 && y == 0.0 {
+    return f.n
+  }
+  let held = (u : Double, x : Double, lo : Double, hi : Double, turn : Double) => {
+    turn < 4.0 && ((u == lo && x < 0.0) || (u == hi && x > 0.0))
+  }
+  let hu = held(f.u, x, self.lo.x, self.hi.x, self.turn.x)
+  let hv = held(f.v, y, self.lo.y, self.hi.y, self.turn.y)
+  let j = f.j
+  let mut n = f.n
+  if hv && !hu {
+    n = along(n, -(x * j.uu.dot(f.n) + y * j.uv.dot(f.n)) / j.u.dot(j.u), j.u)
+  } else if hu && !hv {
+    n = along(n, -(x * j.uv.dot(f.n) + y * j.vv.dot(f.n)) / j.v.dot(j.v), j.v)
+  }
+  unit_or_z(n)
 }
 
 ///|
@@ -843,11 +957,13 @@ fn Net::ray(self : Net, p : @values.Vec3, d : @values.Vec3) -> Array[Double]? {
         // (every step at least halves what is left)
         for i in 0..<80 {
           let at = (h : Bern) => {
-            let (bs, bt) = (bernstein(h.du, s), bernstein(h.dv, t))
+            let (bs, bt, _) = room
+            bernstein(h.du, s, bs)
+            bernstein(h.dv, t, bt)
             let mut v = 0.0
             for i in 0..<(h.du + 1) {
               for j in 0..<(h.dv + 1) {
-                v += h.c[i * (h.dv + 1) + j] * bs[i].0 * bt[j].0
+                v += h.c[i * (h.dv + 1) + j] * bs[3 * i] * bt[3 * j]
               }
             }
             v

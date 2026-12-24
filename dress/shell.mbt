@@ -340,12 +340,52 @@ fn Draft::stays_apart(
   }
   for p in points {
     for i, f in source.faces {
-      if at(walls, i) &&
-        source.face_distance(f, p) < apart * (1.0 - 1.0e-9) - 1.0e-9 {
-        raise NotCovered("walls that run into each other")
+      if at(walls, i) {
+        let d = source.face_distance(f, p)
+        if d < apart * (1.0 - 1.0e-9) - 1.0e-9 &&
+          !source.is_beside_opening(i, walls, p, d) {
+          raise NotCovered("walls that run into each other")
+        }
       }
     }
   }
+}
+
+///|
+/// Whether the point of the hollow, `d` from the wall, has none of its material between: it
+/// is on the outer side of a flat wall's plane, or just behind an opening in whose edge the wall
+/// ends, that edge the nearest of the wall.
+fn Draft::is_beside_opening(
+  self : Draft,
+  wall : Int32,
+  walls : Array[Bool],
+  p : @values.Vec3,
+  d : Double,
+) -> Bool raise DressError {
+  let f = at(self.faces, wall)
+  if f.surface is Plane(..) {
+    let (o, n) = self.flat_face(wall)
+    if (p - o).dot(n) > 1.0e-9 {
+      return true
+    }
+  }
+  for l in f.loops {
+    for q in l {
+      let (a, b) = self.sides_of(q.edge)
+      let other = if a == wall { b } else { a }
+      if other == wall ||
+        at(walls, other) ||
+        !(at(self.faces, other).surface is Plane(..)) {
+        continue
+      }
+      let (c, m) = self.flat_face(other)
+      if (p - c).dot(m) <= 1.0e-9 &&
+        at(self.edges, q.edge).nearest(p) <= d + 1.0e-9 {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -359,12 +399,19 @@ pub fn shell(
   thickness : Double,
   side~ : ShellSide = Inside,
   face_names~ : Array[String] = [],
+  tangent_chain~ : Bool = false,
 ) -> Dressed raise DressError {
   guard thickness.is_finite() && thickness > 1.0e-6 else {
     raise Refused("shell thickness must be positive")
   }
   let draft = Draft::of(body)
   let opened = resolve_faces(draft, picks, face_names)
+  let opened = if tangent_chain { draft.smooth_chain(opened) } else { opened }
+  guard !tangent_chain || opened.length() < draft.faces.length() else {
+    raise Refused(
+      "Tangent Chain opens every face of this body, leaving no walls; turn off Tangent Chain to remove only the picked faces",
+    )
+  }
   guard opened.length() < draft.faces.length() else {
     raise Refused(
       "Removing every face leaves no walls. Select the body without faces for a closed hollow body, or select fewer faces.",
@@ -380,8 +427,31 @@ pub fn shell(
     Outside => (thickness, 0.0)
     Both => (thickness / 2.0, thickness / 2.0)
   }
+  if out == 0.0 && draft.opens_at_rings(opened) {
+    return draft.ringed(opened, into)
+  }
+  if out == 0.0 && draft.opens_valleys(opened) {
+    return draft.opened_valleys(body, opened, into)
+  }
+  if draft.needs_cutting(opened, out > 0.0) {
+    return hollowed_by_cut(body, draft, opened, out, into)
+  }
   let walls = Array::makei(draft.faces.length(), i => !opened.contains(i))
   let moves = (d : Double) => walls.map(w => if w { d } else { 0.0 })
+  // the opened faces the walls run into smoothly go in with them, and back up by steps
+  let stepped : Array[Int32] = if into > 0.0 {
+    let sharp = draft.sharpened(moves(-into))
+    sharp.smooth_openings(opened)
+  } else {
+    []
+  }
+  let inward = Array::makei(draft.faces.length(), i => {
+    if at(walls, i) || stepped.contains(i) {
+      -into
+    } else {
+      0.0
+    }
+  })
   let reach = thickness * (1.0 + 2.0.sqrt())
   let outer = if out == 0.0 {
     draft
@@ -409,7 +479,10 @@ pub fn shell(
   }
   let sharp = into > 0.0 &&
     draft.sharpened(moves(-into)).faces.iter().any(f => f.loops.is_empty())
-  let prism = if opened is [face] && !sharp {
+  let prism = if opened is [face] &&
+    !sharp &&
+    stepped.is_empty() &&
+    (into == 0.0 || draft.plain_rims(face)) {
     prism_sides(draft, face)
   } else {
     None
@@ -448,7 +521,7 @@ pub fn shell(
     same
   } else {
     let moved = draft.moved(
-      moves(-into),
+      inward,
       if prism is Some(_) {
         0.0
       } else {
@@ -457,7 +530,15 @@ pub fn shell(
       i => Inner(i),
     )
     moved.stays_apart(draft, walls, into)
-    moved
+    let parted = moved.without_touching()
+    guard prism is None || parted.faces.iter().all(f => !f.loops.is_empty()) else {
+      raise NotCovered("walls that come to lie on each other")
+    }
+    let mut up = parted
+    for i in stepped {
+      up = up.raised(i, into)
+    }
+    up
   }
   let cavity = match (prism, opened) {
     (Some(sides), [face]) if into > 0.0 => {
@@ -482,8 +563,13 @@ pub fn shell(
     (Some(sides), [_]) => [..sides.sides, sides.floor]
     _ => cavity_order(cavity, opened)
   }
-  cavity.straighten_cut_rims(opened)
-  let made = joined(outer, cavity, opened, order)
+  let along = outer.laid_on(cavity, opened)
+  let made = if along.is_empty() {
+    cavity.straighten_cut_rims(opened)
+    joined(outer, cavity, opened, order)
+  } else {
+    joined_along(outer, cavity, opened, order, along)
+  }
   let expected = outside - hollow
   made.checked(v => (v - expected).abs() <= 1.0e-9 * outside)
 }

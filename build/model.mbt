@@ -294,6 +294,7 @@ fn Run::new(
     cutters: [],
     extra: 0,
     unplaced: Map([]),
+    unsided: [],
     placed_by: Map([]),
     old_patches: [],
   }
@@ -317,9 +318,11 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
     } else {
       self.depth = self.depth_after()
       try {
+        self.check_sides(f)
         let outcome = self.step(self.renumbered(f))
         self.order_pieces(f, after)
         self.follow_sheets(f, after)
+        self.follow_sides(f)
         outcome
       } catch {
         e => {
@@ -435,21 +438,21 @@ fn leaves_bodies(kind : String) -> Bool {
 /// leave every other body as it is, when they say nothing else.
 let makers : Array[String] = [
   "patch", "surface_offset", "surface_extrude", "surface_revolve", "surface_sweep",
-  "surface_loft", "surface_ruled", "surface_boundary", "surface_tspline", "surface_from_net",
-  "import", "mesh_import", "sheet_base", "sheet_contour", "frame_member", "cable_body",
-  "bounding_solid",
+  "surface_midsurface", "surface_blend", "surface_loft", "surface_ruled", "surface_boundary",
+  "surface_tspline", "surface_from_net", "import", "mesh_import", "sheet_base", "sheet_contour",
+  "frame_member", "cable_body", "bounding_solid",
 ]
 
 ///|
 /// Kinds of features that change only the bodies they name.
 let keep_to_their_bodies : Array[String] = [
   "extrude", "revolve", "sweep", "loft", "coil", "pipe", "solid_sweep", "form", "thicken",
-  "living_hinge", "cell_grid", "emboss", "box", "cylinder", "cone", "sphere", "torus",
-  "wedge", "hole", "combine", "move", "scale", "align", "remove", "body_transfer",
+  "living_hinge", "cell_grid", "thread", "emboss", "box", "cylinder", "cone", "sphere",
+  "torus", "wedge", "hole", "combine", "move", "scale", "align", "remove", "body_transfer",
   "fillet", "chamfer", "vertex_chamfer", "shell", "dome", "draft", "parting_draft",
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
-  "tab_slot", "surface_trim", "surface_extend", "stitch", "unstitch", "repair", "mesh_convert",
-  "mesh_reduce", "surface_match",
+  "tab_slot", "surface_trim", "surface_fillet", "surface_extend", "stitch", "unstitch",
+  "repair", "mesh_convert", "mesh_reduce", "surface_match",
 ]
 
 ///|
@@ -620,6 +623,11 @@ fn Feature::bodies_named(self : Feature) -> Array[String] {
       "target", "targets", "body", "bodies", "tool", "tools", "participants", "tab_plates",
       "slot_plates", "with", "with_more", "path_body", "faces_body",
     ] {
+    // A primitive has only its `participants`: other bodies it names say nothing.
+    if name is ("target" | "targets") &&
+      self.kind is ("box" | "cylinder" | "cone" | "sphere" | "torus" | "wedge") {
+      continue
+    }
     match self.fields.get(name) {
       Some(String(s)) => out.push(s)
       Some(Array(items)) =>
@@ -633,7 +641,12 @@ fn Feature::bodies_named(self : Feature) -> Array[String] {
       _ => ()
     }
   }
-  for name in ["a", "b"] {
+  let sides = match self.kind {
+    "surface_fillet" => ["a", "b"]
+    "surface_blend" if is_on(self.fields, "stitch") => ["from", "to"]
+    _ => []
+  }
+  for name in sides {
     if self.fields.get(name) is Some(Object({ "body": String(s), .. })) {
       out.push(s)
     }

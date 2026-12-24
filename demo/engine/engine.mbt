@@ -49,6 +49,11 @@ fn sentence(text : String) -> String {
     Some(at) => text[:at].to_owned()
     None => text
   }
+  // SolidCraft leaves this out too where it shows a reason.
+  let text = match text.strip_prefix("the operation failed: ") {
+    Some(rest) => rest.to_owned()
+    None => text
+  }
   match text.get_char(0) {
     Some(c) if c.is_ascii_lowercase() => "\{c.to_ascii_uppercase()}\{text[1:]}"
     Some(_) => text

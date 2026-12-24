@@ -14,7 +14,11 @@ pub fn chamfer(@brep.Brep, EdgePicks, Double, side? : ChamferSide, flip? : Bool,
 
 pub fn coil(CoilSpec) -> Dressed raise DressError
 
+pub fn cut_groove(@brep.Brep, Int32, GrooveSpec) -> Dressed raise DressError
+
 pub fn fillet(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool, keep_edges? : Bool, style? : FilletStyle) -> Dressed raise DressError
+
+pub fn fillet_tapered(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
 
 pub fn fillet_to_fit(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
 
@@ -24,7 +28,7 @@ pub fn hole(@brep.Brep, HoleSpec, size? : Double) -> Dressed raise DressError
 
 pub fn measure(@brep.Brep) -> (Double, Double) raise DressError
 
-pub fn shell(@brep.Brep, FacePicks, Double, side? : ShellSide, face_names? : Array[String]) -> Dressed raise DressError
+pub fn shell(@brep.Brep, FacePicks, Double, side? : ShellSide, face_names? : Array[String], tangent_chain? : Bool) -> Dressed raise DressError
 
 pub fn sweep(@values.Plane, @values.Region2, Array[PathPiece], parted? : (@values.Seg2, @values.Seg2) -> Bool, folding? : Bool) -> Dressed raise DressError
 
@@ -115,6 +119,31 @@ pub(all) enum FilletStyle {
   Constant
   Chord
   Curvature
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GrooveEnd {
+  Through(Double)
+  Stops
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GrooveSpec {
+  origin : @values.Vec3
+  axis : @values.Vec3
+  across : @values.Vec3
+  left : Bool
+  lead : Double
+  starts : Int32
+  from : Double
+  to : Double
+  crest : Double
+  crest_half : Double
+  root : Double
+  root_half : Double
+  internal : Bool
+  ends : (GrooveEnd, GrooveEnd)
+  joined : Bool
 }
 
 #derive(Eq, @debug.Debug)

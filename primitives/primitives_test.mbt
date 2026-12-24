@@ -858,9 +858,11 @@ test "revolves refuse what the original refuses" {
     p2={ x: 7, y: 3, },
     p3={ x: 5, y: 4, },
   )
-  assert_eq(
-    say([bent, line((5, 4), (5, 0))], (0, 1), 1),
-    "a revolved spline or conic",
+  // no longer refused: half the integral of (5 + 6 t (1 - t))^2 - 25 along the axis
+  check_volume(
+    "bent",
+    turn_about(xz, [bent, line((5, 4), (5, 0))], (0, 1), 1),
+    1.5 * (10.0 + 156.0 / 30.0 + 72.0 / 140.0),
   )
   // open, tangled or bare profiles are refused or made, never a crash
   let odd = [

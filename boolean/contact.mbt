@@ -90,6 +90,20 @@ fn Contact::kind(self : Contact) -> Int32 {
 }
 
 ///|
+/// Whether the crossing about a contact is as good as one that crosses itself: its two
+/// branches come so near each other that the surfaces' normals are one there. Else they are
+/// two, each of which can be traced.
+fn Contact::crosses(self : Contact) -> Bool {
+  if self.kind() != 1 {
+    return false
+  }
+  let mean = 0.5 * (self.q0 + self.q2)
+  let r = @det.hypot(0.5 * (self.q0 - self.q2), self.q1)
+  let least = dmin((mean + r).abs(), (mean - r).abs())
+  (2.0 * self.off.abs() * least).sqrt() < 2.0e-4
+}
+
+///|
 /// The point where the intersection crosses itself, with the ways it leaves by.
 fn Contact::node(self : Contact) -> Node {
   // q = mean + r cos(2(t - t0))
@@ -179,6 +193,82 @@ priv struct Found {
   seeds : Array[@values.Vec3]
   nodes : Array[Node]
   past : Double
+  /// Where a net touches the other surface along lines between its patches.
+  rims : Array[Rim]
+}
+
+///|
+/// A stretch of a line of a net, at `at` in its first parameter (or its second), along which
+/// another surface touches it, and the side that surface is left on.
+priv struct Rim {
+  second : Bool
+  at : Double
+  lo : Double
+  hi : Double
+  sign : Int32
+}
+
+///|
+/// The least the surface's equation (`Srf::equation`) grows by for a length off it, at
+/// weights of at least `w`; `None` for those not asked.
+fn Srf::steep(self : Srf, w : Double) -> Double? {
+  match self {
+    Plane(..) => Some(w)
+    Cylinder(_, r~) | Sphere(_, r~) => Some(r * w * w)
+    Torus(_, big~, r~) => Some(4.0 * big * (big - r) * r * w * w * w * w)
+    _ => None
+  }
+}
+
+///|
+/// The stretches joined, one for each line; a line is refused from whose two sides the other
+/// surface is left to different ones.
+fn joined_rims(rims : Array[Rim], w : Net) -> Array[Rim] raise BooleanError {
+  let (du, dv) = (w.hi.x - w.lo.x, w.hi.y - w.lo.y)
+  let rims = rims.map(r => {
+    // (a closed net's seam is one line)
+    let (turn, lo, hi) = if r.second {
+      (w.turn.y, w.lo.y, w.hi.y)
+    } else {
+      (w.turn.x, w.lo.x, w.hi.x)
+    }
+    if turn > 4.0 && r.at >= hi - 1.0e-9 * (hi - lo) {
+      { ..r, at: lo, }
+    } else {
+      r
+    }
+  })
+  stable_sort(rims, (a, b) => {
+    if a.second != b.second {
+      if a.second {
+        1
+      } else {
+        -1
+      }
+    } else if (a.at - b.at).abs() > 1.0e-9 * (if a.second { dv } else { du }) {
+      a.at.compare(b.at)
+    } else {
+      a.lo.compare(b.lo)
+    }
+  })
+  let out : Array[Rim] = []
+  for r in rims {
+    let slack = 1.0e-9 * dmax(du, dv)
+    match out.last() {
+      Some(o) if o.second == r.second &&
+        (o.at - r.at).abs() <= slack &&
+        r.lo <= o.hi + slack => {
+        if o.sign != r.sign {
+          raise NotCovered(
+            "a spline surface that another touches along a line where it goes through it",
+          )
+        }
+        out[out.length() - 1] = { ..o, hi: dmax(o.hi, r.hi), }
+      }
+      _ => out.push(r)
+    }
+  }
+  out
 }
 
 ///|
@@ -204,6 +294,7 @@ fn settled(
     c.off.abs() <= eps &&
     c.p.dist(mid) <= 1.5 * size {
     match c.kind() {
+      1 if !c.crosses() => return false
       1 => {
         if !nodes.iter().any(n => n.p.dist(c.p) <= 1.0e-6) {
           nodes.push(c.node())
@@ -249,6 +340,7 @@ fn search(
   let seeds = []
   let nodes : Array[Node] = []
   let dots = []
+  let rims : Array[Rim] = []
   let mut past = 0.0
   let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
   let todo : Array[Cell] = []
@@ -275,6 +367,23 @@ fn search(
     }
     let box = cell.at.box()
     if !box.meets(region, eps) {
+      continue
+    }
+    if a is Net(w) &&
+      b.steep(cell.at.w.c.fold(init=inf, (m, x) => dmin(x, m))) is Some(k) &&
+      cell.f.rim(k * FIT * eps) is Some((second, high, sign)) {
+      // they touch along that side and are apart but there
+      let (f, g) = (
+        w.foot(cell.at.on_side(second, high, 0.0)),
+        w.foot(cell.at.on_side(second, high, 1.0)),
+      )
+      rims.push(
+        if second {
+          { second, at: f.v, lo: dmin(f.u, g.u), hi: dmax(f.u, g.u), sign, }
+        } else {
+          { second, at: f.u, lo: dmin(f.v, g.v), hi: dmax(f.v, g.v), sign, }
+        },
+      )
       continue
     }
     let size = box.diagonal()
@@ -320,7 +429,8 @@ fn search(
     todo.push({ at: g, f, })
   }
   seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
-  { seeds, nodes, past, }
+  let rims = if a is Net(w) { joined_rims(rims, w) } else { rims }
+  { seeds, nodes, past, rims, }
 }
 
 ///|
@@ -416,6 +526,11 @@ fn Leaf::ends(
         w: w.c[i],
       })
       let knots = Array::makei(2 * n + 2, i => if i <= n { 0.0 } else { 1.0 })
+      // (a pole's side is a point, and meets nothing that the others don't)
+      let p = vec3_of(ctrl[0])
+      if ctrl.all(h => vec3_of(h).dist(p) < 1.0e-9) {
+        continue
+      }
       guard SplineCrv::new(knots, ctrl, true) is Some(c) else { continue }
       match curve_surface(Spline(c), 0.0, 1.0, o, eps) {
         Along => out.push(c.at(0.5).0)
@@ -515,7 +630,7 @@ fn paired(
     }
   }
   seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
-  { seeds, nodes, past, }
+  { seeds, nodes, past, rims: [], }
 }
 
 ///|

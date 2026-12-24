@@ -1,0 +1,65 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/threads"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn fit(Series, Double, internal~ : Bool, by_drill~ : Bool) -> Thread? raise Unread
+
+pub fn read(String) -> Thread raise Unread
+
+// Errors
+pub(all) suberror Unread {
+  Refused(String)
+  NotCovered(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Groove {
+  internal : Bool
+  pitch : Double
+  crest_r : Double
+  crest_flat : Double
+  root_r : Double
+  basic_depth : Double
+}
+pub fn Groove::moved(Self, Double) -> Self
+pub fn Groove::reach(Self) -> Double
+pub fn Groove::width(Self, Double) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Series {
+  Coarse
+  Fine
+  Unc
+  Unf
+  Unef
+  Un
+  Uns
+}
+pub fn Series::from_key(String) -> Self?
+pub fn Series::is_metric(Self) -> Bool
+pub fn Series::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Thread {
+  series : Series
+  designation : String
+  class : String?
+  left_hand : Bool
+  major : Double
+  pitch : Double
+  starts : Int32
+}
+pub fn Thread::check_class(Self, String, internal~ : Bool) -> Unit raise Unread
+pub fn Thread::fits(Self, internal~ : Bool, Double) -> Bool raise Unread
+pub fn Thread::groove(Self, internal~ : Bool) -> Groove
+pub fn Thread::modelled_groove(Self, internal~ : Bool, String?) -> Groove raise Unread
+pub fn Thread::span(Self, Bool) -> (Double, Double)
+
+// Type aliases
+
+// Traits

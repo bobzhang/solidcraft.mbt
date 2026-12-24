@@ -67,7 +67,7 @@ fn to_segment(p : @values.Vec2, a : @values.Vec2, b : @values.Vec2) -> Double {
 /// The stations with more between them where the curve passes an axis so near that its angle
 /// turns fast.
 fn near_axis(s : Srf, crv : Crv, st : Array[Double]) -> Array[Double] {
-  guard s is (Sphere(a, ..) | Cone(a, ..)) else { return st }
+  guard s is (Sphere(a, ..) | Cone(a, ..) | Spun({ a, .. })) else { return st }
   let angle = (t : Double) => {
     let (x, y, _) = a.in_frame(crv.at(t))
     if x * x + y * y > 1.0e-14 {
@@ -197,6 +197,7 @@ fn loop_path(
         let high = match s {
           Sphere(_, ..) => (p0 - a.o).dot(a.z) > 0.0
           Cone(_, k~, ..) => k < 0.0
+          Spun(w) => w.foot(p0).v > 0.5 * (w.lo + w.hi)
           _ => true
         }
         let way = if high == (sign > 0.0) { -1.0 } else { 1.0 }

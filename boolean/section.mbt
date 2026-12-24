@@ -75,6 +75,7 @@ fn sections(
     (Cylinder(_, ..), Plane(..)) => plane_cylinder(b, a, region, eps)
     (Plane(..), Cone(_, ..)) => plane_cone(a, b, region, known, eps)
     (Cone(_, ..), Plane(..)) => plane_cone(b, a, region, known, eps)
+    (Spun(w), s) | (s, Spun(w)) => w.sections(s, region, known, eps)
     (Plane(..), Sphere(_, ..)) => plane_sphere(a, b, eps)
     (Sphere(_, ..), Plane(..)) => plane_sphere(b, a, eps)
     (Plane(..), Wall(w)) => plane_wall(a, w, region, eps)
@@ -114,7 +115,9 @@ fn sections(
       match coaxial(a, b, region, eps) {
         Some(found) => found
         None =>
-          if a is Torus(_, ..) || b is Torus(_, ..) {
+          if elbows(a, b, eps) is Some(found) {
+            found
+          } else if a is Torus(_, ..) || b is Torus(_, ..) {
             searched(a, b, region, known, eps)
           } else {
             traced(a, b, region, known, eps)
@@ -360,6 +363,190 @@ fn cylinders(
 }
 
 ///|
+/// Where the middle lines of two pipes of one radius (cylinders or tori) touch each other,
+/// and their direction there: the pipes touch along the circle about it. `None` when they
+/// don't.
+fn joint(a : Srf, b : Srf) -> (@values.Vec3, @values.Vec3)? {
+  // a torus' middle line at a point: how far off that is, and its direction
+  let at = (s : Srf, p : @values.Vec3) => {
+    match s {
+      Torus(a, big~, ..) => {
+        let v = p - a.o
+        let h = v.dot(a.z)
+        match unit(along(v, -h, a.z)) {
+          Some(e) => Some((along(a.o, big, e).dist(p), a.z.cross(e)))
+          None => None
+        }
+      }
+      Cylinder(a, ..) => {
+        let v = p - a.o
+        Some((along(v, -v.dot(a.z), a.z).len(), a.z))
+      }
+      _ => None
+    }
+  }
+  let near = 1.0e-7
+  let points = match (a, b) {
+    (Torus(p, big~, r~), Cylinder(q, r=s))
+    | (Cylinder(q, r=s), Torus(p, big~, r~)) => {
+      if (r - s).abs() > near {
+        return None
+      }
+      let c = along(q.o, (p.o - q.o).dot(q.z), q.z)
+      if (c.dist(p.o) - big).abs() > near {
+        return None
+      }
+      [c]
+    }
+    (Torus(p, big~, r~), Torus(q, big=big2, r=s)) => {
+      if (r - s).abs() > near {
+        return None
+      }
+      let w = p.z.cross(q.z)
+      let v = q.o - p.o
+      if w.len() < 1.0e-9 {
+        match unit(v) {
+          Some(u) => [along(p.o, big, u), along(p.o, -big, u)]
+          None => return None
+        }
+      } else {
+        // the points of the first's middle circle in the second's plane
+        let u = unit_or_z(w)
+        let e = u.cross(p.z)
+        let x = v.dot(q.z) / e.dot(q.z)
+        let h2 = (big - x) * (big + x)
+        if !(h2 > -near) {
+          return None
+        }
+        let h = dmax(h2, 0.0).sqrt()
+        ignore(big2)
+        [h, -h].map(h => along(along(p.o, x, e), h, u))
+      }
+    }
+    _ => return None
+  }
+  for c in points {
+    if at(a, c) is Some((d, t)) &&
+      at(b, c) is Some((e, s)) &&
+      d <= near &&
+      e <= near &&
+      t.cross(s).len() <= 1.0e-8 {
+      return Some((c, t))
+    }
+  }
+  None
+}
+
+///|
+/// Two pipes of one radius `r` whose middle lines touch at `c`, running along `t` there. `one`
+/// and `two` are how those bend: towards the middle of the bend, one over its radius.
+priv struct Bends {
+  c : @values.Vec3
+  t : @values.Vec3
+  r : Double
+  one : @values.Vec3
+  two : @values.Vec3
+  /// Half the length of the difference of the two, and the unit vector square to it and `t`.
+  /// The pipes cross each other where they touch at `r` along it, to both sides.
+  half : Double
+  e : @values.Vec3
+}
+
+///|
+fn bends(a : Srf, b : Srf) -> Bends? {
+  guard a is (Torus(_, r~, ..) | Cylinder(_, r~)) && joint(a, b) is Some((c, t)) else {
+    return None
+  }
+  let bend = (s : Srf) => {
+    match s {
+      Torus(a, big~, ..) => (a.o - c).scale(1.0 / (big * big))
+      _ => @values.vec3_zero
+    }
+  }
+  let (one, two) = (bend(a), bend(b))
+  let half = 0.5 * (two - one).len()
+  if half * r < 1.0e-6 {
+    return None
+  }
+  Some({ c, t, r, one, two, half, e: unit_or_z(t.cross(two - one)), })
+}
+
+///|
+/// Where two such pipes meet: along the circle about the joint, where they touch, and in one
+/// closed curve that crosses it twice. A point `h` along `t` from the joint and `v` square to
+/// it is on a pipe of bend `k` when `|v - q k| = r`, where `q = (h^2 + v^2 - r^2) / 2`; so for
+/// each `q`, `v` is where two circles of radius `r` meet, and `h` follows.
+fn elbows(a : Srf, b : Srf, eps : Double) -> Array[Section]? {
+  guard bends(a, b) is Some({ c, t, r, one, two, half, e, }) else {
+    return None
+  }
+  let most = r / half
+  let mid = (one + two).scale(0.5)
+  let (k, m) = (one.dot(two), mid.dot(e))
+  // (else they may meet again elsewhere)
+  if 2.0 - most * k.abs() - 2.0 * r * m.abs() < 0.2 {
+    return None
+  }
+  let at = (th : Double) => {
+    let (s, x) = @det.sin_cos(th)
+    let f = (1.0 + s * s).sqrt()
+    // `q`, how far `v` is along `e` from the middle of the circles', and `h` over the sine
+    let (q, w) = (most * s * s, r * x * f)
+    let (dq, dw) = (2.0 * most * s * x, r * s * (x * x / f - f))
+    let g = (most * (2.0 - q * k - 2.0 * w * m)).sqrt()
+    let dg = 0.5 * most * (-dq * k - 2.0 * dw * m) / g
+    (
+      along(along(along(c, s * g, t), q, mid), w, e),
+      along(along(t.scale(x * g + s * dg), dq, mid), dw, e),
+    )
+  }
+  let mut steps = 32
+  while steps <= 4096 {
+    let run : Run = { p: [], d: [], t: [], }
+    let h = TAU / steps.to_double()
+    let mut far = 0.0
+    for i in 0..<=steps {
+      // (its start again at the end)
+      let (p, d) = at(if i == steps { 0.0 } else { i.to_double() * h })
+      if run.p.last() is Some(last) {
+        // Simpson's rule for the length
+        let th = (i.to_double() - 1.0) * h
+        let (_, d0) = at(th)
+        let (m, dm) = at(th + 0.5 * h)
+        let l = h / 6.0 * (d0.len() + 4.0 * dm.len() + d.len())
+        let bez = hermite(last, unit_or_z(d0), p, unit_or_z(d), l)
+        let mid = (bez[0] + bez[3] + (bez[1] + bez[2]).scale(3.0)).scale(0.125)
+        // (from the curve, not along it)
+        let v = mid - m
+        let e = unit_or_z(dm)
+        far = dmax(far, along(v, -v.dot(e), e).len())
+        run.t.push(run.t[run.t.length() - 1] + l)
+      } else {
+        run.t.push(0.0)
+      }
+      run.p.push(p)
+      run.d.push(unit_or_z(d))
+    }
+    if far <= 0.2 * FIT * eps {
+      let crv = run.spline()
+      return Some([
+        {
+          crv,
+          t0: 0.0,
+          t1: run.t[steps],
+          closed: true,
+          tangent: false,
+          traced: true,
+        },
+        whole(Conic({ o: c, x: e, y: t.cross(e), a: r, b: r, }), true),
+      ])
+    }
+    steps *= 2
+  }
+  None
+}
+
+///|
 /// The circles of two surfaces turning about one axis; `None` when they don't.
 fn coaxial(a : Srf, b : Srf, region : Box, eps : Double) -> Array[Section]? {
   // the axis is a cylinder's or a cone's, else a torus'
@@ -558,6 +745,7 @@ fn Srf::patches(self : Srf, region : Box) -> Array[Coords]? raise BooleanError {
     Torus(a, big~, r~) => Some(torus_patches(a, big, r))
     Wall(w) => Some(w.patches(region))
     Net(w) => Some(w.patches.map(p => p.at))
+    Spun(w) => Some(w.skin.patches.map(p => p.at))
     _ => None
   }
 }
@@ -569,6 +757,7 @@ fn Srf::roundness(self : Srf, patches : Array[Coords]?) -> Double {
     Cylinder(_, r~) | Sphere(_, r~) => r
     Torus(_, big~, r~) => dmin(r, big - r)
     Net(w) => w.round
+    Spun(w) => w.round
     Wall(_) => {
       let mut round = inf
       for at in patches.unwrap_or([]) {
@@ -592,13 +781,14 @@ fn searched(
   region : Box,
   known : Array[@values.Vec3],
   eps : Double,
+  tips~ : Array[Node] = [],
 ) -> Array[Section] raise BooleanError {
   let (pa, pb) = (a.patches(region), b.patches(region))
   let (ra, rb) = (a.roundness(pa), b.roundness(pb))
   let small = clamp(0.1 * dmin(ra, rb), 1.0e-3, 1.0)
   // (the thinner of two tori gives the patches)
   let ringed = (s : Srf) => s is Torus(_, ..)
-  let bent = (s : Srf) => s is (Wall(_) | Net(_))
+  let bent = (s : Srf) => s is (Wall(_) | Net(_) | Spun(_))
   let found = match (pa, pb) {
     (Some(p), Some(q)) if bent(a) && bent(b) =>
       paired(a, p, b, q, region, small, eps)
@@ -609,10 +799,59 @@ fn searched(
     (Some(p), _) => search(a, p, b, region, small, eps)
     _ => raise NotCovered("the \{a.name()} meets the \{b.name()}")
   }
+  // the lines between a net's patches along which they touch. (An open net's outer ones are
+  // edges, and met as such.)
+  let touches = []
+  match (a, b) {
+    (Net(w), _) | (_, Net(w)) =>
+      for r in found.rims {
+        let (turn, lo, hi) = if r.second {
+          (w.turn.y, w.lo.y, w.hi.y)
+        } else {
+          (w.turn.x, w.lo.x, w.hi.x)
+        }
+        guard w.line(!r.second, r.at) is Some(c) else { continue }
+        let (t0, t1) = c.domain()
+        let round = if r.second { w.turn.x } else { w.turn.y }
+        touches.push(
+          (
+            {
+              crv: Spline(c),
+              t0: r.lo,
+              t1: r.hi,
+              closed: round > 4.0 && r.hi - r.lo >= (1.0 - 1.0e-9) * (t1 - t0),
+              tangent: true,
+              traced: false,
+            },
+            turn > 4.0 || (r.at > lo && r.at < hi),
+          ),
+        )
+      }
+    _ => ()
+  }
+  // (from a point where they only touch leads no crossing)
+  let known = known.filter(p => {
+    a.grad(p).cross(b.grad(p)).len() > 5.0e-2 ||
+    !touches.iter().any(s => s.0.crv.nearest(p, s.0.t0, s.0.t1).1 < 5.0e-2)
+  })
   let seeds = known.filter(p => region.holds(p, eps))
   let n = seeds.length()
   for p in found.seeds {
     seeds.push(p)
+  }
+  // a point found all but where the surfaces touch (a corner of a face, often) can't be
+  // traced from: where the crossing crosses itself there, it leaves by that node's ways
+  let nodes = tips +
+    found.nodes.filter(n => !tips.iter().any(t => t.p.dist(n.p) < 1.0e-3))
+  for p in seeds {
+    if a.grad(p).cross(b.grad(p)).len() < 1.0e-3 &&
+      !nodes.iter().any(n => n.p.dist(p) < 1.0e-3) &&
+      contact_from(a, b, p, 1.0e-2) is Some(c) &&
+      c.off.abs() <= eps &&
+      c.p.dist(p) < 1.0e-3 &&
+      c.crosses() {
+      nodes.push(c.node())
+    }
   }
   trace_all(
     a,
@@ -621,7 +860,8 @@ fn searched(
     region,
     seeds[:n].to_owned(),
     seeds,
-    found.nodes,
+    nodes,
     eps,
-  )
+  ) +
+  touches.filter(s => s.1).map(s => s.0)
 }

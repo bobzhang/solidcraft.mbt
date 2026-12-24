@@ -200,22 +200,118 @@ fn Band::subtract_row(self : Band, r : Int32, from : Int32, to : Int32) -> Unit 
 /// `Band::factor_alone` by blocks of rows (the original's `factor_shared`, on one thread), to
 /// the same bits: each block, once every earlier block is factored and subtracted from it,
 /// is factored as `Band::factor_alone` factors its rows. An entry is changed by the same
-/// subtractions in the same order (the earlier rows' in row order, then its row's division).
+/// subtractions in the same order (the earlier rows' in row order, then its row's division);
+/// four rows at a time are read together where all four reach.
 fn Band::factor_blocks(self : Band) -> Unit raise LinearSolveFailure {
   let n = self.n
   if n == 0 {
     raise InvalidShape
   }
+  let w = self.bw + 1
+  let a = FixedArray::makei(self.a.length(), i => self.a[i])
   for b0 = 0; b0 < n; b0 = b0 + BLOCK {
     let end = (b0 + BLOCK).min(n)
     // Every earlier row that reaches the block, in order.
-    for r in (b0 - self.bw).max(0)..<b0 {
-      self.subtract_row(r, b0, end)
+    let mut r = (b0 - self.bw).max(0)
+    while r + 4 <= b0 {
+      subtract_four(a, n, w, r, b0, end)
+      r += 4
+    }
+    while r < b0 {
+      subtract_one(a, n, w, r, b0, end)
+      r += 1
     }
     for r in b0..<end {
-      self.finish_row(r)
-      self.subtract_row(r, r + 1, end)
+      let at = r * w
+      let d = a[at]
+      if !(d > 0.0) {
+        raise FitSingular
+      }
+      let d = @det.sqrt(d)
+      a[at] = d
+      for k in 1..<w {
+        a[at + k] = a[at + k] / d
+      }
+      subtract_one(a, n, w, r, r + 1, end)
     }
+  }
+  for i, x in a {
+    self.a[i] = x
+  }
+}
+
+///|
+/// `Band::subtract_row` on a band's entries.
+fn subtract_one(
+  a : FixedArray[Double],
+  n : Int32,
+  w : Int32,
+  r : Int32,
+  from : Int32,
+  to : Int32,
+) -> Unit {
+  let end = (r + w).min(n)
+  for s in from..<end.min(to) {
+    let src = r * w + (s - r)
+    let us = a[src]
+    if us == 0.0 {
+      continue
+    }
+    let dst = s * w
+    for k in 0..<(end - s) {
+      a[dst + k] = a[dst + k] - us * a[src + k]
+    }
+  }
+}
+
+///|
+/// The rows `r ..< r + 4` subtracted, in this order, from the rows `from ..< to`, all after them.
+fn subtract_four(
+  a : FixedArray[Double],
+  n : Int32,
+  w : Int32,
+  r : Int32,
+  from : Int32,
+  to : Int32,
+) -> Unit {
+  // as far as the first of them reaches
+  let end = (r + w).min(n)
+  let shared = end.min(to)
+  for s in from..<shared {
+    let s0 = r * w + (s - r)
+    let s1 = s0 + w - 1
+    let s2 = s1 + w - 1
+    let s3 = s2 + w - 1
+    let (u0, u1, u2, u3) = (a[s0], a[s1], a[s2], a[s3])
+    if u0 == 0.0 || u1 == 0.0 || u2 == 0.0 || u3 == 0.0 {
+      for i in 0..<4 {
+        subtract_one(a, n, w, r + i, s, s + 1)
+      }
+      continue
+    }
+    let dst = s * w
+    let m = end - s
+    for k in 0..<m {
+      a[dst + k] = a[dst + k] -
+        u0 * a[s0 + k] -
+        u1 * a[s1 + k] -
+        u2 * a[s2 + k] -
+        u3 * a[s3 + k]
+    }
+    // the last columns, which the later ones alone reach
+    for k in m..<((r + 1 + w).min(n) - s) {
+      a[dst + k] = a[dst + k] - u1 * a[s1 + k]
+    }
+    for k in m..<((r + 2 + w).min(n) - s) {
+      a[dst + k] = a[dst + k] - u2 * a[s2 + k]
+    }
+    for k in m..<((r + 3 + w).min(n) - s) {
+      a[dst + k] = a[dst + k] - u3 * a[s3 + k]
+    }
+  }
+  // the rows only the later ones reach
+  for i in 1..<4 {
+    subtract_one(a, n, w, r + i, from.max(shared), to)
   }
 }
 

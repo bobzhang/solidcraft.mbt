@@ -31,7 +31,7 @@ fn Work::across(
           ((r - 1.0) * r / l, g.scale(1.0 / l))
         }
       }
-    (Torus(_, ..) | Net(_), _) =>
+    (Torus(_, ..) | Net(_) | Spun(_), _) =>
       p => {
         let t = g.crv.nearest(p, g.t0, g.t1).0
         let (c, d, _) = g.crv.ders(t)
@@ -156,7 +156,14 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
                   // (an end on the boundary was found with the vertices)
                   continue
                 }
-                let v = self.vertex(p)
+                // (traced or free-form curves cross as surely as they are known)
+                let slack = if e.crv is Spline(_) || g.crv is Spline(_) {
+                  let (_, m) = self.across(f, g)(p)
+                  self.unsure(e, t, m)
+                } else {
+                  0.0
+                }
+                let v = self.vertex(p, slack~)
                 self.cut(k, t, v)
                 self.cut(u.edge, tg, v)
               }
@@ -207,6 +214,14 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
 }
 
 ///|
+/// How far off the place may be where an edge crosses what has the unit normal `n` there: at
+/// a flat angle it is only as good as the two are over the sine of the angle.
+fn Work::unsure(self : Work, e : Edg, t : Double, n : @values.Vec3) -> Double {
+  let sine = n.dot(unit_or_z(e.crv.ders(t).1)).abs()
+  dmin(FIT * self.eps / dmax(sine, 1.0e-3), 1.5 * self.eps)
+}
+
+///|
 /// Marks where the edge `k`, at `t`, goes through or touches the face `i`.
 fn Work::cross(
   self : Work,
@@ -217,10 +232,15 @@ fn Work::cross(
   through : Bool,
 ) -> Unit {
   let f = self.faces[i]
+  let slack = if through && f.srf is (Net(_) | Wall(_) | Spun(_)) {
+    self.unsure(self.edges[k], t, f.srf.grad(p))
+  } else {
+    0.0
+  }
   match self.place(f, p) {
     Out => ()
     In => {
-      let v = self.vertex(p)
+      let v = self.vertex(p, slack~)
       self.cut(k, t, v)
       if through {
         self.pierced.push((i, v))
@@ -230,7 +250,7 @@ fn Work::cross(
       }
     }
     On(edges) => {
-      let v = self.vertex(p)
+      let v = self.vertex(p, slack~)
       self.cut(k, t, v)
       for g in edges {
         self.cut(g.0, g.1, v)
@@ -417,7 +437,10 @@ fn Work::cut_faces(
         )
       }
       // (such a pair's surfaces may also touch on the curve they share)
-      if (f.srf is (Net(_) | Wall(_)) || g.srf is (Net(_) | Wall(_))) &&
+      if (
+          f.srf is (Net(_) | Wall(_) | Spun(_)) ||
+          g.srf is (Net(_) | Wall(_) | Spun(_))
+        ) &&
         !(f.srf is Plane(..) || g.srf is Plane(..)) &&
         self.meets_in_a_plane(f, g) {
         continue
@@ -426,6 +449,28 @@ fn Work::cut_faces(
       if same_surface(f.srf, g.srf, here.center(), here.diagonal(), eps)
         is Some(way) {
         same.push((i, j, way))
+        continue
+      }
+      let rim = (f : Fac, g : Fac) => {
+        f.srf is (Net(_) | Spun(_)) &&
+        g.srf is Plane(..) &&
+        ({
+          let rows = net_rows(f.rec)
+          !rows.is_empty() &&
+          [1.0, -1.0]
+          .iter()
+          .any(way => {
+            stands_on(rows.map(row => row.map(q => way * g.srf.dist(q))), eps)
+          })
+        })
+      }
+      if rim(f, g) || rim(g, f) {
+        // no more than an outer curve of the net is on the plane: an edge, met as edges are
+        continue
+      }
+      if joint(f.srf, g.srf) is Some((c, t)) &&
+        self.side_of(f, c, t) * self.side_of(g, c, t) < 0.0 {
+        // two pieces of pipe, end to end: they share no more than their rims
         continue
       }
       let vf = on.get_or_init(i, () => self.vertices_on(f))
@@ -461,6 +506,102 @@ fn Work::cut_faces(
     }
   }
   same
+}
+
+///|
+/// Cuts the rims at the joint of two bends where the curve in which these cross comes to
+/// it. (Each rim runs along the other's surface there, and through nothing.)
+fn Work::cut_elbows(self : Work) -> Unit {
+  for i in 0..<self.split {
+    for j in self.split..<self.faces.length() {
+      let (f, g) = (self.faces[i], self.faces[j])
+      guard f.box.meets(g.box, self.eps) &&
+        bends(f.srf, g.srf) is Some({ c, r, e, .. }) else {
+        continue
+      }
+      for r in [r, -r] {
+        let p = along(c, r, e)
+        let at = [f, g].map(h => (h, self.place(h, p)))
+        if at.iter().any(h => h.1 is Out) {
+          continue
+        }
+        let v = self.vertex(p)
+        for h in at {
+          match h.1 {
+            On(edges) =>
+              for e in edges {
+                self.cut(e.0, e.1, v)
+              }
+            In => if !h.0.inside.contains(v) { h.0.inside.push(v) }
+            Out => ()
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Which side of the plane through `c` square to `t`, a joint of its surface's middle line,
+/// a face is on: 1 or -1, or 0 when it is on both.
+fn Work::side_of(
+  self : Work,
+  f : Fac,
+  c : @values.Vec3,
+  t : @values.Vec3,
+) -> Double {
+  // how far along the middle line from the joint
+  let run = (p : @values.Vec3) => {
+    match f.srf {
+      Torus(a, big~, ..) => {
+        let e = (c - a.o).scale(1.0 / big)
+        let v = p - a.o
+        big * @det.atan2(v.dot(t), v.dot(e))
+      }
+      _ => (p - c).dot(t)
+    }
+  }
+  let half = match f.srf {
+    Torus(_, big~, ..) => PI * big - self.eps
+    _ => inf
+  }
+  let mut lo = inf
+  let mut hi = -inf
+  for l in f.loops {
+    for u in l {
+      let e = self.edges[u.edge]
+      for k in 0..<=32 {
+        let h = run(e.crv.at(e.t0 + (e.t1 - e.t0) * k.to_double() / 32.0))
+        lo = dmin(lo, h)
+        hi = dmax(hi, h)
+      }
+    }
+  }
+  if !(lo < hi) || lo < -half || hi > half {
+    return 0.0
+  }
+  let m = 0.5 * (lo + hi)
+  if f.srf is Torus(a, big~, r~) {
+    // (its loops may as well bound the rest of the ring)
+    let (s, k) = @det.sin_cos(m / big)
+    let e = along((c - a.o).scale(k / big), s, t)
+    let o = along(a.o, big, e)
+    if !(0)
+      .until(8)
+      .any(i => {
+        let (s, k) = @det.sin_cos(0.25 * PI * i.to_double() + 0.1)
+        self.place(f, along(along(o, r * k, e), r * s, a.z)) is In
+      }) {
+      return 0.0
+    }
+  }
+  if lo >= -self.eps && m > self.eps {
+    1.0
+  } else if hi <= self.eps && m < -self.eps {
+    -1.0
+  } else {
+    0.0
+  }
 }
 
 ///|
@@ -513,7 +654,8 @@ fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
     }
     for k, one in [f, g] {
       let other = if k == 0 { g } else { f }
-      guard one.srf is (Other(_) | Net(_) | Wall(_)) && !grids[k].is_empty() else {
+      guard one.srf is (Other(_) | Net(_) | Wall(_) | Spun(_)) &&
+        !grids[k].is_empty() else {
         continue
       }
       for way in [1.0, -1.0] {
@@ -530,7 +672,9 @@ fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
 
 ///|
 /// The heights of a net over a plane: none is under it, and only one outer row or column is
-/// on it, or none.
+/// on it, or none, or that and the next, where the surface leaves the plane along its tangent.
+/// (Each height of the surface is a mean of these, and some farther row has a share in it but
+/// on that outer curve.)
 fn stands_on(rows : Array[Array[Double]], eps : Double) -> Bool {
   let last = rows.length() - 1
   let wide = rows[0].length() - 1
@@ -544,16 +688,18 @@ fn stands_on(rows : Array[Array[Double]], eps : Double) -> Bool {
     }
     true
   }
-  only((i, _) => i == 0) ||
-  only((i, _) => i == last) ||
-  only((_, j) => j == 0) ||
-  only((_, j) => j == wide)
+  // (some row has to be off it)
+  let (m, n) = (if last > 1 { 1 } else { 0 }, if wide > 1 { 1 } else { 0 })
+  only((i, _) => i <= m) ||
+  only((i, _) => i >= last - m) ||
+  only((_, j) => j <= n) ||
+  only((_, j) => j >= wide - n)
 }
 
 ///|
 /// Points whose hull holds a face: its net's, else its box's corners.
 fn points_of(f : Fac, rows : Array[Array[@values.Vec3]]) -> Array[@values.Vec3] {
-  if f.srf is (Other(_) | Net(_) | Wall(_)) && !rows.is_empty() {
+  if f.srf is (Other(_) | Net(_) | Wall(_) | Spun(_)) && !rows.is_empty() {
     return rows.flatten()
   }
   let out = []

@@ -27,6 +27,7 @@ pub fn boolean(
   work.read(a, 0)
   work.read(b, 1)
   work.cut_edges()
+  work.cut_elbows()
   work.run_seams_on()
   work.make_pieces()
   let same = work.cut_faces()

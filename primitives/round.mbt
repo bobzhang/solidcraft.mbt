@@ -9,6 +9,8 @@ priv enum Kind {
   Cone(radius~ : Double, half_angle~ : Double)
   Sphere(radius~ : Double)
   Torus(major~ : Double, minor~ : Double)
+  /// What a free-form curve sweeps.
+  Swept
 }
 
 ///|

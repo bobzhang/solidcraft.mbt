@@ -551,3 +551,52 @@ test "a trough that touches the bottom, partly filled, leaves no slit in the bot
     1.0e-6,
   )
 }
+
+///|
+test "rods end to end, however their seams lie" {
+  // the first's seam runs on over the second's wall, or is the second's own
+  let a = rod(at(0.0, 0.0, 0.0), still.z, 3.0, 10.0)
+  for turn in [0.0, 0.3, 0.5 * PI, PI, 1.5 * PI] {
+    let (s, c) = @det.sin_cos(turn)
+    let m : Motion = {
+      x: at(c, s, 0.0),
+      y: at(-s, c, 0.0),
+      z: still.z,
+      at: at(0.0, 0.0, 10.0),
+    }
+    let b = rod(at(0.0, 0.0, 0.0), still.z, 3.0, 7.0).moved(m)
+    for pair in [(a, b), (b, a)] {
+      let whole = run(pair.0, pair.1, Union)
+      // as the app shows them
+      let c = @counts.merged(whole)
+      assert_eq((c.faces, c.edges, c.vertices), (3, 3, 2))
+      assert_near(@boolean.measure(whole).0, PI * 9.0 * 17.0, 1.0e-9)
+    }
+  }
+}
+
+///|
+test "a face that lies wholly inside the one it merges with is told of too" {
+  let up = @values.vec3(0.0, 0.0, 1.0)
+  let small = rod(at(0.0, 0.0, 0.0), up, 5.0, 10.0)
+  let big = rod(at(0.0, 0.0, 0.0), up, 9.0, 10.0)
+  let r = @boolean.boolean(small.brep, big.brep, Union)
+  let two = r.origins.filter(o => {
+    o.faces.iter().any(f => f.0 == 0) && o.faces.iter().any(f => f.0 == 1)
+  })
+  assert_eq((r.origins.length(), two.length()), (3, 2))
+  // and only by the piece it lies in: the groove parts the top in two
+  let slot = block(at(-1.0, -20.0, 5.0), at(2.0, 40.0, 10.0))
+  let post = block(at(3.0, -1.0, 0.0), at(2.0, 2.0, 10.0))
+  let plate = run(
+    block(at(-9.0, -9.0, 0.0), at(18.0, 18.0, 10.0)),
+    slot,
+    Difference,
+  )
+  let r = @boolean.boolean(post.brep, plate, Union)
+  let two = r.origins.filter(o => {
+    o.faces.iter().any(f => f.0 == 0) && o.faces.iter().any(f => f.0 == 1)
+  })
+  // the top beside the post and the bottom
+  assert_eq(two.length(), 2)
+}

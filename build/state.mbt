@@ -111,6 +111,9 @@ priv struct Run {
   placed_by : Map[UInt64, Array[UInt64]]
   /// The patches so far whose edges older versions numbered otherwise (`patch_names.mbt`).
   old_patches : Array[OldPatch]
+  /// The sheets whose side isn't known: midsurfaces of bodies whose faces SolidCraft may number
+  /// otherwise (`midsurface_step.mbt`).
+  unsided : Array[String]
 }
 
 ///|

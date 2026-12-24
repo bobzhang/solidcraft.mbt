@@ -116,7 +116,7 @@ fn dress_failure(e : @dress.DressError, doing : String) -> Failure {
     // `KernelError::TooLarge`
     Refused(why) if why.contains("larger than the faces beside") =>
       Invalid("not supported yet: \{why}")
-    Refused(why) => Kernel(why)
+    Refused(why) => refused(why)
     NotCovered(why) | Broken(why) => NotCovered("\{doing} \{why}")
   }
 }
@@ -580,6 +580,15 @@ fn Run::blended(
         allow_nearest~,
         tangent_chain=chain,
       )
+    } else if f.kind == "fillet" && f.text("fit", "exact") is "taper" {
+      @dress.fillet_tapered(
+        brep,
+        picks,
+        size,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+      )
     } else if f.kind == "fillet" {
       @dress.fillet(
         brep,
@@ -756,9 +765,7 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   guard points_in(f.fields.get("faces")) is Some(points) else {
     raise Invalid("damaged design: `faces` is not a list of points")
   }
-  if is_on(f.fields, "tangent_chain") {
-    raise NotCovered("a shell that opens a chain of faces")
-  }
+  let tangent_chain = is_on(f.fields, "tangent_chain")
   let picks : @dress.FacePicks = { points, names: f.names("face_names"), }
   let (i, picks) = self.shelled_body(f, picks)
   let target = self.bodies[i]
@@ -767,7 +774,7 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let direction = f.text("direction", "")
   let shape = self.one(
-    "shell|\{f.id}|\{target.shape.revision}|\{bits(thickness)}|\{direction}\{self.naming_key(target.name)}",
+    "shell|\{f.id}|\{target.shape.revision}|\{bits(thickness)}|\{direction}|\{tangent_chain}\{self.naming_key(target.name)}",
     () => {
       let made = @dress.shell(
         brep,
@@ -775,6 +782,7 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
         thickness,
         side=@dress.ShellSide::parse(direction),
         face_names=target.shape.faces.map(n => n.name),
+        tangent_chain~,
       ) catch {
         e => raise dress_failure(e, "hollowing")
       }

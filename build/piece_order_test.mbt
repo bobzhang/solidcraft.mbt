@@ -47,3 +47,22 @@ test "a step on one of them leaves neither final" {
     assert_false(body(model, name).not_final.is_empty())
   }
 }
+
+///|
+test "a primitive's `targets` don't keep a missing cut to the bodies they name" {
+  // A box has no such field in SolidCraft: it cuts whatever it meets.
+  let model = @build.Model::open(
+    design([
+      box(1, "0,0,0", "50 20 2", "new_body"),
+      "{\"id\":2,\"name\":\"Gone\",\"type\":\"no_such_feature\",\"body_names\":[\"X\"]}",
+      "{\"id\":3,\"name\":\"Cut\",\"type\":\"box\",\"corner\":[10,5,0],\"length\":\"5\",\"width\":\"5\",\"height\":\"1\",\"operation\":\"cut\",\"targets\":[\"X\"]}",
+    ]),
+  )
+  let part = body(model, "Body1")
+  guard part.shape.brep is Some(brep) else { fail("no record") }
+  let volume = @boolean.measure(brep).0
+  assert_true(
+    !part.not_final.is_empty() || (volume - 1975.0).abs() < 1.0e-9,
+    msg="\{volume} \{part.not_final.join("; ")}",
+  )
+}

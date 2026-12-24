@@ -66,6 +66,21 @@ fn Failure::message(self : Failure) -> String {
 }
 
 ///|
+/// A geometry package's refusal: most are the kernel's invalid input, but the steps say some
+/// themselves, without that word, and a call of SMLib that fails is an operation that failed.
+fn refused(why : String) -> Failure {
+  if why.has_prefix("SMLib ") {
+    Invalid("the operation failed: \{why}")
+  } else if why.has_prefix("none of the selected edges exist any more") ||
+    why.has_prefix("the path curves are not connected end to end") ||
+    why.has_prefix("midsurface: ") {
+    Invalid(why)
+  } else {
+    Kernel(why)
+  }
+}
+
+///|
 /// Rust's `f64::max`: the operand that is a number when the other is NaN.
 fn fmax(a : Double, b : Double) -> Double {
   if a > b || b.is_nan() {

@@ -117,9 +117,17 @@ pub fn fillet(
         curvature=style == Curvature,
       )
     } else if style == Curvature {
-      blend_edges(body, cuts, warning, curvature=true)
+      let blend = (b, c) => blend_edges(b, c, warning, curvature=true)
+      blend_or_past(body, cuts, "G2 fillet", blend, [(true, blend)], around=(
+        b,
+        c,
+      ) => blend_these(b, c, warning, false, styled=true, curvature=true))
     } else {
-      blend_edges(body, cuts, warning)
+      let blend = (b, c) => blend_edges(b, c, warning)
+      blend_or_past(body, cuts, "chord fillet", blend, [(true, blend)], around=(
+        b,
+        c,
+      ) => blend_these(b, c, warning, false, styled=true))
     }
   }
   blend_all(
@@ -314,7 +322,7 @@ fn blend_group(
 ///|
 /// Blends the straight edges together, then the rims one at a time, each found again on the
 /// body as it then is.
-fn blend_all(
+fn blend_these(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
   warning : String,

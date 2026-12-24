@@ -36,6 +36,8 @@ priv struct Piece {
   seg : Seg2
   numbers : Array[Int32]
   loop_ : Int32
+  /// It carries on the piece before it as one curve.
+  joins : Bool
 }
 
 ///|
@@ -311,11 +313,12 @@ fn merged_lines(
     let p = row[i]
     if j > 0 &&
       joined(i) &&
-      out.last() is Some({ seg: Line(a~, ..), numbers, loop_, }) {
+      out.last() is Some({ seg: Line(a~, ..), numbers, loop_, .. }) {
       let numbers = numbers + p.numbers
       numbers.sort()
       numbers.dedup()
-      out[out.length() - 1] = { seg: Line(a~, b=p.seg.end()), numbers, loop_, }
+      let seg : Seg2 = Line(a~, b=p.seg.end())
+      out[out.length() - 1] = { seg, numbers, loop_, joins: false, }
     } else {
       out.push(p)
     }
@@ -331,6 +334,7 @@ fn turning(
   axis_origin : Vec2,
   axis_dir : Vec2,
   angle : Double,
+  one_curve : (Seg2, Seg2) -> Bool,
 ) -> Turning raise PrimitiveError {
   let angle = build_parameter(angle, "angle")
   if angle.abs() < 1.0e-6 {
@@ -381,7 +385,7 @@ fn turning(
         Line(a~, b~) => Line(a=snap(a), b=snap(b))
         s => s
       }
-      ({ seg, numbers: [i], loop_: l, } : Piece)
+      ({ seg, numbers: [i], loop_: l, joins: false, } : Piece)
     })
     merged_lines(row, axis_run)
   })
@@ -427,18 +431,71 @@ fn turning(
   let pieces = []
   for l, row in rows {
     // the outer loop counter-clockwise, the holes clockwise
-    let ccw = ({ segs: row.map(p => p.seg), } : Loop2).is_ccw()
-    if ccw == (l > 0) {
-      for p in row.rev_iter() {
-        pieces.push({ ..p, seg: @geom.seg_reversed(p.seg), })
-      }
+    let flip = ({ segs: row.map(p => p.seg), } : Loop2).is_ccw() == (l > 0)
+    let row = if flip {
+      row.rev().map(p => { ..p, seg: @geom.seg_reversed(p.seg), })
     } else {
-      pieces.append(row)
+      row
     }
+    pieces.append(marked_runs(row, loops_drawn(region, l, flip), one_curve))
   }
   guard unit_length(axis) is Some(k) else { raise Invalid("revolve axis") }
   let (axis, angle) = if angle < 0.0 { (-k, -angle) } else { (k, angle) }
   { pieces, base, axis, angle: fmin(angle, TAU), against, }
+}
+
+///|
+/// The segments of loop `l` of the region as drawn, turned back where the loop is.
+fn loops_drawn(region : Region2, l : Int32, flip : Bool) -> Array[Seg2] {
+  let segs = if l == 0 {
+    region.outer.segs
+  } else {
+    region.holes.get(l - 1).map_or([], h => h.segs)
+  }
+  if flip {
+    segs.map(s => @geom.seg_reversed(s))
+  } else {
+    segs
+  }
+}
+
+///|
+/// The degree of a free-form segment (`free_form_degree`).
+fn free_form_degree(s : Seg2) -> Int32? {
+  match s {
+    Conic(..) => Some(2)
+    Cubic(..) => Some(3)
+    Bezier(p) => Some(p.length() - 1)
+    Line(..) | Arc(..) => None
+  }
+}
+
+///|
+/// The loop started where a run of pieces of one curve does, each piece that carries on a run
+/// marked. Whether two are one curve is asked of the segments as `drawn`: an end moved onto
+/// the axis leaves a span the caller's curves don't hold.
+fn marked_runs(
+  row : Array[Piece],
+  drawn : Array[Seg2],
+  one_curve : (Seg2, Seg2) -> Bool,
+) -> Array[Piece] {
+  let seen = (p : Piece) => {
+    guard p.numbers is [n] && drawn.get(n) is Some(s) else { return p.seg }
+    s
+  }
+  let joins = (p : Piece, q : Piece) => {
+    let (s, t) = (seen(p), seen(q))
+    free_form_degree(s) is Some(d) &&
+    free_form_degree(t) == Some(d) &&
+    one_curve(s, t)
+  }
+  let n = row.length()
+  let start = (0)
+    .until(n)
+    .find_first(i => !joins(row[(i + n - 1) % n], row[i]))
+    .unwrap_or(0)
+  let row = Array::makei(n, i => row[(start + i) % n])
+  row.mapi((i, p) => { ..p, joins: i > 0 && joins(row[i - 1], p), })
 }
 
 ///|
@@ -527,7 +584,7 @@ fn seg_curve(
       }
       (Round(ring), Some(arc))
     }
-    _ => raise Unsupported("a revolved spline or conic")
+    _ => raise Failed("SMLib revolve: a free-form segment without its curve")
   }
 }
 
@@ -775,7 +832,8 @@ fn join_profile_arcs(profile : Array[Drawn]) -> Array[Drawn] {
 /// Turns a region about an axis in its plane, given by a point and a direction of the sketch,
 /// by `angle` radians from `start`: a positive angle turns the profile the way the plane's
 /// normal points. A whole turn has no caps. Pieces of one circle that follow one another make
-/// one face unless `join_arcs` is off.
+/// one face unless `join_arcs` is off, and so do free-form segments of one degree that
+/// `one_curve` says are pieces of one curve; by default no two are.
 ///
 /// `Segment(loop_~, segments~)` numbers the outer loop 0 and the holes from 1, and each loop's
 /// segments as the region lists them.
@@ -787,14 +845,12 @@ pub fn revolve_region(
   angle : Double,
   start~ : Double = 0.0,
   join_arcs~ : Bool = true,
+  one_curve~ : (Seg2, Seg2) -> Bool = (_, _) => false,
 ) -> Solid raise PrimitiveError {
   let { pieces, base, axis, angle, against, } = turning(
-    plane, region, axis_origin, axis_dir, angle,
+    plane, region, axis_origin, axis_dir, angle, one_curve,
   )
-  let drawn = pieces.map(p => {
-    let (curve, arc) = seg_curve(plane, p.seg)
-    ({ curve, arc, loop_: p.loop_, segments: p.numbers, } : Drawn)
-  })
+  let drawn = drawn_curves(plane, pieces)
   let drawn = if join_arcs { join_profile_arcs(drawn) } else { drawn }
   let profile = drawn.map(d => {
     (d.curve, Segment(loop_=d.loop_, segments=d.segments))
@@ -804,6 +860,13 @@ pub fn revolve_region(
   }
   guard @geom.vector_unit(axis) is Some(axis) else {
     raise Invalid("revolve axis")
+  }
+  for d in drawn {
+    if d.curve is Free(c) && c.touches_axis(base, axis) {
+      raise Unsupported(
+        "a spline that touches the revolve axis between its ends",
+      )
+    }
   }
   let degrees = fmin(angle * 180.0 / PI, 360.0)
   let made = if degrees >= 359.99999 {

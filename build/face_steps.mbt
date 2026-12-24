@@ -650,7 +650,7 @@ fn FaceFinder::whole_pieces(
 ///|
 fn faces_failure(e : @faces.FacesError, doing : String) -> Failure {
   match e {
-    Refused(why) => Kernel(why)
+    Refused(why) => refused(why)
     Unsupported(why) | Broken(why) => NotCovered("\{doing} \{why}")
   }
 }
@@ -863,6 +863,13 @@ fn Run::delete_face_step(self : Run, f : Feature) -> Unit raise Failure {
     points: () => pick_points(shape, picked),
     again: (brep, faces, apart, _) => {
       @faces.delete_faces(brep, faces, heal~, grow~, apart~) catch {
+        // (`fail` of `delete_face.rs` and the kernel's own failures there)
+        Refused(why) =>
+          raise if why.has_prefix("the blend failed (") {
+            Failure::Invalid("the operation failed: Delete Face: \{why}")
+          } else {
+            Kernel("Delete Face: \{why}")
+          }
         e => raise faces_failure(e, "deleting faces:")
       }
     },

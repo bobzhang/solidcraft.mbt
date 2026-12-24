@@ -475,6 +475,33 @@ fn new_feature(
         fields["outside"] = true
       }
     }
+    "thread" => {
+      let (at, name) = picked_wall(s, asked)
+      fields["face"] = point(at)
+      fields["face_names"] = Json::array([Json::string(name)])
+      // What these say is how new threads are made; without them it is as in older designs.
+      for rule in ["start_on_face", "cone_tip", "continuous_flanks"] {
+        fields[rule] = true
+      }
+      fields["modeled"] = Json::boolean(typed(given, "groove") != "noted")
+      let size = typed(given, "designation")
+      if size != "" {
+        fields["designation"] = Json::string(size)
+        let family = size.to_upper()
+        for unified in ["UNC", "UNF", "UNEF"] {
+          if family.has_suffix(" " + unified) {
+            fields["series"] = Json::string(unified.to_lower())
+          }
+        }
+      }
+      if typed(given, "hand") == "left" {
+        fields["hand"] = "left"
+      }
+      let tip = typed(given, "tip")
+      if tip is ("start" | "end" | "both") {
+        fields["tip"] = Json::string(tip)
+      }
+    }
     "tab_slot" => {
       guard picked_bodies(s, asked) is [tab, .. slots] && slots.length() > 0 else {
         raise Unfit(
@@ -718,6 +745,45 @@ fn picked_any_face(
     return (at, name)
   }
   (at, b.faces.get(index.to_int()).map_or("", f => f.name))
+}
+
+///|
+/// The picked round wall: a point of it halfway along, and its name.
+fn picked_wall(
+  s : Session,
+  asked : Map[String, Json],
+) -> (@values.Vec3, String) raise Unfit {
+  let (at, name) = picked_any_face(s, asked)
+  let (_, brep) = body_of(s, asked.get("face"))
+  guard asked.get("face") is Some(Object({ "face": Number(index, ..), .. })) &&
+    brep.faces.get(index.to_int())
+    is Some({ surface: Cylinder(frame~, ..), .. }) else {
+    raise Unfit("Pick the round wall of a shaft or a hole.")
+  }
+  let (u, v) = (frame.x_axis, frame.y_axis)
+  let axis : @values.Vec3 = {
+    x: u.y * v.z - u.z * v.y,
+    y: u.z * v.x - u.x * v.z,
+    z: u.x * v.y - u.y * v.x,
+  }
+  let axis = axis.scale(1.0 / dot(axis, axis).sqrt())
+  let along = (p : @values.Vec3) => dot(p - frame.origin, axis)
+  let ends = []
+  for edge in brep.edges {
+    if edge.uses.iter().any(used => used.face == index.to_int()) {
+      ends.push(along(brep.vertices[edge.vertices.0].point))
+      ends.push(along(brep.vertices[edge.vertices.1].point))
+    }
+  }
+  guard ends is [first, .. rest] else { return (at, name) }
+  let mut from = first
+  let mut to = first
+  for t in rest {
+    from = if t < from { t } else { from }
+    to = if t > to { t } else { to }
+  }
+  guard from < to else { return (at, name) }
+  (at + axis.scale((from + to) / 2.0 - along(at)), name)
 }
 
 ///|

@@ -24,6 +24,9 @@ fn curve_surface(
   if s is Net(w) {
     return w.curve(c, t0, t1, eps)
   }
+  if s is Spun(w) {
+    return w.curve(c, t0, t1, eps)
+  }
   if s is Torus(_, ..) {
     match curve_equation(c, t0, t1, s, eps) {
       Some(m) => return m

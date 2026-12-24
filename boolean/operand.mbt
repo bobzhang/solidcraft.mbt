@@ -224,14 +224,16 @@ fn Work::new(eps : Double, split : Int32) -> Work {
 const CELL : Double = 0.001
 
 ///|
-/// The vertex at `p`: one there within the tolerance, or a new one.
-fn Work::vertex(self : Work, p : @values.Vec3) -> Int32 {
+/// The vertex at `p`: one there within the tolerance (and `slack`, where `p` is no better
+/// known), or a new one.
+fn Work::vertex(self : Work, p : @values.Vec3, slack~ : Double = 0.0) -> Int32 {
+  let eps = self.eps + slack
   let cell = (x : Double) => (x / CELL).floor().to_int()
-  let (x0, x1) = (cell(p.x - self.eps), cell(p.x + self.eps))
-  let (y0, y1) = (cell(p.y - self.eps), cell(p.y + self.eps))
-  let (z0, z1) = (cell(p.z - self.eps), cell(p.z + self.eps))
+  let (x0, x1) = (cell(p.x - eps), cell(p.x + eps))
+  let (y0, y1) = (cell(p.y - eps), cell(p.y + eps))
+  let (z0, z1) = (cell(p.z - eps), cell(p.z + eps))
   let mut best = -1
-  let mut least = self.eps
+  let mut least = eps
   for x in x0..<(x1 + 1) {
     for y in y0..<(y1 + 1) {
       for z in z0..<(z1 + 1) {
@@ -424,7 +426,7 @@ fn Work::read(
         ring.add(a.o + d)
         box.join(ring.common(hull, 0.0))
       }
-      Net(_) | Other(_) => net_box(f, box)
+      Net(_) | Spun(_) | Other(_) => net_box(f, box)
       _ =>
         for v in points {
           box.add(self.verts[v])

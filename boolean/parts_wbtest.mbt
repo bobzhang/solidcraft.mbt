@@ -201,3 +201,138 @@ test "a curve along the seam of a net stays on the side it is asked for" {
     }
   }
 }
+
+///|
+test "a net that leaves a plane along its tangent touches it on its rim only" {
+  // rows by columns of heights over the plane
+  let rim = [[0.0, 0.0, 1.6], [0.0, 0.0, 1.5], [0.0, 0.0, 1.4], [0.0, 0.0, 1.5]]
+  assert_true(stands_on(rim, 2.0e-5))
+  assert_true(stands_on(rim.map(r => r.rev()), 2.0e-5))
+  assert_true(
+    stands_on([[0.0, 0.0], [0.0, 0.0], [1.0, 1.2], [2.0, 2.1]], 2.0e-5),
+  )
+  // flat, below somewhere, on it in the middle, or on it along two sides
+  assert_true(!stands_on([[0.0, 0.0], [0.0, 0.0]], 2.0e-5))
+  assert_true(
+    !stands_on([[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0]], 2.0e-5),
+  )
+  assert_true(!stands_on([[1.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0]], 2.0e-5))
+  assert_true(
+    !stands_on([[0.0, 0.0, 0.0], [0.0, 1.0, 1.0], [0.0, 1.0, 1.0]], 2.0e-5),
+  )
+}
+
+///|
+test "where two bends of a pipe cross, on both of them" {
+  let axis = (o : @values.Vec3, z : @values.Vec3) => {
+    let x = unit_or_z(z.any_perp())
+    ({ o, x, y: z.cross(x), z, } : Axis)
+  }
+  let up = @values.vec3(0.0, 0.0, 1.0)
+  let a = Torus(axis(@values.vec3(0.0, 0.0, 0.0), up), big=30.0, r=10.0)
+  let joint = @values.vec3(30.0, 0.0, 0.0)
+  for
+    b in [
+      Torus(axis(@values.vec3(75.0, 0.0, 0.0), up), big=45.0, r=10.0),
+      Torus(axis(@values.vec3(15.0, 0.0, 0.0), up), big=15.0, r=10.0),
+      Torus(
+        axis(@values.vec3(30.0, 0.0, 25.0), @values.vec3(1.0, 0.0, 0.0)),
+        big=25.0,
+        r=10.0,
+      ),
+      Cylinder(axis(joint, @values.vec3(0.0, 1.0, 0.0)), r=10.0),
+    ] {
+    guard elbows(a, b, 2.0e-5) is Some([s, touch]) else { fail("no crossing") }
+    assert_true(touch.tangent && !s.tangent)
+    for k in 0..<=1000 {
+      let p = s.crv.at(s.t0 + (s.t1 - s.t0) * k.to_double() / 1000.0)
+      assert_true(a.dist(p).abs() < 1.0e-6 && b.dist(p).abs() < 1.0e-6)
+      let q = touch.crv.at(TAU * k.to_double() / 1000.0)
+      assert_true(a.dist(q).abs() < 1.0e-12 && b.dist(q).abs() < 1.0e-12)
+    }
+  }
+  // apart, of another radius, or touching again on the far side
+  let far = Torus(axis(@values.vec3(75.1, 0.0, 0.0), up), big=45.0, r=10.0)
+  let thin = Torus(axis(@values.vec3(75.0, 0.0, 0.0), up), big=45.0, r=9.0)
+  let again = Torus(axis(@values.vec3(10.0, 0.0, 0.0), up), big=20.0, r=10.0)
+  assert_true(elbows(a, again, 2.0e-5) is None)
+  assert_true(elbows(a, far, 2.0e-5) is None && elbows(a, thin, 2.0e-5) is None)
+}
+
+///|
+/// A skew patch of one cubic span each way, open on all sides.
+fn skew_patch() -> Net raise {
+  let k = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+  let rows = Array::makei(4, i => {
+    Array::makei(4, j => {
+      let (x, y) = (i.to_double(), j.to_double())
+      (
+        {
+          x: x + 0.6 * y,
+          y,
+          z: 0.3 * x * y - 0.1 * x * x + 0.05 * y * y,
+          w: 1.0,
+        } : @geom.HPoint)
+    })
+  })
+  guard Net::new(k, k, rows) is Some(w) else { fail("no net") }
+  w
+}
+
+///|
+test "the distance from a net grows along its gradient past an open side too" {
+  let s = Net(skew_patch())
+  for q in [(1.7, -0.5), (3.5, 1.0), (1.0, 3.4), (1.5, 1.5), (-0.3, 1.2)] {
+    let p = @values.vec3(q.0 + 0.6 * q.1, q.1, 0.3 * q.0 * q.1)
+    let h = 1.0e-5
+    let slope = (e : @values.Vec3) => {
+      (s.dist(along(p, h, e)) - s.dist(along(p, -h, e))) / (2.0 * h)
+    }
+    let g = unit_or_z(
+      @values.vec3(
+        slope(@values.vec3(1.0, 0.0, 0.0)),
+        slope(@values.vec3(0.0, 1.0, 0.0)),
+        slope(@values.vec3(0.0, 0.0, 1.0)),
+      ),
+    )
+    // (the plain normal of the side's nearest point is off by 0.02 to 0.1)
+    assert_true((g - s.grad(p)).len() < 3.0e-3)
+  }
+}
+
+///|
+test "a point far past an open side of a net isn't charted into it" {
+  let w = skew_patch()
+  let s = Net(w)
+  let middle : @values.Vec2 = { x: 0.5 * w.turn.x, y: 0.5 * w.turn.y, }
+  for k in 1..<60 {
+    let y = 3.0 + 0.2 * k.to_double()
+    let c = s.chart(@values.vec3(1.5 + 0.6 * y, y, 0.45 * y), middle)
+    assert_true(c.y > w.rho.y * w.turn.y)
+  }
+}
+
+///|
+test "a polynomial that is flat along one side of the square" {
+  let of = (c : Array[Double]) => ({ du: 2, dv: 2, c, } : Bern)
+  let flat = of([0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.5])
+  assert_true(flat.rim(1.0e-9) == Some((true, false, 1)))
+  assert_true(
+    of([-1.0, 0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.0, 0.0]).rim(1.0e-9) ==
+    Some((true, true, -1)),
+  )
+  assert_true(
+    of([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).rim(1.0e-9) ==
+    Some((false, false, 1)),
+  )
+  // it only starts at 0 there, is 0 elsewhere too, or has both signs
+  assert_true(
+    of([0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]).rim(1.0e-9) is None,
+  )
+  assert_true(
+    of([0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]).rim(1.0e-9) is None,
+  )
+  assert_true(
+    of([0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0]).rim(1.0e-9) is None,
+  )
+}

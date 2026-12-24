@@ -51,6 +51,7 @@ fn Run::revolve_step(self : Run, f : Feature) -> Unit raise Failure {
   let by_normal = f.text("convention", "legacy_axis_start") == "sketch_normal"
   let join_curves = is_on(f.fields, "join_profile_curves")
   let join_arcs = join_curves || is_on(f.fields, "join_profile_arcs")
+  let one_curve = if join_curves { one_curve_of(ss) } else { (_, _) => false }
   self.notes.append(notes)
   let operation = f.text("operation", "new_body")
   let targets = self.tool_targets(f, operation)
@@ -75,9 +76,6 @@ fn Run::revolve_step(self : Run, f : Feature) -> Unit raise Failure {
   guard self.keep(key, () => {
       Tools(
         regions.map(region => {
-          if join_curves && curve_in_pieces(ss, region) {
-            raise Failure::NotCovered("a revolve of a spline in several pieces")
-          }
           let turn_about = if by_normal {
             @primitives.canonical_revolve_axis(ss.plane, region, o, d) catch {
               e => raise primitive_failure(e)
@@ -94,6 +92,7 @@ fn Run::revolve_step(self : Run, f : Feature) -> Unit raise Failure {
               d,
               sweep,
               join_arcs~,
+              one_curve~,
             )
             let made = if turn.abs() < 1.0e-12 {
               made

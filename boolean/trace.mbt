@@ -85,7 +85,7 @@ fn span_bound(s : Srf, c : FixedArray[@values.Vec3]) -> Double {
       }
       most(f.c) / (7.0 * big * r * rho)
     }
-    Wall(_) | Net(_) => {
+    Wall(_) | Net(_) | Spun(_) => {
       // (no form to bound it by: the farthest of points along it, and half as much again)
       let mut m = 0.0
       for k in 1..<8 {
@@ -203,6 +203,7 @@ fn Srf::bend(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Double {
         None => 0.0
       }
     Net(w) => w.bend(p, d)
+    Spun(w) => w.bend(p, d)
     Wall(w) => {
       let f = w.foot(p)
       let (_, d1, d2) = w.flat.at(f.u)
@@ -277,7 +278,23 @@ fn nodes_of(a : Srf, b : Srf, region : Box, eps : Double) -> Array[Node] {
 ///|
 /// Whether a point lies past an open border of a net.
 fn Srf::beyond(self : Srf, p : @values.Vec3) -> Bool {
-  self is Net(w) && w.beyond(p)
+  match self {
+    Net(w) => w.beyond(p)
+    Spun(w) => w.beyond(p)
+    _ => false
+  }
+}
+
+///|
+/// Whether the way `d` from a point leads out over an open end of a net.
+fn Srf::leaves(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Bool {
+  let step = 1.0e-2
+  if self is Spun(w) {
+    return w.foot(along(p, step, d)).past.abs() > 1.0e-2 * step
+  }
+  guard self is Net(w) else { return false }
+  let f = w.foot(along(p, step, d))
+  f.past.x.abs() * f.j.u.len() + f.past.y.abs() * f.j.v.len() > 1.0e-2 * step
 }
 
 ///|
@@ -336,7 +353,8 @@ fn trace_run(
               if n.p == g {
                 // the way through it that goes on best
                 let mut most = 0.0
-                for w in n.ways {
+                // (or, at a corner, against the way it would leave again by)
+                for w in n.ways + n.ways.map(w => -w) {
                   if w.dot(d) > most {
                     most = w.dot(d)
                     ahead = Some(w)
@@ -561,7 +579,7 @@ fn Srf::form_along(
         x * x + y * y - rho * rho,
       )
     }
-    Torus(_, ..) | Wall(_) | Net(_) | Other(_) => (0.0, 0.0, 1.0)
+    Torus(_, ..) | Wall(_) | Net(_) | Spun(_) | Other(_) => (0.0, 0.0, 1.0)
   }
 }
 
@@ -674,6 +692,14 @@ fn trace_all(
 ) -> Array[Section] raise BooleanError {
   let fit = FIT * eps
   let out = []
+  // where the surfaces meet at a flat angle, a point within the tolerance of both can be a
+  // good way from their crossing: the point there is what a branch goes through
+  let seeds = seeds.map(p => {
+    match onto_both(a, b, p) {
+      Some(q) if q.dist(p) < 0.05 => q
+      _ => p
+    }
+  })
   let taken = Array::make(seeds.length(), false)
   let pass = (run : Run, crv : Crv) => {
     for j in 0..<seeds.length() {
@@ -693,7 +719,11 @@ fn trace_all(
   let left = []
   for i, n in nodes {
     for w in n.ways {
-      left.push((i, w))
+      // (a way out over an open end of a net leads where no face is, on what the net runs on
+      // by; a branch that comes back in is found at the end it comes in over)
+      if !a.leaves(n.p, w) && !b.leaves(n.p, w) {
+        left.push((i, w))
+      }
     }
   }
   while left.pop() is Some((i, w)) {

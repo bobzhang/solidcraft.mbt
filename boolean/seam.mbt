@@ -81,7 +81,11 @@ fn Work::run_seams_on(self : Work) -> Unit {
               },
               eps,
             ) {
-            Along => runs = true
+            // (not one straight across the axis from it, in the same plane)
+            Along =>
+              if (x.crv.at(0.5 * (x.t0 + x.t1)) - a.o).dot(e) > 0.0 {
+                runs = true
+              }
             At(ts) =>
               for s in ts {
                 let p = x.crv.at(s)

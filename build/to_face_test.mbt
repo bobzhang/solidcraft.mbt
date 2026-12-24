@@ -142,3 +142,20 @@ test "a profile the carried on rod passes beside" {
     ),
   )
 }
+
+///|
+test "a cut from a face no step made is what SolidCraft calls it: lost" {
+  let model = @build.Model::open(
+    design([
+      box(1, "0,0,0", "20 20 10", "new_body"),
+      "{\"id\":2,\"name\":\"S\",\"suppressed\":false,\"type\":\"sketch\",\"plane\":{\"type\":\"custom\",\"plane\":{\"origin\":[0,0,10],\"x_dir\":[1,0,0],\"y_dir\":[0,1,0]}},\"sketch\":{\"constraints\":[],\"counters\":{},\"points\":[{\"id\":\"origin\",\"pos\":[0,0],\"fixed\":true},{\"id\":\"c\",\"pos\":[10,10],\"fixed\":false}],\"curves\":[{\"id\":\"c1\",\"type\":\"circle\",\"c\":1,\"r\":3,\"construction\":false}]}}",
+      "{\"id\":3,\"name\":\"Cut\",\"suppressed\":false,\"type\":\"extrude\",\"operation\":\"cut\",\"sketch\":2,\"profiles\":{\"type\":\"all\"},\"extent\":{\"convention\":\"total_distance\",\"direction\":\"negative\",\"distance\":\"3\",\"from\":[10,10,10]},\"face_names\":[\"F47:top#[F1:top,F47:side:a2]\"]}",
+    ]),
+  )
+  assert_eq(
+    model.features()[2].reason(),
+    Some(
+      "Cut: the reference `F47:top#[F1:top,F47:side:a2]` no longer exists as it was picked; reselect it",
+    ),
+  )
+}

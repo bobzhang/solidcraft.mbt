@@ -376,8 +376,25 @@ fn blend_edges(
           let next = at(l, if p + 1 == l.length() { 0 } else { p + 1 })
           guard out.last() is Some(last) else { raise Broken("an empty loop") }
           let here = last.end(draft)
-          guard next.start(draft) ==
-            (if e.ends.0 == here { e.ends.1 } else { e.ends.0 }) else {
+          let start = match strip_on.get(next.edge) {
+            // the blended edge itself, whose place its contact line takes
+            Some(k) => {
+              let s = at(strips, k)
+              let (a, b) = at(lines, k)
+              let u : DUse = {
+                ..next,
+                edge: if s.faces.0 == i {
+                  a
+                } else {
+                  b
+                },
+                forward: next.forward != s.reversed,
+              }
+              u.start(draft)
+            }
+            None => next.start(draft)
+          }
+          guard start == (if e.ends.0 == here { e.ends.1 } else { e.ends.0 }) else {
             raise Broken("a corner that doesn't close")
           }
           out.push({ edge, forward: e.ends.0 == here, pcurve: f.laid(e), })

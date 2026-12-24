@@ -187,6 +187,9 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_extrude" => self.surface_extrude_step(f)
     "surface_revolve" => self.surface_revolve_step(f)
     "surface_offset" => self.surface_offset_step(f)
+    "surface_midsurface" => self.surface_midsurface_step(f)
+    "surface_fillet" => self.surface_fillet_step(f)
+    "surface_blend" => self.surface_blend_step(f)
     "surface_trim" => self.surface_trim_step(f)
     "surface_loft" => self.surface_loft_step(f)
     "surface_sweep" => self.surface_sweep_step(f)
@@ -201,6 +204,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "lip" => self.lip_step(f)
     "emboss" => self.emboss_step(f)
     "rib" => self.rib_step(f)
+    "thread" => self.thread_step(f)
     "thicken" => self.thicken_step(f)
     "snap_fit" => self.snap_fit_step(f)
     "body_transfer" => self.transfer_step(f)
@@ -397,30 +401,37 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
         links_in(f.fields.get("sketch")),
       )
   }
-  self.sketches[f.id] = Ok(solved)
-  if at.stored || !solved.links.is_empty() {
-    let over = self.leans_on(f)
-    match self.saved_over.get(f.id) {
-      None => self.saved_over[f.id] = over
-      Some(saved) =>
-        if saved != over {
-          self.stale[f.id] = "the bodies it was drawn on have changed since, and following them can't be rebuilt yet."
-          self.notes.push(
-            "it lies on a face or holds outlines of bodies that have changed since the design was opened; it is drawn as it was saved",
-          )
-        }
-    }
-  }
   let links = match f.fields.get("sketch") {
     Some(Object(sketch)) => list_in(sketch, "links")
     _ => []
   }
-  if at.left ||
-    links.any(link => link is Object(link) && self.outline_left(f, solved, link)) {
-    self.stale[f.id] = "what it was drawn on is not as it was saved, and following it can't be rebuilt yet."
-    self.notes.push(
-      "the face or outlines it was drawn on are not as they were saved; it is drawn as it was saved",
-    )
+  let left = at.left ||
+    links.any(link => link is Object(link) && self.outline_left(f, solved, link))
+  let mut changed = false
+  let mut over = []
+  if at.stored || !solved.links.is_empty() {
+    over = self.leans_on(f)
+    changed = self.saved_over.get(f.id) is Some(saved) && saved != over
+  }
+  let followed = if left || changed { self.follow(f, at, solved) } else { None }
+  if (at.stored || !solved.links.is_empty()) && !self.saved_over.contains(f.id) {
+    self.saved_over[f.id] = over
+  }
+  let solved = followed.unwrap_or(solved)
+  self.sketches[f.id] = Ok(solved)
+  if followed is None {
+    if changed {
+      self.stale[f.id] = "the bodies it was drawn on have changed since, and following them can't be rebuilt yet."
+      self.notes.push(
+        "it lies on a face or holds outlines of bodies that have changed since the design was opened; it is drawn as it was saved",
+      )
+    }
+    if left {
+      self.stale[f.id] = "what it was drawn on is not as it was saved, and following it can't be rebuilt yet."
+      self.notes.push(
+        "the face or outlines it was drawn on are not as they were saved; it is drawn as it was saved",
+      )
+    }
   }
   if self.text_to_lay_out(f) {
     self.stale[f.id] = "its text follows a parameter, and laying it out again can't be rebuilt yet."
@@ -434,7 +445,7 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
       "some profiles may be missing: a group of touching curves is cut into more than 50000 pieces",
     )
   }
-  Sketch(plane=at.plane, stored=at.stored)
+  Sketch(plane=solved.plane, stored=at.stored)
 }
 
 ///|

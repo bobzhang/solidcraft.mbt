@@ -320,3 +320,345 @@ test "walls that close on themselves, crossing and cut across" {
   }
   inspect(made, content="40")
 }
+
+///|
+test "a block under a twisted loft on the same square" {
+  // each side of the block touches the twisted wall above it at the middle of their edge,
+  // where the crossing of the two surfaces crosses itself
+  for turn in [0.2, 0.5, -0.4] {
+    for tilt in [still, { state: 5, }.motion(4.0)] {
+      let twist = as_body(
+        lofted([
+          (at(0.0, 0.0, 0.0), sides(5.0, 5.0)),
+          (at(0.0, 0.0, 10.0), turned(sides(5.0, 5.0), turn)),
+        ]),
+      )
+      let block = block(at(-5.0, -5.0, -10.0), at(10.0, 10.0, 10.0))
+      let v = 1000.0 + @boolean.measure(twist.brep).0
+      let whole = run(twist.moved(tilt), block.moved(tilt), Union)
+      assert_eq(
+        (whole.faces.length(), whole.edges.length(), whole.vertices.length()),
+        (10, 20, 12),
+      )
+      assert_near(@boolean.measure(whole).0, v, 1.0e-6)
+      assert_true(agree(whole))
+    }
+  }
+}
+
+///|
+/// A coil of three turns about the z axis, 20 across and 6 a turn, or a steep piece of one;
+/// `position` 1 has it on that cylinder's outside, -1 on its inside.
+fn spring(
+  section : @dress.CoilShape,
+  steep : Bool,
+  position~ : Int32 = 0,
+) -> Body raise {
+  as_body(
+    @dress.coil({
+      base: at(0.0, 0.0, 0.0),
+      axis: still.z,
+      reversed: false,
+      diameter: 20.0,
+      pitch: if steep {
+        25.0
+      } else {
+        6.0
+      },
+      turns: if steep {
+        1.3
+      } else {
+        3.0
+      },
+      section_size: if steep {
+        4.0
+      } else {
+        2.2
+      },
+      section,
+      position,
+      start_angle: 0.0,
+      clockwise: false,
+      square_ends: false,
+    }).body,
+  )
+}
+
+///|
+test "coils on, in and across round and flat walls, as the app has them" {
+  let post = rod(at(0.0, 0.0, -3.0), still.z, 10.0, 26.0)
+  let across = rod(at(-20.0, 1.0, 8.0), at(1.0, 0.0, 0.0), 5.0, 40.0)
+  let slab = block(at(-14.0, -3.0, -4.0), at(30.0, 20.0, 14.0))
+  let cases : Array[
+    (Body, Body, @boolean.Op, Double, Double, (Int32, Int32, Int32)),
+  ] = [
+    (
+      post,
+      spring(Circular, true),
+      Union,
+      8862.2063365,
+      2769.19511141,
+      (6, 12, 8),
+    ),
+    (
+      post,
+      spring(Square, false),
+      Difference,
+      7737.07040496,
+      2615.05107115,
+      (18, 48, 32),
+    ),
+    (
+      post,
+      spring(Triangle, false),
+      Difference,
+      8072.51561882,
+      2452.07491683,
+      (17, 40, 25),
+    ),
+    (
+      across,
+      spring(Square, false),
+      Union,
+      3923.27019401,
+      2790.19507843,
+      (23, 63, 42),
+    ),
+    (
+      slab,
+      spring(Square, false),
+      Union,
+      8965.72737594,
+      3619.87816991,
+      (20, 54, 36),
+    ),
+    // (round wire, which touches the post along a line)
+    (
+      post,
+      spring(Circular, false, position=-1),
+      Difference,
+      7530.42628056,
+      3432.37327395,
+      (6, 9, 6),
+    ),
+    (
+      post,
+      spring(Circular, false, position=1),
+      Union,
+      8963.492839596,
+      3718.32245544,
+      (6, 6, 6),
+    ),
+  ]
+  for i, c in cases {
+    let body = run(c.0, c.1, c.2)
+    let (v, a) = @boolean.measure(body)
+    assert_near(v / c.3, 1.0, 1.0e-8)
+    assert_near(a / c.4, 1.0, 1.0e-6)
+    let mut faces = 0
+    let mut edges = 0
+    let mut vertices = 0
+    for lump in @boolean.lumps(body) {
+      let n = @counts.merged(lump.brep)
+      faces += n.faces
+      edges += n.edges
+      vertices += n.vertices
+    }
+    assert_eq((i, faces, edges, vertices), (i, c.5.0, c.5.1, c.5.2))
+    assert_true(agree(body))
+  }
+}
+
+///|
+/// A solid turned about the x axis: one cubic from the axis to the axis, as points (x, distance
+/// from the axis), and so one face with a seam from pole to pole.
+fn egg(points : Array[(Double, Double)]) -> Body {
+  let half = 0.5.sqrt()
+  let rows : Array[Array[@geom.HPoint]] = []
+  for i in 0..<9 {
+    // a circle's points, every other one the corner between two
+    let k = i % 8
+    let c = [1.0, 1.0, 0.0, -1.0, -1.0, -1.0, 0.0, 1.0][k]
+    let s = [0.0, 1.0, 1.0, 1.0, 0.0, -1.0, -1.0, -1.0][k]
+    let w = if i % 2 == 1 { half } else { 1.0 }
+    rows.push(
+      points.map(p => { x: p.0 * w, y: c * p.1 * w, z: s * p.1 * w, w, }),
+    )
+  }
+  let turn = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0]
+  let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+  let along = (u : Double) => {
+    @brep.Curve2::Spline(knots=[0.0, 0.0, 1.0, 1.0], points=[
+      { x: u, y: 0.0, },
+      { x: u, y: 1.0, },
+    ])
+  }
+  let seam : @brep.Curve = Spline(
+    knots~,
+    points=points.map(p => at(p.0, p.1, 0.0)),
+  )
+  as_body({
+    version: 5,
+    tolerance: 2.0e-5,
+    regions: [{ shells: [0], void_: false, }, { shells: [0], void_: false, }],
+    shells: [Faces(faces=[{ face: 0, forward: true, }], wires=[])],
+    faces: [
+      {
+        surface: RationalSpline(u_knots=turn, v_knots=knots, homogeneous=rows),
+        nurbs: None,
+        domain: ((0.0, 4.0), (0.0, 1.0)),
+        loops: [
+          Edges(edges=[
+            { edge: 0, forward: true, pcurve: along(4.0), },
+            { edge: 0, forward: false, pcurve: along(0.0), },
+          ]),
+        ],
+      },
+    ],
+    edges: [
+      {
+        curve: seam,
+        nurbs: None,
+        interval: (0.0, 1.0),
+        vertices: (0, 1),
+        tolerance: 2.0e-5,
+        uses: [
+          { face: 0, loop_: 0, position: 0, upper: false, },
+          { face: 0, loop_: 0, position: 1, upper: true, },
+        ],
+      },
+    ],
+    vertices: [
+      { point: at(points[0].0, 0.0, 0.0), tolerance: 2.0e-5, },
+      { point: at(points[3].0, 0.0, 0.0), tolerance: 2.0e-5, },
+    ],
+  })
+}
+
+///|
+/// Volumes and areas of the lumps of a result, least first, and all its counts merged.
+fn told(
+  body : @brep.Brep,
+) -> (Array[(Double, Double)], (Int32, Int32, Int32)) raise {
+  let sizes = []
+  let mut faces = 0
+  let mut edges = 0
+  let mut vertices = 0
+  for lump in @boolean.lumps(body) {
+    sizes.push(@boolean.measure(lump.brep))
+    let n = @counts.merged(lump.brep)
+    faces += n.faces
+    edges += n.edges
+    vertices += n.vertices
+  }
+  sizes.sort_by((a, b) => a.0.compare(b.0))
+  (sizes, (faces, edges, vertices))
+}
+
+///|
+test "eggs with smooth ends and with corners, cut at, through and by their poles" {
+  let x = still.x
+  let z = still.z
+  let blunt = egg([(0.0, 0.0), (0.0, 10.0), (24.0, 12.0), (24.0, 0.0)])
+  let sharp = egg([(0.0, 0.0), (4.0, 8.0), (18.0, 12.0), (24.0, 0.0)])
+  let ahead = egg([(9.0, 0.0), (13.0, 8.0), (27.0, 12.0), (33.0, 0.0)])
+  let half = block(at(-3.0, 0.0, -15.0), at(40.0, 20.0, 30.0))
+  // the app's numbers
+  let cases : Array[
+    (
+      Body,
+      Body,
+      @boolean.Op,
+      Array[Double],
+      Array[Double],
+      (Int32, Int32, Int32),
+    ),
+  ] = [
+    (blunt, half, Difference, [1761.08708181], [890.565366853], (2, 1, 1)),
+    (
+      blunt,
+      rod(at(-4.0, 1.0, 0.0), x, 3.0, 40.0),
+      Intersection,
+      [654.673030822],
+      [483.13878317],
+      (3, 7, 6),
+    ),
+    (
+      blunt,
+      ball(at(0.0, 1.0, 0.0), 4.0),
+      Difference,
+      [3425.19140188],
+      [1163.81805172],
+      (2, 2, 2),
+    ),
+    (
+      blunt,
+      block(at(-2.0, -3.0, -3.0), at(5.0, 6.0, 6.0)),
+      Union,
+      [3613.40815259],
+      [1218.39468012],
+      (6, 14, 10),
+    ),
+    (
+      blunt,
+      block(at(-3.0, -1.0, -20.0), at(40.0, 2.0, 40.0)),
+      Difference,
+      [1445.74799077, 1445.74799077],
+      [821.335573377, 821.33557296],
+      (4, 2, 2),
+    ),
+    // (the rod's side goes through the corner, along the axis)
+    (
+      sharp,
+      rod(at(-4.0, 1.0, 0.0), x, 1.0, 20.0),
+      Union,
+      [2548.03314649],
+      [953.282263218],
+      (3, 5, 4),
+    ),
+    // (the rod's side only touches the corner)
+    (
+      sharp,
+      rod(at(5.0, 0.0, -20.0), z, 5.0, 40.0),
+      Intersection,
+      [644.645126959],
+      [404.366874628],
+      (2, 2, 2),
+    ),
+    (sharp, half, Difference, [1266.69015793], [721.164990224], (2, 1, 1)),
+    (sharp, ahead, Difference, [1511.8069526], [947.343178049], (2, 3, 3)),
+    (
+      sharp,
+      rod(at(0.0, 0.0, -20.0), z, 3.0, 40.0),
+      Union,
+      [3625.7883564],
+      [1660.71847715],
+      (4, 8, 6),
+    ),
+  ]
+  for i, c in cases {
+    let body = run(c.0, c.1, c.2)
+    let (sizes, counts) = told(body)
+    assert_eq((i, sizes.length()), (i, c.3.length()))
+    for k, s in sizes {
+      assert_near(s.0 / c.3[k], 1.0, 1.0e-8)
+      assert_near(s.1 / c.4[k], 1.0, 1.0e-7)
+    }
+    assert_eq((i, counts), (i, c.5))
+    assert_true(agree(body))
+  }
+}
+
+///|
+test "a plane that only touches an egg at its end takes nothing" {
+  let blunt = egg([(0.0, 0.0), (0.0, 10.0), (24.0, 12.0), (24.0, 0.0)])
+  let sharp = egg([(0.0, 0.0), (4.0, 8.0), (18.0, 12.0), (24.0, 0.0)])
+  let wall = block(at(-3.0, -9.0, -9.0), at(3.0, 18.0, 18.0))
+  for e in [blunt, sharp] {
+    let (v, a) = @boolean.measure(e.brep)
+    let (w, b) = @boolean.measure(run(e, wall, Difference))
+    assert_near(w, v, 1.0e-9)
+    assert_near(b, a, 1.0e-9)
+    assert_true(@boolean.boolean(e.brep, wall.brep, Intersection).body is None)
+  }
+}
