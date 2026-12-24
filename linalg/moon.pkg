@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/double",
+  "moonbitlang/core/sorted_set",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+} for "wbtest"

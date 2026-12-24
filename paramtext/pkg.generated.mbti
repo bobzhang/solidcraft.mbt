@@ -1,0 +1,102 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/paramtext"
+
+import {
+  "bobzhang/solidcraft/expr",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const TEXT_UNIT : String = "text"
+
+pub fn eval(String, (String, Shown) -> String raise TextError) -> String raise TextError
+
+pub fn eval_with_numbers(String, (String, Shown) -> String raise TextError, (String, Shown) -> String raise TextError) -> String raise TextError
+
+pub fn exported(String, Bool) -> String
+
+pub fn field(String) -> String
+
+pub fn import_order(ArrayView[Row], (String) -> Bool) -> Array[Int32] raise TextError
+
+pub fn is_built(String) -> Bool
+
+pub fn is_text_unit(String) -> Bool
+
+pub fn quoted(String) -> String
+
+pub fn read_rows(String) -> Array[Row] raise TextError
+
+pub fn references(String) -> Array[String]
+
+pub fn rename_reference(String, String, String) -> String
+
+pub fn rename_references(String, (String) -> String?) -> String
+
+pub fn separator(StringView) -> Char
+
+pub fn show_number(@expr.Value, String, Shown) -> String raise TextError
+
+pub fn text_value(ArrayView[TextParam], String, Map[String, @expr.Value], String, has_parameter? : (String) -> Bool) -> String raise TextError
+
+pub fn unguard(StringView) -> StringView
+
+pub fn unquote(String) -> String
+
+pub fn write_rows(ArrayView[CsvRow]) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror TextError {
+  Expression(String)
+  Invalid(String)
+}
+pub fn TextError::message(Self) -> String
+pub fn TextError::to_string(Self) -> String
+pub impl Show for TextError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CsvRow {
+  name : String
+  unit : String
+  expression : String
+  value : Double?
+  comment : String
+  favorite : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Row {
+  name : String
+  expression : String
+  unit : String?
+  comment : String?
+  favorite : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Shown {
+  Named
+  Number(Int32?)
+}
+
+type TextLookup
+pub fn TextLookup::eval_words(Self, String, Map[String, @expr.Value], String, has_parameter? : (String) -> Bool) -> String raise TextError
+pub fn TextLookup::new(ArrayView[TextParam]) -> Self
+pub fn TextLookup::text_value(Self, String, Map[String, @expr.Value], String, has_parameter? : (String) -> Bool) -> String raise TextError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextParam {
+  name : String
+  text : String
+  built : Bool
+  comment : String
+}
+pub fn TextParam::read(@json.Json) -> Self raise TextError
+pub fn TextParam::to_json(Self) -> @json.Json
+
+// Type aliases
+
+// Traits

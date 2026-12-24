@@ -1,0 +1,61 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/linalg"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub fn determined_vars(Mat, Double) -> (Array[Bool], Int32)
+
+pub fn null_mix(Mat, Double, (Int32) -> Double) -> (Array[Double], Int32)
+
+pub fn rank(Mat, Double, ops? : @ref.Ref[Double], budget? : Double) -> Int32?
+
+pub fn rref(Mat, Double, ops? : @ref.Ref[Double], budget? : Double) -> Array[Int32]?
+
+pub fn solve(Mat, Array[Double], ops? : @ref.Ref[Double], stop? : () -> Bool) -> Array[Double]?
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug)
+pub(all) struct Mat {
+  rows : Int32
+  cols : Int32
+  data : Array[Double]
+}
+pub fn Mat::add_at(Self, Int32, Int32, Double) -> Unit
+pub fn Mat::copy(Self) -> Self
+pub fn Mat::get(Self, Int32, Int32) -> Double
+pub fn Mat::set(Self, Int32, Int32, Double) -> Unit
+pub fn Mat::zeros(Int32, Int32) -> Self
+
+pub struct Normal {
+  vals : Array[Double]
+  // private fields
+}
+pub fn Normal::clear(Self) -> Unit
+pub fn Normal::dense(Self) -> Mat
+pub fn Normal::get(Self, Int32, Int32) -> Double
+pub fn Normal::new(Int32, Array[Array[Int32]]) -> Self
+pub fn Normal::slot(Self, Int32, Int32) -> Int32?
+
+type Pattern
+pub fn Pattern::bind(Self, Normal) -> Slots
+pub fn Pattern::new(Int32, Array[Array[Int32]]) -> Self
+pub fn Pattern::solve(Self, (Int32, Int32) -> Double, Array[Double], Array[Double], stop? : () -> Bool) -> Array[Double]?
+pub fn Pattern::solve_bound(Self, Normal, Slots, Array[Double], Array[Double], stop? : () -> Bool) -> Array[Double]?
+pub fn Pattern::solve_ops(Self) -> Double
+
+type Reduced
+pub fn Reduced::determined(Self) -> (Array[Bool], Int32)
+pub fn Reduced::null_on(Self, Array[Int32]) -> Array[Array[Double]]
+pub fn Reduced::of(Mat, Double) -> Self
+
+type Slots
+
+// Type aliases
+
+// Traits

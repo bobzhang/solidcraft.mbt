@@ -1,0 +1,195 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/sheetmetal"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const HEM_STOPS_AT_BEND : String = "stops where the bend beside it starts: a hem can't follow a bend"
+
+pub const KNIFE_EDGE : String = "the bend radius must be more than 0: use your tooling's real inside radius, or a tiny one like 0.001 mm for a sharp look"
+
+pub const OUTSIDE_BEND_OPEN : String = "are left open: closed, the flanges would overlap in the flat pattern"
+
+pub fn base(Rule, @values.Plane, @values.Region2, flip? : Bool, feature~ : String, keys? : Array[Array[String]]) -> Made raise SheetError
+
+pub fn bend_allowance(angle~ : Double, radius~ : Double, thickness~ : Double, k_factor~ : Double) -> Double
+
+pub fn bend_deduction(angle~ : Double, radius~ : Double, thickness~ : Double, k_factor~ : Double) -> Double
+
+pub fn contour(Rule, @values.Plane, Array[@values.Seg2], distance~ : Double, radius? : Double, orientation? : Orientation, symmetric? : Bool, flip? : Bool, reverse? : Bool, feature~ : String, keys~ : Array[String]) -> Made raise SheetError
+
+pub fn convert(Rule, @brep.Brep, Array[String], @values.Vec3, feature~ : String) -> Made raise SheetError
+
+pub fn k_of_allowance(allowance~ : Double, radius~ : Double, thickness~ : Double) -> Double
+
+pub fn k_of_deduction(deduction~ : Double, radius~ : Double, thickness~ : Double) -> Double
+
+pub fn mitre_cuts(turn~ : Double, thickness~ : Double, gap~ : Double) -> (Double, Double)
+
+pub fn neutral_radius(radius~ : Double, thickness~ : Double, k_factor~ : Double) -> Double
+
+pub fn outside_setback(angle~ : Double, radius~ : Double, thickness~ : Double) -> Double
+
+pub fn prisms_of(@brep.Brep, Array[String]) -> Array[Prism] raise SheetError
+
+pub fn recognize(Rule, @brep.Brep, Array[String], face? : @values.Vec3, feature~ : String) -> Made raise SheetError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SheetError {
+  Refused(String)
+  NotCovered(String)
+  Broken(String)
+}
+pub fn SheetError::to_string(Self) -> String
+pub impl Show for SheetError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum BendRelief {
+  Rectangular
+  Obround
+  Tear
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CornerRelief {
+  Notch
+  Tear
+  Round
+  Rectangular
+}
+
+pub(all) struct FlangeEdge {
+  at : @values.Vec3
+  height : Double?
+  angle : Double?
+}
+pub fn FlangeEdge::at(@values.Vec3) -> Self
+
+pub(all) struct FlatBend {
+  start : @values.Vec2
+  end : @values.Vec2
+  zone : @values.Region2
+  angle : Double
+  radius : Double
+  k_factor : Double
+  up : Bool
+}
+
+pub(all) struct FlatPattern {
+  regions : Array[@values.Region2]
+  bends : Array[FlatBend]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HeightFrom {
+  Outer
+  Inner
+  Tangent
+}
+pub fn HeightFrom::before_leg(Self, angle~ : Double, radius~ : Double, thickness~ : Double) -> Double
+pub fn HeightFrom::parse(String) -> Self raise SheetError
+
+pub(all) struct Made {
+  sheet : Sheet
+  body : @brep.Brep
+  names : Array[String?]
+  faces : Array[SheetFace]
+  notes : Array[String]
+}
+
+pub(all) enum Orientation {
+  Side1
+  Center
+  Side2
+}
+pub fn Orientation::parse(String?) -> Self raise SheetError
+
+pub(all) struct Perforated {
+  count : Int32
+  volume : Double
+  area : Double
+  centre : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Pick {
+  Free
+  LeftByCut
+  BendLine
+  Nothing
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Position {
+  Inside
+  Outside
+  Middle
+  MaterialOutside
+  Tangent
+}
+pub fn Position::parse(String) -> Self raise SheetError
+pub fn Position::start(Self, angle~ : Double, radius~ : Double, thickness~ : Double) -> Double
+
+pub(all) struct Prism {
+  plane : @values.Plane
+  regions : Array[@values.Region2]
+  from : Double
+  to : Double
+  walls : Array[Array[String]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Rule {
+  thickness : Double
+  k_factor : Double
+  bend_radius : Double
+  gap : Double
+  corner_relief : CornerRelief
+  corner_relief_size : Double
+  bend_relief : BendRelief
+  relief_width : Double
+  relief_depth : Double
+  hem_gap : Double
+}
+pub fn Rule::check(Self) -> Unit raise SheetError
+pub fn Rule::of_thickness(Double) -> Self
+
+type Sheet
+pub fn Sheet::body(Self, feature~ : String) -> Made raise SheetError
+pub fn Sheet::charts(Self) -> Array[@geom.Rigid3] raise SheetError
+pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String) -> Made raise SheetError
+pub fn Sheet::flange(Self, Array[FlangeEdge], height~ : Double, angle? : Double, radius? : Double, position? : Position, height_from? : HeightFrom, flip? : Bool, offset? : Double, setback? : (Double, Double), extension? : (Double, Double), corner_relief? : (CornerRelief, Double), bend_relief? : BendRelief, k_factor? : Double, allowance? : Double, feature~ : String) -> Made raise SheetError
+pub fn Sheet::flat_pattern(Self) -> FlatPattern raise SheetError
+pub fn Sheet::hem(Self, Array[@values.Vec3], length~ : Double, gap? : Double, flip? : Bool, feature~ : String) -> Made raise SheetError
+pub fn Sheet::is_unfolded(Self) -> Bool
+pub fn Sheet::moved(Self, @geom.Rigid3) -> Self
+pub fn Sheet::perforate(Self, diameter~ : Double, pitch~ : Double, margin? : Double, square? : Bool) -> Self raise SheetError
+pub fn Sheet::perforated(Self) -> Perforated raise SheetError
+pub fn Sheet::pick(Self, @values.Vec3) -> Pick raise SheetError
+pub fn Sheet::pocket_in(Self, @brep.Brep) -> Int32 raise SheetError
+pub fn Sheet::read_back(Self, @brep.Brep, Array[String], feature~ : String) -> Made raise SheetError
+pub fn Sheet::refold(Self, feature~ : String) -> Made raise SheetError
+pub fn Sheet::renamed(Self, (String) -> String) -> Self
+pub fn Sheet::rule(Self) -> Rule
+pub fn Sheet::unfold(Self, fixed? : @values.Vec3, feature~ : String) -> Made raise SheetError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetFace {
+  Cap(panel~ : Int32, surface~ : Bool)
+  Rim(panel~ : Int32)
+  Bend(bend~ : Int32, outer~ : Bool)
+  BendEnd(bend~ : Int32)
+  Tab(bend~ : Int32, surface~ : Bool)
+  TabWall(bend~ : Int32)
+}
+
+// Type aliases
+
+// Traits

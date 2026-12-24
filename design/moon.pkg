@@ -1,0 +1,21 @@
+import {
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/inputs",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/paramtext",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/uses",
+  "bobzhang/solidcraft/zip",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/set",
+}
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/zip",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/math",
+} for "test"

@@ -1,0 +1,673 @@
+// New in this port, not ported: rounds and chamfers of curved edges between a flat face and one
+// curved wall (a slanted rim of a cylinder, the rim of a wall over a spline). The blend is a
+// spline surface through sections, each at one parameter of the wall. What a section is comes
+// from the original: a round's ball touches both faces; a chamfer keeps its two setbacks at
+// every section, by the angle its faces make there (solidcore-kernel/src/surface/
+// procedural_blend/chamfer.rs and solidcore-blend/src/blend/fillet_executive/session/
+// two_offsets.rs), so it joins the feet of the point `r_1` and `r_2` off the two faces.
+
+///|
+/// One curved edge between a flat face and a wall. Across the wall, `across` is the parameter
+/// that leads away from the edge, `along` the other.
+priv struct Canal {
+  edge : Int32
+  cut : Cut
+  flat : Int32
+  wall : Int32
+  surface : @brep.Surface
+  /// Whether `along` is the wall's second parameter.
+  swapped : Bool
+  /// Whether the wall's natural normal points out of the body.
+  forward : Bool
+  /// Whether the wall's lines across are straight.
+  ruled : Bool
+  /// The flat face's plane, its normal out of the body.
+  origin : @values.Vec3
+  normal : @values.Vec3
+  /// Whether the edge is a ridge.
+  convex : Bool
+  /// Which way `across` leads into the wall.
+  inward : Double
+  /// `along` at the edge's start and end; the blend's own parameter runs from 0 to 1 over
+  /// `from`..`to`, which is longer where an end isn't square.
+  start : Double
+  end : Double
+  from : Double
+  to : Double
+  /// The edge's `across`, by its own way from start to end.
+  guess : (Double) -> Double raise DressError
+  found : Map[Int64, Station_]
+}
+
+///|
+/// A blend's section.
+priv struct Station_ {
+  /// On the edge, on the flat face, on the wall.
+  e : @values.Vec3
+  p : @values.Vec3
+  q : @values.Vec3
+  /// A round's middle control point, and its weight.
+  m : @values.Vec3
+  w : Double
+  along : Double
+  across_e : Double
+  across_q : Double
+}
+
+///|
+const BETWEEN_CURVED : String = "a blend of an edge between curved faces"
+
+///|
+/// A place on the wall, how it changes along and across, and its outward normal.
+fn Canal::wall_at(
+  self : Canal,
+  along : Double,
+  across : Double,
+) -> (@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) raise DressError {
+  let read = (across : Double) => {
+    let (p, a, b) = if self.swapped {
+      let (p, su, sv) = surface_at(self.surface, across, along)
+      (p, sv, su)
+    } else {
+      surface_at(self.surface, along, across)
+    }
+    let n = unit_of(a.cross(b))
+    (p, a, b, if self.forward == self.swapped { -n } else { n })
+  }
+  let (us, vs) = surface_breaks(self.surface)
+  let knots = if self.swapped { us } else { vs }
+  let low = at(knots, 0)
+  let high = at(knots, knots.length() - 1)
+  if across >= low && across <= high {
+    return read(across)
+  }
+  // on past the wall's end along its straight line, where it doesn't twist
+  let (p0, a0, b0, n0) = read(low)
+  let (p1, a1, b1, n1) = read(high)
+  guard self.ruled &&
+    (n0 - n1).len() < 1.0e-12 &&
+    (b0 - b1).len() < 1.0e-9 * b0.len() else {
+    raise too_large()
+  }
+  if across < low {
+    (p0 + b0.scale(across - low), a0, b0, n0)
+  } else {
+    (p1 + b1.scale(across - high), a1, b1, n1)
+  }
+}
+
+///|
+/// Whether an edge is one this file blends: curved, between a flat face and one that isn't.
+fn is_canal(draft : Draft, edge : Int32) -> Bool raise DressError {
+  let e = at(draft.edges, edge)
+  guard !(e.curve is Line(..)) else { return false }
+  let (a, b) = draft.edge_faces(edge)
+  let (f, g) = (at(draft.faces, a).surface, at(draft.faces, b).surface)
+  let wall = match (f, g) {
+    (Plane(..), Plane(..)) => return false
+    (Plane(..), w) | (w, Plane(..)) => w
+    _ => return false
+  }
+  // the other files' own
+  !(e.curve is Circle(..) && wall is (Cylinder(..) | Cone(..)))
+}
+
+///|
+fn Draft::canal(
+  self : Draft,
+  edge : Int32,
+  cut : Cut,
+) -> Canal raise DressError {
+  let e = at(self.edges, edge)
+  let (one, two) = self.edge_faces(edge)
+  let (flat, wall, cut) = if at(self.faces, one).surface is Plane(..) {
+    (one, two, cut)
+  } else {
+    (
+      two,
+      one,
+      match cut {
+        Flat(a, b) => Cut::Flat(b, a)
+        Round(r) => Cut::Round(r)
+      },
+    )
+  }
+  let (origin, normal) = self.flat_face(flat)
+  let face = at(self.faces, wall)
+  let surface = face.nurbs.unwrap_or(face.surface)
+  guard surface is (Spline(..) | RationalSpline(..)) else {
+    raise NotCovered(BETWEEN_CURVED)
+  }
+  let mut found : DUse? = None
+  for l in face.loops {
+    for q in l {
+      if q.edge == edge {
+        found = Some(q)
+      }
+    }
+  }
+  guard found is Some(use_) else { raise Broken("a face without its edge") }
+  let (t0, t1) = e.interval
+  let read = (s : Double) => pcurve_at(use_.pcurve, t0 + (t1 - t0) * s)
+  let (uv, d) = read(0.5)
+  let (_, su, sv) = surface_at(surface, uv.x, uv.y)
+  let way = (su.scale(d.x) + sv.scale(d.y)).scale(
+    if use_.forward {
+      1.0
+    } else {
+      -1.0
+    },
+  )
+  let into = unit_of(su.cross(sv).cross(way))
+  // the wall's straight lines lead across; on a wall without any, its parameter the edge keeps
+  let ((u0, u1), (v0, v1)) = face.domain
+  let straight = (by_u : Bool) => {
+    let place = (s : Double) => {
+      if by_u {
+        surface_at(surface, u0 + (u1 - u0) * s, uv.y).0
+      } else {
+        surface_at(surface, uv.x, v0 + (v1 - v0) * s).0
+      }
+    }
+    let a = place(0.0)
+    let run = place(1.0) - a
+    let size = run.len()
+    size > 1.0e-9 &&
+    [0.125, 0.25, 0.5, 0.75, 0.875]
+    .iter()
+    .all(s => {
+      let p = place(s) catch { _ => return false }
+      (p - a).cross(run).len() < 1.0e-9 * size * size
+    })
+  }
+  let by_v = straight(false)
+  let by_u = straight(true)
+  guard !(by_u && by_v) else { raise NotCovered(BETWEEN_CURVED) }
+  let kept = (x : (@values.Vec2) -> Double) => {
+    [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+    .iter()
+    .all(s => {
+      let (p, _) = read(s) catch { _ => return false }
+      (x(p) - x(uv)).abs() < 1.0e-9
+    })
+  }
+  let swapped = if by_u || by_v {
+    by_u
+  } else if kept(p => p.y) {
+    false
+  } else if kept(p => p.x) {
+    true
+  } else {
+    raise NotCovered(BETWEEN_CURVED)
+  }
+  guard by_u || by_v || cut is Round(_) else {
+    raise NotCovered("a chamfer beside a wall curved both ways")
+  }
+  let along = (p : @values.Vec2) => if swapped { p.y } else { p.x }
+  let start = along(read(0.0).0)
+  let end = along(read(1.0).0)
+  // the edge doesn't turn back along the wall
+  let mut last = start
+  for k in 1..<=64 {
+    let next = along(read(k.to_double() / 64.0).0)
+    guard (next - last) * (end - start) > 0.0 else {
+      raise NotCovered("an edge that turns back along its wall")
+    }
+    last = next
+  }
+  let across = if swapped { su } else { sv }
+  guard into.dot(across).abs() > 1.0e-3 * across.len() else {
+    raise NotCovered("an edge along its wall's lines")
+  }
+  let lean = into.dot(normal)
+  guard lean.abs() > 1.0e-3 else {
+    raise NotCovered("a blend between faces that run on smoothly")
+  }
+  {
+    edge,
+    cut,
+    flat,
+    wall,
+    surface,
+    swapped,
+    forward: face.forward,
+    ruled: by_u || by_v,
+    origin,
+    normal,
+    convex: lean < 0.0,
+    inward: if into.dot(across) > 0.0 {
+      1.0
+    } else {
+      -1.0
+    },
+    start,
+    end,
+    from: start,
+    to: end,
+    guess: s => {
+      let (p, _) = read(fmin(fmax(s, 0.0), 1.0))
+      if swapped {
+        p.x
+      } else {
+        p.y
+      }
+    },
+    found: Map([]),
+  }
+}
+
+///|
+/// How far off the flat face and the wall the section's point is, where the outward normals
+/// lean on each other by `q`.
+fn Canal::offsets(
+  self : Canal,
+  q : Double,
+) -> (Double, Double) raise DressError {
+  match self.cut {
+    Round(r) => (r, r)
+    Flat(a, b) => {
+      let sin = (1.0 - q * q).sqrt()
+      guard sin > 1.0e-3 else {
+        raise NotCovered("a blend between faces that run on smoothly")
+      }
+      ((b + a * q) / sin, (a + b * q) / sin)
+    }
+  }
+}
+
+///|
+/// The section at `s` of the blend's own parameter.
+fn Canal::station(self : Canal, s : Double) -> Station_ raise DressError {
+  let key = s.reinterpret_as_int64()
+  if self.found.get(key) is Some(known) {
+    return known
+  }
+  let along = self.from + (self.to - self.from) * s
+  let height = (p : @values.Vec3) => (p - self.origin).dot(self.normal)
+  // the edge itself, where the wall meets the plane
+  let mut v = (self.guess)((along - self.start) / (self.end - self.start))
+  let mut near = @double.infinity
+  for _ in 0..<60 {
+    let (p, _, b, _) = self.wall_at(along, v)
+    let slope = b.dot(self.normal)
+    guard slope.abs() > 1.0e-3 * b.len() else {
+      raise NotCovered("an edge along its wall's lines")
+    }
+    let h = height(p)
+    if h.abs() >= near {
+      break
+    }
+    near = h.abs()
+    v -= h / slope
+  }
+  guard near < 1.0e-6 else { raise Broken("an edge off its faces") }
+  let (e, _, b, _) = self.wall_at(along, v)
+  let side = if self.convex { -1.0 } else { 1.0 }
+  let size = match self.cut {
+    Round(r) => r
+    Flat(a, b) => fmax(a, b)
+  }
+  // how much farther off the plane the point is than it should be
+  let miss = (x : Double) => {
+    let (p, _, _, n) = self.wall_at(along, x)
+    let (r1, r2) = self.offsets(n.dot(self.normal))
+    side * height(p) + r2 * n.dot(self.normal) - r1
+  }
+  let step = self.inward * 0.25 * size / b.len()
+  let mut a = v
+  let mut fa = miss(a)
+  guard fa < 0.0 else {
+    raise NotCovered("a blend between faces that run on smoothly")
+  }
+  let mut z = a
+  let mut fz = fa
+  for _ in 0..<100 {
+    z = a + step
+    fz = miss(z)
+    if fz >= 0.0 {
+      break
+    }
+    a = z
+    fa = fz
+  }
+  guard fz >= 0.0 else { raise too_large() }
+  // false position, the end that stays halved
+  let mut stuck = 0
+  for _ in 0..<80 {
+    if fz == 0.0 || (z - a).abs() <= 1.0e-15 * (1.0 + a.abs()) {
+      break
+    }
+    let x = z - fz * (z - a) / (fz - fa)
+    let f = miss(x)
+    if f >= 0.0 {
+      z = x
+      fz = f
+      if stuck == 1 {
+        fa = fa * 0.5
+      }
+      stuck = 1
+    } else {
+      a = x
+      fa = f
+      if stuck == -1 {
+        fz = fz * 0.5
+      }
+      stuck = -1
+    }
+    if f.abs() < 1.0e-14 * size {
+      z = x
+      break
+    }
+  }
+  let (q, _, _, n) = self.wall_at(along, z)
+  let lean = n.dot(self.normal)
+  let (r1, r2) = self.offsets(lean)
+  guard r1 > 0.0 && r2 > 0.0 && 1.0 + lean > 1.0e-3 else {
+    raise NotCovered(
+      "a blend whose sizes fold at the sharpest place of its edge",
+    )
+  }
+  let c = q + n.scale(side * r2)
+  let made = {
+    e,
+    p: c - self.normal.scale(side * r1),
+    q,
+    m: c - (self.normal + n).scale(side * r1 / (1.0 + lean)),
+    w: (0.5 * (1.0 + lean)).sqrt(),
+    along,
+    across_e: v,
+    across_q: z,
+  }
+  self.found[key] = made
+  made
+}
+
+///|
+/// A place on the section: 0 on the flat face, 1 on the wall.
+fn Canal::place(
+  self : Canal,
+  s : Double,
+  x : Double,
+) -> @values.Vec3 raise DressError {
+  let k = self.station(s)
+  let y = 1.0 - x
+  match self.cut {
+    Flat(_, _) => k.p.scale(y) + k.q.scale(x)
+    Round(_) => {
+      let (a, b, c) = (y * y, 2.0 * x * y * k.w, x * x)
+      (k.p.scale(a) + k.m.scale(b) + k.q.scale(c)).scale(1.0 / (a + b + c))
+    }
+  }
+}
+
+///|
+/// Where inside (0, 1) the wall isn't smooth.
+fn Canal::breaks(self : Canal) -> Array[Double] {
+  let (us, vs) = surface_breaks(self.surface)
+  let out = (if self.swapped { vs } else { us })
+    .map(k => (k - self.from) / (self.to - self.from))
+    .filter(s => s > 1.0e-9 && s < 1.0 - 1.0e-9)
+  out.sort()
+  out
+}
+
+///|
+/// The splines a blend's surface, edges and volume are made of, over one list of knots.
+priv struct Ribs {
+  knots : Array[Double]
+  e : Array[@values.Vec3]
+  p : Array[@values.Vec3]
+  q : Array[@values.Vec3]
+  /// A round's middle, times its weight; and the weight, in x.
+  m : Array[@values.Vec3]
+  w : Array[@values.Vec3]
+  /// `along` and `across` on the wall.
+  wall : Array[@values.Vec3]
+}
+
+///|
+fn Canal::ribs(self : Canal) -> Ribs raise DressError {
+  let breaks = self.breaks()
+  // so many pieces that the wall's rail is on the wall
+  let mut pieces = LEVEL_PIECES
+  let mut tried = fitted(s => self.station(s).q, breaks~, pieces~)
+  for _ in 0..<3 {
+    let (knots, points) = tried
+    let known = distinct(knots)
+    let mut off = 0.0
+    for i in 1..<known.length() {
+      let s = 0.5 * (at(known, i - 1) + at(known, i))
+      let (p, _) = curve_at(Spline(knots~, points~), s)
+      off = fmax(off, (p - self.station(s).q).len())
+    }
+    if off < 1.0e-8 {
+      break
+    }
+    pieces *= 2
+    tried = fitted(s => self.station(s).q, breaks~, pieces~)
+  }
+  let fit = (f : (Station_) -> @values.Vec3) => {
+    fitted(s => f(self.station(s)), breaks~, pieces~).1
+  }
+  {
+    knots: tried.0,
+    e: fit(k => k.e),
+    p: fit(k => k.p),
+    q: tried.1,
+    m: fit(k => k.m.scale(k.w)),
+    w: fit(k => v3(k.w, 0.0, 0.0)),
+    wall: fit(k => v3(k.along, k.across_q, 0.0)),
+  }
+}
+
+///|
+/// How the volume between the edge and the blend grows along it at `s`: at the part `t` of the
+/// way from the edge to the place `x` of the section, per each of the three; at the edge and at
+/// the blend. And whether the blend runs the edge's way there.
+fn Ribs::growth(
+  self : Ribs,
+  cut : Cut,
+  s : Double,
+  x : Double,
+) -> (Double, Double, Double) raise DressError {
+  let read = (points : Array[@values.Vec3]) => {
+    curve_at(Spline(knots=self.knots, points~), s)
+  }
+  let (e, es) = read(self.e)
+  let (p, ps) = read(self.p)
+  let (q, qs) = read(self.q)
+  let y = 1.0 - x
+  let (a, along, across) = match cut {
+    Flat(_, _) => (p.scale(y) + q.scale(x), ps.scale(y) + qs.scale(x), q - p)
+    Round(_) => {
+      let (m, ms) = read(self.m)
+      let (w, ws) = read(self.w)
+      let k = 2.0 * x * y
+      let d = y * y + k * w.x + x * x
+      let a = (p.scale(y * y) + m.scale(k) + q.scale(x * x)).scale(1.0 / d)
+      let along = (ps.scale(y * y) +
+      ms.scale(k) +
+      qs.scale(x * x) -
+      a.scale(k * ws.x)).scale(1.0 / d)
+      let dk = 2.0 - 4.0 * x
+      let across = (p.scale(-2.0 * y) +
+      m.scale(dk) +
+      q.scale(2.0 * x) -
+      a.scale(-2.0 * y + dk * w.x + 2.0 * x)).scale(1.0 / d)
+      (a, along, across)
+    }
+  }
+  let n = across.cross(a - e)
+  (es.dot(n), along.dot(n), es.dot(along))
+}
+
+///|
+/// The edge's place at `s`, and the blend's at the place `x` of the section.
+fn Ribs::place(
+  self : Ribs,
+  cut : Cut,
+  s : Double,
+  x : Double,
+) -> (@values.Vec3, @values.Vec3) raise DressError {
+  let read = (points : Array[@values.Vec3]) => {
+    curve_at(Spline(knots=self.knots, points~), s).0
+  }
+  let y = 1.0 - x
+  let a = match cut {
+    Flat(_, _) => read(self.p).scale(y) + read(self.q).scale(x)
+    Round(_) => {
+      let k = 2.0 * x * y
+      (read(self.p).scale(y * y) +
+      read(self.m).scale(k) +
+      read(self.q).scale(x * x)).scale(
+        1.0 / (y * y + k * read(self.w).x + x * x),
+      )
+    }
+  }
+  (read(self.e), a)
+}
+
+///|
+/// The volume between a blend and its edge, from square section to square section, `low` to
+/// `high`; with a sign that is the same everywhere.
+fn Canal::between(
+  self : Canal,
+  ribs : Ribs,
+  low : Double,
+  high : Double,
+) -> Double raise DressError {
+  let mut sum = 0.0
+  let mut signs = (false, false)
+  let ends = cut_at(low, high, self.breaks())
+  for i in 1..<ends.length() {
+    let a = at(ends, i - 1)
+    let size = at(ends, i) - a
+    let n = (16.0 * size).ceil().to_int()
+    for j in 0..<n {
+      let part = size / n.to_double()
+      let from = a + part * j.to_double()
+      gauss(from, from + part, (s, ws) => {
+        gauss(0.0, 1.0, (x, wx) => {
+          let (g0, g1, onward) = ribs.growth(self.cut, s, x)
+          for g in (if self.ruled { [g0, g1] } else { [onward] }) {
+            if g > 0.0 {
+              signs = (true, signs.1)
+            } else {
+              signs = (signs.0, true)
+            }
+          }
+          sum += ws * wx * (g0 / 6.0 + g1 / 3.0)
+        })
+        if !self.ruled {
+          // between the wall and its chord
+          let k = self.station(s)
+          let h = 1.0e-4
+          let (k0, k1) = (self.station(s - h), self.station(s + h))
+          let wall = (k : Station_, y : Double) => {
+            self.wall_at(k.along, k.across_q + (k.across_e - k.across_q) * y)
+          }
+          let es = (k1.e - k0.e).scale(0.5 / h)
+          gauss(0.0, 1.0, (y, wy) => {
+            let (p, _, b, _) = wall(k, y)
+            let ps = (wall(k1, y).0 - wall(k0, y).0).scale(0.5 / h)
+            let n = b.scale(k.across_e - k.across_q).cross(p - k.e)
+            sum += ws * wy * (es.dot(n) / 6.0 + ps.dot(n) / 3.0)
+          })
+        }
+      })
+    }
+  }
+  // it turns back where the edge bends more tightly than the blend
+  guard !(signs.0 && signs.1) else { raise too_large() }
+  sum
+}
+
+///|
+/// The volume between the square section at `s` and a plane, along the blend.
+fn Canal::wedge(
+  self : Canal,
+  ribs : Ribs,
+  s : Double,
+  plane : (@values.Vec3, @values.Vec3),
+) -> Double raise DressError {
+  guard self.ruled else {
+    raise NotCovered(
+      "a blend beside a wall curved both ways that ends at a face",
+    )
+  }
+  let mut sum = 0.0
+  gauss(0.0, 1.0, (x, wx) => {
+    gauss(0.0, 1.0, (t, wt) => {
+      let place = (s : Double) => {
+        let (e, a) = ribs.place(self.cut, s, x)
+        (e + (a - e).scale(t) - plane.0).dot(plane.1)
+      }
+      let end = root_near(place, s, 0.0, 1.0)
+      gauss(s, end, (z, wz) => {
+        let (g0, g1, _) = ribs.growth(self.cut, z, x)
+        sum += wx * wt * wz * t * ((1.0 - t) * g0 + t * g1)
+      })
+    })
+  })
+  sum
+}
+
+///|
+/// The zero of `f` nearest to `s`, between `low` and `high`.
+fn root_near(
+  f : (Double) -> Double raise DressError,
+  s : Double,
+  low : Double,
+  high : Double,
+) -> Double raise DressError {
+  let start = f(s)
+  if start.abs() < 1.0e-12 {
+    return s
+  }
+  let mut ends : (Double, Double)? = None
+  let step = 0.02
+  for k in 1..<=50 {
+    for way in [-1.0, 1.0] {
+      let a = fmin(fmax(s + way * step * (k - 1).to_double(), low), high)
+      let b = fmin(fmax(s + way * step * k.to_double(), low), high)
+      if a != b && ends is None && f(b) * start <= 0.0 {
+        ends = Some((a, b))
+      }
+    }
+    if ends is Some(_) {
+      break
+    }
+  }
+  guard ends is Some((a, b)) else { raise too_large() }
+  let mut a = a
+  let mut b = b
+  let mut fa = f(a)
+  let mut fb = f(b)
+  let mut stuck = 0
+  for _ in 0..<80 {
+    if fb == 0.0 || (b - a).abs() <= 1.0e-15 {
+      break
+    }
+    let x = b - fb * (b - a) / (fb - fa)
+    let y = f(x)
+    if y * fb > 0.0 {
+      b = x
+      fb = y
+      if stuck == 1 {
+        fa = fa * 0.5
+      }
+      stuck = 1
+    } else {
+      a = x
+      fa = y
+      if stuck == -1 {
+        fb = fb * 0.5
+      }
+      stuck = -1
+    }
+    if y.abs() < 1.0e-13 {
+      return x
+    }
+  }
+  b
+}

@@ -1,0 +1,9 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/core/double",
+} for "test"

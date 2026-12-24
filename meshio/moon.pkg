@@ -1,0 +1,17 @@
+import {
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/xml",
+  "bobzhang/solidcraft/zip",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf16",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+  "moonbitlang/core/float",
+} for "wbtest"

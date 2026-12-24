@@ -1,0 +1,1018 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/geom"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const ALONG_MM : Double = 0.01
+
+pub const BISECTIONS : Int32 = 64
+
+pub const EFF_ZERO_SQ : Double = 1.0e-24
+
+pub const ELLIPSE_CANCEL_POLL : Int32 = 1024
+
+pub const ELLIPSE_SPLIT_CAP : Int32 = 400000
+
+pub const ELLIPSE_TOLERANCE : Double = 1.0e-9
+
+pub const EPS : Double = 1.0e-9
+
+pub const FRAME_LEAN : Double = 3.552713678800501e-15
+
+pub const JACOBI_MAX_SWEEPS : Int32 = 50
+
+pub const MAX_HELIX_TURNS : Double = 1.0e4
+
+pub const MAX_REACH_STEPS : Int32 = 64
+
+pub const MAX_SECTORS : Int32 = 64
+
+pub const MIN_ARC_TURN : Double = 1.0e-9
+
+pub const MIN_POSITIVE : Double = 1.0e-12
+
+pub const PLANE_ONTO_LINE_SQUARE_SIN : Double = 1.0e-6
+
+pub const PROBES_PER_STEP : Int32 = 8
+
+pub const UNIT_ROUNDOFF : Double = 1.1102230246251565e-16
+
+pub const UNIT_ZERO_SQ : Double = 1.0e-24
+
+pub let aabb2_empty : Aabb2
+
+pub let aabb3_empty : Aabb3
+
+pub fn aabb_straddles_plane(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn affine_distance_along(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn along_line(@values.Vec2, @values.Vec2, @values.Seg2) -> (Double, Double)?
+
+pub fn angle_reference(@values.Vec3) -> @values.Vec3?
+
+pub fn arc_extremes(@values.Vec3, @values.Vec3, @values.Vec3) -> Array[@values.Vec3]
+
+pub fn arc_leaving(@values.Vec3, @values.Vec3, @values.Vec3) -> PathSpan
+
+pub fn arc_reach_along(@values.Vec3, @values.Vec3, Double, Double, (@values.Vec3, @values.Vec3), @values.Vec3, @values.Vec3, Double) -> Reach?
+
+pub fn arc_sense_in_plane(@values.Vec3, @values.Vec3, Double, @values.Vec3, Double, Double, Double) -> Bool?
+
+pub fn arc_three_points(@values.Vec3, Double, Double, Double, @values.Vec3) -> (@values.Vec3, @values.Vec3, @values.Vec3)
+
+pub fn[T] around(ArrayView[T]) -> Iter[(T, T)]
+
+pub fn axial_extent(@values.Vec3, @values.Vec3, ArrayView[@values.Vec3]) -> (Double, Double)?
+
+pub fn axis_line_nearest_ray(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double, Double) -> @values.Vec3?
+
+pub fn axis_squared_axes(@values.Vec3, @values.Vec3, Double) -> (@values.Vec3, @values.Vec3)?
+
+pub fn bezier_controls(ArrayView[@values.Vec2]) -> ArrayView[@values.Vec2]
+
+pub fn bezier_point(ArrayView[HPoint], Double) -> HPoint
+
+pub fn bezier_split(ArrayView[HPoint], Double) -> (Array[HPoint], Array[HPoint])
+
+pub fn biarc(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> (PathSpan, PathSpan)?
+
+pub let box2_empty : Box2
+
+pub fn box_axis_distances(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> Interval?
+
+pub fn box_far_distance(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn box_max_distance_to_point(@values.Vec3, @values.Vec3, @values.Vec3) -> Double?
+
+pub fn bulge_midpoint(@values.Vec3, @values.Vec3, Double, @values.Vec3) -> @values.Vec3?
+
+pub fn canonical_axis_direction(@values.Vec3) -> @values.Vec3
+
+pub fn canonical_pose_matrix(@values.Vec3, @values.Vec3, Bool) -> (Row4, Row4, Row4)
+
+pub fn casteljau(ArrayView[@values.Vec2], Double) -> (@values.Vec2, Array[@values.Vec2], Array[@values.Vec2])
+
+pub fn chord_copies((Double) -> @values.Vec3?, (Double) -> @values.Vec3?, @values.Vec3, Bool, Double, Double, Int32, Double?) -> Array[ChordCopy] raise ChordStepError
+
+pub fn circle_extreme(@values.Vec3, @values.Vec3, Double, @values.Vec3) -> @values.Vec3?
+
+pub fn clamped_acos(Double) -> Double
+
+pub fn clamped_asin(Double) -> Double
+
+pub fn cmax(Double, Double) -> Double
+
+pub fn cmin(Double, Double) -> Double
+
+pub fn cone_radius_within(@values.Vec3, @values.Vec3, Double, @values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn corner_setback(@values.Vec3, @values.Vec3, @values.Vec3) -> Double?
+
+pub fn cut_back_free_ends(Double, ArrayView[Double], (Double) -> Bool?) -> (Double, Double)?
+
+pub fn cylinder_generator(@values.Vec3, @values.Vec3, Double, @values.Vec3) -> (@values.Vec3, @values.Vec3)
+
+pub fn cylinder_station(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn directed_unit(@values.Vec3) -> @values.Vec3?
+
+pub fn direction_between(@values.Vec3, @values.Vec3) -> @values.Vec3?
+
+pub fn direction_cosine(@values.Vec3, @values.Vec3) -> Double?
+
+pub fn direction_in_plane(@values.Plane, @values.Vec3) -> @values.Vec2?
+
+pub fn directions_aligned(@values.Vec3, @values.Vec3, Double, Bool) -> Bool
+
+pub fn directions_parallel(@values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn dxf_arc_pieces(@values.Vec3, Double, Double, Double, @values.Vec3) -> Array[(@values.Vec3, @values.Vec3, @values.Vec3)]
+
+pub fn ellipse_axes(@values.Vec3, @values.Vec3, @values.Vec3) -> (@values.Vec3, @values.Vec3, Double)?
+
+pub fn ellipse_closest(Ellipse, EllipseTarget) -> EllipseClosest?
+
+pub fn ellipse_closest_over(Ellipse, Double, Double, EllipseTarget, () -> Bool) -> EllipseClosest? raise EllipseCancelled
+
+pub fn end_directions(ArrayView[@values.Vec2], @values.Vec2) -> (@values.Vec2, @values.Vec2)
+
+pub fn face_onto_plane(@values.Vec3, @values.Vec3, @values.Plane) -> FaceOntoPlane?
+
+pub fn farthest_from_plane(@values.Vec3, @values.Vec3, Iter[@values.Vec3]) -> (Double, @values.Vec3, @values.Vec3)?
+
+pub fn farthest_from_plane_in_box(@values.Vec3, @values.Vec3, (@values.Vec3, @values.Vec3), (Double, Double), (@values.Vec3) -> @values.Vec3?) -> (Double, @values.Vec3, @values.Vec3)?
+
+pub fn fit_arcs(SpaceBezier, Double) -> Array[PathSpan]?
+
+pub fn fit_aspect(@values.Vec3, @values.Vec3, @values.Vec3, Double) -> (Double, Bool)?
+
+pub fn flush_gap(FlatOutline, @values.Vec3, FlushTarget, Double) -> (Double, @values.Vec3)?
+
+pub fn frame_axes(@values.Vec3, @values.Vec3) -> (@values.Vec3, @values.Vec3)?
+
+pub fn frame_on_axis(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> Bool?
+
+pub fn from_angle(Double) -> @values.Vec2
+
+pub fn gamma(UInt64) -> Double
+
+pub fn gap_of_levels(Double, Double) -> (Double, Double)
+
+pub fn gap_to_plane(@values.Vec3, @values.Vec3, Iter[(@values.Vec3, @values.Vec3, @values.Vec3)]) -> (Double, @values.Vec3, @values.Vec3)?
+
+pub fn helix_tolerance(Double, Double, Double) -> Double
+
+pub let hpoint_zero : HPoint
+
+pub fn hull_round_axis(ArrayView[@values.Vec3], @values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> (Double, Double, Double, Double)?
+
+pub fn in_line_reach(@values.Vec2, @values.Vec2, () -> Iter[@values.Seg2]) -> (@values.Vec2, @values.Vec2)?
+
+pub let interval_centered : Interval
+
+pub let interval_unit : Interval
+
+pub let interval_whole : Interval
+
+pub let interval_zero : Interval
+
+pub fn inward_normal(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> Bool
+
+pub fn is_arc(@values.Vec3, @values.Vec3, @values.Vec3) -> Bool
+
+pub fn is_square_to(@values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn line_covering_box(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> (@values.Vec3, @values.Vec3, @values.Vec3)?
+
+pub fn line_point_distance(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn lowest_point(@values.Vec3, @values.Vec3, @values.Vec3, Double, (@values.Vec3) -> @values.Vec3?) -> @values.Vec3
+
+pub fn lowest_point_in_box(@values.Vec3, @values.Vec3, (@values.Vec3, @values.Vec3), Double, (@values.Vec3) -> @values.Vec3?) -> @values.Vec3?
+
+pub let matrix_identity : Matrix
+
+pub fn max_dimension(@values.Vec3) -> Double
+
+pub fn nearest_on_polylines(ArrayView[Array[@values.Vec2]], @values.Vec2) -> @values.Vec2?
+
+pub fn[K] nearest_point(Iter[(K, @values.Vec3)], @values.Vec3) -> K?
+
+pub fn next_station((Double) -> @values.Vec3?, Double, Double, Double?) -> Double raise ChordStepError
+
+pub fn non_negative_sqrt(Double) -> Double
+
+pub fn norm3_upper(@values.Vec3) -> Double
+
+pub fn ocs_to_world(@values.Vec3, @values.Vec3) -> @values.Vec3
+
+pub fn off_unrolled_chord(ArrayView[@values.Vec2], Double) -> Double?
+
+pub fn offset_quad((@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3), Double) -> OffsetQuad?
+
+pub let parallel_angle : Double
+
+pub fn parallel_sense(@values.Vec3, @values.Vec3, Double, Double) -> (Bool, Bool?)
+
+pub fn parallelogram_point(@values.Vec3, @values.Vec3, @values.Vec3, Double, Double) -> @values.Vec3
+
+pub fn place_helix(HelixAsk) -> HelixPlacement raise HelixRefusal
+
+pub fn place_points(Array[@values.Vec3], @values.Vec3, Double, Double, @values.Vec3) -> Unit
+
+pub fn plane_from_normal(@values.Vec3, @values.Vec3) -> @values.Plane?
+
+pub fn plane_new(@values.Vec3, @values.Vec3, @values.Vec3) -> @values.Plane?
+
+pub fn plane_onto_line(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> (@values.Vec3, @values.Vec3, @values.Vec3)?
+
+pub fn plane_to_world_weighted(@values.Plane, @values.Vec2, Double) -> HPoint
+
+pub fn point_on_both(@values.Vec3, @values.Vec3, @values.Vec3, (@values.Vec3) -> @values.Vec3?) -> @values.Vec3?
+
+pub fn point_on_both_in_box(@values.Vec3, @values.Vec3, (@values.Vec3, @values.Vec3), (@values.Vec3) -> @values.Vec3?) -> @values.Vec3?
+
+pub fn points_bounds(ArrayView[@values.Vec3]) -> (@values.Vec3, @values.Vec3)?
+
+pub fn points_to_axis(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn polyline_fraction_at(ArrayView[@values.Vec3], @values.Vec3) -> Double?
+
+pub fn polyline_outside_rect(ArrayView[@values.Vec2], (@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2), Double) -> Array[Array[@values.Vec2]]
+
+pub fn polyline_point_at(ArrayView[@values.Vec3], Double) -> @values.Vec3?
+
+pub fn polyline_stop_between(ArrayView[@values.Vec3], ArrayView[@values.Vec3], Int32, @values.Vec3) -> (Double, Double?, Double)
+
+pub fn proper_axes((@values.Vec3, @values.Vec3, @values.Vec3), Double) -> Bool
+
+pub fn proper_frame(@values.Vec3, @values.Vec3) -> (@values.Vec3, @values.Vec3, @values.Vec3)?
+
+pub fn quarter_radials(@values.Vec3, Double) -> (@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3)
+
+pub fn ray_bounds((Interval, Interval, Interval), @values.Vec3, @values.Vec3, Interval) -> Interval?
+
+pub fn ray_meets_triangle_bounds((@values.Vec3, @values.Vec3, @values.Vec3), @values.Vec3, @values.Vec3) -> Bool
+
+pub fn reach_along(ArrayView[@values.Vec3], @values.Vec3) -> Reach?
+
+pub fn reach_from_middle(ArrayView[@values.Vec2], @values.Vec2, @values.Vec2, @values.Vec2) -> (Double, Double)?
+
+pub fn reading_way(@values.Vec2, @values.Vec2) -> @values.Vec2?
+
+pub fn rect_of_aspect(@values.Vec3, @values.Vec3, @values.Vec3?, @values.Vec3, Double) -> (@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3)?
+
+pub fn region_half_width(@values.Vec2, @values.Vec2, @values.Vec2, Bool) -> Double
+
+pub let rigid2_identity : Rigid2
+
+pub let rigid3_identity : Rigid3
+
+pub fn ring_pad(Double, Double, Double, Double, Double) -> Double
+
+pub fn rotate_about(@values.Vec3, @values.Vec3, @values.Vec3, Double) -> @values.Vec3
+
+pub fn round_down(Double) -> Double
+
+pub fn round_up(Double) -> Double
+
+pub fn row4(Double, Double, Double, Double) -> Row4
+
+pub fn run_along(@values.Vec3, @values.Vec3, ArrayView[@values.Vec3]) -> Double?
+
+pub fn runs_square_to(ArrayView[PathSpan], @values.Vec3, Int32, Double) -> Bool
+
+pub fn same_cut((@values.Vec3, @values.Vec3), (@values.Vec3, @values.Vec3)) -> Bool
+
+pub fn samples_span_arc(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn scale_points(Array[@values.Vec3], Double) -> Unit
+
+pub fn seg_chords(@values.Seg2, Double) -> Double
+
+pub fn seg_end(@values.Seg2) -> @values.Vec2
+
+pub fn seg_end_tangent(@values.Seg2) -> @values.Vec2
+
+pub fn seg_hull(@values.Seg2) -> (@values.Vec2, @values.Vec2)?
+
+pub fn seg_point_at(@values.Seg2, Double) -> @values.Vec2
+
+pub fn seg_polyline(@values.Seg2, Double) -> Array[@values.Vec2]
+
+pub fn seg_reversed(@values.Seg2) -> @values.Seg2
+
+pub fn seg_start(@values.Seg2) -> @values.Vec2
+
+pub fn seg_start_tangent(@values.Seg2) -> @values.Vec2
+
+pub fn segs_may_meet(@values.Seg2, @values.Seg2, Double) -> Bool
+
+pub fn segs_reach(ArrayView[@values.Seg2], Double) -> (@values.Vec2, @values.Vec2)?
+
+pub fn side_on(@values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn signed_unit_angle(@values.Vec3, @values.Vec3, @values.Vec3) -> Double?
+
+pub fn similarity_preimage(Double, Double, @values.Vec2, @values.Vec2) -> @values.Vec2
+
+pub fn sin_cos_certified(Ivl) -> (Ivl, Ivl)
+
+pub fn span_along(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> (Double, Double)
+
+pub fn span_along_axis(ArrayView[@values.Vec3], @values.Vec3, @values.Vec3) -> (Double, Double)?
+
+pub fn span_through(ArrayView[(@values.Vec2, @values.Vec2)], @values.Vec2, @values.Vec2) -> (@values.Vec2, @values.Vec2)?
+
+pub fn square_or_parallel_to_any(@values.Vec3, ArrayView[@values.Vec3], Double) -> Bool
+
+pub fn symmetric3((@values.Vec3, @values.Vec3, @values.Vec3)) -> Eigen3 raise EigenRefused
+
+pub fn tan_certified(Ivl) -> Ivl
+
+pub fn toward(@values.Vec3, @values.Vec3, @values.Vec3) -> @values.Vec3
+
+pub fn towards_axis(@values.Vec3, @values.Vec3, @values.Vec3) -> @values.Vec3
+
+pub fn translated_point(@values.Vec3, @values.Vec3) -> @values.Vec3
+
+pub fn transport(@values.Vec3, @values.Vec3, @values.Vec3) -> @values.Vec3 raise TransportRefused
+
+pub fn triple_product(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn unit_axis_direction(@values.Vec3, Double) -> @values.Vec3?
+
+pub fn unit_or_z(@values.Vec3) -> @values.Vec3
+
+pub fn unit_ortho_vectors(@values.Vec3, @values.Vec3?) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise OrthoRefused
+
+pub let unit_x : UnitVec3
+
+pub let unit_y : UnitVec3
+
+pub let unit_z : UnitVec3
+
+pub fn vector_angle_between(@values.Vec3, @values.Vec3, Double) -> Double?
+
+pub fn vector_cross(@values.Vec3, @values.Vec3) -> @values.Vec3
+
+pub fn vector_direction_cosine(@values.Vec3, @values.Vec3, Double) -> Double?
+
+pub fn vector_distance_along(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn vector_dot(@values.Vec3, @values.Vec3) -> Double
+
+pub fn vector_length(@values.Vec3) -> Double
+
+pub fn vector_length_and_unit(@values.Vec3) -> (Double, @values.Vec3)?
+
+pub fn vector_length_squared(@values.Vec3) -> Double
+
+pub fn vector_scaled(@values.Vec3, Double) -> @values.Vec3
+
+pub fn vector_unit(@values.Vec3) -> @values.Vec3?
+
+pub fn wall_point(@values.Vec3, @values.Vec3, @values.Vec3, Double, Double, Double) -> @values.Vec3?
+
+pub fn winding_turn(ArrayView[@values.Vec3], @values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn with_sense_of(@values.Vec3, @values.Vec3, Double) -> @values.Vec3?
+
+pub fn xy_bounds(ArrayView[@values.Vec3]) -> (@values.Vec2, @values.Vec2)?
+
+pub fn y_turned_back(@values.Vec3, @values.Vec3, Double) -> @values.Vec3
+
+pub fn z_frame(@values.Vec3, @values.Vec3?) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise ZFrameRefused
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ChordStepError {
+  TooTight
+  PastEnd
+  Invalid
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror EigenRefused {
+  NotSymmetric
+  NotConverged(sweeps~ : Int32, off_diagonal~ : Double)
+}
+pub fn EigenRefused::to_string(Self) -> String
+pub impl Show for EigenRefused
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror EllipseCancelled
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror HelixRefusal {
+  Surface
+  Turns
+  Pitch
+  PointOnAxis
+  Angle
+  EndPointWithTurnsAndPitch
+  NoHeight
+  Apex
+  PitchPastFace
+}
+pub fn HelixRefusal::to_string(Self) -> String
+pub impl Show for HelixRefusal
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror OrthoRefused {
+  NoLength
+  NoPerpendicular
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused
+pub fn Refused::to_string(Self) -> String
+pub impl Show for Refused
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror TransportRefused {
+  Reverses
+  LostPerpendicular
+}
+pub fn TransportRefused::to_string(Self) -> String
+pub impl Show for TransportRefused
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror TurnRefused {
+  NotFinite
+  NoAxis
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ZFrameRefused {
+  NoZ
+  NoX
+  XAlongZ
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct Aabb2 {
+  min : @values.Vec2
+  max : @values.Vec2
+}
+pub fn Aabb2::add(Self, @values.Vec2) -> Self
+pub fn Aabb2::add_all(Self, Iter[@values.Vec2]) -> Self
+pub fn Aabb2::center(Self) -> @values.Vec2
+pub fn Aabb2::centred_within(@values.Vec2, @values.Vec2, @values.Vec2) -> Self?
+pub fn Aabb2::contains(Self, @values.Vec2) -> Bool
+pub fn Aabb2::diagonal(Self) -> Double
+pub fn Aabb2::distance_to(Self, @values.Vec2) -> Double
+pub fn Aabb2::from_iter(Iter[@values.Vec2]) -> Self
+pub fn Aabb2::inflated(Self, Double) -> Self
+pub fn Aabb2::intersection(Self, Self) -> Self
+pub fn Aabb2::is_empty(Self) -> Bool
+pub fn Aabb2::meets(Self, Self) -> Bool
+pub fn Aabb2::overlaps(Self, Self) -> Bool
+pub fn Aabb2::relative(Self, @values.Vec2) -> @values.Vec2
+pub fn Aabb2::size(Self) -> @values.Vec2
+pub fn Aabb2::union(Self, Self) -> Self
+pub impl Default for Aabb2
+pub impl @json.FromJson for Aabb2
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Aabb3 {
+  min : @values.Vec3
+  max : @values.Vec3
+}
+pub fn Aabb3::add(Self, @values.Vec3) -> Self
+pub fn Aabb3::add_all(Self, Iter[@values.Vec3]) -> Self
+pub fn Aabb3::center(Self) -> @values.Vec3
+pub fn Aabb3::contains(Self, @values.Vec3) -> Bool
+pub fn Aabb3::diagonal(Self) -> Double
+pub fn Aabb3::distance_to(Self, @values.Vec3) -> Double
+pub fn Aabb3::distance_to_box(Self, Self) -> Double
+pub fn Aabb3::from_iter(Iter[@values.Vec3]) -> Self
+pub fn Aabb3::half_space_side(Self, (Double, Double), (Double, Double)?) -> Bool?
+pub fn Aabb3::image_bounds(Self, (@values.Vec3) -> @values.Vec3) -> Self
+pub fn Aabb3::inflated(Self, Double) -> Self
+pub fn Aabb3::inflated_outward(Self, Double) -> Self
+pub fn Aabb3::intersection(Self, Self) -> Self
+pub fn Aabb3::is_empty(Self) -> Bool
+pub fn Aabb3::may_penetrate(Self, Self, Double) -> Bool
+pub fn Aabb3::meets(Self, Self) -> Bool
+pub fn Aabb3::size(Self) -> @values.Vec3
+pub fn Aabb3::union(Self, Self) -> Self
+pub impl Default for Aabb3
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Box2 {
+  min : @values.Vec2
+  max : @values.Vec2
+}
+pub fn Box2::add(Self, @values.Vec2) -> Self
+pub fn Box2::diagonal(Self) -> Double
+pub fn Box2::from_iter(Iter[@values.Vec2]) -> Self
+pub fn Box2::inflated(Self, Double) -> Self
+pub fn Box2::is_empty(Self) -> Bool
+pub fn Box2::meets(Self, Self) -> Bool
+pub fn Box2::size(Self) -> @values.Vec2
+pub fn Box2::union(Self, Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Box3 {
+  x : Ivl
+  y : Ivl
+  z : Ivl
+}
+pub fn Box3::boxed(@values.Vec3) -> Self
+pub fn Box3::cross(Self, Self) -> Self
+pub fn Box3::dot(Self, Self) -> Ivl
+pub fn Box3::norm(Self) -> Ivl
+pub fn Box3::norm_squared(Self) -> Ivl
+pub fn Box3::scale(Self, Ivl) -> Self
+pub impl Add for Box3
+pub impl Sub for Box3
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChordCopy {
+  station : Double
+  offset : @values.Vec3
+  turn : Double
+}
+
+#derive(Eq, @debug.Debug)
+type CircularAxis
+pub fn CircularAxis::angle(Self, @values.Vec3) -> Double
+pub fn CircularAxis::at(Self, @values.Vec3) -> Self
+pub fn CircularAxis::direction(Self) -> @values.Vec3
+pub fn CircularAxis::new(@values.Vec3, @values.Vec3, Int32) -> Self?
+pub fn CircularAxis::point(Self) -> @values.Vec3
+pub fn CircularAxis::sectors(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+type DashPhase
+pub fn DashPhase::advance(Self, @values.Vec2, @values.Vec2, Bool, Iter[Double], ArrayView[Double], Double, Bool) -> Double?
+pub fn DashPhase::end(Self) -> @values.Vec2?
+pub fn DashPhase::new() -> Self
+pub fn DashPhase::reset(Self) -> Unit
+pub impl Default for DashPhase
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Eigen3 {
+  values : (Double, Double, Double)
+  vectors : (@values.Vec3, @values.Vec3, @values.Vec3)
+  rotations : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Ellipse {
+  center : @values.Vec3
+  u : @values.Vec3
+  v : @values.Vec3
+}
+pub fn Ellipse::at(Self, Double) -> @values.Vec3
+pub fn Ellipse::from_frame(@values.Vec3, @values.Vec3, @values.Vec3, Double, Double) -> Self
+pub fn Ellipse::in_plane(@values.Vec3, @values.Vec3, UnitVec3, Double) -> Self?
+pub fn Ellipse::nearest(Self, @values.Vec3) -> @values.Vec3
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EllipseClosest {
+  distance : Double
+  on_ellipse : @values.Vec3
+  on_target : @values.Vec3
+  parameter : Double
+  certified : Bool
+  gap : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EllipseTarget {
+  Point(@values.Vec3)
+  Segment(@values.Vec3, @values.Vec3)
+  Circle(center~ : @values.Vec3, axis~ : UnitVec3, radius~ : Double)
+  Arc(center~ : @values.Vec3, axis~ : UnitVec3, start~ : @values.Vec3, radius~ : Double, angle~ : Double)
+  Plane(point~ : @values.Vec3, normal~ : UnitVec3)
+  Ellipse(Ellipse)
+}
+pub fn EllipseTarget::arc(@values.Vec3, UnitVec3, @values.Vec3, Double, Double) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceOntoPlane {
+  Offset(Double)
+  Turn(origin~ : @values.Vec3, axis~ : @values.Vec3, angle~ : Double, translate~ : @values.Vec3)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FlatOutline {
+  normal : @values.Vec3
+  points : Array[@values.Vec3]
+  circles : Array[(@values.Vec3, @values.Vec3)]
+}
+pub fn FlatOutline::anchor(Self) -> @values.Vec3?
+pub fn FlatOutline::centre(Self) -> @values.Vec3?
+pub fn FlatOutline::flush_target(Self) -> FlushTarget?
+pub fn FlatOutline::moved(Self, @values.Vec3) -> Self
+pub fn FlatOutline::plane(Self) -> @values.Plane?
+pub fn FlatOutline::shadow(Self, @values.Plane) -> Aabb2
+pub impl Default for FlatOutline
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FlushTarget {
+  plane : @values.Plane
+  shadow : Aabb2
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HPoint {
+  x : Double
+  y : Double
+  z : Double
+  w : Double
+}
+pub fn HPoint::is_finite(Self) -> Bool
+pub fn HPoint::project(Self) -> @values.Vec3?
+pub fn HPoint::scale(Self, Double) -> Self
+pub fn HPoint::weighted(@values.Vec3, Double) -> Self
+pub fn HPoint::xyz(Self) -> @values.Vec3
+pub impl Add for HPoint
+pub impl Default for HPoint
+pub impl Sub for HPoint
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HelixAsk {
+  surface : RoundSurface
+  extent : (Double, Double)
+  input : HelixInput
+  turns : Double
+  pitch : Double
+  start : HelixEnd
+  end : HelixEnd
+  clockwise : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HelixEnd {
+  Angle(Double)
+  Point(@values.Vec3)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HelixInput {
+  Turns
+  Pitch
+  TurnsAndPitch
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HelixPlacement {
+  matrix : Matrix
+  height : Double
+  radius_start : Double
+  radius_end : Double
+  turns : Double
+  pitch : Double
+  right_handed : Bool
+  start : @values.Vec3
+  end : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Interval {
+  lo : Double
+  hi : Double
+}
+pub fn Interval::add(Self, Self) -> Self
+pub fn Interval::contains_zero(Self) -> Bool
+pub fn Interval::div(Self, Self) -> Self
+pub fn Interval::hull(Self, Self) -> Self
+pub fn Interval::intersect(Self, Self) -> Self?
+pub fn Interval::is_finite(Self) -> Bool
+pub fn Interval::is_zero(Self) -> Bool
+pub fn Interval::midpoint(Self) -> Double
+pub fn Interval::mul(Self, Self) -> Self
+pub fn Interval::pair(Self) -> (Double, Double)
+pub fn Interval::point(Double) -> Self
+pub fn Interval::scale(Self, Double) -> Self
+pub fn Interval::sqrt(Self) -> Self
+pub fn Interval::square(Self) -> Self
+pub fn Interval::sub(Self, Self) -> Self
+pub impl Default for Interval
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Ivl {
+  lo : Double
+  hi : Double
+}
+pub fn Ivl::add_ulp(Self, Self) -> Self
+pub fn Ivl::checked(Double, Double) -> Self
+pub fn Ivl::div_ulp(Self, Self) -> Self
+pub fn Ivl::hull(Self, Self) -> Self
+pub fn Ivl::is_finite(Self) -> Bool
+pub fn Ivl::is_positive(Self) -> Bool
+pub fn Ivl::mag(Self) -> Double
+pub fn Ivl::mid(Self) -> Double
+pub fn Ivl::mig(Self) -> Double
+pub fn Ivl::mul_f64(Self, Double) -> Self
+pub fn Ivl::mul_ulp(Self, Self) -> Self
+pub fn Ivl::new(Double, Double) -> Self
+pub fn Ivl::outward_ulp(Double, Double) -> Self
+pub fn Ivl::point(Double) -> Self
+pub fn Ivl::sqrt(Self) -> Self
+pub fn Ivl::sqrt_ulp(Self) -> Self
+pub fn Ivl::square(Self) -> Self
+pub fn Ivl::sub_ulp(Self, Self) -> Self
+pub fn Ivl::whole() -> Self
+pub impl Add for Ivl
+pub impl Default for Ivl
+pub impl Div for Ivl
+pub impl Mul for Ivl
+pub impl Sub for Ivl
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Matrix {
+  x : Row4
+  y : Row4
+  z : Row4
+  t : Row4
+}
+pub fn Matrix::about(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> Self
+pub fn Matrix::apply_point(Self, @values.Vec3) -> @values.Vec3
+#alias("_[_]")
+pub fn Matrix::at(Self, Int32) -> Row4
+pub fn Matrix::concat(Self, Self) -> Self
+pub fn Matrix::eased_pose(Self, Self, @values.Vec3, Double) -> Self
+pub fn Matrix::linear_determinant(Self) -> Double
+pub fn Matrix::of_axes(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> Self
+pub fn Matrix::recenter_pair(Self, Self) -> ((Self, Self), Double) raise Refused
+pub fn Matrix::rotation(@values.Vec3, @values.Vec3, Double) -> Self raise TurnRefused
+pub fn Matrix::then(Self, Self) -> Self raise Refused
+pub fn Matrix::translation(@values.Vec3) -> Self raise Refused
+pub fn Matrix::translation_between(@values.Vec3, @values.Vec3) -> Self raise Refused
+pub fn Matrix::translation_of(@values.Vec3) -> Self
+pub fn Matrix::turned_about_axis(Self, Self, @values.Vec3, @values.Vec3, Double, Double) -> Bool
+pub impl @json.FromJson for Matrix
+pub impl @json.ToJson for Matrix
+
+#derive(Eq, @debug.Debug)
+type MirrorPlane
+pub fn MirrorPlane::along(Self, @values.Vec3) -> @values.Vec3?
+pub fn MirrorPlane::height(Self, @values.Vec3) -> Double
+pub fn MirrorPlane::mapped(Self, (@values.Vec3) -> @values.Vec3) -> Self?
+pub fn MirrorPlane::new(@values.Vec3, Double) -> Self?
+pub fn MirrorPlane::normal(Self) -> @values.Vec3
+pub fn MirrorPlane::offset(Self) -> Double
+pub fn MirrorPlane::project(Self, @values.Vec3) -> @values.Vec3
+pub fn MirrorPlane::reflect(Self, @values.Vec3) -> @values.Vec3
+pub fn MirrorPlane::reflect_vector(Self, @values.Vec3) -> @values.Vec3
+pub fn MirrorPlane::through(@values.Vec3, @values.Vec3) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetQuad {
+  normal : @values.Vec3
+  above : (@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3)
+  below : (@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Path[T] {
+  items : Array[T]
+}
+pub fn Path::bounds(Self[@values.Vec2]) -> Aabb2
+pub fn[T] Path::close(Self[T]) -> Ring[T]
+pub fn[T] Path::edges(Self[T]) -> Iter[(T, T)]
+pub fn[T] Path::iter(Self[T]) -> Iter[T]
+pub fn[T] Path::length(Self[T]) -> Int32
+pub fn[T] Path::new(Array[T]) -> Self[T]
+pub impl[T] Default for Path[T]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PathSpan {
+  Line(a~ : @values.Vec3, b~ : @values.Vec3)
+  Arc(a~ : @values.Vec3, center~ : @values.Vec3, axis~ : @values.Vec3, angle~ : Double)
+  Curve(plane~ : @values.Plane, seg~ : @values.Seg2)
+  Bezier(SpaceBezier)
+}
+pub fn PathSpan::along(Self, Double) -> (@values.Vec3, @values.Vec3)?
+pub fn PathSpan::end(Self) -> @values.Vec3
+pub fn PathSpan::flat(Self) -> Self?
+pub fn PathSpan::flattened(ArrayView[Self]) -> Array[Self]
+pub fn PathSpan::length(Self) -> Double?
+pub fn PathSpan::mapped(Self, (@values.Vec3) -> @values.Vec3, (@values.Vec3) -> @values.Vec3) -> Self?
+pub fn PathSpan::of_sketch(@values.Plane, @values.Seg2) -> Self
+pub fn PathSpan::points_after_start(Self, Double) -> Array[@values.Vec3]
+pub fn PathSpan::reversed(Self) -> Self
+pub fn PathSpan::space_bezier(Self) -> SpaceBezier?
+pub fn PathSpan::start(Self) -> @values.Vec3
+pub fn PathSpan::tangents(Self) -> (@values.Vec3, @values.Vec3)?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RadiusBand {
+  origin : @values.Vec3
+  axis : @values.Vec3
+  range : Interval
+}
+pub fn RadiusBand::excludes_box(Self, @values.Vec3, @values.Vec3) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Reach {
+  near : Double
+  far : Double
+  at_far : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Rigid2 {
+  cos : Double
+  sin : Double
+  shift : @values.Vec2
+}
+pub fn Rigid2::along_unit(@values.Vec2, @values.Vec2) -> Self
+pub fn Rigid2::angle(Self) -> Double
+pub fn Rigid2::inverse(Self) -> Self
+pub fn Rigid2::loop2(Self, @values.Loop2) -> @values.Loop2
+pub fn Rigid2::onto(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> Self?
+pub fn Rigid2::point(Self, @values.Vec2) -> @values.Vec2
+pub fn Rigid2::region(Self, @values.Region2) -> @values.Region2
+pub fn Rigid2::seg(Self, @values.Seg2) -> @values.Seg2
+pub fn Rigid2::shifted(@values.Vec2) -> Self
+pub fn Rigid2::then(Self, Self) -> Self
+pub fn Rigid2::then_shift(Self, @values.Vec2) -> Self
+pub fn Rigid2::turn(Double) -> Self
+pub fn Rigid2::vector(Self, @values.Vec2) -> @values.Vec2
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Rigid3 {
+  x : @values.Vec3
+  y : @values.Vec3
+  z : @values.Vec3
+  shift : @values.Vec3
+}
+pub fn Rigid3::angle_to(Self, Self) -> Double
+pub fn Rigid3::frame(@values.Vec3, @values.Vec3, @values.Vec3) -> Self?
+pub fn Rigid3::inverse(Self) -> Self
+pub fn Rigid3::point(Self, @values.Vec3) -> @values.Vec3
+pub fn Rigid3::then(Self, Self) -> Self
+pub fn Rigid3::vector(Self, @values.Vec3) -> @values.Vec3
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Ring[T] {
+  items : Array[T]
+}
+pub fn Ring::area_vector(Self[@values.Vec3]) -> @values.Vec3
+pub fn Ring::bounds(Self[@values.Vec2]) -> Aabb2
+pub fn[P : Planar] Ring::contains(Self[P], P) -> Bool
+pub fn[T] Ring::corners(Self[T]) -> Iter[(T, T, T)]
+pub fn[T] Ring::edges(Self[T]) -> Iter[(T, T)]
+pub fn[T] Ring::iter(Self[T]) -> Iter[T]
+pub fn[T] Ring::length(Self[T]) -> Int32
+pub fn[T] Ring::new(Array[T]) -> Self[T]
+pub fn[P : Planar] Ring::signed_area(Self[P]) -> Double
+pub impl[T] Default for Ring[T]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RoundSurface {
+  origin : @values.Vec3
+  axis : @values.Vec3
+  radius_at_origin : Double
+  slope : Double
+}
+pub fn RoundSurface::cone(@values.Vec3, @values.Vec3, Double) -> Self
+pub fn RoundSurface::cylinder(@values.Vec3, @values.Vec3, Double) -> Self
+pub fn RoundSurface::radius_at(Self, Double) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Row4 {
+  x : Double
+  y : Double
+  z : Double
+  w : Double
+}
+#alias("_[_]")
+pub fn Row4::at(Self, Int32) -> Double
+pub fn Row4::xyz(Self) -> @values.Vec3
+pub impl @json.FromJson for Row4
+pub impl @json.ToJson for Row4
+
+#derive(Eq, @debug.Debug)
+type SpaceBezier
+pub fn SpaceBezier::along(Self, Double) -> (@values.Vec3, @values.Vec3)?
+pub fn SpaceBezier::ctrl(Self) -> ArrayView[HPoint]
+pub fn SpaceBezier::cubic(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3) -> Self?
+pub fn SpaceBezier::degree(Self) -> Int32
+pub fn SpaceBezier::derivative(Self, Double) -> @values.Vec3?
+pub fn SpaceBezier::end(Self) -> @values.Vec3
+pub fn SpaceBezier::length(Self) -> Double?
+pub fn SpaceBezier::mapped(Self, (@values.Vec3) -> @values.Vec3) -> Self?
+pub fn SpaceBezier::new(ArrayView[HPoint]) -> Self?
+pub fn SpaceBezier::point(Self, Double) -> @values.Vec3?
+pub fn SpaceBezier::polyline(Self, Double) -> Array[@values.Vec3]
+pub fn SpaceBezier::reversed(Self) -> Self
+pub fn SpaceBezier::start(Self) -> @values.Vec3
+pub fn SpaceBezier::vector_area(Self, @values.Vec3) -> @values.Vec3?
+pub fn SpaceBezier::weighted_points(Self) -> Array[(@values.Vec3, Double)]?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SymmetryMap {
+  Mirror(MirrorPlane)
+  Circular(CircularAxis)
+}
+pub fn SymmetryMap::along(Self, @values.Vec3) -> @values.Vec3?
+pub fn SymmetryMap::distance(Self, @values.Vec3) -> Double
+pub fn SymmetryMap::mapped(Self, (@values.Vec3) -> @values.Vec3) -> Self?
+pub fn SymmetryMap::mean(Self, ArrayView[(Int32, @values.Vec3)]) -> @values.Vec3?
+pub fn SymmetryMap::order(Self) -> Int32
+pub fn SymmetryMap::point(Self, @values.Vec3, Int32) -> @values.Vec3
+pub fn SymmetryMap::project(Self, @values.Vec3) -> @values.Vec3
+pub fn SymmetryMap::vector(Self, @values.Vec3, Int32) -> @values.Vec3
+
+#derive(Eq, @debug.Debug)
+pub struct UnitVec3(@values.Vec3)
+pub fn UnitVec3::any_perp(Self) -> @values.Vec3
+pub fn UnitVec3::cross(Self, @values.Vec3) -> @values.Vec3
+pub fn UnitVec3::dist(Self, @values.Vec3) -> Double
+pub fn UnitVec3::dist_to_segment(Self, @values.Vec3, @values.Vec3) -> Double
+pub fn UnitVec3::distance(Self, @values.Vec3) -> Double
+pub fn UnitVec3::dot(Self, @values.Vec3) -> Double
+pub fn UnitVec3::from_unit(@values.Vec3) -> Self?
+pub fn UnitVec3::len(Self) -> Double
+pub fn UnitVec3::len2(Self) -> Double
+pub fn UnitVec3::length(Self) -> Double
+pub fn UnitVec3::lerp(Self, @values.Vec3, Double) -> @values.Vec3
+pub fn UnitVec3::max(Self, @values.Vec3) -> @values.Vec3
+pub fn UnitVec3::min(Self, @values.Vec3) -> @values.Vec3
+pub fn UnitVec3::new(@values.Vec3) -> Self?
+pub fn UnitVec3::normalized(Self) -> @values.Vec3?
+pub fn UnitVec3::scale(Self, Double) -> @values.Vec3
+pub fn UnitVec3::unit(Self) -> Self?
+pub fn UnitVec3::unit_by_reciprocal(Self) -> @values.Vec3?
+pub fn UnitVec3::unitized(Self) -> @values.Vec3?
+pub fn UnitVec3::vec(Self) -> @values.Vec3
+pub impl Vec3Geom for UnitVec3
+pub impl Neg for UnitVec3
+pub impl @json.FromJson for UnitVec3
+pub impl @json.ToJson for UnitVec3
+
+// Type aliases
+
+// Traits
+pub(open) trait Planar {
+  fn xy(Self) -> (Double, Double)
+}
+pub impl Planar for @values.Vec2
+pub impl Planar for (Double, Double)
+
+pub trait PlaneGeom {
+  fn flipped(Self, Bool) -> @values.Plane
+  fn normal(Self) -> @values.Vec3
+  fn to_world(Self, @values.Vec2) -> @values.Vec3
+  fn dir_to_world(Self, @values.Vec2) -> @values.Vec3
+  fn to_local(Self, @values.Vec3) -> @values.Vec2
+  fn dir_to_local(Self, @values.Vec3) -> @values.Vec2
+  fn height(Self, @values.Vec3) -> Double
+  fn matches_oriented_face(Self, @values.Vec3, @values.Vec3, Double, Double) -> Bool
+  fn offset(Self, Double) -> @values.Plane
+  fn turned(Self, Double) -> @values.Plane
+  fn intersect_ray(Self, @values.Vec3, @values.Vec3) -> @values.Vec3?
+}
+pub impl PlaneGeom for @values.Plane
+
+pub trait Vec2Geom {
+  fn dot(Self, @values.Vec2) -> Double
+  fn cross(Self, @values.Vec2) -> Double
+  fn len(Self) -> Double
+  fn len2(Self) -> Double
+  fn dist(Self, @values.Vec2) -> Double
+  fn normalized(Self) -> @values.Vec2?
+  fn perp(Self) -> @values.Vec2
+  fn angle(Self) -> Double
+  fn lerp(Self, @values.Vec2, Double) -> @values.Vec2
+  fn length(Self) -> Double
+  fn distance(Self, @values.Vec2) -> Double
+  fn unitized(Self) -> @values.Vec2?
+  fn unit_above(Self, Double) -> @values.Vec2?
+  fn angle_between(Self, @values.Vec2) -> Double
+}
+pub impl Vec2Geom for @values.Vec2
+
+pub trait Vec3Geom {
+  fn vec(Self) -> @values.Vec3
+  fn dot(Self, @values.Vec3) -> Double
+  fn cross(Self, @values.Vec3) -> @values.Vec3
+  fn len(Self) -> Double
+  fn len2(Self) -> Double
+  fn dist(Self, @values.Vec3) -> Double
+  fn normalized(Self) -> @values.Vec3?
+  fn lerp(Self, @values.Vec3, Double) -> @values.Vec3
+  fn min(Self, @values.Vec3) -> @values.Vec3
+  fn max(Self, @values.Vec3) -> @values.Vec3
+  fn any_perp(Self) -> @values.Vec3
+  fn dist_to_segment(Self, @values.Vec3, @values.Vec3) -> Double
+  fn unit(Self) -> UnitVec3?
+  fn length(Self) -> Double
+  fn distance(Self, @values.Vec3) -> Double
+  fn unitized(Self) -> @values.Vec3?
+  fn unit_by_reciprocal(Self) -> @values.Vec3?
+}
+pub impl Vec3Geom for @values.Vec3

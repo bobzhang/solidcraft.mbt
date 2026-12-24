@@ -1,0 +1,64 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/xml"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_BYTES : Int32 = 1073741824
+
+pub const MAX_DEPTH : Int32 = 1024
+
+pub fn local_name(BytesView) -> BytesView
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror XmlError {
+  XmlError(String, at~ : Int32)
+}
+pub fn XmlError::to_string(Self) -> String
+pub impl Show for XmlError
+
+// Types and methods
+pub struct Attribute {
+  key : BytesView
+  raw : BytesView
+  at : Int32
+}
+pub fn Attribute::local_name(Self) -> BytesView
+pub fn Attribute::value(Self) -> String raise XmlError
+
+type Attributes
+pub fn Attributes::next(Self) -> Attribute? raise XmlError
+
+pub(all) enum Event {
+  Start(Tag)
+  Empty(Tag)
+  End(BytesView)
+  Text(BytesView)
+  CData(BytesView)
+  Comment(BytesView)
+  Instruction(BytesView)
+  Eof
+}
+
+type Reader
+pub fn Reader::depth(Self) -> Int32
+pub fn Reader::namespace_of(Self, BytesView, of_attribute? : Bool) -> String?
+pub fn Reader::new(BytesView, max_depth? : Int32, max_bytes? : Int32) -> Self raise XmlError
+pub fn Reader::next(Self) -> Event raise XmlError
+pub fn Reader::position(Self) -> Int32
+pub fn Reader::text(Self, BytesView) -> String raise XmlError
+
+pub struct Tag {
+  at : Int32
+  // private fields
+}
+pub fn Tag::attributes(Self) -> Attributes
+pub fn Tag::local_name(Self) -> BytesView
+pub fn Tag::name(Self) -> BytesView
+
+// Type aliases
+
+// Traits

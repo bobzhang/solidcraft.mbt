@@ -1,0 +1,11 @@
+import {
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/jsontext",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/expr",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+} for "test"

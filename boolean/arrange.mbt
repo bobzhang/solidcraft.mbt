@@ -1,0 +1,900 @@
+// Not a port (see error.mbt): the two boundaries cut along each other: edges where they
+// meet the other body's faces and edges, then the curves in which faces cross.
+
+///|
+/// The distance, on the face, to an edge of it and beyond its ends: signed across it.
+fn Work::across(
+  self : Work,
+  f : Fac,
+  g : Edg,
+) -> (@values.Vec3) -> (Double, @values.Vec3) {
+  let _ = self
+  let of = (s : Srf) => (p : @values.Vec3) => (s.dist(p), s.grad(p))
+  match (f.srf, g.crv) {
+    (Plane(n~, ..), Line(p, d)) => {
+      let m = unit_or_z(n.cross(d))
+      of(Plane(o=p, x=unit_or_z(d), y=n, n=m))
+    }
+    (Plane(..), Conic(c)) if c.a == c.b =>
+      of(Cylinder({ o: c.o, x: c.x, y: c.y, z: c.x.cross(c.y), }, r=c.a))
+    (Plane(..), Conic(c)) =>
+      p => {
+        // (the ellipse's implicit form over its slope)
+        let v = p - c.o
+        let (x, y) = (v.dot(c.x) / c.a, v.dot(c.y) / c.b)
+        let r = @det.hypot(x, y)
+        let g = along(c.x.scale(x / c.a), y / c.b, c.y)
+        let l = g.len()
+        if l < 1.0e-12 {
+          (-dmin(c.a, c.b), c.x)
+        } else {
+          ((r - 1.0) * r / l, g.scale(1.0 / l))
+        }
+      }
+    (Torus(_, ..) | Net(_), _) =>
+      p => {
+        let t = g.crv.nearest(p, g.t0, g.t1).0
+        let (c, d, _) = g.crv.ders(t)
+        let m = unit_or_z(f.srf.grad(c).cross(d))
+        ((p - c).dot(m), m)
+      }
+    (_, Conic(c)) => {
+      let n = c.x.cross(c.y)
+      of(Plane(o=c.o, x=c.x, y=c.y, n~))
+    }
+    (Cylinder(a, ..) | Cone(a, ..), Line(p, d)) => {
+      // the plane of the ruling and the axis
+      let u = unit_or_z(d)
+      let v = p - a.o
+      let w = along(v, -v.dot(a.z), a.z)
+      let w = if w.len() < 1.0e-9 { along(d, -d.dot(a.z), a.z) } else { w }
+      let w = unit_or_z(along(w, -w.dot(u), u))
+      of(Plane(o=p, x=u, y=w, n=unit_or_z(u.cross(w))))
+    }
+    _ =>
+      p => {
+        let t = g.crv.nearest(p, g.t0, g.t1).0
+        let (c, d, _) = g.crv.ders(t)
+        let m = unit_or_z(f.srf.grad(c).cross(d))
+        ((p - c).dot(m), m)
+      }
+  }
+}
+
+///|
+/// Finds where every edge of one operand meets the other's faces and edges, and cuts there.
+fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
+  let eps = self.eps
+  let region = self.boxes[0].common(self.boxes[1], eps)
+  let near = self.faces.map(f => f.box.meets(region, eps))
+  // the vertices of each operand against the other's faces
+  let seen : Map[(Int32, Int32), Bool] = Map([])
+  for e in self.edges {
+    for v in [e.v0, e.v1] {
+      let p = self.verts[v]
+      if !region.holds(p, eps) || seen.contains((v, e.op)) {
+        continue
+      }
+      seen[(v, e.op)] = true
+      for i, f in self.faces {
+        if f.op == e.op || !near[i] || !f.box.holds(p, eps) {
+          continue
+        }
+        if f.srf is Other(_) {
+          continue
+        }
+        if f.srf.dist(p).abs() > eps {
+          continue
+        }
+        match self.place(f, p) {
+          Out => ()
+          In => f.inside.push(v)
+          On(edges) =>
+            for g in edges {
+              self.cut(g.0, g.1, v)
+            }
+        }
+      }
+    }
+  }
+  // the edges through the faces; where one only touches, or nearly, after all others
+  let touches = []
+  for k, e in self.edges {
+    if !e.box.meets(region, eps) {
+      continue
+    }
+    for i, f in self.faces {
+      if f.op == e.op || !near[i] || !f.box.meets(e.box, eps) {
+        continue
+      }
+      if f.srf is Other(_) {
+        continue
+      }
+      match curve_surface(e.crv, e.t0, e.t1, f.srf, eps) {
+        At(ts) =>
+          for t in ts {
+            let p = e.crv.at(t)
+            if self.at_end(e, p) {
+              continue
+            }
+            // (a sphere's shallow caps are cut off: their crossings are flat, but certain)
+            let flat = if f.srf is Sphere(_, ..) { 1.0e-6 } else { 1.0e-3 }
+            if f.srf.grad(p).dot(unit_or_z(e.crv.ders(t).1)).abs() < flat {
+              touches.push((k, i, t))
+            } else {
+              self.cross(k, i, t, p, true)
+            }
+          }
+        Along => {
+          // within the face: where it crosses the boundary
+          let done : Array[Int32] = []
+          for l in f.loops {
+            for u in l {
+              let g = self.edges[u.edge]
+              if done.contains(u.edge) || !g.box.meets(e.box, eps) {
+                continue
+              }
+              done.push(u.edge)
+              let kind = if e.crv is Line(_, _) &&
+                g.crv is Line(_, _) &&
+                f.srf is Plane(..) {
+                0
+              } else {
+                1
+              }
+              guard curve_field(e.crv, e.t0, e.t1, self.across(f, g), kind, eps)
+                is At(ts) else {
+                continue
+              }
+              for t in ts {
+                let p = e.crv.at(t)
+                let (tg, d) = g.crv.nearest(p, g.t0, g.t1)
+                if d > eps {
+                  continue
+                }
+                if self.at_end(e, p) {
+                  // (an end on the boundary was found with the vertices)
+                  continue
+                }
+                let v = self.vertex(p)
+                self.cut(k, t, v)
+                self.cut(u.edge, tg, v)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  for x in touches {
+    let (k, i, t) = x
+    let e = self.edges[k]
+    let f = self.faces[i]
+    let p = e.crv.at(t)
+    // where a touch is so flat that its middle is uncertain, a vertex there says where
+    let mut at = (t, p)
+    let mut least = 0.05
+    for c in e.cuts {
+      let q = self.verts[c.1]
+      let d = q.dist(p)
+      if d < least && f.srf.dist(q).abs() <= self.eps {
+        least = d
+        at = (c.0, q)
+      }
+    }
+    if at.0 == t {
+      for l in f.loops {
+        for u in l {
+          let g = self.edges[u.edge]
+          for v in [g.v0, g.v1, ..g.cuts.map(c => c.1)] {
+            let q = self.verts[v]
+            let d = q.dist(p)
+            if d < least {
+              let (s, off) = e.crv.nearest(q, e.t0, e.t1)
+              if off <= self.eps {
+                least = d
+                at = (s, q)
+              }
+            }
+          }
+        }
+      }
+    }
+    if !self.at_end(e, at.1) {
+      self.cross(k, i, at.0, at.1, false)
+    }
+  }
+}
+
+///|
+/// Marks where the edge `k`, at `t`, goes through or touches the face `i`.
+fn Work::cross(
+  self : Work,
+  k : Int32,
+  i : Int32,
+  t : Double,
+  p : @values.Vec3,
+  through : Bool,
+) -> Unit {
+  let f = self.faces[i]
+  match self.place(f, p) {
+    Out => ()
+    In => {
+      let v = self.vertex(p)
+      self.cut(k, t, v)
+      if through {
+        self.pierced.push((i, v))
+      }
+      if !f.inside.contains(v) {
+        f.inside.push(v)
+      }
+    }
+    On(edges) => {
+      let v = self.vertex(p)
+      self.cut(k, t, v)
+      for g in edges {
+        self.cut(g.0, g.1, v)
+      }
+    }
+  }
+}
+
+///|
+fn Work::at_end(self : Work, e : Edg, p : @values.Vec3) -> Bool {
+  self.verts[e.v0].dist(p) <= self.eps || self.verts[e.v1].dist(p) <= self.eps
+}
+
+///|
+/// Cuts an edge at a vertex, unless it ends there.
+fn Work::cut(self : Work, edge : Int32, t : Double, v : Int32) -> Unit {
+  let e = self.edges[edge]
+  if v != e.v0 && v != e.v1 && !e.cuts.iter().any(c => c.1 == v) {
+    e.cuts.push((t, v))
+  }
+}
+
+///|
+/// Makes the arcs of the cut edges, one arc for edges that coincide.
+fn Work::make_pieces(self : Work) -> Unit {
+  // arcs by their ends, to find those that coincide
+  let ends : Map[(Int32, Int32), Array[Int32]] = Map([])
+  for k, e in self.edges {
+    stable_sort(e.cuts, (a, b) => a.0.compare(b.0))
+    let marks = [(e.t0, e.v0)]
+    for c in e.cuts {
+      marks.push(c)
+    }
+    marks.push((e.t1, e.v1))
+    for i in 1..<marks.length() {
+      let (t0, v0) = marks[i - 1]
+      let (t1, v1) = marks[i]
+      let arc = self.new_arc(Piece(k), e.crv, t0, t1, v0, v1)
+      let key = if v0 < v1 { (v0, v1) } else { (v1, v0) }
+      let mut found = None
+      if ends.get(key) is Some(others) {
+        for o in others {
+          let other = self.arcs[o]
+          if arc.same_run(other, self.eps) && other.same_run(arc, self.eps) {
+            found = Some(other)
+            break
+          }
+        }
+      }
+      let id = match found {
+        Some(other) => other.id
+        None => {
+          self.arcs.push(arc)
+          match ends.get(key) {
+            Some(others) => others.push(arc.id)
+            None => ends[key] = [arc.id]
+          }
+          arc.id
+        }
+      }
+      let a = self.arcs[id]
+      if e.op == 0 {
+        a.on_a = true
+      } else {
+        a.on_b = true
+      }
+      let same = if v0 != v1 {
+        a.v0 == v0
+      } else {
+        let t = a.crv.nearest(arc.middle(), a.t0, a.t1).0
+        a.crv.ders(t).1.dot(arc.crv.ders(0.5 * (t0 + t1)).1) > 0.0
+      }
+      e.pieces.push((id, same, t0, t1))
+    }
+  }
+}
+
+///|
+fn Work::new_arc(
+  self : Work,
+  src : ArcSource,
+  crv : Crv,
+  t0 : Double,
+  t1 : Double,
+  v0 : Int32,
+  v1 : Int32,
+  soft~ : Bool = false,
+) -> Arc {
+  {
+    id: self.arcs.length(),
+    src,
+    crv,
+    t0,
+    t1,
+    v0,
+    v1,
+    box: crv.bounds(t0, t1),
+    on_a: false,
+    on_b: false,
+    soft,
+  }
+}
+
+///|
+/// The vertices on a face: its boundary's and those in its inside.
+fn Work::vertices_on(self : Work, f : Fac) -> Array[Int32] {
+  let out = f.inside.copy()
+  for l in f.loops {
+    for u in l {
+      let e = self.edges[u.edge]
+      out.push(e.v0)
+      out.push(e.v1)
+      for c in e.cuts {
+        out.push(c.1)
+      }
+    }
+  }
+  for v in f.points {
+    out.push(v)
+  }
+  out.sort()
+  out.dedup()
+  out
+}
+
+///|
+/// Draws into each face the other operand's edges that run in it, and the curves in which
+/// two faces cross.
+fn Work::cut_faces(
+  self : Work,
+) -> Array[(Int32, Int32, Bool)] raise BooleanError {
+  let eps = self.eps
+  let region = self.boxes[0].common(self.boxes[1], eps)
+  let near = self.faces.map(f => f.box.meets(region, eps))
+  // the edges' arcs inside faces
+  for arc in self.arcs.copy() {
+    if (arc.on_a && arc.on_b) || !arc.box.meets(region, eps) {
+      continue
+    }
+    let op = if arc.on_a { 0 } else { 1 }
+    for i, f in self.faces {
+      if f.op == op ||
+        !near[i] ||
+        f.srf is Other(_) ||
+        !f.box.meets(arc.box, eps) {
+        continue
+      }
+      let mut lies = true
+      for f3 in [0.5, 0.2113, 0.7887] {
+        let p = arc.crv.at(arc.t0 + f3 * (arc.t1 - arc.t0))
+        if f.srf.dist(p).abs() > eps {
+          lies = false
+          break
+        }
+      }
+      if lies && self.place(f, arc.middle()) is In {
+        f.drawn.push(arc.id)
+        if op == 0 {
+          arc.on_b = true
+        } else {
+          arc.on_a = true
+        }
+      }
+    }
+  }
+  // the faces' crossings
+  let same = []
+  let on : Map[Int32, Array[Int32]] = Map([])
+  for i, f in self.faces {
+    if f.op != 0 || !near[i] {
+      continue
+    }
+    for j in self.split..<self.faces.length() {
+      let g = self.faces[j]
+      if !near[j] || !f.box.meets(g.box, eps) {
+        continue
+      }
+      if f.srf is Other(_) || g.srf is Other(_) {
+        if self.apart(f, g) || self.meets_in_a_plane(f, g) {
+          continue
+        }
+        raise NotCovered(
+          "a \{f.srf.name()} face of the first body may meet a \{g.srf.name()} face of the second",
+        )
+      }
+      // (such a pair's surfaces may also touch on the curve they share)
+      if (f.srf is (Net(_) | Wall(_)) || g.srf is (Net(_) | Wall(_))) &&
+        !(f.srf is Plane(..) || g.srf is Plane(..)) &&
+        self.meets_in_a_plane(f, g) {
+        continue
+      }
+      let here = f.box.common(g.box, 2.0 * eps)
+      if same_surface(f.srf, g.srf, here.center(), here.diagonal(), eps)
+        is Some(way) {
+        same.push((i, j, way))
+        continue
+      }
+      let vf = on.get_or_init(i, () => self.vertices_on(f))
+      let vg = on.get_or_init(j, () => self.vertices_on(g))
+      let both = vf.filter(v => vg.contains(v))
+      let found = sections(
+        f.srf,
+        g.srf,
+        here,
+        both.map(v => self.verts[v]),
+        eps,
+      )
+      for s in found {
+        if s.tangent {
+          self.touches.push({ first: i, second: j, along: s, both, })
+        } else {
+          self.draw(i, j, s, both) |> ignore
+        }
+      }
+    }
+  }
+  self.draw_seams()
+  self.overlay()
+  // where an edge goes through a face, one of its own faces must cross that face too
+  for x in self.pierced {
+    let f = self.faces[x.0]
+    if !f.drawn
+      .iter()
+      .any(a => self.arcs[a].v0 == x.1 || self.arcs[a].v1 == x.1) {
+      raise Ambiguous(
+        "an edge goes through face \{f.idx} at \{show_point(self.verts[x.1])}, but no face with it",
+      )
+    }
+  }
+  same
+}
+
+///|
+/// Whether two faces, one of an unknown surface, are certainly apart.
+fn Work::apart(self : Work, f : Fac, g : Fac) -> Bool {
+  let (f, g) = if f.srf is Other(_) { (f, g) } else { (g, f) }
+  let hull = net_points(f.rec)
+  if hull.is_empty() {
+    return false
+  }
+  let by = 2.0 * self.eps
+  let mut lo = inf
+  let mut hi = -inf
+  for p in hull {
+    let d = g.srf.dist(p)
+    lo = dmin(d, lo)
+    hi = dmax(d, hi)
+  }
+  match g.srf {
+    Plane(..) => lo > by || hi < -by
+    Cylinder(a, r~) => {
+      if hi < -by {
+        return true
+      }
+      let c = hull
+        .fold(init=@values.vec3_zero, (s, p) => s + p)
+        .scale(1.0 / hull.length().to_double())
+      let v = c - a.o
+      match unit(along(v, -v.dot(a.z), a.z)) {
+        Some(u) => hull.iter().all(p => (p - a.o).dot(u) > r + by)
+        None => false
+      }
+    }
+    _ => false
+  }
+}
+
+///|
+/// Whether a flat face's plane keeps two faces apart, one with a net, but for an
+/// outer curve of that surface that runs in the plane: they meet nowhere but on edges, whose
+/// meetings are found as any edges' are.
+fn Work::meets_in_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
+  let grids = [net_rows(f.rec), net_rows(g.rec)]
+  let eps = self.eps
+  for p in self.faces {
+    guard p.srf is Plane(..) &&
+      p.box.meets(f.box, eps) &&
+      p.box.meets(g.box, eps) else {
+      continue
+    }
+    for k, one in [f, g] {
+      let other = if k == 0 { g } else { f }
+      guard one.srf is (Other(_) | Net(_) | Wall(_)) && !grids[k].is_empty() else {
+        continue
+      }
+      for way in [1.0, -1.0] {
+        let up = (q : @values.Vec3) => way * p.srf.dist(q)
+        if stands_on(grids[k].map(row => row.map(up)), eps) &&
+          points_of(other, grids[1 - k]).all(q => up(q) <= eps) {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+/// The heights of a net over a plane: none is under it, and only one outer row or column is
+/// on it, or none.
+fn stands_on(rows : Array[Array[Double]], eps : Double) -> Bool {
+  let last = rows.length() - 1
+  let wide = rows[0].length() - 1
+  let only = (edge : (Int32, Int32) -> Bool) => {
+    for i, row in rows {
+      for j, h in row {
+        if h < -eps || (h <= eps && !edge(i, j)) {
+          return false
+        }
+      }
+    }
+    true
+  }
+  only((i, _) => i == 0) ||
+  only((i, _) => i == last) ||
+  only((_, j) => j == 0) ||
+  only((_, j) => j == wide)
+}
+
+///|
+/// Points whose hull holds a face: its net's, else its box's corners.
+fn points_of(f : Fac, rows : Array[Array[@values.Vec3]]) -> Array[@values.Vec3] {
+  if f.srf is (Other(_) | Net(_) | Wall(_)) && !rows.is_empty() {
+    return rows.flatten()
+  }
+  let out = []
+  for x in [f.box.x0, f.box.x1] {
+    for y in [f.box.y0, f.box.y1] {
+      for z in [f.box.z0, f.box.z1] {
+        out.push(@values.vec3(x, y, z))
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Draws the parts of a crossing curve that lie in both faces, and tells which arcs they
+/// are. Along a `soft` one the faces only touch: its new arcs are made and told, no more.
+fn Work::draw(
+  self : Work,
+  i : Int32,
+  j : Int32,
+  s : Section,
+  both : Array[Int32],
+  soft~ : Bool = false,
+) -> Array[Int32] raise BooleanError {
+  let ids = []
+  let eps = self.eps
+  let f = self.faces[i]
+  let g = self.faces[j]
+  let marks : Array[(Double, Int32)] = []
+  for v in both {
+    let p = self.verts[v]
+    let (t, d) = s.crv.nearest(p, s.t0, s.t1)
+    // a vertex within the tolerance of both faces may lie farther from where they cross
+    let c = s.crv.at(t)
+    let sine = f.srf.grad(c).cross(g.srf.grad(c)).len()
+    if d <= eps * dmin(2.0 / dmax(sine, 1.0e-3), 50.0) {
+      marks.push((t, v))
+    }
+  }
+  let lies = (p : @values.Vec3) => {
+    let a = self.place(f, p)
+    if a is Out {
+      0
+    } else {
+      match self.place(g, p) {
+        Out => 0
+        In => if a is In { 2 } else { 1 }
+        On(_) => 1
+      }
+    }
+  }
+  // a curve's own ends: a closed one's start, where another branch crosses
+  let own = if s.closed { [s.t0] } else { [s.t0, s.t1] }
+  let bounded = s.closed || s.crv is Conic(_) || s.crv is Spline(_)
+  if bounded {
+    for t in own {
+      let p = s.crv.at(t)
+      // (a branch may come back to where it began: both ends count)
+      if !marks
+        .iter()
+        .any(m => {
+          self.verts[m.1].dist(p) <= eps &&
+          (s.closed || (m.0 - t).abs() < 0.5 * (s.t1 - s.t0))
+        }) &&
+        lies(p) > 0 {
+        let v = self.vertex(p)
+        marks.push((t, v))
+        for h in [f, g] {
+          if !h.inside.contains(v) {
+            h.inside.push(v)
+          }
+        }
+      }
+    }
+  }
+  let s = match s.crv {
+    Spline(c) if s.traced => {
+      let c = c.noded(f.srf, g.srf, marks.map(m => m.0))
+      // a mark by a node is at it
+      for i, m in marks {
+        for k in c.knots {
+          if (k - m.0).abs() < 1.0e-6 {
+            marks[i] = (k, m.1)
+          }
+        }
+      }
+      { ..s, crv: Spline(c), }
+    }
+    _ => s
+  }
+  if s.closed {
+    // the start as both ends
+    let start = s.crv.at(s.t0)
+    let near = (m : (Double, Int32)) => {
+      self.verts[m.1].dist(start) <= eps ||
+      m.0 - s.t0 <= 1.0e-12 ||
+      s.t1 - m.0 <= 1.0e-12
+    }
+    let first = marks.filter(near)
+    if first.is_empty() {
+      stable_sort(marks, (a, b) => a.0.compare(b.0))
+      if marks.length() > 0 {
+        let m = marks[0]
+        marks.push((m.0 + (s.t1 - s.t0), m.1))
+      }
+    } else {
+      let v = first[0].1
+      let rest = marks.filter(m => !near(m))
+      marks.clear()
+      marks.push((s.t0, v))
+      for m in rest {
+        marks.push(m)
+      }
+      marks.push((s.t1, v))
+    }
+  }
+  stable_sort(marks, (a, b) => a.0.compare(b.0))
+  for k in 1..<marks.length() {
+    let (t0, v0) = marks[k - 1]
+    let (t1, v1) = marks[k]
+    if v0 == v1 && !(marks.length() == 2 && t1 - t0 > 0.5 * (s.t1 - s.t0)) {
+      continue
+    }
+    let crv = if s.closed && t1 > s.t1 {
+      match s.crv {
+        // the piece over the start of a traced curve
+        Spline(c) => Crv::Spline(c.rolled(t0))
+        c => c
+      }
+    } else {
+      s.crv
+    }
+    let mut most = 0
+    let mut least = 2
+    for q in [0.5, 0.2113, 0.7887, 0.0541, 0.9459] {
+      let state = lies(crv.at(t0 + q * (t1 - t0)))
+      most = most.max(state)
+      least = least.min(state)
+    }
+    if most == 2 && least == 0 {
+      raise Ambiguous(
+        "faces \{f.idx} and \{g.idx} leave each other near \{show_point(crv.at(0.5 * (t0 + t1)))} without crossing an edge",
+      )
+    }
+    if most < 2 {
+      continue
+    }
+    let arc = self.new_arc(Cut({ ..s, crv, }, i, j), crv, t0, t1, v0, v1, soft~)
+    // another pair's crossing or an edge along the same run
+    let mut twin = None
+    for h in [f, g] {
+      for a in h.drawn {
+        let o = self.arcs[a]
+        if ((o.v0 == v0 && o.v1 == v1) || (o.v0 == v1 && o.v1 == v0)) &&
+          arc.same_run(o, 4.0 * eps) {
+          twin = Some(a)
+        }
+      }
+    }
+    if soft {
+      let made = (o : Arc) => {
+        o.soft &&
+        ((o.v0 == v0 && o.v1 == v1) || (o.v0 == v1 && o.v1 == v0)) &&
+        arc.same_run(o, 4.0 * eps)
+      }
+      if twin is None && !self.arcs.iter().any(made) {
+        arc.on_a = true
+        arc.on_b = true
+        self.arcs.push(arc)
+        ids.push(arc.id)
+      }
+      continue
+    }
+    let id = match twin {
+      Some(a) => a
+      None => {
+        self.arcs.push(arc)
+        arc.id
+      }
+    }
+    self.arcs[id].on_a = true
+    self.arcs[id].on_b = true
+    for h in [f, g] {
+      if !h.drawn.contains(id) {
+        h.drawn.push(id)
+      }
+    }
+    ids.push(id)
+  }
+  ids
+}
+
+///|
+/// The closed spline with its start moved to the knot span of `t`: its domain is doubled
+/// so that pieces over the old start run on.
+fn SplineCrv::rolled(self : SplineCrv, _t : Double) -> SplineCrv {
+  let (lo, hi) = self.domain()
+  let l = hi - lo
+  let n = self.ctrl.length()
+  let knots = self.knots.copy()
+  knots.pop() |> ignore
+  for i in (self.p + 1)..<self.knots.length() {
+    knots.push(self.knots[i] + l)
+  }
+  let ctrl = self.ctrl.copy()
+  for i in 1..<n {
+    ctrl.push(self.ctrl[i])
+  }
+  match SplineCrv::new(knots, ctrl, self.rational) {
+    Some(s) => s
+    None => self
+  }
+}
+
+///|
+/// Where a body touches itself along a line, arcs drawn in one face may run together
+/// between different vertices: each is cut at the others', and pieces that are then the
+/// same become one arc.
+fn Work::overlay(self : Work) -> Unit {
+  let cuts : Map[Int32, Array[(Double, Int32)]] = Map([])
+  for f in self.faces {
+    for a in f.drawn {
+      let x = self.arcs[a]
+      for b in f.drawn {
+        if a == b {
+          continue
+        }
+        let y = self.arcs[b]
+        if !x.box.meets(y.box, self.eps) {
+          continue
+        }
+        for v in [y.v0, y.v1] {
+          let p = self.verts[v]
+          if v == x.v0 ||
+            v == x.v1 ||
+            !x.box.holds(p, self.eps) ||
+            self.verts[x.v0].dist(p) <= self.eps ||
+            self.verts[x.v1].dist(p) <= self.eps {
+            continue
+          }
+          let (t, d) = x.crv.nearest(p, x.t0, x.t1)
+          if d > self.eps {
+            continue
+          }
+          match cuts.get(a) {
+            Some(l) => if !l.iter().any(c => c.1 == v) { l.push((t, v)) }
+            None => cuts[a] = [(t, v)]
+          }
+        }
+      }
+    }
+  }
+  if cuts.is_empty() {
+    return
+  }
+  // what stands for each cut arc: pieces, and whether each runs its way
+  let now : Map[Int32, Array[(Int32, Bool)]] = Map([])
+  let ends : Map[(Int32, Int32), Array[Int32]] = Map([])
+  let key = (x : Arc) => (x.v0.min(x.v1), x.v0.max(x.v1))
+  for f in self.faces {
+    for a in f.drawn {
+      if !cuts.contains(a) {
+        let l = ends.get_or_init(key(self.arcs[a]), () => [])
+        if !l.contains(a) {
+          l.push(a)
+        }
+      }
+    }
+  }
+  for a, l in cuts {
+    let x = self.arcs[a]
+    l.push((x.t0, x.v0))
+    l.push((x.t1, x.v1))
+    stable_sort(l, (a, b) => a.0.compare(b.0))
+    let out = []
+    for k in 1..<l.length() {
+      let (t0, v0) = l[k - 1]
+      let (t1, v1) = l[k]
+      let y = self.new_arc(x.src, x.crv, t0, t1, v0, v1)
+      y.on_a = x.on_a
+      y.on_b = x.on_b
+      let others = ends.get_or_init(key(y), () => [])
+      let twin = others
+        .iter()
+        .find_first(o => {
+          let z = self.arcs[o]
+          y.same_run(z, self.eps) && z.same_run(y, self.eps)
+        })
+      match twin {
+        Some(o) => {
+          let z = self.arcs[o]
+          z.on_a = z.on_a || y.on_a
+          z.on_b = z.on_b || y.on_b
+          out.push((o, z.v0 == v0))
+        }
+        None => {
+          self.arcs.push(y)
+          others.push(y.id)
+          out.push((y.id, true))
+        }
+      }
+    }
+    now[a] = out
+  }
+  for f in self.faces {
+    if f.drawn.iter().any(a => now.contains(a)) {
+      let old = f.drawn.copy()
+      f.drawn.clear()
+      for a in old {
+        for p in now.get_or_default(a, [(a, true)]) {
+          if !f.drawn.contains(p.0) {
+            f.drawn.push(p.0)
+          }
+        }
+      }
+    }
+  }
+  for e in self.edges {
+    if e.pieces.iter().any(p => now.contains(p.0)) {
+      let old = e.pieces.copy()
+      e.pieces.clear()
+      for p in old {
+        guard now.get(p.0) is Some(l) else {
+          e.pieces.push(p)
+          continue
+        }
+        let mut from = p.2
+        for k in 0..<l.length() {
+          let (id, way) = l[if p.1 { k } else { l.length() - 1 - k }]
+          let same = way == p.1
+          let a = self.arcs[id]
+          let to = if k + 1 == l.length() {
+            p.3
+          } else {
+            let v = if same { a.v1 } else { a.v0 }
+            e.crv.nearest(self.verts[v], e.t0, e.t1).0
+          }
+          e.pieces.push((id, same, from, to))
+          from = to
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1845 @@
+// Sheet metal in the timeline: the steps that make, bend, unfold and perforate a sheet, and what
+// other steps do to a body that is one. Ported from `sheet_eval`, `convert_to_sheet`,
+// `surface_sheet_at`, `surface_edge_pick`, `named_free_edge`, `no_free_edge` and
+// `contour_profile` of `crates/doc/src/eval_more.rs`, `absorb_sheet_cuts`, `takes_material`,
+// `track_altered_sheets` and `chain_order` of `crates/doc/src/eval.rs`, and `sheet_rule` and
+// `rule_values_at` of `crates/doc/src/sheet.rs`. The sheets themselves are `sheetmetal`'s.
+//
+// A cut is done as on any body, then read onto the sheet, and the body is built again from it.
+// A pocket or a countersunk hole in one flat panel is kept as its tool and cut again from every body
+// the sheet builds; one that reaches a bend, and a drill's point, are `NotCovered`.
+// Where the original has a body this package can't be sure of, the step is `NotCovered`: a
+// mirrored sheet takes no more sheet metal features here.
+//
+// As in the original, a body moved in place leaves its sheet where that was made: the next sheet
+// metal feature or cut builds the body there. A copy's sheet goes with it.
+
+///|
+/// The sheet a body is, kept beside its shape.
+priv struct Metal {
+  sheet : @sheetmetal.Sheet
+  /// The name of its rule.
+  rule : String
+  /// Sheets are found from the newest: the step that made it, and which of its sheets it is.
+  born : (Int32, Int32)
+  /// Why no later sheet metal feature or cut can be worked out on it.
+  lost : String?
+  /// The step whose change of the body the sheet hasn't (`altered_by`).
+  altered : String?
+  /// What its perforations take from the body's measure.
+  holes : Holes?
+  /// What is cut into its panels and not through them.
+  pockets : Array[Pocket]
+  /// Its body was moved in place, and the sheet stayed.
+  moved : Bool
+}
+
+///|
+/// A pocket or a countersunk hole in a panel (`Recess` and `Countersink` of
+/// `crates/doc/src/sheet_surface_cuts.rs`): kept as the tool that cut it, in the panel's chart, and
+/// cut again from every body built from the sheet.
+priv struct Pocket {
+  panel : Int32
+  tool : Operand
+  /// What it takes.
+  volume : Double
+}
+
+///|
+/// What perforations take from the measure of a body, which hasn't their holes itself.
+pub struct Holes {
+  count : Int32
+  /// Less than the body's volume.
+  volume : Double
+  /// More than the body's area.
+  area : Double
+  /// The centre of what is taken.
+  centre : @values.Vec3
+  /// Why it can't be told.
+  unknown : String?
+}
+
+///|
+/// The same where `by` puts the body.
+pub fn Holes::at(self : Holes, by : Placement) -> Holes {
+  { ..self, centre: by.point(self.centre), }
+}
+
+///|
+fn metal_failure(e : @sheetmetal.SheetError) -> Failure {
+  match e {
+    Refused(why) => Invalid(why)
+    NotCovered(why) => NotCovered(why)
+    Broken(why) => NotCovered("sheet metal with \{why}")
+  }
+}
+
+///|
+/// `make`'s, its refusal as a step's.
+fn[T] parsed(make : () -> T raise @sheetmetal.SheetError) -> T raise Failure {
+  make() catch {
+    e => raise metal_failure(e)
+  }
+}
+
+///|
+fn Metal::of(
+  sheet : @sheetmetal.Sheet,
+  rule : String,
+  born : (Int32, Int32),
+) -> Metal {
+  let holes = try sheet.perforated() catch {
+    e =>
+      Some({
+        count: 0,
+        volume: 0.0,
+        area: 0.0,
+        centre: @values.vec3_zero,
+        unknown: Some("\{metal_failure(e).message()} can't be measured yet"),
+      })
+  } noraise {
+    p if p.count == 0 => None
+    p =>
+      Some({
+        count: p.count,
+        volume: p.volume,
+        area: p.area,
+        centre: p.centre,
+        unknown: None,
+      })
+  }
+  {
+    sheet,
+    rule,
+    born,
+    lost: None,
+    altered: None,
+    holes,
+    pockets: [],
+    moved: false,
+  }
+}
+
+///|
+/// This sheet's mark on another that a step made of it: what `Metal::of` can't tell.
+fn Metal::next(self : Metal, sheet : @sheetmetal.Sheet) -> Metal {
+  { ..Metal::of(sheet, self.rule, self.born), pockets: self.pockets, }
+}
+
+///|
+fn weight(brep : @brep.Brep) -> Double raise Failure {
+  guard volume_of(brep) is Some(v) else {
+    raise NotCovered("measuring a sheet's body")
+  }
+  v
+}
+
+///|
+/// The placement that puts a panel's chart where it is.
+fn Metal::chart(self : Metal, panel : Int32) -> Placement raise Failure {
+  let charts = parsed(() => self.sheet.charts())
+  guard charts.get(panel) is Some(p) else {
+    raise NotCovered("a pocket in no panel of its sheet")
+  }
+  let out = Placement::identity()
+  for c, v in [p.x, p.y, p.z, p.shift] {
+    out.columns[c][0] = v.x
+    out.columns[c][1] = v.y
+    out.columns[c][2] = v.z
+  }
+  out
+}
+
+///|
+/// The body of the sheet `made` with those of `tools` that go through it cut from its flat and the
+/// others kept as pockets of its panels; `None` where one is no such pocket. `now` is the body the
+/// tools left.
+fn Run::pocketed(
+  self : Run,
+  metal : Metal,
+  tools : Array[Operand],
+  now : @brep.Brep,
+  f : Feature,
+  body : String,
+) -> Shape? {
+  if tools.is_empty() ||
+    metal.altered is Some(_) ||
+    metal.moved ||
+    metal.holes is Some(_) {
+    return None
+  }
+  let feature = "F\{f.id}"
+  try {
+    let own = parsed(() => metal.sheet.body(feature~))
+    let through = []
+    let others = []
+    for t in tools {
+      match metal.cut_by([t], now, f, own=true) {
+        Some(_) => through.push(t)
+        None => others.push(t)
+      }
+    }
+    let made = if through.is_empty() {
+      own
+    } else {
+      guard metal.cut_by(through, now, f, own=true) is Some(made) else {
+        return None
+      }
+      made
+    }
+    let metal = metal.next(made.sheet)
+    let mut left = self.with_pockets(f, metal, made.body, [], false).0
+    let pockets = metal.pockets.copy()
+    for t in others {
+      guard boolean_brep(left, t.brep, Intersect) is Some((chip, _)) else {
+        continue
+      }
+      let panel = parsed(() => metal.sheet.pocket_in(chip))
+      guard metal.chart(panel).inverse() is Some(back) else { return None }
+      pockets.push({ panel, tool: t.at(back), volume: weight(chip), })
+      guard boolean_brep(left, t.brep, Cut) is Some((rest, _)) else {
+        return None
+      }
+      left = rest
+    }
+    if (weight(left) - weight(now)).abs() > 1.0e-9 * weight(now) {
+      return None
+    }
+    Some(self.sheet_shape(f, body, made, { ..metal, pockets, }))
+  } catch {
+    _ => None
+  }
+}
+
+///|
+/// `brep`, the body of a sheet, with its pockets cut, its faces' names, and the pockets. Each must
+/// take what it did, but where `anew`: there one takes what is left of it, or is gone.
+fn Run::with_pockets(
+  self : Run,
+  f : Feature,
+  metal : Metal,
+  brep : @brep.Brep,
+  names : Array[FaceName],
+  anew : Bool,
+) -> (@brep.Brep, Array[FaceName], Array[Pocket]) raise Failure {
+  let mut brep = brep
+  let mut names = names
+  let pockets = []
+  for p in metal.pockets {
+    let tool = p.tool.at(metal.chart(p.panel))
+    guard boolean_brep(brep, tool.brep, Cut) is Some((left, origins)) else {
+      raise NotCovered("a pocket that takes a whole sheet")
+    }
+    let whole = weight(brep)
+    let volume = whole - weight(left)
+    if !anew && (volume - p.volume).abs() > 1.0e-9 * whole {
+      raise NotCovered("a pocket in a sheet that a later step reaches")
+    }
+    if anew && volume <= 1.0e-12 * whole {
+      continue
+    }
+    pockets.push(if anew { { ..p, volume, } } else { p })
+    names = derived_names(
+      origins,
+      [names, tool.names],
+      adjacent_faces(left),
+      () => face_middles(left),
+      self.document.format >= 29,
+      f.id,
+    )
+    brep = left
+  }
+  (brep, names, pockets)
+}
+
+///|
+/// The shape of a sheet just built, its faces named and its pockets cut.
+fn Run::sheet_shape(
+  self : Run,
+  f : Feature,
+  body : String,
+  made : @sheetmetal.Made,
+  metal : Metal,
+  anew~ : Bool = false,
+) -> Shape raise Failure {
+  let own = made.names.mapi((i, n) => {
+    match n {
+      Some(name) => { name, synonyms: [], aliases: [], verified: true, }
+      None => FaceName::unverified("F\{f.id}:face:\{i}")
+    }
+  })
+  let names = derived_names(
+    own.mapi((i, _) => [(0, i)]),
+    [own],
+    adjacent_faces(made.body),
+    () => face_middles(made.body),
+    self.document.format >= 29,
+    f.id,
+  )
+  let (brep, names, pockets) = self.with_pockets(
+    f,
+    metal,
+    made.body,
+    names,
+    anew,
+  )
+  Shape::new(Some(brep), self.names_in(body, names), metal={ ..metal, pockets, })
+}
+
+///|
+/// `sheet_shape` of what `make` builds, kept for the next time it is made from the same. What it
+/// says is said each time.
+fn Run::sheet_kept(
+  self : Run,
+  f : Feature,
+  key : String,
+  body : String,
+  metal : (@sheetmetal.Sheet) -> Metal,
+  make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
+) -> Shape raise Failure {
+  let shape = self.one("sheet|\{f.id}|\{key}\{self.naming_key(body)}", () => {
+    let made = make() catch { e => raise metal_failure(e) }
+    let shape = self.sheet_shape(f, body, made, metal(made.sheet))
+    { ..shape, said: made.notes.join("; "), }
+  })
+  if shape.said != "" {
+    self.notes.push(shape.said)
+  }
+  shape
+}
+
+///|
+/// What a rule comes to, by what its sheet is made from.
+fn rule_key(rule : @sheetmetal.Rule) -> String {
+  [
+    rule.thickness,
+    rule.k_factor,
+    rule.bend_radius,
+    rule.gap,
+    rule.corner_relief_size,
+    rule.relief_width,
+    rule.relief_depth,
+    rule.hem_gap,
+  ]
+  .map(bits)
+  .join(",") +
+  (match rule.corner_relief {
+    Notch => "n"
+    Tear => "t"
+    Round => "r"
+    Rectangular => "s"
+  }) +
+  (match rule.bend_relief {
+    Rectangular => "s"
+    Obround => "o"
+    Tear => "t"
+  })
+}
+
+///|
+/// The fields of the built-in rule, which are those a rule leaves out too.
+let steel : Map[String, String] = {
+  "name": "Steel",
+  "thickness": "2.5 mm",
+  "k_factor": "0.44",
+  "bend_radius": "Thickness",
+  "relief_width": "Thickness",
+  "relief_depth": "Thickness * 0.5",
+  "corner_relief": "Thickness * 4.0",
+  "corner_relief_shape": "notch",
+  "bend_relief_shape": "rectangular",
+  "hem_gap": "0.01 mm",
+  "gap": "Thickness",
+  "angle_display": "bend",
+  "unfold_method": "k_factor",
+}
+
+///|
+/// The rule `name`, the active one, or the built-in one (`sheet_rule`).
+fn Document::sheet_rule(self : Document, name : String?) -> Map[String, Json] {
+  let sheet = match self.root.get("sheet") {
+    Some(Object(sheet)) => sheet
+    _ => Map([])
+  }
+  let rules = list_in(sheet, "rules").filter_map(r => {
+    match r {
+      Object(rule) => Some(rule)
+      _ => None
+    }
+  })
+  let want = match (name, sheet.get("active")) {
+    (Some(name), _) => Some(name)
+    (None, Some(String(active))) => Some(active)
+    _ => None
+  }
+  let built_in = () => {
+    let out : Map[String, Json] = Map([])
+    for name, value in steel {
+      out[name] = Json::string(value)
+    }
+    out
+  }
+  if want is Some(want) {
+    for rule in rules {
+      if rule.get("name") is Some(String(own)) && own == want {
+        return rule
+      }
+    }
+    if want == "Steel" {
+      return built_in()
+    }
+  }
+  rules.get(0).unwrap_or(built_in())
+}
+
+///|
+fn rule_text(rule : Map[String, Json], name : String) -> String {
+  match rule.get(name) {
+    Some(String(e)) => e
+    _ => steel.get(name).unwrap_or("")
+  }
+}
+
+///|
+/// A choice a rule writes: spaces, dashes and capitals don't matter.
+fn choice(text : String) -> String {
+  text
+  .trim()
+  .to_owned()
+  .to_lower()
+  .replace_all(old=" ", new="_")
+  .replace_all(old="-", new="_")
+}
+
+///|
+/// What an expression of a rule comes to: a bare number beside a parameter is in the rule's own
+/// unit, and `Thickness` is the sheet's (`rule_expr`).
+fn Document::rule_value(
+  self : Document,
+  units : String,
+  e : String,
+  kind : @expr.Kind,
+  thickness : Double?,
+) -> Double raise Failure {
+  let scale = match @expr.unit_info(units.trim().to_owned()) {
+    Some((Length, scale)) => scale
+    _ => 1.0
+  }
+  let defaults = if kind is Length && scale != 1.0 && !@expr.is_literal(e) {
+    { ..@expr.Defaults::default(), len: scale, }
+  } else {
+    @expr.Defaults::default()
+  }
+  let value = @expr.eval_with(
+    e,
+    name => {
+      match (name, thickness) {
+        ("Thickness", Some(t)) => @expr.Value::length(t)
+        _ =>
+          match self.values.get(name) {
+            Some(v) => v
+            None => raise @expr.ExprError("unknown parameter `\{name}`")
+          }
+      }
+    },
+    defaults~,
+  ) catch {
+    why => raise Expression(why.message())
+  }
+  value.to_kind(kind, defaults~) catch {
+    why => raise Expression(why.message())
+  }
+}
+
+///|
+/// `mm` in the design's unit to four places (`format_length`).
+fn Document::length_shown(self : Document, mm : Double) -> String {
+  let units = match self.root.get("units") {
+    Some(String(units)) => units.trim().to_owned()
+    _ => "mm"
+  }
+  match @expr.unit_info(units) {
+    Some((Length, scale)) => "\{places(mm / scale, 4)} \{units}"
+    _ => "\{places(mm, 4)} mm"
+  }
+}
+
+///|
+/// `x` with `n` decimals.
+fn places(x : Double, n : Int32) -> String {
+  if x.is_nan() || x.is_inf() {
+    return shown(x)
+  }
+  let mut unit = 1.0
+  for _ in 0..<n {
+    unit *= 10.0
+  }
+  let all = (x.abs() * unit).round()
+  if all >= 9.0e15 {
+    return shown(x)
+  }
+  let all = all.to_int64()
+  let one = unit.to_int64()
+  let rest = (all % one).to_string()
+  let sign = if x < 0.0 || (x == 0.0 && 1.0 / x < 0.0) { "-" } else { "" }
+  if n == 0 {
+    return "\{sign}\{all}"
+  }
+  "\{sign}\{all / one}.\{"0".repeat(n - rest.length())}\{rest}"
+}
+
+///|
+/// A point as the original's messages have it.
+fn mm_spot(p : @values.Vec3) -> String {
+  "(\{places(p.x, 3)}, \{places(p.y, 3)}, \{places(p.z, 3)})"
+}
+
+///|
+fn corner_shape(name : String) -> @sheetmetal.CornerRelief raise Failure {
+  match choice(name) {
+    "notch" => Notch
+    "round" => Round
+    "rectangular" => Rectangular
+    "tear" => Tear
+    _ =>
+      raise Invalid(
+        "unknown corner relief shape `\{name}` (notch, round, rectangular or tear)",
+      )
+  }
+}
+
+///|
+fn relief_shape(name : String) -> @sheetmetal.BendRelief raise Failure {
+  match choice(name) {
+    "rectangular" => Rectangular
+    "obround" => Obround
+    "tear" => Tear
+    _ =>
+      raise Invalid(
+        "unknown bend relief shape `\{name}` (rectangular, obround or tear)",
+      )
+  }
+}
+
+///|
+/// What a rule comes to for a sheet `thickness` thick, or as thick as the rule says
+/// (`rule_values_at`).
+fn Document::rule_values(
+  self : Document,
+  rule : Map[String, Json],
+  thickness : Double?,
+) -> @sheetmetal.Rule raise Failure {
+  let units = match rule.get("units") {
+    Some(String(units)) => units
+    _ => ""
+  }
+  let t = match thickness {
+    Some(t) => t
+    None => self.rule_value(units, rule_text(rule, "thickness"), Length, None)
+  }
+  if !(t > 0.0 && t < 1.0e4) {
+    raise Invalid(
+      "the sheet thickness must be more than 0 and less than 10000 mm",
+    )
+  }
+  let with_t = (name : String, kind : @expr.Kind) => {
+    self.rule_value(units, rule_text(rule, name), kind, Some(t))
+  }
+  let method_ = rule_text(rule, "unfold_method")
+  let deduction = match choice(method_) {
+    "k_factor" | "kfactor" => None
+    "deduction" | "bend_deduction" => Some(true)
+    "allowance" | "bend_allowance" => Some(false)
+    _ =>
+      raise Invalid(
+        "unknown unfold method `\{method_}` (k_factor, deduction or allowance)",
+      )
+  }
+  let bend_radius = with_t("bend_radius", Length)
+  if !(bend_radius >= 0.0) {
+    raise Invalid("the bend radius must not be negative")
+  }
+  let k_factor = match deduction {
+    None => with_t("k_factor", Unitless)
+    Some(deduction) => {
+      let what = if deduction { "deduction" } else { "allowance" }
+      if rule_text(rule, "unfold_value").trim().is_empty() {
+        raise Invalid(
+          "a rule that unfolds by bend \{what} needs its 90° bend \{what} (`unfold_value`)",
+        )
+      }
+      let value = with_t("unfold_value", Length)
+      let k = if deduction {
+        @sheetmetal.k_of_deduction(
+          deduction=value,
+          radius=bend_radius,
+          thickness=t,
+        )
+      } else {
+        @sheetmetal.k_of_allowance(
+          allowance=value,
+          radius=bend_radius,
+          thickness=t,
+        )
+      }
+      if !(k >= 0.0 && k <= 1.0) {
+        let quarter = @values.TAU / 4.0
+        let (lo, hi) = if deduction {
+          (
+            2.0 * (bend_radius + t) - quarter * (bend_radius + t),
+            2.0 * (bend_radius + t) - quarter * bend_radius,
+          )
+        } else {
+          (quarter * bend_radius, quarter * (bend_radius + t))
+        }
+        let len = (mm : Double) => self.length_shown(mm)
+        raise Invalid(
+          "the 90° bend \{what} \{len(value)} gives a K-factor of \{places(k, 4)}, outside 0 to 1: for \{len(t)} thick at bend radius \{len(bend_radius)} it must be from \{len(lo)} to \{len(hi)}",
+        )
+      }
+      k
+    }
+  }
+  let relief_width = with_t("relief_width", Length)
+  let relief_depth = with_t("relief_depth", Length)
+  let corner_relief_size = with_t("corner_relief", Length)
+  let corner_relief = corner_shape(rule_text(rule, "corner_relief_shape"))
+  let bend_relief = relief_shape(rule_text(rule, "bend_relief_shape"))
+  let hem_gap = with_t("hem_gap", Length)
+  let gap = with_t("gap", Length)
+  let display = rule_text(rule, "angle_display")
+  if !(choice(display) is ("bend" | "included")) {
+    raise Invalid("unknown bend angle display `\{display}` (bend or included)")
+  }
+  let made : @sheetmetal.Rule = {
+    thickness: t,
+    k_factor,
+    bend_radius,
+    gap,
+    corner_relief,
+    corner_relief_size,
+    bend_relief,
+    relief_width,
+    relief_depth,
+    hem_gap,
+  }
+  made.check() catch {
+    e => raise metal_failure(e)
+  }
+  made
+}
+
+///|
+/// The name of a rule, and what it comes to for the step.
+fn Run::rule_of(
+  self : Run,
+  f : Feature,
+) -> (String, @sheetmetal.Rule) raise Failure {
+  let named = match field(f.fields, "rule") {
+    Some(String(name)) => Some(name)
+    _ => None
+  }
+  let rule = self.document.sheet_rule(named)
+  (rule_text(rule, "name"), self.document.rule_values(rule, None))
+}
+
+///|
+fn Run::length_if(
+  self : Run,
+  f : Feature,
+  name : String,
+) -> Double? raise Failure {
+  if field(f.fields, name) is Some(_) {
+    Some(self.length_of(f, name))
+  } else {
+    None
+  }
+}
+
+///|
+/// Refuses a step with a field that isn't read here.
+fn Feature::only(
+  self : Feature,
+  what : String,
+  names : Array[String],
+) -> Unit raise Failure {
+  for name, value in self.fields {
+    if !(names.contains(name) || common_fields.contains(name)) &&
+      !(value is (Null | False | Array([]))) {
+      raise NotCovered("\{what} with `\{name}`")
+    }
+  }
+}
+
+///|
+/// The fields any feature may have that change nothing here.
+let common_fields : Array[String] = [
+  "id", "type", "name", "suppressed", "component", "body_names", "param_names", "requested_body_names",
+  "name_kept_by",
+]
+
+///|
+/// The body of a step that starts a sheet, the `k`th it makes.
+fn Run::add_sheet(
+  self : Run,
+  f : Feature,
+  k : Int32,
+  key : String,
+  rule : String,
+  make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
+) -> Unit raise Failure {
+  let name = self.new_name(f, k)
+  let born = (self.at, k)
+  let shape = self.sheet_kept(
+    f,
+    "\{born.0}|\{k}|\{rule}|\{key}",
+    name,
+    s => Metal::of(s, rule, born),
+    make,
+  )
+  self.add(f, name, shape)
+}
+
+///|
+fn Run::sheet_base_step(self : Run, f : Feature) -> Unit raise Failure {
+  f.only("a base flange", ["sketch", "profiles", "rule", "flip"])
+  let ss = self.profile_sketch(f)
+  let picked = match field(f.fields, "profiles") {
+    Some(json) => json
+    None => { "type": "all" }
+  }
+  let regions = @regions.merge_regions(
+    select_profiles(ss, Pick::read(Some(picked), 0), self.notes),
+  )
+  let (name, rule) = self.rule_of(f)
+  let flip = is_on(f.fields, "flip")
+  for k, region in regions {
+    // The rims are named by the sketch's curves they lie along.
+    let keys = region
+      .loops()
+      .map(l => {
+        l.segs.map(s => ss.curves.find_all_along(s).get(0).unwrap_or(""))
+      })
+    let key = [
+      ss.revision.to_string(),
+      plane_key(ss.plane),
+      picked.stringify(),
+      rule_key(rule),
+      flip.to_string(),
+    ].join("|")
+    self.add_sheet(f, k, key, name, () => {
+      @sheetmetal.base(rule, ss.plane, region, flip~, feature="F\{f.id}", keys~)
+    })
+  }
+}
+
+///|
+/// The curves `ids` in order along the open chain they make (`chain_order`).
+fn chain_order(ss : Solved, ids : Array[String]) -> Array[String] raise Failure {
+  let loop_ = "the curves close into a loop: an open chain is needed"
+  if ids.is_empty() {
+    raise Invalid(loop_)
+  }
+  let tol = 1.0e-5
+  let ends = ids.map(id => {
+    guard ss.sketch.curve_index(id) is Some(i) else {
+      raise Failure::Unknown("curve `\{id}`")
+    }
+    let pieces = drawn_pieces(ss.sketch, i)
+    guard (pieces.get(0), pieces.last()) is (Some(first), Some(last)) else {
+      raise Failure::Invalid("curve `\{id}` has no length")
+    }
+    (first.start(), last.end())
+  })
+  let near = (p : @values.Vec2, q : @values.Vec2) => p.dist(q) < tol
+  let joined = (p : @values.Vec2, skip : Int32) => {
+    let mut found = false
+    for k, e in ends {
+      found = found || (k != skip && (near(e.0, p) || near(e.1, p)))
+    }
+    found
+  }
+  let mut start = None
+  for k, e in ends {
+    if !joined(e.0, k) {
+      start = Some((k, e.1))
+      break
+    } else if !joined(e.1, k) {
+      start = Some((k, e.0))
+      break
+    }
+  }
+  guard start is Some((first, at)) else { raise Invalid(loop_) }
+  let mut at = at
+  let order = [first]
+  while order.length() < ends.length() {
+    let mut next = None
+    for k, e in ends {
+      if !order.contains(k) && (near(e.0, at) || near(e.1, at)) {
+        next = Some((k, e))
+        break
+      }
+    }
+    guard next is Some((k, e)) else {
+      raise Invalid("the curves are not joined end to end into one chain")
+    }
+    at = if near(e.0, at) { e.1 } else { e.0 }
+    order.push(k)
+  }
+  order.map(k => ids[k])
+}
+
+///|
+/// A contour flange's profile end to end, and the key of each of its pieces (`contour_profile`).
+fn contour_profile(
+  ss : Solved,
+  ids : Array[String],
+) -> (Array[@values.Seg2], Array[String]) raise Failure {
+  let curves = ids.map(id => {
+    guard ss.sketch.curve_index(id) is Some(i) else {
+      raise Failure::Unknown("curve `\{id}`")
+    }
+    let pieces = drawn_pieces(ss.sketch, i)
+    if pieces.is_empty() {
+      raise Failure::Invalid(
+        "the curve `\{id}` in a contour flange has no length",
+      )
+    }
+    (id, pieces)
+  })
+  let segs : Array[@values.Seg2] = []
+  let keys = []
+  for k, curve in curves {
+    let (id, pieces) = curve
+    guard (pieces.get(0), pieces.last()) is (Some(first), Some(last)) else {
+      continue
+    }
+    let (start, end) = (first.start(), last.end())
+    let at = segs.last().map(s => s.end())
+    let back = match at {
+      Some(at) => end.dist(at) < start.dist(at)
+      None =>
+        match curves.get(k + 1) {
+          Some((_, next)) =>
+            [next[0].start(), next[next.length() - 1].end()].any(q => {
+              start.dist(q) < 1.0e-6
+            })
+          None => false
+        }
+    }
+    let n = pieces.length()
+    let run = pieces.mapi((i, s) => {
+      (s, if n == 1 { id } else { "\{id}.\{i + 1}" })
+    })
+    let run = if back { run.rev().map(p => (p.0.reversed(), p.1)) } else { run }
+    if at is Some(at) && run[0].0.start().dist(at) > 1.0e-5 {
+      raise Invalid("the contour flange's curves are not connected end to end")
+    }
+    for p in run {
+      segs.push(p.0)
+      keys.push(p.1)
+    }
+  }
+  (segs, keys)
+}
+
+///|
+fn Run::sheet_contour_step(self : Run, f : Feature) -> Unit raise Failure {
+  f.only("a contour flange", [
+    "sketch", "curves", "distance", "radius", "rule", "orientation", "symmetric",
+    "flip", "reverse",
+  ])
+  let ss = self.profile_sketch(f)
+  let ids = f.names("curves")
+  let (segs, keys) = contour_profile(ss, chain_order(ss, ids))
+  let distance = self.length_of(f, "distance")
+  if !(distance > 0.0) {
+    raise Invalid("the contour flange distance must be positive")
+  }
+  let (name, rule) = self.rule_of(f)
+  let radius = self.length_if(f, "radius")
+  let orientation = @sheetmetal.Orientation::parse(
+    match field(f.fields, "orientation") {
+      Some(String(s)) => Some(s)
+      _ => None
+    },
+  ) catch {
+    e => raise metal_failure(e)
+  }
+  let symmetric = is_on(f.fields, "symmetric")
+  let flip = is_on(f.fields, "flip")
+  let reverse = is_on(f.fields, "reverse")
+  let key = [
+    ss.revision.to_string(),
+    plane_key(ss.plane),
+    ids.join(","),
+    bits(distance),
+    radius.map_or("", bits),
+    rule_key(rule),
+    f.text("orientation", ""),
+    "\{symmetric}\{flip}\{reverse}",
+  ].join("|")
+  self.add_sheet(f, 0, key, name, () => {
+    @sheetmetal.contour(
+      rule,
+      ss.plane,
+      segs,
+      distance~,
+      radius?,
+      orientation~,
+      symmetric~,
+      flip~,
+      reverse~,
+      feature="F\{f.id}",
+      keys~,
+    )
+  })
+}
+
+///|
+/// Why a step found no sheet to work on (`no_sheet`).
+fn no_sheet(body : String?) -> Failure {
+  match body {
+    Some(name) =>
+      Invalid(
+        "`\{name}` is not a sheet metal body; a solid of even thickness becomes one with Recognize Sheet Metal (sheet.recognize)",
+      )
+    None => Invalid("there is no sheet metal body")
+  }
+}
+
+///|
+/// The bodies that are sheets, the oldest sheet first.
+fn Run::sheets(self : Run) -> Array[(Int32, Metal)] {
+  let out = []
+  for i, b in self.bodies {
+    if b.shape.metal is Some(m) {
+      out.push((i, m))
+    }
+  }
+  stable_sort(out, (a, b) => {
+    let by = a.1.born.0.compare(b.1.born.0)
+    if by != 0 {
+      by
+    } else {
+      a.1.born.1.compare(b.1.born.1)
+    }
+  })
+  out
+}
+
+///|
+fn body_field(f : Feature) -> String? {
+  match field(f.fields, "body") {
+    Some(String(name)) => Some(name)
+    _ => None
+  }
+}
+
+///|
+/// The sheet of body `i`, where a step can work on it.
+fn Run::workable(self : Run, i : Int32) -> Metal raise Failure {
+  let body = self.bodies[i]
+  guard body.shape.metal is Some(metal) else { raise no_sheet(Some(body.name)) }
+  if metal.lost is Some(why) {
+    raise NotCovered("sheet metal work on `\{body.name}` after \{why}")
+  }
+  metal
+}
+
+///|
+/// Says what a body built again from its sheet doesn't keep (`track_altered_sheets`).
+fn Run::note_dropped(self : Run, body : String, metal : Metal) -> Unit {
+  if metal.altered is Some(what) {
+    self.notes.push(
+      "`\{body}` is rebuilt from its sheet metal features: what \{what} changed is not kept (not supported yet)",
+    )
+  }
+}
+
+///|
+/// The named body's sheet, or the last one `fits` (`surface_sheet_for`).
+fn Run::sheet_for(self : Run, body : String?, fits : (Metal) -> Bool) -> Int32? {
+  match body {
+    Some(name) =>
+      match self.find(name) {
+        Some(i) if self.bodies[i].shape.metal is Some(_) => Some(i)
+        _ => None
+      }
+    None => self.sheets().filter(s => fits(s.1)).last().map(s => s.0)
+  }
+}
+
+///|
+/// Where the edge `name` of a sheet's body lies now, for a pick at `near`: the points to look for
+/// a free edge at, first its middle (`named_edge_at`). `None` where the name finds none.
+fn named_edge(
+  shape : Shape,
+  name : String,
+  near : @values.Vec3,
+) -> Array[@values.Vec3]? raise Failure {
+  guard EdgeTable::of(shape) is Some(table) else { return None }
+  match table.locate(name, near) {
+    One(hit) =>
+      Some(
+        if table.distance(hit.edge, hit.point) <= table.reach() {
+          [table.middle(hit.edge), hit.point]
+        } else {
+          [hit.point]
+        },
+      )
+    Gone => None
+    Pieces(_) | Unsure =>
+      raise NotCovered("finding the edge `\{elided(name)}` again")
+  }
+}
+
+///|
+fn picked_on(
+  sheet : @sheetmetal.Sheet,
+  p : @values.Vec3,
+) -> @sheetmetal.Pick raise Failure {
+  sheet.pick(p) catch {
+    e => raise metal_failure(e)
+  }
+}
+
+///|
+/// Of the points a name gives, the one with a free edge of the sheet. `cuts`: or one that a cut
+/// left inside a panel.
+fn free_at(
+  sheet : @sheetmetal.Sheet,
+  points : Array[@values.Vec3]?,
+  cuts : Bool,
+) -> @values.Vec3? raise Failure {
+  for p in points.unwrap_or([]) {
+    match picked_on(sheet, p) {
+      Free => return Some(p)
+      LeftByCut if cuts => return Some(p)
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+/// The body whose sheet a step on edges works on, and where each edge is now
+/// (`surface_sheet_at`, `surface_edge_pick`). `cuts`: an edge a cut left inside a panel counts;
+/// `flat`: what is said of a sheet laid flat.
+fn Run::sheet_edges(
+  self : Run,
+  f : Feature,
+  picks : Array[@values.Vec3],
+  cuts~ : Bool,
+  flat~ : String,
+) -> (Int32, Metal, Array[@values.Vec3]) raise Failure {
+  let body = body_field(f)
+  let names = f.names("edge_names")
+  let none = () => {
+    if body is Some(_) || self.sheets().is_empty() {
+      return no_sheet(body)
+    }
+    match picks.get(0) {
+      Some(p) =>
+        Failure::Invalid(
+          "no free edge of the sheet lies at \{mm_spot(p)}: pick one on the sheet",
+        )
+      None => Failure::Invalid("pick a free edge of the sheet")
+    }
+  }
+  let i = match body {
+    Some(_) =>
+      match self.sheet_for(body, _ => true) {
+        Some(i) => i
+        None => raise none()
+      }
+    None => {
+      guard picks.get(0) is Some(p) else { raise none() }
+      let all = self.sheets()
+      if all.any(s => self.bodies[s.0].component != f.component) {
+        raise NotCovered("finding a sheet among several components'")
+      }
+      if all.any(s => s.1.lost is Some(_)) {
+        // Which one it is can't be told.
+        if all is [(i, _)] {
+          ignore(self.workable(i))
+        }
+        raise NotCovered("finding a sheet beside one that was changed")
+      }
+      let mut found = None
+      if names.get(0) is Some(name) && name != "" {
+        for s in all {
+          if found is None &&
+            free_at(
+              s.1.sheet,
+              named_edge(self.bodies[s.0].shape, name, p),
+              false,
+            )
+            is Some(_) {
+            found = Some(s.0)
+          }
+        }
+      }
+      for left in [false, true] {
+        if left && !cuts {
+          break
+        }
+        for s in all {
+          if found is None &&
+            (match picked_on(s.1.sheet, p) {
+              Nothing => false
+              LeftByCut => left
+              _ => true
+            }) {
+            found = Some(s.0)
+          }
+        }
+      }
+      match found {
+        Some(i) => i
+        None => raise none()
+      }
+    }
+  }
+  let metal = self.workable(i)
+  if self.bodies[i].component != f.component {
+    raise NotCovered("sheet metal work on a body of another component")
+  }
+  if metal.sheet.is_unfolded() {
+    raise Invalid(flat)
+  }
+  let at = picks.mapi((k, p) => {
+    match names.get(k) {
+      None | Some("") => p
+      Some(name) =>
+        match
+          free_at(metal.sheet, named_edge(self.bodies[i].shape, name, p), cuts) {
+          Some(p) => p
+          None => raise reselect(f, name)
+        }
+    }
+  })
+  (i, metal, at)
+}
+
+///|
+/// Body `i` with its sheet as a step left it.
+fn Run::change_sheet(
+  self : Run,
+  f : Feature,
+  i : Int32,
+  metal : Metal,
+  key : String,
+  make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
+) -> Unit raise Failure {
+  let body = self.bodies[i]
+  let shape = self.sheet_kept(
+    f,
+    "\{body.shape.revision}|\{key}",
+    body.name,
+    s => metal.next(s),
+    make,
+  )
+  self.change(i, shape)
+  self.note_dropped(body.name, metal)
+}
+
+///|
+/// A list of points, each a triple or an object with a `point`.
+fn edge_picks(
+  f : Feature,
+) -> Array[(@values.Vec3, Map[String, Json])] raise Failure {
+  list_in(f.fields, "edges").map(json => {
+    let (at, own) = match json {
+      Object(own) => (own.get("point"), own)
+      at => (Some(at), Map([]))
+    }
+    guard at is Some(at) && points_in(Some([at])) is Some([p]) else {
+      raise Failure::Invalid("damaged design: `edges` is not a list of points")
+    }
+    (p, own)
+  })
+}
+
+///|
+fn points_key(points : Array[@values.Vec3]) -> String {
+  points.map(vec_key).join(";")
+}
+
+///|
+/// The rule of a sheet as a later step reads it, at the sheet's own thickness.
+fn Run::rule_at(self : Run, metal : Metal) -> @sheetmetal.Rule raise Failure {
+  self.document.rule_values(
+    self.document.sheet_rule(Some(metal.rule)),
+    Some(metal.sheet.rule().thickness),
+  )
+}
+
+///|
+fn Run::sheet_flange_step(self : Run, f : Feature) -> Unit raise Failure {
+  let edges = edge_picks(f)
+  let (i, metal, at) = self.sheet_edges(
+    f,
+    edges.map(e => e.0),
+    cuts=true,
+    flat="refold the sheet before adding flanges",
+  )
+  f.only("an edge flange", [
+    "edges", "edge_names", "height", "angle", "radius", "position", "flip", "body",
+    "height_from", "corner_relief_shape", "corner_relief", "bend_relief_shape", "offset",
+    "start_setback", "end_setback", "start_extension", "end_extension", "k_factor",
+    "bend_allowance",
+  ])
+  let height = self.length_of(f, "height")
+  let angle = self.value_of(f.fields, "angle", Angle)
+  let rule = self.rule_at(metal)
+  let radius = self.length_if(f, "radius").unwrap_or(rule.bend_radius)
+  let height_from = match field(f.fields, "height_from") {
+    Some(String(name)) => parsed(() => @sheetmetal.HeightFrom::parse(name))
+    _ => Outer
+  }
+  let zero = (name : String) => self.length_if(f, name).unwrap_or(0.0)
+  let offset = zero("offset")
+  let setback = (zero("start_setback"), zero("end_setback"))
+  let extension = (zero("start_extension"), zero("end_extension"))
+  let flanges = edges.mapi((k, e) => {
+    let own = e.1
+    if own.get("segments") is Some(Array([_, ..])) {
+      raise Failure::NotCovered("a flange in segments along its edge")
+    }
+    let value = (name : String, kind : @expr.Kind) => {
+      if field(own, name) is Some(_) {
+        Some(self.value_of(own, name, kind))
+      } else {
+        None
+      }
+    }
+    let one : @sheetmetal.FlangeEdge = {
+      at: at[k],
+      height: value("height", Length),
+      angle: value("angle", Angle),
+    }
+    one
+  })
+  let corner_relief = match
+    (field(f.fields, "corner_relief_shape"), self.length_if(f, "corner_relief")) {
+    (None, None) => None
+    (shape, size) =>
+      Some(
+        (
+          match shape {
+            Some(String(name)) => corner_shape(name)
+            _ => metal.sheet.rule().corner_relief
+          },
+          size.unwrap_or(metal.sheet.rule().corner_relief_size),
+        ),
+      )
+  }
+  let bend_relief = match field(f.fields, "bend_relief_shape") {
+    Some(String(name)) => Some(relief_shape(name))
+    _ => None
+  }
+  let k_factor = if field(f.fields, "k_factor") is Some(_) {
+    Some(self.value_of(f.fields, "k_factor", Unitless))
+  } else {
+    None
+  }
+  let allowance = self.length_if(f, "bend_allowance")
+  let position = parsed(() => {
+    @sheetmetal.Position::parse(f.text("position", "inside"))
+  })
+  let flip = is_on(f.fields, "flip")
+  let key = [
+    ..flanges.map(e => {
+      "\{vec_key(e.at)},\{e.height.map_or("", bits)},\{e.angle.map_or("", bits)}"
+    }),
+    ..[
+      height,
+      angle,
+      radius,
+      offset,
+      setback.0,
+      setback.1,
+      extension.0,
+      extension.1,
+    ].map(bits),
+    f.text("position", ""),
+    f.text("height_from", ""),
+    f.text("corner_relief_shape", ""),
+    corner_relief.map_or("", r => bits(r.1)),
+    f.text("bend_relief_shape", ""),
+    k_factor.map_or("", bits),
+    allowance.map_or("", bits),
+    flip.to_string(),
+  ].join("|")
+  self.change_sheet(f, i, metal, key, () => {
+    metal.sheet.flange(
+      flanges,
+      height~,
+      angle~,
+      radius~,
+      position~,
+      height_from~,
+      flip~,
+      offset~,
+      setback~,
+      extension~,
+      corner_relief?,
+      bend_relief?,
+      k_factor?,
+      allowance?,
+      feature="F\{f.id}",
+    )
+  })
+}
+
+///|
+fn Run::sheet_hem_step(self : Run, f : Feature) -> Unit raise Failure {
+  let edges = edge_picks(f)
+  let (i, metal, at) = self.sheet_edges(
+    f,
+    edges.map(e => e.0),
+    cuts=false,
+    flat="refold the sheet before adding hems",
+  )
+  f.only("a hem", ["edges", "edge_names", "length", "gap", "flip", "body"])
+  let length = self.length_of(f, "length")
+  let gap = match self.length_if(f, "gap") {
+    Some(gap) => gap
+    None => self.rule_at(metal).hem_gap
+  }
+  let flip = is_on(f.fields, "flip")
+  // It speaks of the picks, not of where their edges are now.
+  let said = edges.mapi((k, e) => (mm_spot(at[k]), mm_spot(e.0)))
+  let before = self.notes.length()
+  self.change_sheet(
+    f,
+    i,
+    metal,
+    "\{points_key(at)}|\{bits(length)}|\{bits(gap)}|\{flip}",
+    () => metal.sheet.hem(at, length~, gap~, flip~, feature="F\{f.id}"),
+  )
+  for k in before..<self.notes.length() {
+    let mut note = self.notes[k]
+    for s in said {
+      note = note.replace(
+        old="the hem on the edge at \{s.0} ",
+        new="the hem on the edge at \{s.1} ",
+      )
+    }
+    self.notes[k] = note
+  }
+}
+
+///|
+fn Run::sheet_unfold_step(self : Run, f : Feature) -> Unit raise Failure {
+  f.only("an unfold", ["body", "refold", "fixed"])
+  let refold = is_on(f.fields, "refold")
+  let body = body_field(f)
+  guard self.sheet_for(body, m => m.sheet.is_unfolded() == refold) is Some(i) else {
+    raise match body {
+      Some(_) => no_sheet(body)
+      None =>
+        Invalid(
+          if refold {
+            "Refold folds back a sheet that Unfold laid flat, and this design has none: to bend an edge, start a sheet with Flange, then add an edge flange"
+          } else {
+            "no sheet metal body to unfold"
+          },
+        )
+    }
+  }
+  let metal = self.workable(i)
+  // Named, it may lie as asked already: it is built again as it is.
+  if metal.sheet.is_unfolded() != refold {
+    raise NotCovered(
+      if refold {
+        "refolding a sheet that isn't unfolded"
+      } else {
+        "unfolding an unfolded sheet"
+      },
+    )
+  }
+  let fixed = match field(f.fields, "fixed") {
+    Some(json) if !refold => {
+      guard points_in(Some([json])) is Some([p]) else {
+        raise Invalid("damaged design: `fixed` is not a point")
+      }
+      Some(p)
+    }
+    _ => None
+  }
+  self.change_sheet(f, i, metal, "\{refold}|\{fixed.map_or("", vec_key)}", () => {
+    if refold {
+      metal.sheet.refold(feature="F\{f.id}")
+    } else {
+      metal.sheet.unfold(fixed?, feature="F\{f.id}")
+    }
+  })
+}
+
+///|
+/// Perforates a sheet: its body stays as it is, and measures otherwise.
+fn Run::sheet_perforate_step(self : Run, f : Feature) -> Unit raise Failure {
+  let body = body_field(f)
+  guard self.sheet_for(body, _ => true) is Some(i) else { raise no_sheet(body) }
+  let metal = self.workable(i)
+  if metal.altered is Some(what) {
+    raise NotCovered("a perforation after \{what} changed the body")
+  }
+  let diameter = self.length_of(f, "diameter")
+  let pitch = self.length_of(f, "pitch")
+  let margin = self.length_if(f, "margin").unwrap_or(diameter)
+  let square = match field(f.fields, "pattern") {
+    None | Some(String("staggered")) => false
+    Some(String("square")) => true
+    Some(other) =>
+      raise Invalid(
+        "perforation pattern \{other.stringify()}: use \"staggered\" or \"square\"",
+      )
+  }
+  if !(diameter > 0.0 && pitch > diameter && margin >= 0.0) {
+    raise Invalid(
+      "perforation needs diameter > 0, pitch > diameter and margin >= 0 (diameter \{shown(diameter)}, pitch \{shown(pitch)}, margin \{shown(margin)})",
+    )
+  }
+  match field(f.fields, "cut") {
+    None | Some(String("annotate")) => ()
+    Some(String("model")) =>
+      raise NotCovered("a perforation cut into the solid")
+    Some(other) =>
+      raise Invalid(
+        "perforation cut \{other.stringify()}: use \"annotate\" or \"model\"",
+      )
+  }
+  f.only("a perforation", [
+    "body", "diameter", "pitch", "margin", "pattern", "cut",
+  ])
+  if !metal.pockets.is_empty() {
+    raise NotCovered("a perforation of a sheet with pockets")
+  }
+  let was = self.bodies[i].shape
+  // Another revision: the same record measures otherwise.
+  let shape = self.one(
+    "perforate|\{f.id}|\{was.revision}|\{bits(diameter)}|\{bits(pitch)}|\{bits(margin)}|\{square}",
+    () => {
+      let sheet = metal.sheet.perforate(diameter~, pitch~, margin~, square~) catch {
+        e => raise metal_failure(e)
+      }
+      Shape::new(
+        was.brep,
+        was.faces,
+        metal=Metal::of(sheet, metal.rule, metal.born),
+      )
+    },
+  )
+  self.change(i, shape)
+}
+
+///|
+/// Convert and Recognize (`convert_to_sheet`): a body, read as a sheet of the rule's thickness.
+fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
+  let recognize = f.kind == "sheet_recognize"
+  let name = f.text("body", "")
+  guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
+  let (rule_name, rule) = self.rule_of(f)
+  let what = if recognize { "recognising a sheet" } else { "a conversion" }
+  f.only(
+    what,
+    if recognize {
+      ["body", "face", "face_names", "rule"]
+    } else {
+      ["body", "face", "face_names", "rule", "direction", "keep_body"]
+    },
+  )
+  if !recognize && f.text("direction", "") == "outside" {
+    raise NotCovered("a conversion with engravings outside")
+  }
+  let was = self.bodies[i]
+  guard was.shape.brep is Some(brep) else {
+    raise NotCovered("`\{name}`, which this step works on,")
+  }
+  if was.is_surface() {
+    raise NotCovered("\{what} of a surface")
+  }
+  let face = match field(f.fields, "face") {
+    Some(json) => {
+      guard points_in(Some([json])) is Some([p]) else {
+        raise Invalid("damaged design: `face` is not a point")
+      }
+      Some(p)
+    }
+    None => None
+  }
+  // The original looks the face up where it was picked, not by its name.
+  let names = was.shape.faces.map(n => n.name)
+  let own = if recognize {
+    was.name
+  } else {
+    let asked = f.body_names.get(0).unwrap_or("").trim().to_owned()
+    if asked == "" || asked == was.name {
+      was.name
+    } else {
+      self.unique_name(asked)
+    }
+  }
+  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{face.map_or("", vec_key)}"
+  let born = (self.at, 0)
+  let shape = self.sheet_kept(f, key, own, s => Metal::of(s, rule_name, born), () => {
+    if recognize {
+      @sheetmetal.recognize(rule, brep, names, face?, feature="F\{f.id}")
+    } else {
+      guard face is Some(face) else {
+        raise @sheetmetal.SheetError::NotCovered("a conversion of no face")
+      }
+      @sheetmetal.convert(rule, brep, names, face, feature="F\{f.id}")
+    }
+  })
+  self.change(i, shape)
+  if recognize {
+    return
+  }
+  self.bodies[i] = { ..self.bodies[i], name: own, feature: f.id, }
+  self.touch(own)
+  if own != was.name {
+    self.touched = self.touched.filter(n => n != was.name)
+  }
+  if is_on(f.fields, "keep_body") {
+    let asked = f.body_names.get(1).unwrap_or("").trim().to_owned()
+    let kept = self.unique_name(if asked == "" { was.name } else { asked })
+    self.add_copy(f, was, kept, Placement::identity(), 1, was.component)
+  }
+}
+
+///|
+/// Whether a step takes material away (`takes_material`).
+fn Run::takes_material(self : Run, f : Feature, depth : Int32) -> Bool {
+  match f.kind {
+    "hole" | "chamfer" | "vertex_chamfer" | "fillet" => true
+    "extrude"
+    | "revolve"
+    | "box"
+    | "cylinder"
+    | "sphere"
+    | "torus"
+    | "cone"
+    | "wedge"
+    | "loft"
+    | "sweep"
+    | "pipe"
+    | "solid_sweep"
+    | "coil"
+    | "boundary_fill"
+    | "thicken"
+    | "surface_network"
+    | "combine" => f.text("operation", "") is ("cut" | "intersect")
+    "pattern" | "mirror" =>
+      if !list_in(f.fields, "faces").is_empty() {
+        true
+      } else {
+        list_in(f.fields, "bodies").is_empty() &&
+        depth < MAX_NESTING &&
+        (self.document.seeds(f) catch { _ => [] }).any(id => {
+          self.document.feature(id) is Some(g) &&
+          !g.suppressed &&
+          self.takes_material(g, depth + 1)
+        })
+      }
+    _ => false
+  }
+}
+
+///|
+/// Whether `now` is `was` still. `same` tells only of the last of a step's tools.
+fn left_alone(was : Shape, now : Shape) -> Bool {
+  now.same &&
+  was.brep is Some(a) &&
+  now.brep is Some(b) &&
+  a.faces.length() == b.faces.length() &&
+  volume_of(a) is Some(x) &&
+  volume_of(b) is Some(y) &&
+  (x - y).abs() <= 1.0e-12 * x
+}
+
+///|
+/// Body `i`, where it is a sheet that a step cut to `shape`: the cut read onto the sheet, and the
+/// body built again from it, however many pieces it is in. False for any other body.
+fn Run::cut_sheet(
+  self : Run,
+  f : Feature,
+  i : Int32,
+  shape : Shape,
+) -> Bool raise Failure {
+  let tools = self.cutters
+  self.cutters = []
+  let body = self.bodies[i]
+  guard body.shape.metal is Some(metal) && self.takes_material(f, 0) else {
+    return false
+  }
+  if left_alone(body.shape, shape) {
+    self.change(i, { ..shape, metal: Some(metal), })
+    return true
+  }
+  if metal.lost is Some(why) {
+    raise NotCovered("a cut in the sheet metal `\{body.name}` after \{why}")
+  }
+  guard shape.brep is Some(now) else { return false }
+  let cut = self.one(
+    "sheet cut|\{f.id}|\{body.shape.revision}|\{shape.revision}\{self.naming_key(body.name)}",
+    () => {
+      let made = match metal.cut_by(tools, now, f) {
+        Some(made) => made
+        None => {
+          if self.pocketed(metal, tools, now, f, body.name) is Some(shape) {
+            return shape
+          }
+          metal.read(f, body.name, shape)
+        }
+      }
+      let cut = self.sheet_shape(
+        f,
+        body.name,
+        made,
+        metal.next(made.sheet),
+        anew=true,
+      )
+      // The sheet was checked without its pockets.
+      if !metal.pockets.is_empty() &&
+        metal.altered is None &&
+        !metal.moved &&
+        cut.brep is Some(left) &&
+        (weight(left) - weight(now)).abs() > 1.0e-9 * weight(now) {
+        raise NotCovered("a cut that reaches a pocket in a sheet")
+      }
+      cut
+    },
+  )
+  self.change(i, cut)
+  self.note_dropped(body.name, metal)
+  true
+}
+
+///|
+/// The sheet cut by `tools`, which left the body `now` (`own`: whatever else it lacks); `None` where they are no prisms, or cut
+/// what only the body shows.
+fn Metal::cut_by(
+  self : Metal,
+  tools : Array[Operand],
+  now : @brep.Brep,
+  f : Feature,
+  own~ : Bool = false,
+) -> @sheetmetal.Made? {
+  let feature = "F\{f.id}"
+  try {
+    let prisms = []
+    for t in tools {
+      prisms.append(
+        @sheetmetal.prisms_of(t.brep, t.names.map(n => cut_wall(f, n.name))),
+      )
+    }
+    if prisms.is_empty() {
+      return None
+    }
+    let mut now = now
+    if own || self.altered is Some(_) || !self.pockets.is_empty() {
+      // What the sheet hasn't goes: the tools cut the body it builds.
+      now = self.sheet.body(feature~).body
+      let whole = volume_of(now)
+      for t in tools {
+        guard boolean_brep(now, t.brep, Cut) is Some((left, _)) else {
+          return None
+        }
+        now = left
+      }
+      if volume_of(now) == whole {
+        return None
+      }
+    }
+    Some(self.sheet.cut(prisms, now, feature~))
+  } catch {
+    _ => None
+  }
+}
+
+///|
+/// The sheet with what `f` took from its body, read off the body it left.
+fn Metal::read(
+  self : Metal,
+  f : Feature,
+  body : String,
+  shape : Shape,
+) -> @sheetmetal.Made raise Failure {
+  let why = "a cut in the sheet metal `\{body}`"
+  guard shape.brep is Some(now) &&
+    self.altered is None &&
+    self.pockets.is_empty() else {
+    raise NotCovered(why)
+  }
+  self.sheet.read_back(
+    now,
+    shape.faces.map(n => cut_wall(f, n.name)),
+    feature="F\{f.id}",
+  ) catch {
+    NotCovered(what) => raise Failure::NotCovered("\{why} (\{what})")
+    e => raise metal_failure(e)
+  }
+}
+
+///|
+/// The name a cut's wall has on a sheet, `""` where the original gives it none. A box's are named
+/// by the way they face on the body there; a copied feature's have no name of their own.
+fn cut_wall(f : Feature, name : String) -> String {
+  let name = strip_piece(name)
+  if name.contains("@") {
+    return ""
+  }
+  if f.kind == "box" {
+    for ways in [("+x", "-x"), ("+y", "-y"), ("+z", "-z")] {
+      if name == "F\{f.id}:\{ways.0}" {
+        return "F\{f.id}:\{ways.1}"
+      }
+      if name == "F\{f.id}:\{ways.1}" {
+        return "F\{f.id}:\{ways.0}"
+      }
+    }
+  }
+  name
+}
+
+///|
+/// The sheet of a shape moved by `by`, for the shape there: a copy's goes with it, another stays
+/// where it was made. What its perforations take goes with the body.
+fn Run::moved_metal(
+  self : Run,
+  f : Feature,
+  shape : Shape,
+  by : Placement,
+  names : Array[FaceName],
+) -> Metal? {
+  guard shape.metal is Some(metal) else { return None }
+  let copied = !(f.kind
+    is ("move" | "body_transfer" | "align" | "rest" | "scale")) ||
+    is_on(f.fields, "copy")
+  let holes = metal.holes.map(h => h.at(by))
+  match by.map_kind() {
+    Some(Rigid) if copied => {
+      let renamed = Map([])
+      for i, was in shape.faces {
+        if names.get(i) is Some(now) {
+          renamed[strip_piece(was.name)] = strip_piece(now.name)
+        }
+      }
+      let sheet = metal.sheet
+        .moved({
+          x: by.axis(0),
+          y: by.axis(1),
+          z: by.axis(2),
+          shift: by.point(@values.vec3_zero),
+        })
+        .renamed(n => renamed.get(n).unwrap_or(n))
+      Some({ ..metal, holes, born: (self.at, self.bodies.length()), sheet, })
+    }
+    Some(Rigid) => Some({ ..metal, holes, moved: true, })
+    Some(Reflection) =>
+      Some({
+        ..metal,
+        holes,
+        lost: if metal.lost is None {
+          Some("it was mirrored")
+        } else {
+          metal.lost
+        },
+      })
+    _ => {
+      let k = by.axis(0).len()
+      let even = [1, 2].all(c => (by.axis(c).len() - k).abs() <= 1.0e-12 * k)
+      let holes = match holes {
+        Some(h) if even =>
+          Some({ ..h, volume: h.volume * k * k * k, area: h.area * k * k, })
+        Some(h) =>
+          Some({
+            ..h,
+            unknown: Some(
+              "not supported yet: perforation physical properties under a scale whose factors differ",
+            ),
+          })
+        None => None
+      }
+      Some({
+        ..metal,
+        holes,
+        altered: if metal.altered is None {
+          Some(f.name)
+        } else {
+          metal.altered
+        },
+      })
+    }
+  }
+}
+
+///|
+/// What a step that is no cut did to the sheets there were `before` it: read onto the sheet where
+/// that shows it, else the body keeps the change and the sheet is lost to later features, which
+/// the original says (`absorb_sheet_cuts`).
+fn Run::follow_sheets(
+  self : Run,
+  f : Feature,
+  before : Array[Body],
+) -> Unit raise Failure {
+  self.cutters = []
+  for was in before {
+    guard was.shape.metal is Some(metal) else { continue }
+    guard self.find(was.name) is Some(i) else { continue }
+    let now = self.bodies[i]
+    if now.shape.revision == was.shape.revision {
+      continue
+    }
+    if now.shape.metal is Some(m) {
+      if f.kind == "scale" && metal.altered is None && m.altered is Some(_) {
+        self.notes.push(altered_note(now.name))
+      }
+      continue
+    }
+    guard now.shape.brep is Some(_) else { continue }
+    if left_alone(was.shape, now.shape) {
+      self.bodies[i] = { ..now, shape: { ..now.shape, metal: Some(metal), }, }
+      continue
+    }
+    let cuts = self.takes_material(f, 0)
+    if cuts && metal.lost is Some(why) {
+      raise NotCovered("a cut in the sheet metal `\{now.name}` after \{why}")
+    }
+    let said = metal.lost is None && metal.altered is None
+    let key = "sheet change|\{f.id}|\{was.shape.revision}|\{now.shape.revision}"
+    let shape = self.one(key, () => {
+      let made = if cuts {
+        Some(metal.read(f, now.name, now.shape))
+      } else if said {
+        Some(metal.read(f, now.name, now.shape)) catch {
+          _ => None
+        }
+      } else {
+        None
+      }
+      match made {
+        Some(made) =>
+          self.sheet_shape(f, now.name, made, metal.next(made.sheet))
+        None =>
+          Shape::new(now.shape.brep, now.shape.faces, metal={
+            ..metal,
+            altered: Some(metal.altered.unwrap_or(f.name)),
+          })
+      }
+    })
+    if said && shape.metal is Some({ altered: Some(_), .. }) {
+      self.notes.push(altered_note(now.name))
+    }
+    self.bodies[i] = { ..now, shape, }
+  }
+}
+
+///|
+fn altered_note(body : String) -> String {
+  "`\{body}` is sheet metal: its flat pattern, DXF and bend table can't include this change yet and are refused; a later sheet metal feature rebuilds the body without it"
+}

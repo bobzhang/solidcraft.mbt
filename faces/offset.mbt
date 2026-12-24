@@ -1,0 +1,819 @@
+// Press and pull: faces moved along their normals, or shifted and turned, the faces round
+// them trimmed again. What the original does in crates/kernel-solidcore/src/polyhedron.rs
+// (offset_faces, transform_face) and offset_backend.rs, by other means (see shift.mbt).
+
+///|
+/// A body after an edit of its faces.
+#derive(Eq, @debug.Debug)
+pub(all) struct Edited {
+  body : @brep.Brep
+  /// Per face of `body`: the faces of the input it holds a part of; none for a new one.
+  faces : Array[Array[Int32]]
+  /// Faces taken along with those picked.
+  added : Array[Int32]
+}
+
+///|
+/// Points round a thing, each with the room it may bulge by.
+priv struct Cloud {
+  spots : Array[(@values.Vec3, Double)]
+}
+
+///|
+fn Cloud::path(self : Cloud, c : Curved) -> Unit raise FacesError {
+  if c.shape is Line(a, b) {
+    self.spots.push((a, 0.0))
+    self.spots.push((b, 0.0))
+    return
+  }
+  let mut prev = c.at(0.0).0
+  self.spots.push((prev, 0.0))
+  for i in 1..<=16 {
+    let p = c.at(i.to_double() / 16.0).0
+    self.spots.push((p, (p - prev).len() * 0.1))
+    prev = p
+  }
+}
+
+///|
+fn Cloud::ends(self : Cloud, d : @values.Vec3) -> (Double, Double) {
+  let mut lo = 1.0e300
+  let mut hi = -1.0e300
+  for s in self.spots {
+    let x = s.0.dot(d)
+    lo = fmin(lo, x - s.1)
+    hi = fmax(hi, x + s.1)
+  }
+  (lo, hi)
+}
+
+///|
+/// Whether some direction of `ways` has a gap between the two.
+fn Cloud::apart(
+  self : Cloud,
+  other : Cloud,
+  ways : Array[@values.Vec3],
+  gap : Double,
+) -> Bool {
+  ways
+  .iter()
+  .any(d => {
+    let a = self.ends(d)
+    let b = other.ends(d)
+    a.0 > b.1 + gap || b.0 > a.1 + gap
+  })
+}
+
+///|
+fn Model::face_cloud(self : Model, f : MFace) -> Cloud raise FacesError {
+  let c : Cloud = { spots: [], }
+  for l in f.loops {
+    for u in l {
+      c.path(self.edge(u.edge).path)
+    }
+  }
+  let form = f.nurbs.unwrap_or(f.surface)
+  match f.sup {
+    // these bulge past their edges
+    Ball(_, _) | Ring(_, _, _, _) if form is (Spline(..) | RationalSpline(..)) => {
+      let ((u0, u1), (v0, v1)) = f.domain
+      c.spots.append(grid_spots(form, u0, u1, v0, v1, 12))
+    }
+    Ball(o, r) => c.spots.push((o, r))
+    Ring(o, _, major, r) => c.spots.push((o, major + r))
+    Other(_) =>
+      match f.nurbs.unwrap_or(f.surface) {
+        RationalSpline(homogeneous~, ..) =>
+          for row in homogeneous {
+            for h in row {
+              c.spots.push((v3(h.x / h.w, h.y / h.w, h.z / h.w), 0.0))
+            }
+          }
+        Spline(points~, ..) =>
+          for row in points {
+            for p in row {
+              c.spots.push((p, 0.0))
+            }
+          }
+        _ => c.spots.push((v3(0.0, 0.0, 0.0), 1.0e30))
+      }
+    _ => ()
+  }
+  c
+}
+
+///|
+/// Points over a patch of a surface, each cell bulging by less than its size.
+fn grid_spots(
+  form : @brep.Surface,
+  u0 : Double,
+  u1 : Double,
+  v0 : Double,
+  v1 : Double,
+  n : Int32,
+) -> Array[(@values.Vec3, Double)] raise FacesError {
+  let spots = []
+  let grid = Array::makei(n + 1, i => {
+    Array::makei(n + 1, j => {
+      surface_at(
+        form,
+        u0 + (u1 - u0) * i.to_double() / n.to_double(),
+        v0 + (v1 - v0) * j.to_double() / n.to_double(),
+      ).0
+    })
+  })
+  for i in 0..<=n {
+    for j in 0..<=n {
+      let p = grid[i][j]
+      let a = grid[if i < n { i + 1 } else { i - 1 }][j]
+      let b = grid[i][if j < n { j + 1 } else { j - 1 }]
+      spots.push((p, 0.25 * fmax((a - p).len(), (b - p).len())))
+    }
+  }
+  spots
+}
+
+///|
+/// `near` for a curved face, asked of ever smaller patches of its surface.
+fn patch_near(f : MFace, near : (Cloud) -> Bool) -> Bool raise FacesError {
+  let form = f.nurbs.unwrap_or(f.surface)
+  guard form is (Spline(..) | RationalSpline(..)) else { return true }
+  fn go(
+    u0 : Double,
+    u1 : Double,
+    v0 : Double,
+    v1 : Double,
+    depth : Int32,
+  ) -> Bool raise FacesError {
+    let spots = grid_spots(form, u0, u1, v0, v1, 4)
+    if !near({ spots, }) {
+      return false
+    }
+    if depth >= 5 {
+      return true
+    }
+    let u = 0.5 * (u0 + u1)
+    let v = 0.5 * (v0 + v1)
+    go(u0, u, v0, v, depth + 1) ||
+    go(u, u1, v0, v, depth + 1) ||
+    go(u0, u, v, v1, depth + 1) ||
+    go(u, u1, v, v1, depth + 1)
+  }
+
+  let ((u0, u1), (v0, v1)) = f.domain
+  go(u0, u1, v0, v1, 0)
+}
+
+///|
+/// Whether the move may run into something: a face or an edge of the body other than those
+/// it moves comes near the space it goes through.
+fn Model::clashes(
+  self : Model,
+  rim : Rim,
+  movers : Map[Int32, Mover],
+) -> Bool raise FacesError {
+  let gap = 10.0 * self.tolerance + 1.0e-6
+  let swept : Array[(Int32, Cloud)] = []
+  let ways = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)]
+  let users = self.users()
+  let way = (f : Int32) => {
+    if self.face(f).sup is Plane(_, n) &&
+      !ways.iter().any(w => w.cross(n).len() < 1.0e-6) {
+      ways.push(n)
+    }
+  }
+  for i, m in movers {
+    let f = self.face(i)
+    way(i)
+    let b = self.face_cloud(f)
+    for l in f.loops {
+      for u in l {
+        if rim.paths.get(u.edge) is Some(p) {
+          b.path(p)
+        }
+        for g in at(users, u.edge) {
+          way(g)
+        }
+      }
+    }
+    match (m.sup)(1.0) {
+      Some(Plane(_, n)) => ways.push(n)
+      Some(Ball(_, _) as t) | Some(Ring(_, _, _, _) as t) =>
+        // where its points go
+        for s in b.spots.copy() {
+          let q = s.0 - t.grad(s.0).scale(t.dist(s.0))
+          b.spots.push((q, s.1))
+        }
+      _ => ()
+    }
+    swept.push((i, b))
+  }
+  let near = (c : Cloud) => swept.iter().any(s => !s.1.apart(c, ways, gap))
+  let cloud = (p : Curved) => {
+    let c : Cloud = { spots: [], }
+    c.path(p)
+    c
+  }
+  let changed = (e : Int32) => rim.paths.contains(e) || rim.rails.contains(e)
+  for i, f in self.faces {
+    guard f is Some(f) else { continue }
+    if movers.contains(i) {
+      // its own openings against each other
+      let loops = f.loops.map(l => {
+        l.map(u => {
+          cloud(rim.paths.get(u.edge).unwrap_or(self.edge(u.edge).path))
+        })
+      })
+      let ways = ways.copy()
+      for l in f.loops {
+        for u in l {
+          // across each straight edge too
+          if f.sup is Plane(_, n) && self.edge(u.edge).path.shape is Line(a, b) {
+            ways.push(unit_or(n.cross(b - a)))
+          }
+        }
+      }
+      for a in 0..<loops.length() {
+        for c in 0..<a {
+          if loops[a]
+            .iter()
+            .any(x => loops[c].iter().any(y => !x.apart(y, ways, gap))) {
+            return true
+          }
+        }
+      }
+      continue
+    }
+    if !f.loops.iter().any(l => l.iter().any(u => changed(u.edge))) {
+      if near(self.face_cloud(f)) && patch_near(f, near) {
+        return true
+      }
+      continue
+    }
+    for l in f.loops {
+      for u in l {
+        if !changed(u.edge) && near(cloud(self.edge(u.edge).path)) {
+          return true
+        }
+      }
+    }
+  }
+  // two moved faces that aren't neighbours
+  for a in 0..<swept.length() {
+    for c in 0..<a {
+      if !swept[a].1.apart(swept[c].1, ways, gap) {
+        let mine = self.face(swept[a].0).loops
+        let other = self.face(swept[c].0).loops
+        let joined = mine
+          .iter()
+          .any(l => {
+            l
+            .iter()
+            .any(u => other.iter().any(m => m.iter().any(w => w.edge == u.edge)))
+          })
+        if !joined {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+fn measured(b : @brep.Brep) -> @tess.Measures raise FacesError {
+  @tess.measure(b) catch {
+    e => raise Broken("measuring the result: \{e.message()}")
+  }
+}
+
+///|
+fn volume_of(b : @brep.Brep) -> Double raise FacesError {
+  measured(b).volume
+}
+
+///|
+const PASSES : String = "the face would pass through another face of the body; try a smaller distance or angle"
+
+///|
+/// Whether a flat moved face goes past a closed hollow: all of it lies under the face before
+/// the move, and on the other side of it after. The original refuses that
+/// (`a_block_0_69_0_lost_to_its_hollow_is_back_when_the_step_runs_again`).
+fn Model::passes_hollow(
+  self : Model,
+  movers : Map[Int32, Mover],
+) -> Bool raise FacesError {
+  let hollows : Array[Array[(@values.Vec3, Double)]] = []
+  for k, region in self.regions {
+    if k == 0 || !region.void_ {
+      continue
+    }
+    let spots = []
+    for f in self.faces {
+      if f is Some(f) && region.shells.contains(f.shell) {
+        spots.append(self.face_cloud(f).spots)
+      }
+    }
+    if !spots.is_empty() {
+      hollows.push(spots)
+    }
+  }
+  for i, m in movers {
+    let f = self.face(i)
+    guard f.sup is Plane(o, n) && (m.sup)(1.0) is Some(Plane(q, k)) else {
+      continue
+    }
+    let n = n.scale(f.outward())
+    let k = k.scale(f.outward())
+    let sheet = self.sheet(f)
+    for h in hollows {
+      let mut past = true
+      for s in h {
+        past = past &&
+          (s.0 - o).dot(n) < -s.1 &&
+          (s.0 - q).dot(k) > s.1 &&
+          sheet.depth_in(sheet.loops, s.0) > s.1
+      }
+      if past {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// The body with its faces moved. `adds`: every one goes out of the material, or every one
+/// into it; `None` where that isn't known. `ledges`: a round beside a moved face stays and
+/// ends on a step where the face was.
+fn move_faces(
+  body : @brep.Brep,
+  faces : Array[Int32],
+  mover : (MFace) -> Mover raise FacesError,
+  adds : Bool?,
+  far : Double,
+  rounds? : Double,
+  ledges~ : Bool = false,
+  passes~ : Bool = true,
+) -> Edited raise FacesError {
+  let model = Model::of(body)
+  let movers : Map[Int32, Mover] = Map([])
+  for i in faces {
+    let f = model.face(i)
+    if f.sup is Other(s) {
+      raise Unsupported("moving \{s}")
+    }
+    movers[i] = mover(f)
+  }
+  if rounds is Some(d) {
+    let users = model.users()
+    let mut rolled = false
+    for i in faces {
+      if model.rerolled(i, users, d) is Some(m) {
+        movers[i] = m
+        rolled = true
+      }
+    }
+    if !rolled {
+      model.followers(movers, d)
+    } else if faces.length() > 1 {
+      raise Unsupported("moving a round together with other faces")
+    }
+  }
+  let scale = model.size + far
+  let rim = model.rim(movers, scale, ledges) catch {
+    Event(why) => {
+      if passes && model.passes_hollow(movers) {
+        raise Refused(PASSES)
+      }
+      raise Unsupported("a move so far that \{why}")
+    }
+    FacesError::Refused(s) => raise FacesError::Refused(s)
+    FacesError::Unsupported(s) => raise FacesError::Unsupported(s)
+    FacesError::Broken(s) => raise FacesError::Broken(s)
+    _ => raise Broken("a move")
+  }
+  if rounds is Some(_) {
+    model.check_pins(rim, movers, scale)
+  }
+  if rim.steps.is_empty() && !rim.closed && !model.clashes(rim, movers) {
+    let made = model.moved(rim, movers)
+    made.check_apart(model, movers)
+    return made.whole()
+  }
+  let adds = if adds is Some(_) { adds } else { model.sense(rim, movers) }
+  guard adds is Some(adds) else {
+    raise Unsupported(
+      "a move that runs into the rest of the body, or splits a face",
+    )
+  }
+  let straight = model.straight(rim, movers)
+  let lands = [ for _, m in movers => (m.sup)(1.0) ]
+  let made = model.by_plug(body, rim, movers, adds, scale)
+  if rim.steps.is_empty() && !rim.closed {
+    // the same body with its own faces, where nothing was in the way after all
+    let whole = Some(model.moved(rim, movers)) catch { _ => None }
+    if whole is Some(whole) {
+      // a face come to lie on another the wrong way round shows in the area alone
+      let a = measured(whole.body)
+      let b = measured(made.body)
+      if (a.volume - b.volume).abs() <= 1.0e-9 * b.volume.abs() &&
+        (a.area - b.area).abs() <= 1.0e-9 * b.area.abs() &&
+        whole.body.faces.length() >= made.body.faces.length() {
+        whole.check_apart(model, movers)
+        return whole.whole()
+      }
+    }
+  }
+  if passes && Model::of(body).passed_whole(movers, made, straight, lands) {
+    raise Refused(PASSES)
+  }
+  made.check_apart(model, movers)
+  made.whole()
+}
+
+///|
+/// The edit, refused where a face of its body can't be measured (so not drawn either): its
+/// loops enclose nothing.
+fn Edited::whole(self : Edited) -> Edited raise FacesError {
+  let measured = Some(@tess.measure(self.body)) catch {
+    e => raise Unsupported("a result with \{e.message()}")
+  }
+  ignore(measured)
+  self
+}
+
+///|
+/// How many corners of the faces asked for have more than three edges.
+fn Model::crowded(
+  self : Model,
+  of : (Int32) -> Bool raise FacesError,
+) -> Int32 raise FacesError {
+  let users = self.users()
+  let ends : Array[Int32] = self.vertices.map(_ => 0)
+  let mine : Array[Bool] = self.vertices.map(_ => false)
+  for i, edge in self.edges {
+    let fs = at(users, i)
+    if fs.is_empty() {
+      continue
+    }
+    for v in [edge.ends.0, edge.ends.1] {
+      ends[v] = at(ends, v) + 1
+      if fs.iter().any(of) {
+        mine[v] = true
+      }
+    }
+  }
+  let mut n = 0
+  for v, k in ends {
+    if k > 3 && at(mine, v) {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+/// Raises where a moved face ends with a corner or an edge just on another face of the body:
+/// nothing is left between the two there, so the body would touch itself.
+fn Edited::check_apart(
+  self : Edited,
+  old : Model,
+  movers : Map[Int32, Mover],
+) -> Unit raise FacesError {
+  let now = Model::of(self.body)
+  let users = now.users()
+  let near = 1.0e-7 * fmax(now.size, 1.0)
+  let moved = (k : Int32) => {
+    at(self.faces, k).iter().any(i => movers.contains(i))
+  }
+  // four edges at a new corner of a moved face: two edges only touch there
+  if now.crowded(moved) > old.crowded(_ => true) {
+    raise Unsupported("a move that ends just touching another edge")
+  }
+  let sheets : Map[Int32, Sheet] = Map([])
+  for i, edge in now.edges {
+    if !at(users, i).iter().any(moved) {
+      continue
+    }
+    for t in [0.0, 0.5, 1.0] {
+      let p = edge.path.at(t).0
+      for k, f in now.faces {
+        guard f is Some(f) &&
+          !(f.sup is Other(_)) &&
+          !at(users, i).contains(k) &&
+          f.sup.dist(p).abs() <= near else {
+          continue
+        }
+        let sheet = match sheets.get(k) {
+          Some(sheet) => sheet
+          None => {
+            let sheet = now.sheet(f)
+            sheets[k] = sheet
+            sheet
+          }
+        }
+        if sheet.depth_in(sheet.loops, p) > 10.0 * near {
+          raise Unsupported("a move that ends just touching another face")
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Whether the space every moved face goes through is the face's own shape carried along its
+/// normal. Round faces count as such: the original looks at flat ones only.
+fn Model::straight(
+  self : Model,
+  rim : Rim,
+  movers : Map[Int32, Mover],
+) -> Bool raise FacesError {
+  let near = 1.0e-6 * fmax(self.size, 1.0)
+  for i, m in movers {
+    let f = self.face(i)
+    guard f.sup is Plane(_, n) else { continue }
+    guard (m.sup)(1.0) is Some(Plane(o, k)) else { return false }
+    if n.cross(k).len() > 1.0e-9 {
+      return false
+    }
+    for l in f.loops {
+      for u in l {
+        guard rim.paths.get(u.edge) is Some(new) else { continue }
+        let old = self.edge(u.edge).path
+        let gap = (t : Double, s : Double) => {
+          let p = old.at(t).0
+          (p + k.scale((o - p).dot(k)) - new.at(s).0).len()
+        }
+        let ends = fmin(
+          fmax(gap(0.0, 0.0), gap(1.0, 1.0)),
+          fmax(gap(0.0, 1.0), gap(1.0, 0.0)),
+        )
+        if fmax(ends, gap(0.5, 0.5)) > near {
+          return false
+        }
+      }
+    }
+  }
+  true
+}
+
+///|
+/// Whether a move went right past a face that is not beside the moved ones: one that was cut
+/// or is gone, and does not end on a moved face now. The original
+/// (crates/kernel-solidcore/src/swept_face.rs) refuses that where the space gone through is
+/// not the face's own shape, while a moved face cut off by the one it meets is kept. Where it
+/// is (`straight`) only a closed hollow gone past is refused.
+/// `lands`: the moved faces' new supports.
+fn Model::passed_whole(
+  self : Model,
+  movers : Map[Int32, Mover],
+  made : Edited,
+  straight : Bool,
+  lands : Array[Sup?],
+) -> Bool raise FacesError {
+  let shells = [ for i, _ in movers => self.face(i).shell ]
+  let near = 1.0e-6 * fmax(self.size, 1.0)
+  let users = self.users()
+  let now = Model::of(made.body)
+  let uses = now.users()
+  let middles = (m : Model, f : MFace) => {
+    let out : Array[@values.Vec3] = []
+    for l in f.loops {
+      for u in l {
+        out.push(m.edge(u.edge).path.at(0.5).0)
+      }
+    }
+    out
+  }
+  let within = (a : Array[@values.Vec3], b : Array[@values.Vec3]) => {
+    a.iter().all(p => b.iter().any(q => (p - q).len() <= near))
+  }
+  let moved = (i : Int32) => {
+    at(made.faces, i).iter().any(k => movers.contains(k))
+  }
+  for i, f in self.faces {
+    guard f is Some(f) && !movers.contains(i) else { continue }
+    if straight && shells.contains(f.shell) {
+      continue
+    }
+    if f.loops
+      .iter()
+      .any(l => {
+        l.iter().any(u => at(users, u.edge).iter().any(g => movers.contains(g)))
+      }) {
+      continue
+    }
+    let mine : Array[@values.Vec3] = []
+    // a moved face that lands on it takes nothing past it
+    let mut meets = lands
+      .iter()
+      .any(s => {
+        f.sup is Plane(o, n) &&
+        s is Some(Plane(p, k)) &&
+        n.cross(k).len() <= 1.0e-9 &&
+        (p - o).dot(n).abs() <= near
+      })
+    for k, from in made.faces {
+      guard from.contains(i) else { continue }
+      let g = now.face(k)
+      mine.append(middles(now, g))
+      for l in g.loops {
+        for u in l {
+          meets = meets || at(uses, u.edge).iter().any(moved)
+        }
+      }
+    }
+    let old = middles(self, f)
+    if !meets && !(!mine.is_empty() && within(old, mine) && within(mine, old)) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn Model::moved(
+  self : Model,
+  rim : Rim,
+  movers : Map[Int32, Mover],
+) -> Edited raise FacesError {
+  self.take(rim, movers)
+  let (body, faces) = self.finish()
+  { body, faces, added: [], }
+}
+
+///|
+fn Model::by_plug(
+  self : Model,
+  body : @brep.Brep,
+  rim : Rim,
+  movers : Map[Int32, Mover],
+  adds : Bool,
+  scale : Double,
+) -> Edited raise FacesError {
+  let plug = self.plug(rim, movers, adds, scale)
+  let plug = if adds { plug.bored(self, movers, scale) } else { plug }
+  apply_plug(body, plug, adds)
+}
+
+///|
+/// Puts the plug on the body, or takes it off.
+fn apply_plug(
+  body : @brep.Brep,
+  plug : Plug,
+  adds : Bool,
+) -> Edited raise FacesError {
+  let made = @boolean.boolean(
+    body,
+    plug.body,
+    if adds {
+      Union
+    } else {
+      Difference
+    },
+  ) catch {
+    BadOperand(s) => raise Unsupported("a move that runs into the body (\{s})")
+    NotCovered(s) => raise Unsupported("a move that runs into \{s}")
+    Ambiguous(s) | Failed(s) =>
+      raise Unsupported(
+        "a move that all but touches the rest of the body (\{s})",
+      )
+  }
+  guard made.body is Some(result) else {
+    raise Unsupported("a move that leaves nothing of the body")
+  }
+  let faces = made.origins.map(o => {
+    let list : Array[Int32] = []
+    for f in o.faces {
+      let from = if f.0 == 0 {
+        [f.1]
+      } else {
+        let want = at(plug.want, f.1)
+        let have = at(plug.have, f.1) * (if adds { 1.0 } else { -1.0 })
+        if want * have < 0.0 {
+          raise Unsupported("a move past the face's own surroundings")
+        }
+        at(plug.from, f.1)
+      }
+      for i in from {
+        if !list.contains(i) {
+          list.push(i)
+        }
+      }
+    }
+    list.sort()
+    list
+  })
+  { body: result, faces, added: [], }
+}
+
+///|
+/// The farthest a face is moved, as the original has it.
+const FARTHEST : Double = 1.0e6
+
+///|
+fn check_faces(
+  body : @brep.Brep,
+  faces : Array[Int32],
+) -> Array[Int32] raise FacesError {
+  let out : Array[Int32] = []
+  for i in faces {
+    if i < 0 || i >= body.faces.length() {
+      raise Refused(
+        "there is no face \{i} (the body has \{body.faces.length()})",
+      )
+    }
+    if !out.contains(i) {
+      out.push(i)
+    }
+  }
+  if out.is_empty() {
+    raise Refused("no faces given")
+  }
+  out
+}
+
+///|
+/// Moves `faces` along their outward normals by `distance` (inward where it is negative).
+/// The faces on the same surface joined to a picked one go with it, as the halves of a
+/// hole's wall do; `apart` lists the pieces of faces divided on purpose, which stay on
+/// their own.
+pub fn offset_faces(
+  body : @brep.Brep,
+  faces : Array[Int32],
+  distance : Double,
+  apart~ : Array[Int32] = [],
+) -> Edited raise FacesError {
+  let picked = check_faces(body, faces)
+  if !(distance.abs() <= FARTHEST) {
+    raise Refused("the offset distance must be at most 1000000 mm either way")
+  }
+  if distance.abs() < 1.0e-9 {
+    return {
+      body,
+      faces: Array::makei(body.faces.length(), i => [i]),
+      added: [],
+    }
+  }
+  let model = Model::of(body)
+  let all = model.with_same_surface(picked, apart)
+  let made = move_faces(
+    body,
+    all,
+    f => Mover::offset(f, distance),
+    Some(distance > 0.0),
+    distance.abs(),
+    rounds=distance,
+  )
+  { ..made, added: all.filter(i => !picked.contains(i)), }
+}
+
+///|
+/// The faces on the same surface as those given and joined to them, with them.
+pub fn same_surface(
+  body : @brep.Brep,
+  faces : Array[Int32],
+  apart~ : Array[Int32] = [],
+) -> Array[Int32] raise FacesError {
+  Model::of(body).with_same_surface(check_faces(body, faces), apart)
+}
+
+///|
+fn Model::with_same_surface(
+  self : Model,
+  faces : Array[Int32],
+  apart : Array[Int32],
+) -> Array[Int32] raise FacesError {
+  let users = self.users()
+  let out = faces.copy()
+  let mut k = 0
+  // the original's tolerance (offset.rs, with_same_surface)
+  let eps = fmax(self.size * 1.0e-7, 1.0e-9) * 100.0
+  let eps = fmin(eps, 1.0e-5)
+  while k < out.length() {
+    let i = out[k]
+    k = k + 1
+    if apart.contains(i) {
+      continue
+    }
+    let f = self.face(i)
+    for l in f.loops {
+      for u in l {
+        for g in at(users, u.edge) {
+          if !out.contains(g) &&
+            !apart.contains(g) &&
+            f.sup.same(
+              self.face(g).sup,
+              self.edge(u.edge).path.at(0.5).0,
+              self.size,
+              eps,
+            ) {
+            out.push(g)
+          }
+        }
+      }
+    }
+  }
+  out
+}

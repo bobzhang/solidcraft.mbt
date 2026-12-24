@@ -1,0 +1,49 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/between"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn between((@brep.Brep, Pick), (@brep.Brep, Pick)) -> Between raise MeasureError
+
+pub fn measure(@brep.Brep, Pick) -> Measured raise MeasureError
+
+// Errors
+pub(all) suberror MeasureError {
+  MeasureError(String)
+}
+
+// Types and methods
+pub(all) struct Between {
+  distance : Double
+  from : @values.Vec3
+  to : @values.Vec3
+  exact : Bool
+  angle : Double?
+  centres : (Double, @values.Vec3, @values.Vec3)?
+}
+
+pub(all) struct Measured {
+  kind : String
+  length : Double?
+  area : Double?
+  radius : Double?
+  ring_radius : Double?
+  sweep : Double?
+  centre : @values.Vec3?
+  direction : @values.Vec3?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Pick {
+  Face(Int32)
+  Edge(Int32)
+}
+
+// Type aliases
+
+// Traits

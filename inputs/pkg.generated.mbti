@@ -1,0 +1,51 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/inputs"
+
+import {
+  "bobzhang/solidcraft/expr",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn inputs(@json.Json) -> Array[Input] raise InputError
+
+pub fn known_types() -> Array[String]
+
+pub fn named(@json.Json) -> Array[(String, Input)] raise InputError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror InputError {
+  InputError(String)
+}
+pub fn InputError::message(Self) -> String
+pub fn InputError::to_string(Self) -> String
+pub impl Show for InputError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Input {
+  label : String
+  path : Array[Step]
+  expr : String
+  kind : @expr.Kind
+  role : Role
+  stored : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  Value
+  Placement
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Step {
+  Key(String)
+  At(Int32)
+}
+
+// Type aliases
+
+// Traits

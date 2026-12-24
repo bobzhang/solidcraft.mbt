@@ -1,0 +1,152 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/build"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn evaluate(@design.Design) -> Array[FeatureResult] raise @design.DesignError
+
+pub fn split_lines(@brep.Brep, Array[FaceName]) -> Array[Array[@values.Vec3]]
+
+// Errors
+#derive(Eq, @debug.Debug)
+type Failure
+
+// Types and methods
+pub struct Body {
+  name : String
+  component : UInt64
+  feature : UInt64
+  changed : Array[Int32]
+  shape : Shape
+  prism : Prism?
+  not_final : Array[String]
+  name_note : String?
+  sheet : Bool
+  // private fields
+}
+pub fn Body::is_surface(Self) -> Bool
+
+pub struct Component {
+  id : UInt64
+  name : String
+  parent : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FaceName {
+  name : String
+  synonyms : Array[String]
+  aliases : Array[String]
+  verified : Bool
+}
+
+pub struct FeatureResult {
+  index : Int32
+  id : UInt64
+  name : String
+  kind : String
+  operation : String?
+  component : UInt64
+  outcome : Outcome
+  notes : Array[String]
+  bodies : Array[Body]
+  after : Array[Body]
+}
+pub fn FeatureResult::reason(Self) -> String?
+
+pub struct Holes {
+  count : Int32
+  volume : Double
+  area : Double
+  centre : @values.Vec3
+  unknown : String?
+}
+pub fn Holes::at(Self, Placement) -> Self
+
+pub struct Model {
+  design : @design.Design
+  // private fields
+}
+pub fn Model::bodies(Self) -> Array[Shown]
+pub fn Model::components(Self) -> Array[Component]
+pub fn Model::features(Self) -> ArrayView[FeatureResult]
+pub fn Model::inputs(Self, Int32) -> Array[(String, String)]
+pub fn Model::marker(Self) -> Int32
+pub fn Model::of(@design.Design) -> Self raise @design.DesignError
+pub fn Model::open(Bytes) -> Self raise @design.DesignError
+pub fn Model::own_bodies(Self) -> ArrayView[Body]
+pub fn Model::own_parameters(Self, Int32) -> Array[(String, String)]
+pub fn Model::save(Self) -> Bytes raise @design.DesignError
+pub fn Model::set_marker(Self, Int32) -> Unit
+pub fn Model::set_parameter(Self, String, String) -> @design.Followed raise @design.DesignError
+pub fn Model::update(Self) -> Unit raise @design.DesignError
+pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError
+
+pub enum Outcome {
+  Sketch(plane~ : @values.Plane, stored~ : Bool)
+  Made
+  Suppressed
+  NotCovered(String)
+  Failed(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Placement {
+  columns : Array[Array[Double]]
+}
+pub fn Placement::identity() -> Self
+pub fn Placement::point(Self, @values.Vec3) -> @values.Vec3
+pub fn Placement::times(Self, Self) -> Self
+pub fn Placement::vector(Self, @values.Vec3) -> @values.Vec3
+
+pub struct Prism {
+  plane : @values.Plane
+  region : @values.Region2
+  lo : Double
+  hi : Double
+}
+
+pub struct Shape {
+  brep : @brep.Brep?
+  faces : Array[FaceName]
+  revision : Int32
+  // private fields
+}
+
+pub struct Shown {
+  key : String
+  revision : Int32
+  own_revision : Int32
+  name : String
+  title : String
+  component : UInt64
+  path : Array[UInt64]
+  place : Placement
+  brep : @brep.Brep?
+  faces : Array[FaceName]
+  sheet : Bool
+  holes : Holes?
+  visible : Bool
+  color : (Int32, Int32, Int32)?
+  opacity : Double
+  face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
+  features : Array[Int32]
+  not_final : String?
+  name_note : String?
+}
+
+pub struct SketchPlane {
+  plane : @values.Plane
+  stored : Bool
+  left : Bool
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/thin"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+pub const MAX_THIN_SEGMENTS : Int32 = 2000
+
+pub fn offset_owners(Array[Array[@values.Seg2]], @values.Region2, Double, Double) -> Array[(@values.Seg2, (Int32, Bool)?)]
+
+pub fn thin_wall_regions(Array[Array[@values.Seg2]], Double, Double) -> Array[ThinRegion] raise @sketch.SketchError
+
+// Errors
+
+// Types and methods
+pub struct ThinRegion {
+  region : @values.Region2
+  closed : Bool
+}
+
+// Type aliases
+
+// Traits

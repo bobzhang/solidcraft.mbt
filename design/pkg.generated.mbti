@@ -1,0 +1,107 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/design"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn settled(@sketch.Sketch) -> (@sketch.Sketch, String?)
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror DesignError {
+  Invalid(String)
+}
+pub fn DesignError::to_string(Self) -> String
+pub impl Show for DesignError
+
+// Types and methods
+pub struct Design {
+  format : UInt32
+  newer : Bool
+  sketches : Array[SavedSketch]
+  // private fields
+}
+pub fn Design::add_feature(Self, NewFeature) -> UInt64 raise DesignError
+pub fn Design::add_sketch(Self, @json.Json) -> UInt64 raise DesignError
+pub fn Design::blob(Self, String, limit? : Int32) -> Bytes? raise DesignError
+pub fn Design::change_parameters(Self, ArrayView[(String, String)]) -> Followed raise DesignError
+pub fn Design::copy(Self) -> Self raise DesignError
+pub fn Design::delete_feature(Self, UInt64) -> Array[UInt64] raise DesignError
+pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
+pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
+pub fn Design::open(Bytes) -> Self raise DesignError
+pub fn Design::parameter_users(Self, String) -> Array[String] raise DesignError
+pub fn Design::parameters(Self) -> Array[Parameter] raise DesignError
+pub fn Design::parameters_csv(Self) -> String raise DesignError
+pub fn Design::remove_parameter(Self, String) -> Unit raise DesignError
+pub fn Design::rename_feature(Self, UInt64, String) -> Unit raise DesignError
+pub fn Design::rename_parameter(Self, String, String) -> Int32 raise DesignError
+pub fn Design::replace(Self, Int32, @sketch.Sketch) -> Followed raise DesignError
+pub fn Design::restore(Self, Self) -> Unit raise DesignError
+pub fn Design::save(Self) -> Bytes raise DesignError
+pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
+pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
+pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
+pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
+pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
+pub fn Design::sketch(Self, Int32) -> @sketch.Opened raise DesignError
+pub fn Design::solved(Self, Int32) -> @sketch.Sketch raise DesignError
+pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError
+pub fn Design::write_sketch(Self, Int32, @sketch.Sketch, Map[String, String]) -> Followed raise DesignError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Followed {
+  changed : Array[Int32]
+  placed : Array[Int32]
+  left : Array[(Int32, String)]
+}
+
+#derive(@debug.Debug)
+pub(all) struct NewFeature {
+  kind : String
+  title : String
+  fields : Map[String, @json.Json]
+  inputs : Int32
+  bodies : Int32
+}
+
+#derive(@debug.Debug)
+pub struct Parameter {
+  name : String
+  expression : String
+  unit : String
+  value : Double?
+  display_value : Double?
+  error : String?
+  comment : String
+  source : Source
+  feature : String?
+  input : String?
+  favorite : Bool
+  text : String?
+}
+
+#derive(@debug.Debug)
+pub struct SavedSketch {
+  id : UInt64
+  name : String
+  component : UInt64
+  suppressed : Bool
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Source {
+  User
+  Dimension
+  Driven
+  Input
+}
+
+// Type aliases
+
+// Traits

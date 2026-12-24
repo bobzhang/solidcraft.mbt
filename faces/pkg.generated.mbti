@@ -1,0 +1,74 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/faces"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn delete_faces(@brep.Brep, Array[Int32], heal? : Bool, grow? : Bool, apart? : Array[Int32]) -> Edited raise FacesError
+
+pub fn distances(@brep.Brep, @values.Vec3) -> Array[Double] raise FacesError
+
+pub fn draft_faces(@brep.Brep, Array[Int32], @values.Vec3, @values.Vec3, @values.Vec3, Double, apart? : Array[Int32]) -> Edited raise FacesError
+
+pub fn offset_faces(@brep.Brep, Array[Int32], Double, apart? : Array[Int32]) -> Edited raise FacesError
+
+pub fn offset_sheet(@brep.Brep, Double) -> (@brep.Brep, Array[Int32]) raise FacesError
+
+pub fn point_inside(@brep.Brep, Int32) -> @values.Vec3 raise FacesError
+
+pub fn same_surface(@brep.Brep, Array[Int32], apart? : Array[Int32]) -> Array[Int32] raise FacesError
+
+pub fn split_faces(@brep.Brep, Array[Int32], SplitTool, apart? : Array[Int32]) -> Split raise FacesError
+
+pub fn thicken_sheet(@brep.Brep, Double, Bool) -> (@brep.Brep, Array[Skin]) raise FacesError
+
+pub fn transform_face(@brep.Brep, Int32, @values.Vec3, @values.Vec3, @values.Vec3, Double, apart? : Array[Int32]) -> Edited raise FacesError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror FacesError {
+  Refused(String)
+  Unsupported(String)
+  Broken(String)
+}
+pub fn FacesError::to_string(Self) -> String
+pub impl Show for FacesError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Edited {
+  body : @brep.Brep
+  faces : Array[Array[Int32]]
+  added : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Skin {
+  Wall(Int32)
+  Moved(Int32)
+  Kept(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Split {
+  body : @brep.Brep
+  faces : Array[Int32]
+  missed : Array[Int32]
+  sides : Array[Array[Int32]]
+  lines : Array[Array[@values.Vec3]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SplitTool {
+  Plane(@values.Plane)
+  Face(@brep.Brep, Int32)
+  Curves(@values.Plane, Array[Array[@values.Seg2]], @values.Vec3?)
+}
+
+// Type aliases
+
+// Traits

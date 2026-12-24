@@ -1,0 +1,137 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/surfaces"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn blend_between(@brep.Brep, Array[@values.Vec3], @brep.Brep, Array[@values.Vec3], BlendSpec) -> Made raise SurfacesError
+
+pub fn boundary_edges(@brep.Brep) -> Int32
+
+pub fn extend_sheet(@brep.Brep, Array[@values.Vec3], ExtendMode, ExtendLimit, neighbours? : Bool) -> Made raise SurfacesError
+
+pub fn extrude_sheet(@values.Plane, Array[Array[@values.Seg2]], Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Made raise SurfacesError
+
+pub fn face_on(@brep.Brep, @values.Vec3) -> Int32? raise SurfacesError
+
+pub fn loft_blend(Array[BlendSection], (Int32, Int32), (Double, Double), in_space? : Bool) -> Made raise SurfacesError
+
+pub fn match_surface(@brep.Brep, Array[@values.Vec3], @brep.Brep, Array[@values.Vec3], Int32) -> Made raise SurfacesError
+
+pub fn midsurface(@brep.Brep, Array[(Int32, Int32)], MidSpec) -> Array[Made] raise SurfacesError
+
+pub fn mutual_trim(@brep.Brep, @brep.Brep, Keep, Keep, Bool) -> (Made, Made) raise SurfacesError
+
+pub fn offset_surface(@brep.Brep, Array[Int32], Double, tolerance? : Double, corners? : OffsetCorners) -> Made raise SurfacesError
+
+pub fn open_sheet(@brep.Brep, (Int32) -> @brep.FaceHistory?) -> Made raise SurfacesError
+
+pub fn patch(@values.Plane, @values.Region2) -> Made raise SurfacesError
+
+pub fn patch_edges(@brep.Brep, Array[@values.Vec3], PatchSpec) -> Made raise SurfacesError
+
+pub fn revolve_sheet(@values.Plane, Array[Array[@values.Seg2]], @values.Vec2, @values.Vec2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Made raise SurfacesError
+
+pub fn round_seam(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
+
+pub fn round_seam_on_solid(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
+
+pub fn stitch(Array[@brep.Brep], Double) -> Made raise SurfacesError
+
+pub fn thicken(@brep.Brep, Double, Bool) -> Made raise SurfacesError
+
+pub fn trim(@brep.Brep, TrimTool, Keep) -> Made raise SurfacesError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SurfacesError {
+  Refused(String)
+  NotCovered(String)
+  Broken(String)
+}
+pub fn SurfacesError::to_string(Self) -> String
+pub impl Show for SurfacesError
+
+// Types and methods
+pub(all) enum BlendSection {
+  Points(Array[@values.Vec3])
+  Edges(@brep.Brep, Array[@values.Vec3])
+}
+
+pub(all) struct BlendSpec {
+  conditions : (Int32, Int32)
+  crown : (Double, Double)
+  align : (@values.Vec3, @values.Vec3)?
+  seam : (@values.Vec3, @values.Vec3)?
+}
+
+pub(all) enum ExtendLimit {
+  Distance(Double)
+  Bounds
+  EachOther
+  UpToPlane(@values.Plane)
+  UpToFace(@brep.Brep, Int32)
+  UpToBody(@brep.Brep)
+}
+
+#derive(Eq)
+pub(all) enum ExtendMode {
+  Natural
+  Tangent
+  Curvature
+  Law(Double)
+}
+
+pub(all) enum Keep {
+  Side(@values.Vec3)
+  Regions(Array[@values.Vec3])
+}
+
+pub(all) struct Made {
+  body : @brep.Brep
+  faces : Array[@brep.FaceHistory]
+  notes : Array[String]
+}
+
+pub(all) struct MidSpec {
+  min_thickness : Double
+  max_thickness : Double
+  carry_holes : Bool
+  suppress_holes_below : Double
+  stitch : Bool
+}
+
+#derive(Eq)
+pub(all) enum OffsetCorners {
+  Extended
+  Apart
+}
+
+pub(all) struct PatchSpec {
+  continuity : Int32
+  edges : Array[(@values.Vec3, Int32)]
+  points : Array[@values.Vec3]
+  crown : Double
+}
+
+pub(all) struct SeamRound {
+  sewn : Made
+  both : Made
+  first : Made
+  round : Made
+  met : Array[Int32]
+}
+
+pub(all) enum TrimTool {
+  Plane(@values.Plane)
+  Face(@brep.Brep, Int32)
+  Sheet(@brep.Brep)
+}
+
+// Type aliases
+
+// Traits

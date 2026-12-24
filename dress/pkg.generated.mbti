@@ -1,0 +1,152 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/dress"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn chain_path(Array[(@values.Plane, Array[@values.Seg2])], @values.Vec3) -> Array[PathPiece] raise DressError
+
+pub fn chamfer(@brep.Brep, EdgePicks, Double, side? : ChamferSide, flip? : Bool, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool, keep_edges? : Bool) -> Dressed raise DressError
+
+pub fn coil(CoilSpec) -> Dressed raise DressError
+
+pub fn fillet(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool, keep_edges? : Bool, style? : FilletStyle) -> Dressed raise DressError
+
+pub fn fillet_to_fit(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
+
+pub fn helix(@values.Plane, @values.Loop2, @values.Vec3, @values.Vec3, Double, Double) -> Dressed raise DressError
+
+pub fn hole(@brep.Brep, HoleSpec, size? : Double) -> Dressed raise DressError
+
+pub fn measure(@brep.Brep) -> (Double, Double) raise DressError
+
+pub fn shell(@brep.Brep, FacePicks, Double, side? : ShellSide, face_names? : Array[String]) -> Dressed raise DressError
+
+pub fn sweep(@values.Plane, @values.Region2, Array[PathPiece], parted? : (@values.Seg2, @values.Seg2) -> Bool, folding? : Bool) -> Dressed raise DressError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror DressError {
+  Refused(String)
+  NotCovered(String)
+  Broken(String)
+}
+pub fn DressError::to_string(Self) -> String
+pub impl Show for DressError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ChamferSide {
+  Equal
+  Distance(Double)
+  Angle(Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CoilShape {
+  Circular
+  Square
+  Triangle
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CoilSpec {
+  base : @values.Vec3
+  axis : @values.Vec3
+  reversed : Bool
+  diameter : Double
+  pitch : Double
+  turns : Double
+  section_size : Double
+  section : CoilShape
+  position : Int32
+  start_angle : Double
+  clockwise : Bool
+  square_ends : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Dressed {
+  body : @brep.Brep
+  faces : Array[FaceFrom]
+  warning : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EdgePicks {
+  points : Array[@values.Vec3]
+  refs : Array[EdgeRef]
+  names : Array[String]
+}
+pub fn EdgePicks::at(Array[@values.Vec3]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EdgeRef {
+  dir : @values.Vec3
+  min : @values.Vec3
+  max : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceFrom {
+  Operand(Int32)
+  Blend(edge~ : Int32, pick~ : Int32)
+  Corner(Int32)
+  Inner(Int32)
+  Outer(Int32)
+  Side(segment~ : Int32, piece~ : Int32)
+  Cap(end~ : Bool)
+  Hole(part~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FacePicks {
+  points : Array[@values.Vec3]
+  names : Array[String]
+}
+pub fn FacePicks::at(Array[@values.Vec3]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FilletStyle {
+  Constant
+  Chord
+  Curvature
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HoleKind {
+  Simple
+  Drilled(tip_angle~ : Double)
+  Counterbore(diameter~ : Double, depth~ : Double)
+  Countersink(diameter~ : Double, angle~ : Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HoleSpec {
+  position : @values.Vec3
+  direction : @values.Vec3
+  diameter : Double
+  depth : Double?
+  kind : HoleKind
+}
+
+pub(all) struct PathPiece {
+  plane : @values.Plane
+  seg : @values.Seg2
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ShellSide {
+  Inside
+  Outside
+  Both
+}
+pub fn ShellSide::parse(String) -> Self raise DressError
+
+// Type aliases
+
+// Traits

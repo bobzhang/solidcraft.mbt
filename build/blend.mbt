@@ -1,0 +1,805 @@
+// Fillets, chamfers and shells: which body their picks are on, and the names of the faces
+// they make. Ported from `crates/doc/src/eval.rs` (`blend_bodies`, `named_body`, `blend_body`),
+// `crates/doc/src/naming.rs` (`edge_names`) and `crates/doc/src/history_names.rs`
+// (`from_origins`). The picks on a body are found, and the blends built, by `dress`.
+
+///|
+/// The names of a body's edges: `<face A>|<face B>`, numbered when repeated.
+fn edge_names(brep : @brep.Brep, faces : Array[FaceName]) -> Array[String] {
+  let names = brep.edges.map(edge => {
+    sorted(used_faces(edge).filter_map(f => faces.get(f).map(n => n.name))).join(
+      "|",
+    )
+  })
+  for group in groups_of(names) {
+    let (name, same) = group
+    if same.length() > 1 {
+      let order = along_spread(same.map(j => (j, edge_middle(brep, j))))
+      for k, j in order {
+        names[j] = "\{name}~\{k + 1}"
+      }
+    }
+  }
+  names
+}
+
+///|
+/// The faces along an edge, each once.
+fn used_faces(edge : @brep.Edge) -> Array[Int32] {
+  let out = []
+  for use_ in edge.uses {
+    if !out.contains(use_.face) {
+      out.push(use_.face)
+    }
+  }
+  out
+}
+
+///|
+/// About the middle of an edge: of its ends. The original takes the mean of its drawn
+/// points; both only number edges between the same two faces.
+fn edge_middle(brep : @brep.Brep, edge : Int32) -> @values.Vec3 {
+  guard brep.edges.get(edge) is Some(edge) &&
+    brep.vertices.get(edge.vertices.0) is Some(a) &&
+    brep.vertices.get(edge.vertices.1) is Some(b) else {
+    return @values.vec3_zero
+  }
+  (a.point + b.point).scale(0.5)
+}
+
+///|
+/// The names of the faces `dress` made from `target`'s.
+fn dressed_names(
+  target : Shape,
+  source : @brep.Brep,
+  made : @dress.Dressed,
+  by_place : Bool,
+  feature : UInt64,
+) -> Array[FaceName] {
+  let named = (name : String, verified : Bool) => {
+    name,
+    synonyms: [],
+    aliases: [],
+    verified,
+  }
+  let blends = edge_names(source, target.faces).mapi((i, name) => {
+    named(
+      "F\{feature}:blend(\{name})",
+      source.edges.get(i) is Some(edge) &&
+      used_faces(edge).all(f => target.faces.get(f) is Some(n) && n.verified),
+    )
+  })
+  let inner = target.faces.map(n => {
+    named("F\{feature}:inner(\{n.name})", n.verified)
+  })
+  // The first of the rounds meeting at a vertex gives the patch there its name.
+  let blended = made.faces.filter_map(from => {
+    if from is Blend(edge~, ..) {
+      Some(edge)
+    } else {
+      None
+    }
+  })
+  let origins = made.faces.map(from => {
+    match from {
+      Operand(i) | Outer(i) => [(0, i)]
+      Blend(edge~, ..) => [(1, edge)]
+      Corner(v) => {
+        let mut first = None
+        for e in blended {
+          if source.edges.get(e) is Some(edge) &&
+            (edge.vertices.0 == v || edge.vertices.1 == v) &&
+            !(first is Some(f) && f <= e) {
+            first = Some(e)
+          }
+        }
+        first.map_or([], e => [(1, e)])
+      }
+      Inner(i) => [(2, i)]
+      _ => []
+    }
+  })
+  derived_names(
+    origins,
+    [target.faces, blends, inner],
+    adjacent_faces(made.body),
+    () => face_middles(made.body),
+    by_place,
+    feature,
+  )
+}
+
+///|
+/// What `dress` refuses, as this package says it.
+fn dress_failure(e : @dress.DressError, doing : String) -> Failure {
+  match e {
+    // `KernelError::TooLarge`
+    Refused(why) if why.contains("larger than the faces beside") =>
+      Invalid("not supported yet: \{why}")
+    Refused(why) => Kernel(why)
+    NotCovered(why) | Broken(why) => NotCovered("\{doing} \{why}")
+  }
+}
+
+///|
+/// Points of a feature's list, `None` when one isn't three numbers.
+fn points_in(json : Json?) -> Array[@values.Vec3]? {
+  guard json is Some(Array(items)) else { return None }
+  let out = []
+  for item in items {
+    guard item is Array([Number(x, ..), Number(y, ..), Number(z, ..)]) else {
+      return None
+    }
+    out.push(@values.vec3(x, y, z))
+  }
+  Some(out)
+}
+
+///|
+fn edge_ref(json : Json) -> @dress.EdgeRef? {
+  guard json is Object(fields) &&
+    points_in(
+      Some(
+        Json::array([
+          fields.get("dir").unwrap_or(Json::null()),
+          fields.get("min").unwrap_or(Json::null()),
+          fields.get("max").unwrap_or(Json::null()),
+        ]),
+      ),
+    )
+    is Some([dir, min, max]) else {
+    return None
+  }
+  Some({ dir, min, max, })
+}
+
+///|
+/// The body each of a blend's picks is on (`blend_bodies`), and what it says of picks on
+/// edges of several.
+fn Run::blend_bodies(
+  self : Run,
+  f : Feature,
+  picks : @dress.EdgePicks,
+) -> (Array[Int32], Array[String]) raise Failure {
+  let count = picks.points.length()
+  if field(f.fields, "body") is Some(String(name)) {
+    guard self.find(name) is Some(i) else {
+      if self.unsure {
+        raise NotCovered("what it needs from an earlier step")
+      }
+      raise Unknown("body `\{name}`")
+    }
+    return (Array::make(count, i), [])
+  }
+  if self.bodies.length() == 1 {
+    return (Array::make(count, 0), [])
+  }
+  if picks.names.all(n => n == "") {
+    if self.bodies.is_empty() {
+      raise Invalid("there is no body")
+    }
+    return self.bodies_under(picks.points)
+  }
+  let out = []
+  for i, p in picks.points {
+    let stored = picks.names.get(i).unwrap_or("")
+    if stored == "" {
+      raise NotCovered("edges picked partly without names")
+    }
+    if picks.refs.get(i) is Some(r) && !in_ref_box(r, p) {
+      raise reselect(f, stored)
+    }
+    guard self.named_body(f, stored, p) is Some(k) else {
+      raise reselect(f, stored)
+    }
+    out.push(k)
+  }
+  (out, [])
+}
+
+///|
+/// The bodies whose edges run through these points (`body_on_edge_noted`).
+fn Run::bodies_under(
+  self : Run,
+  points : Array[@values.Vec3],
+) -> (Array[Int32], Array[String]) raise Failure {
+  let out = []
+  let notes = []
+  for p in points {
+    let near : Array[(Int32, Double)] = []
+    for i, body in self.bodies {
+      guard body.shape.brep is Some(brep) else {
+        raise NotCovered("an edge that may be on a body not rebuilt")
+      }
+      if !may_reach(brep, p) {
+        continue
+      }
+      let mut d = @double.infinity
+      for edge in brep.edges {
+        d = fmin(d, edge_distance(edge, p))
+      }
+      if d <= exact_size(brep) * 0.05 + 1.0e-3 {
+        near.push((i, d))
+      }
+    }
+    let mut best = None
+    for one in near {
+      if !(best is Some((_, d)) && d <= one.1) {
+        best = Some(one)
+      }
+    }
+    guard best is Some((chosen, least)) else {
+      raise NotCovered("an edge that is on no body now")
+    }
+    let first = self.bodies[chosen].name
+    let names = near
+      .filter(n => n.1 <= 2.0 * least + 1.0e-3 && n.0 != chosen)
+      .map(n => self.bodies[n.0].name)
+    if names is [.. others, last] {
+      let others = [first, ..others]
+      notes.push(
+        "[\{shown(p.x)}, \{shown(p.y)}, \{shown(p.z)}] lies on edges of \{others.length() + 1} bodies, \{others.join(", ")} and \{last}: `\{first}` is blended; name the one to blend with `body`",
+      )
+    }
+    out.push(chosen)
+  }
+  (out, notes)
+}
+
+///|
+/// Whether an edge of `brep` can come near `p`: not when all are straight and `p` is far
+/// from the box of their ends.
+fn may_reach(brep : @brep.Brep, p : @values.Vec3) -> Bool {
+  if brep.edges.any(e => !(e.curve is Line(..))) {
+    return true
+  }
+  let box = curve_box(brep).grown(0.0)
+  let box = box.grown(box.size() * 0.05 + 1.0e-3)
+  !box.apart({ lo: p, hi: p, })
+}
+
+///|
+/// The edges between each face a fillet picks and its neighbours, by their middles, on the
+/// body the face is on.
+fn Run::edges_of_faces(
+  self : Run,
+  f : Feature,
+) -> Array[(Int32, Array[@values.Vec3])] raise Failure {
+  let out = []
+  if field(f.fields, "faces") is None {
+    return out
+  }
+  guard points_in(f.fields.get("faces")) is Some(faces) else {
+    raise Invalid("damaged design: `faces` is not a list of points")
+  }
+  if faces.is_empty() {
+    return out
+  }
+  let names = f.names("face_names")
+  let on = text_in(f.fields, "body")
+  let finder = FaceFinder::new(self, f)
+  for slot, at in faces {
+    guard names.get(slot) is Some(name) && name != "" else {
+      raise NotCovered("rounding a face picked without a name")
+    }
+    let name = face_written_now(name)
+    let hits = []
+    for i, body in self.bodies {
+      if on is Some(on) && on != body.name {
+        continue
+      }
+      if finder.locate(Some(i), name, at) is At(b, face) && b == i {
+        hits.push((i, face))
+      }
+    }
+    match hits {
+      [(i, face)] => {
+        let table = finder.table(i)
+        let middles = []
+        // A round wall in halves is one face, without the seams between them.
+        let halves = finder.halves(i, face)
+        for edge, sides in table.sides {
+          if sides.length() > 1 &&
+            sides.any(k => halves.contains(k)) &&
+            !sides.all(k => halves.contains(k)) {
+            middles.push(edge_middle(table.brep, edge))
+          }
+        }
+        out.push((i, middles))
+      }
+      [] => {
+        if finder.unsure(name) {
+          raise NotCovered("finding the face `\{elided(name)}` again")
+        }
+        raise Invalid("fillet face no longer exists")
+      }
+      _ =>
+        raise Invalid("fillet face is shared by several bodies: name its body")
+    }
+  }
+  out
+}
+
+///|
+fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
+  let round = f.kind == "fillet"
+  for name in ["style", "corner", "setbacks", "edge_radii"] {
+    match field(f.fields, name) {
+      None | Some(False) | Some(Array([])) => ()
+      Some(Object({ "type": String("constant" | "chord" | "curvature"), .. })) if name ==
+        "style" => ()
+      Some(String("rolling")) if name == "corner" => ()
+      _ => raise NotCovered("a \{f.kind} with `\{name}`")
+    }
+  }
+  guard points_in(f.fields.get("edges")) is Some(points) else {
+    raise Invalid("damaged design: `edges` is not a list of points")
+  }
+  let by_face = if round { self.edges_of_faces(f) } else { [] }
+  if points.is_empty() && by_face.is_empty() {
+    raise Invalid("no edges selected")
+  }
+  let count = by_face.fold(init=points.length(), (n, m) => n + m.1.length())
+  if round && f.text("turn", "mitre") == "swept" && count > 1 {
+    raise NotCovered("a fillet that sweeps its turns")
+  }
+  let size = self.length_of(f, if round { "radius" } else { "distance" })
+  let side = if round {
+    @dress.ChamferSide::Equal
+  } else if field(f.fields, "distance2") is Some(_) {
+    Distance(self.length_of(f, "distance2"))
+  } else if field(f.fields, "angle") is Some(_) {
+    Angle(self.value_of(f.fields, "angle", Angle))
+  } else {
+    Equal
+  }
+  let refs = []
+  for json in list_in(f.fields, "edge_refs") {
+    guard edge_ref(json) is Some(r) else {
+      raise Invalid("damaged design: `edge_refs` is not whole")
+    }
+    refs.push(r)
+  }
+  let picks : @dress.EdgePicks = { points, refs, names: f.names("edge_names"), }
+  let (on, notes) = if points.is_empty() {
+    ([], [])
+  } else {
+    self.blend_bodies(f, picks)
+  }
+  let from = on.map(i => self.bodies[i].shape)
+  self.sources[f.id] = Blend({
+    // Where the edges it rounds are now, which is asked only of a feature that is copied.
+    points: () => {
+      if !by_face.is_empty() {
+        raise Failure::NotCovered("copies of a round of a face's edges")
+      }
+      if style_of(f) != Constant {
+        raise Failure::NotCovered(
+          "copies of a round by its chord or smooth to the second order",
+        )
+      }
+      // Those on smooth edges were skipped, and are not copied.
+      let sharp = (k : Int32, at : Array[@values.Vec3]) => {
+        match from[k].brep {
+          Some(brep) => at.filter(p => smooth_pick(brep, p) is None)
+          None => at
+        }
+      }
+      if picks.names.all(n => n == "") {
+        let found = []
+        for k, p in points {
+          found.append(sharp(k, [p]))
+        }
+        return found
+      }
+      let found = []
+      for k, p in points {
+        guard EdgeTable::of(from[k]) is Some(table) else {
+          raise Failure::NotCovered("a body this step works on")
+        }
+        let one : @dress.EdgePicks = {
+          points: [p],
+          refs: if refs.length() == points.length() {
+            [refs[k]]
+          } else {
+            []
+          },
+          names: [picks.names.get(k).unwrap_or("")],
+        }
+        found.append(sharp(k, self.named_edges(f, one, table).0))
+      }
+      found
+    },
+    size,
+    side,
+    flip: is_on(f.fields, "flip"),
+    chain: !(f.fields.get("tangent_chain") is Some(False)),
+  })
+  let flip = is_on(f.fields, "flip")
+  let chain = !(f.fields.get("tangent_chain") is Some(False))
+  let allow_nearest = field(f.fields, "body") is Some(_) ||
+    self.bodies.length() == 1
+  let alone = Set::from_array([..on, ..by_face.map(m => m.0)]).length() == 1
+  // All the bodies as they were before this step.
+  let made : Array[(Int32, Shape)] = []
+  for i in [..on, ..by_face.map(m => m.0)] {
+    if made.any(m => m.0 == i) {
+      continue
+    }
+    let more = by_face
+      .filter(m => m.0 == i)
+      .fold(init=[], (all, m) => [..all, ..m.1])
+    let own = Array::makei(points.length(), k => k).filter(k => on[k] == i)
+    let of = {
+      let picked = (k : Int32) => points[k]
+      let named = picks.names.any(n => n != "")
+      let picks : @dress.EdgePicks = {
+        points: own.map(picked),
+        refs: if refs.length() == points.length() {
+          own.map(k => refs[k])
+        } else {
+          []
+        },
+        names: if named {
+          own.map(k => picks.names.get(k).unwrap_or(""))
+        } else {
+          []
+        },
+      }
+      picks
+    }
+    let target = self.bodies[i]
+    guard target.shape.brep is Some(brep) else {
+      raise NotCovered("`\{target.name}`, which this step works on,")
+    }
+    let shape = self.one(
+      "blend|\{f.id}|\{style_name(f)}|\{f.text("fit", "exact")}|\{f.text("overflow", "roll_past")}|\{i}|\{target.shape.revision}|\{bits(size)}|\{debug_side(side)}|\{flip}|\{chain}|\{allow_nearest}\{alone}|\{of.points.map(vec_key).join(",")}|\{more.map(vec_key).join(",")}\{self.naming_key(target.name)}",
+      () => {
+        self.blended(
+          f, target, brep, of, more, size, side, flip, chain, allow_nearest, alone,
+        )
+      },
+    )
+    if shape.said != "" {
+      notes.push(shape.said)
+    }
+    made.push((i, shape))
+  }
+  if made.all(m => !self.bodies[m.0].differs()) {
+    self.notes.append(notes)
+  }
+  for m in made {
+    self.change(m.0, m.1)
+  }
+}
+
+///|
+fn style_name(f : Feature) -> String {
+  match style_of(f) {
+    Constant => ""
+    Chord => "chord"
+    Curvature => "curvature"
+  }
+}
+
+///|
+/// A fillet's `style`; a chamfer has none.
+fn style_of(f : Feature) -> @dress.FilletStyle {
+  match field(f.fields, "style") {
+    Some(Object({ "type": String("chord"), .. })) => Chord
+    Some(Object({ "type": String("curvature"), .. })) => Curvature
+    _ => Constant
+  }
+}
+
+///|
+/// Whether a radius that doesn't fit is refused (`FilletFit::Exact`), not reduced or tapered.
+fn fits_exactly(f : Feature) -> Bool {
+  !(f.text("fit", "exact") is ("reduce" | "taper"))
+}
+
+///|
+/// Body `target` with the picked edges rounded or chamfered.
+fn Run::blended(
+  self : Run,
+  f : Feature,
+  target : Body,
+  brep : @brep.Brep,
+  picks : @dress.EdgePicks,
+  more : Array[@values.Vec3],
+  size : Double,
+  side : @dress.ChamferSide,
+  flip : Bool,
+  chain : Bool,
+  allow_nearest : Bool,
+  alone : Bool,
+) -> Shape raise Failure {
+  // A lone blend wider than a face beside its edge ends on that face's far edge, unless its
+  // size may be changed to fit.
+  let keep_edges = f.text("overflow", "roll_past") is "keep_edges" &&
+    fits_exactly(f)
+  let notes = []
+  let picks = if picks.names.is_empty() {
+    picks
+  } else {
+    guard EdgeTable::of(target.shape, makers=self.makers()) is Some(table) else {
+      raise NotCovered("`\{target.name}`, which this step works on,")
+    }
+    let (points, said) = self.named_edges(f, picks, table)
+    notes.append(said)
+    @dress.EdgePicks::at(points)
+  }
+  let picks = if more.is_empty() {
+    picks
+  } else {
+    if !picks.refs.is_empty() {
+      raise NotCovered("edges picked partly without names")
+    }
+    let points = picks.points.copy()
+    for p in more {
+      if !points.contains(p) {
+        points.push(p)
+      }
+    }
+    @dress.EdgePicks::at(points)
+  }
+  let picks = if picks.names.is_empty() {
+    let (points, said) = without_smooth(brep, picks.points, alone)
+    if said is Some(said) {
+      notes.push(said)
+      if !picks.refs.is_empty() {
+        raise NotCovered("edges picked partly without names")
+      }
+      @dress.EdgePicks::at(points)
+    } else {
+      picks
+    }
+  } else {
+    picks
+  }
+  let face_names = target.shape.faces.map(n => n.name)
+  let made = try {
+    let style = style_of(f)
+    if f.kind == "fillet" && style != Constant {
+      // the original gives these no fit and no far edge to keep
+      @dress.fillet(
+        brep,
+        picks,
+        size,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+        style~,
+      )
+    } else if f.kind == "fillet" && f.text("fit", "exact") is "reduce" {
+      @dress.fillet_to_fit(
+        brep,
+        picks,
+        size,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+      )
+    } else if f.kind == "fillet" {
+      @dress.fillet(
+        brep,
+        picks,
+        size,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+        keep_edges~,
+      )
+    } else {
+      @dress.chamfer(
+        brep,
+        picks,
+        size,
+        side~,
+        flip~,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+        keep_edges~,
+      )
+    }
+  } catch {
+    // The original goes on to look for the radii that fit.
+    Refused(why) | NotCovered(why) if f.kind == "fillet" &&
+      !fits_exactly(f) &&
+      why.contains("larger than the faces beside") =>
+      raise NotCovered("a fillet whose radius doesn't fit and is to be made to")
+    e =>
+      raise dress_failure(
+        e,
+        if f.kind == "fillet" {
+          "rounding"
+        } else {
+          "chamfering"
+        },
+      )
+  }
+  let made = { ..made, body: loose_shells(made.body, "a \{f.kind}"), }
+  // A strip no wider than the tolerances of two vertices: the original takes the blend at its
+  // limit there, where the strip is gone.
+  let narrow = made.body.edges.any(e => {
+    e.vertices.0 != e.vertices.1 &&
+    made.body.vertices.get(e.vertices.0) is Some(a) &&
+    made.body.vertices.get(e.vertices.1) is Some(b) &&
+    (a.point - b.point).len() <= 5.0e-5
+  })
+  if narrow {
+    raise NotCovered("a \{f.kind} that leaves a strip next to nothing wide")
+  }
+  // A round made to fit stops short of a cavity (`with_voids_kept`).
+  if f.kind == "fillet" &&
+    !fits_exactly(f) &&
+    made.body.shells.length() != brep.shells.length() {
+    raise NotCovered("a fillet whose radius doesn't fit and is to be made to")
+  }
+  if made.warning != "" {
+    // Another version may have found another radius; the design holds the one it is to keep.
+    if made.warning.contains("reduced") &&
+      !(field(f.fields, "saved_radii") is (None | Some(Array([])))) {
+      raise NotCovered(
+        "a fillet that keeps the reduced radius it was saved with",
+      )
+    }
+    notes.push(made.warning)
+  }
+  let names = dressed_names(
+    target.shape,
+    brep,
+    made,
+    self.document.format >= 29,
+    f.id,
+  )
+  Shape::new(
+    Some(made.body),
+    self.names_in(target.name, names),
+    said=notes.join("; "),
+  )
+}
+
+///|
+fn debug_side(side : @dress.ChamferSide) -> String {
+  match side {
+    Equal => "="
+    Distance(d) => "d\{bits(d)}"
+    Angle(a) => "a\{bits(a)}"
+  }
+}
+
+///|
+/// The body a shell's picks are on (`body_at`), and the picks as they are looked for on it: the
+/// one the first pick is nearest, whatever body its name is of; of bodies as near, the first.
+fn Run::shelled_body(
+  self : Run,
+  f : Feature,
+  picks : @dress.FacePicks,
+) -> (Int32, @dress.FacePicks) raise Failure {
+  if field(f.fields, "body") is Some(String(name)) {
+    guard self.find(name) is Some(i) else {
+      if self.unsure {
+        raise NotCovered("what it needs from an earlier step")
+      }
+      raise Unknown("body `\{name}`")
+    }
+    return (i, picks)
+  }
+  if self.bodies.length() == 1 {
+    return (0, picks)
+  }
+  if picks.points.is_empty() {
+    raise Invalid("a shell that opens no face needs the body named")
+  }
+  let finder = FaceFinder::new(self, f)
+  let mut found : Int32? = None
+  let mut there = true
+  for k, p in picks.points {
+    let name = picks.names.get(k).unwrap_or("")
+    let on = []
+    for i, body in self.bodies {
+      if name != "" && body.shape.faces.any(n => n.name == name) {
+        on.push(i)
+      }
+    }
+    guard on is [i] else {
+      raise NotCovered("faces it can't tell the one body of")
+    }
+    // A pick off its face is moved onto it first, which isn't done here.
+    let table = finder.table(i)
+    let mine = []
+    for j, n in self.bodies[i].shape.faces {
+      if n.name == name {
+        mine.push(j)
+      }
+    }
+    if finder.on(i, mine, p, saved_reach).is_empty() {
+      if found is Some(b) && b != i {
+        raise NotCovered("faces it can't tell the one body of")
+      }
+      let mut near = false
+      for other in 0..<self.bodies.length() {
+        if other != i &&
+          self.bodies[other].shape.brep is Some(brep) &&
+          !outer_box(brep).apart(outer_box(table.brep)) {
+          near = true
+        }
+      }
+      if near {
+        raise NotCovered("faces it can't tell the one body of")
+      }
+      found = Some(i)
+      continue
+    }
+    let body = match found {
+      Some(b) => b
+      None => self.body_nearest(finder, p)
+    }
+    found = Some(body)
+    if body != i {
+      there = false
+      if !face_distances(finder.table(body).brep, p).any(d => {
+          d <= saved_reach(finder.table(body).size)
+        }) {
+        raise NotCovered("faces it can't tell the one body of")
+      }
+    }
+  }
+  (found.unwrap_or(0), if there { picks } else { { ..picks, names: [], } })
+}
+
+///|
+fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
+  let thickness = self.length_of(f, "thickness")
+  guard points_in(f.fields.get("faces")) is Some(points) else {
+    raise Invalid("damaged design: `faces` is not a list of points")
+  }
+  if is_on(f.fields, "tangent_chain") {
+    raise NotCovered("a shell that opens a chain of faces")
+  }
+  let picks : @dress.FacePicks = { points, names: f.names("face_names"), }
+  let (i, picks) = self.shelled_body(f, picks)
+  let target = self.bodies[i]
+  guard target.shape.brep is Some(brep) else {
+    raise NotCovered("`\{target.name}`, which this step works on,")
+  }
+  let direction = f.text("direction", "")
+  let shape = self.one(
+    "shell|\{f.id}|\{target.shape.revision}|\{bits(thickness)}|\{direction}\{self.naming_key(target.name)}",
+    () => {
+      let made = @dress.shell(
+        brep,
+        picks,
+        thickness,
+        side=@dress.ShellSide::parse(direction),
+        face_names=target.shape.faces.map(n => n.name),
+      ) catch {
+        e => raise dress_failure(e, "hollowing")
+      }
+      let (body, from) = split_islands(made.body)
+      let made = {
+        ..made,
+        body: loose_shells(body, "a shell"),
+        faces: from.filter_map(i => made.faces.get(i)),
+      }
+      let names = dressed_names(
+        target.shape,
+        brep,
+        made,
+        self.document.format >= 29,
+        f.id,
+      )
+      Shape::new(
+        Some(made.body),
+        self.names_in(target.name, names),
+        said=made.warning,
+      )
+    },
+  )
+  if shape.said != "" && !target.differs() {
+    self.notes.push(shape.said)
+  }
+  self.change_cut(f, i, shape)
+}

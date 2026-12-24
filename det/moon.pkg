@@ -1,0 +1,13 @@
+import {
+  "bobzhang/solidcraft/numerics",
+  "moonbitlang/core/double",
+}
+
+import {
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/double",
+} for "test"
+
+import {
+  "moonbitlang/core/bigint",
+} for "wbtest"

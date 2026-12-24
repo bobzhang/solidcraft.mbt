@@ -1,0 +1,285 @@
+// Not a port (see error.mbt): where a curve meets a surface.
+
+///|
+/// How a piece of a curve meets a surface.
+priv enum Meets {
+  /// It runs on it.
+  Along
+  /// It crosses or touches it at these parameters, in order.
+  At(Array[Double])
+}
+
+///|
+/// Where the piece `[t0, t1]` of `c` meets the surface `s`.
+fn curve_surface(
+  c : Crv,
+  t0 : Double,
+  t1 : Double,
+  s : Srf,
+  eps : Double,
+) -> Meets raise BooleanError {
+  if s is Wall(w) {
+    return w.curve(c, t0, t1, eps)
+  }
+  if s is Net(w) {
+    return w.curve(c, t0, t1, eps)
+  }
+  if s is Torus(_, ..) {
+    match curve_equation(c, t0, t1, s, eps) {
+      Some(m) => return m
+      None => return At([])
+    }
+  }
+  let kind = match (c, s) {
+    (Line(_, _), Plane(..)) => 0
+    (Line(_, _), Cone(_, ..)) => 2
+    _ => 1
+  }
+  // (a shallow cap of a sphere is far wider than deep, and the original cuts it off as long
+  // as its rim is wider than the tolerance)
+  let wide = if s is Sphere(_, ..) { 2.0 * eps } else { inf }
+  curve_field(c, t0, t1, p => (s.dist(p), s.grad(p)), kind, eps, wide~)
+}
+
+///|
+/// Where the piece `[t0, t1]` of `c` meets the zero set of a distance (given with its unit
+/// gradient). A stretch between two crossings that leaves it by less than `eps` is one
+/// touch, at its deepest, unless its ends are more than `wide` apart; so is a near miss by
+/// less. `kind` is 0 where the distance is
+/// linear along the curve, 2 where its slope may jump, else 1.
+fn curve_field(
+  c : Crv,
+  t0 : Double,
+  t1 : Double,
+  field : (@values.Vec3) -> (Double, @values.Vec3),
+  kind : Int32,
+  eps : Double,
+  wide~ : Double = inf,
+  at? : Array[Double],
+) -> Meets {
+  // along it: every probe within the tolerance
+  if along_field(c, t0, t1, p => field(p).0, eps) {
+    return Along
+  }
+  let value = (t : Double) => {
+    let (p, d, _) = c.ders(t)
+    let (f, g) = field(p)
+    (f, g.dot(d))
+  }
+  // a plane meets a line once and a conic where a cos + b sin = const; everything else goes
+  // by the signs of the distance and of its slope between stations
+  if kind == 0 {
+    let (h, g) = value(0.0)
+    if g == 0.0 {
+      return At([])
+    }
+    let t = -h / g
+    return if t >= t0 && t <= t1 { At([t]) } else { At([]) }
+  }
+  let st = match at {
+    Some(st) => st
+    None => c.stations(t0, t1, 64, per_span=8)
+  }
+  let st = if kind == 2 {
+    [t0, 0.75 * t0 + 0.25 * t1, 0.5 * (t0 + t1), 0.25 * t0 + 0.75 * t1, t1]
+  } else {
+    st
+  }
+  let out = []
+  let mut a = st[0]
+  let mut fa = value(a)
+  if fa.0.abs() <= TINY {
+    out.push(a)
+  }
+  for i in 1..<st.length() {
+    let b = st[i]
+    let fb = value(b)
+    // an end on the surface: look from just inside the stretch
+    let (lo, flo) = off_zero(value, a, fa, b)
+    let (hi, fhi) = off_zero(value, b, fb, a)
+    if (flo.0 > 0.0) != (fhi.0 > 0.0) {
+      if flo.0.abs() > TINY && fhi.0.abs() > TINY {
+        out.push(bracket(value, lo, flo.0, hi, fhi.0))
+      }
+    } else {
+      // the same side at both ends: does it turn towards the surface and back between?
+      let side = if flo.0 > 0.0 { 1.0 } else { -1.0 }
+      if side * flo.1 < 0.0 && side * fhi.1 > 0.0 {
+        let mut x = lo
+        let mut y = hi
+        let mut crossed = false
+        let mut m = x
+        for _ in 0..<80 {
+          m = 0.5 * (x + y)
+          let fm = value(m)
+          if side * fm.0 < 0.0 {
+            crossed = true
+            break
+          }
+          if side * fm.1 < 0.0 {
+            x = m
+          } else {
+            y = m
+          }
+          if y - x <= 1.0e-15 * (1.0 + m.abs()) {
+            break
+          }
+        }
+        let fm = value(m)
+        if crossed {
+          out.push(bracket(value, lo, flo.0, m, fm.0))
+          out.push(bracket(value, m, fm.0, hi, fhi.0))
+        } else if fm.0.abs() <= eps {
+          out.push(m)
+        }
+      }
+    }
+    if fb.0.abs() <= TINY {
+      out.push(b)
+    }
+    a = b
+    fa = fb
+  }
+  At(one_touch(c, out, t => value(t).0, t => value(t).1, eps, wide))
+}
+
+///|
+/// Whether every probe of a piece lies within the tolerance.
+fn along_field(
+  c : Crv,
+  t0 : Double,
+  t1 : Double,
+  field : (@values.Vec3) -> Double,
+  eps : Double,
+) -> Bool {
+  for i in 0..<12 {
+    let t = t0 + (t1 - t0) * i.to_double() / 11.0
+    if field(c.at(t)).abs() > eps {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Meetings between which the curve stays within the tolerance, and no farther than `wide`
+/// apart, as one, where it is deepest.
+fn one_touch(
+  c : Crv,
+  out : Array[Double],
+  value : (Double) -> Double,
+  slope : (Double) -> Double,
+  eps : Double,
+  wide : Double,
+) -> Array[Double] {
+  let merged = []
+  let mut i = 0
+  while i < out.length() {
+    let mut j = i
+    let mut at = out[i]
+    let mut deep = 0.0
+    while j + 1 < out.length() {
+      let mut most = 0.0
+      let mut where_ = out[j]
+      for k in 1..<16 {
+        let t = out[j] + (out[j + 1] - out[j]) * k.to_double() / 16.0
+        let f = value(t).abs()
+        if f > most {
+          most = f
+          where_ = t
+        }
+      }
+      if most > eps || c.at(out[j]).dist(c.at(out[j + 1])) > wide {
+        break
+      }
+      if most >= deep {
+        deep = most
+        at = where_
+      }
+      j += 1
+    }
+    if j > i {
+      // where it turns: the roots about a touch are good to half the digits only
+      let step = 1.0e-6 * (1.0 + at.abs())
+      let mut lo = out[i] - step
+      let mut hi = out[j] + step
+      let from = slope(lo)
+      if from * slope(hi) < 0.0 && c.at(lo).dist(c.at(hi)) < 1.0e-3 {
+        for _ in 0..<80 {
+          let m = 0.5 * (lo + hi)
+          if slope(m) * from > 0.0 {
+            lo = m
+          } else {
+            hi = m
+          }
+        }
+        at = 0.5 * (lo + hi)
+      }
+    }
+    merged.push(at)
+    i = j + 1
+  }
+  merged
+}
+
+///|
+/// The root of `f` between `a` and `b`, whose values have opposite signs: Newton kept inside
+/// the bracket.
+fn bracket(
+  f : (Double) -> (Double, Double),
+  a : Double,
+  fa : Double,
+  b : Double,
+  fb : Double,
+) -> Double {
+  let mut lo = a
+  let mut hi = b
+  let mut t = a + (b - a) * (fa / (fa - fb))
+  for _ in 0..<100 {
+    let (y, dy) = f(t)
+    if y == 0.0 {
+      return t
+    }
+    if (y > 0.0) == (fa > 0.0) {
+      lo = t
+    } else {
+      hi = t
+    }
+    let mut next = t - y / dy
+    if !(next > dmin(lo, hi) && next < dmax(lo, hi)) {
+      next = 0.5 * (lo + hi)
+    }
+    let step = (next - t).abs()
+    t = next
+    if step <= 2.0e-16 * (1.0 + t.abs()) || (hi - lo).abs() <= 1.0e-15 {
+      break
+    }
+  }
+  t
+}
+
+///|
+/// A distance under this is none.
+const TINY : Double = 1.0e-9
+
+///|
+/// `t` itself when the value there isn't zero, else a point a little towards `to`.
+fn off_zero(
+  f : (Double) -> (Double, Double),
+  t : Double,
+  ft : (Double, Double),
+  to : Double,
+) -> (Double, (Double, Double)) {
+  if ft.0.abs() > TINY {
+    return (t, ft)
+  }
+  let mut last = (t, ft)
+  for step in [1.0e-4, 1.0e-3, 1.0e-2] {
+    let x = t + step * (to - t)
+    last = (x, f(x))
+    if last.1.0.abs() > TINY {
+      break
+    }
+  }
+  last
+}

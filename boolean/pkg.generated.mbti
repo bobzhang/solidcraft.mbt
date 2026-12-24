@@ -1,0 +1,69 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/boolean"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn boolean(@brep.Brep, @brep.Brep, Op) -> Result raise BooleanError
+
+pub fn compound(ArrayView[@brep.Brep]) -> Lump raise BooleanError
+
+pub fn contains(@brep.Brep, ArrayView[@values.Vec3]) -> Array[Bool] raise BooleanError
+
+pub fn lumps(@brep.Brep) -> Array[Lump] raise BooleanError
+
+pub fn material_regions(@brep.Brep) -> Array[Int32]
+
+pub fn measure(@brep.Brep) -> (Double, Double) raise BooleanError
+
+pub fn part(@brep.Brep, ArrayView[Int32]) -> Lump raise BooleanError
+
+pub fn touching(@brep.Brep) -> Bool raise BooleanError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror BooleanError {
+  BadOperand(String)
+  NotCovered(String)
+  Ambiguous(String)
+  Failed(String)
+}
+pub fn BooleanError::message(Self) -> String
+pub fn BooleanError::to_string(Self) -> String
+pub impl Show for BooleanError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Lump {
+  brep : @brep.Brep
+  faces : Array[Int32]
+  edges : Array[Int32]
+  vertices : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Op {
+  Union
+  Difference
+  Intersection
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Origin {
+  faces : Array[(Int32, Int32)]
+  change : @brep.Change
+}
+
+#derive(@debug.Debug)
+pub(all) struct Result {
+  body : @brep.Brep?
+  origins : Array[Origin]
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/jsontext"
+
+// Values
+pub fn compact(String) -> String
+
+pub fn depth(String) -> Int32
+
+pub fn number(Double) -> String
+
+pub fn pretty(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

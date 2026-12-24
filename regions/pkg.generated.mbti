@@ -1,0 +1,140 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/regions"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const ENDPOINT_JOIN_TOL : Double = 9.9999999999999991e-05
+
+pub const MAX_PROFILE_EDGES : Int32 = 50000
+
+pub const TANGENT_ANGLE_TOL : Double = 1.0e-6
+
+pub fn axis_mode_between(@values.Vec2, @values.Vec2) -> String
+
+pub fn crossing_loops(@sketch.Sketch) -> Array[CrossingLoop]
+
+pub fn curves_tangent_within(@sketch.Sketch, String, String, Double) -> Bool
+
+pub fn distinct_curves(Array[String]) -> Array[String]
+
+pub fn drawn_sketch(@sketch.Sketch) -> @sketch.Sketch?
+
+pub fn enclosed_gaps(@sketch.Sketch, Array[Profile]) -> Array[Bool]
+
+pub fn every_enclosed_gap(@sketch.Sketch, Array[Profile]) -> Array[Bool]
+
+pub fn find_drawn_profiles(@sketch.Sketch) -> Array[Profile]
+
+pub fn find_profiles(@sketch.Sketch) -> Array[Profile]
+
+pub fn find_profiles_checked(@sketch.Sketch) -> ProfileSearch
+
+pub fn find_tangent_drag(@sketch.Sketch, String, @values.Vec2, @values.Vec2, Array[Int32], curve_tol~ : Double, cursor_tol~ : Double) -> TangentDragHit?
+
+pub fn infer_line_direction(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> LineInference?
+
+pub fn infer_line_extension(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> LineInference?
+
+pub fn intersect_curve_with_line(@sketch.Sketch, Int32, @values.Vec2, @values.Vec2, @values.Vec2, Double) -> @values.Vec2?
+
+pub fn intersect_extension_ray(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2, Double) -> @values.Vec2?
+
+pub fn intersect_infinite_lines(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> @values.Vec2?
+
+pub fn intersections(@sketch.Shape, @sketch.Shape) -> Array[@values.Vec2]
+
+pub fn intersections_within(@sketch.Shape, @sketch.Shape, Double) -> Array[@values.Vec2]
+
+pub fn is_on_circle_rim(@sketch.Sketch, String, @values.Vec2) -> Bool
+
+pub fn merge_regions(Array[@values.Region2]) -> Array[@values.Region2]
+
+pub fn nearest_crossing(@sketch.Shape, @sketch.Shape, @values.Vec2) -> @values.Vec2?
+
+pub fn nearest_crossing_of(@sketch.Sketch, Int32, Int32, @values.Vec2) -> @values.Vec2?
+
+pub fn nearest_curve_intersection(@sketch.Sketch, @values.Vec2, Double) -> (@values.Vec2, Int32, Int32)?
+
+pub fn point_on_segment_within(@values.Vec2, @values.Vec2, @values.Vec2, Double) -> Bool
+
+pub fn profile_at_point(Array[Profile], @values.Vec2) -> Int32?
+
+pub fn profile_by_curves(Array[Profile], Array[String]) -> Int32 raise CurvePick
+
+pub fn shape_of(@sketch.Sketch, Int32) -> @sketch.Shape?
+
+pub fn text_counters(@sketch.Sketch, Array[Profile]) -> Array[Bool]
+
+pub fn turned_to_axis(@values.Vec2, @values.Vec2, horizontal~ : Bool, a_moves~ : Bool, b_moves~ : Bool) -> (@values.Vec2, @values.Vec2)?
+
+pub fn unit_direction(@values.Vec2, @values.Vec2) -> @values.Vec2?
+
+pub fn with_slivers_between(Array[@values.Region2], Array[@values.Region2]) -> Array[@values.Region2]
+
+pub fn without_text_counters(@sketch.Sketch, Array[Profile]) -> Array[Profile]
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CurvePick {
+  Missing
+  Ambiguous(Int32)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CrossingLoop {
+  curves : Array[String]
+  crossings : Array[(String, String)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LineInference {
+  kind : LineInferenceKind
+  curve : String
+  at : @values.Vec2
+  dist : Double
+  guide : (@values.Vec2, @values.Vec2)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LineInferenceKind {
+  Parallel
+  Perpendicular
+  Extension
+}
+
+pub struct Profile {
+  region : @values.Region2
+  outer_curves : Array[String]
+  hole_curves : Array[Array[String]]
+  area : Double
+  centroid : @values.Vec2
+  // private fields
+}
+pub fn Profile::contains(Self, @values.Vec2) -> Bool
+pub fn Profile::curve_ids(Self) -> Array[String]
+pub fn Profile::whole_curve_boundaries(Self) -> (Array[String], Array[Array[String]])?
+pub fn Profile::whole_outer_curves(Self) -> Array[String]?
+
+pub struct ProfileSearch {
+  profiles : Array[Profile]
+  incomplete : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TangentDragHit {
+  target : String
+  at : @values.Vec2
+  offset : @values.Vec2
+  gap : Double
+}
+
+// Type aliases
+pub using @sketch {type Shape}
+
+// Traits

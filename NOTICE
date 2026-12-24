@@ -1,0 +1,59 @@
+A MoonBit port of parts of SolidCraft
+https://github.com/tangency-labs/solidcraft
+(commit 07c0cabea6fe6fa567343754bc19941013fb13d4)
+
+Modifications: the Rust sources were translated to MoonBit and restructured, and
+only parts of them are here. README.md lists what each package was ported from.
+
+This project is not SolidCraft, and is not affiliated with or endorsed by its
+maintainers. The name is used only to say where the code comes from. None of
+SolidCraft's branding, icons or other artwork is included.
+
+1. From SolidCraft's own crates: union_find/, linalg/, sketch/, sketchedit/, regions/,
+   expr/, design/, inputs/, uses/, paramtext/, jsontext/, meshio/, bezier_spans in fit/,
+   the path and name checks in zip/, and the corner normals in mesh/; build/, dims/,
+   sheetmetal/, thin/, counts/ and what between/ measures; the rules and messages of
+   features in dress/, faces/ and surfaces/; and whole files in step/. The sketches in
+   sketch/real_sketches_test.mbt and sketch/by_parameters_test.mbt, the design in
+   design/fixtures_test.mbt and the features in inputs/saved_test.mbt are from its
+   test designs, as are bodies and features in the tests of brep/, build/, boolean/,
+   dress/, extrude/, faces/, loft/, primitives/, step/, surfaces/ and tess/. The designs in
+   demo/web/designs/ are SolidCraft's samples and examples. Of them the SELENE rover is
+   by 0xlillith, and its showcase version by Mateusz Sych (SychPL); its lettering is
+   outlines of the Ubuntu font (Ubuntu Font Licence 1.0, UFL.txt beside it). The
+   *.reference.json files beside them are numbers SolidCraft 0.70.0 gave for these
+   designs.
+
+   Copyright (c) 2026 SolidCraft contributors.
+   Licensed under the MIT License or the Apache License, Version 2.0, at your
+   option (LICENSE-MIT, LICENSE-APACHE).
+
+2. From solidcore, SolidCraft's geometry kernel: values/, numerics/, geom/,
+   profile/, nurbs/, the rest of fit/ and of mesh/, the interface of det/, brep/,
+   extrude/, primitives/, tess/, loft/, the rest of step/, and the ported parts of
+   dress/ and boolean/.
+   The comment at the top of each file says what it follows or that it is new.
+   Some of the STEP files in the tests of step/ are from SolidCraft's repository, some
+   from the step-conformance corpus in it (CC0).
+   tess/delaunay.mbt was written from the algorithms of the crate spade 2.15 (MIT or
+   Apache-2.0, Copyright (c) 2017 The Spade Developers), which the original uses.
+
+   Copyright (c) 2026 The solidcore contributors.
+   Licensed under the Apache License, Version 2.0 (LICENSE-APACHE). Its notice:
+
+     This product is a Rust port (a derivative work) of the SMLib and SM_API
+     components of USD BRep, https://github.com/NVIDIA-Omniverse/usd-brep
+     (v1.0.1, commit 3fd5b95), licensed under the Apache License, Version 2.0.
+
+     USD BRep is Copyright (c) 2020-2026, NVIDIA CORPORATION & AFFILIATES. All
+     rights reserved. NVIDIA-authored portions of this product are licensed under
+     the Apache License, Version 2.0, except where otherwise noted.
+
+3. The algorithms in det/ follow musl and FreeBSD's msun, by way of the Rust libm
+   crate. Each file there carries the notices of what it follows.
+
+4. zip/ (but for the part named in 1) and xml/ were written for this port from
+   the formats' specifications, in place of the Rust crates the original uses.
+   They may be used under either licence in 1. So may demo/ (but for the designs, see
+   1), and the files that say they are new in between/, boolean/, dress/, faces/,
+   step/ and surfaces/.

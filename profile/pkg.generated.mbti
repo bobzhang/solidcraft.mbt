@@ -1,0 +1,127 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/profile"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_DERIVATIVE_ORDER : Int32 = 4
+
+pub const MIN_SPLIT : Double = 1.0e-9
+
+pub fn bezier(ArrayView[@values.Vec2]) -> @values.Seg2?
+
+pub fn binom(Int32, Int32) -> Double
+
+pub fn boundary_area_and_probes(ArrayView[BoundaryCurve], @values.Plane, Double) -> (Double, Array[@values.Vec3])
+
+pub fn coordinates(Iter[Double], Double) -> Unit raise SegmentRefused
+
+pub fn cubic_cleanup_chord((@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2), Double, ArrayView[Array[@values.Seg2]]) -> Bool
+
+pub fn cubic_cleanup_corners((@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2), Double, Double, ArrayView[Array[@values.Seg2]], TextCorner) -> Array[@values.Seg2]?
+
+pub fn regions_apart(ArrayView[@values.Region2], Double) -> Bool
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SegmentRefused {
+  SegmentRefused(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ArcMap {
+  angle : Double
+  mirrored : Bool
+  scale : Double
+}
+pub fn ArcMap::rigid((@values.Vec2) -> @values.Vec2) -> Self
+pub fn ArcMap::turn(Double, Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BoundaryCurve {
+  Line(@values.Vec3, @values.Vec3)
+  Circle(centre~ : @values.Vec3, x~ : @values.Vec3, y~ : @values.Vec3, radius~ : Double, interval~ : (Double, Double))
+}
+
+type PreparedRegion2
+pub fn PreparedRegion2::contains(Self, @values.Vec2) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub struct Similarity2 {
+  scale : Double
+  angle : Double
+  shift : @values.Vec2
+  cos : Double
+  sin : Double
+}
+pub fn Similarity2::apply(Self, @values.Vec2) -> @values.Vec2
+pub fn Similarity2::new(Double, Double, @values.Vec2) -> Self?
+pub fn Similarity2::unapply(Self, @values.Vec2) -> @values.Vec2
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TextCorner {
+  Pointed
+  Flat
+}
+
+// Type aliases
+
+// Traits
+pub trait Loop2Geom {
+  fn inradius(Self, Double) -> Double
+  fn signed_area(Self) -> Double
+  fn reversed(Self) -> @values.Loop2
+  fn is_ccw(Self) -> Bool
+  fn ccw(Self) -> @values.Loop2
+  fn joints(Self) -> Iter[(@values.Seg2, @values.Seg2)]
+  fn polyline(Self, Double) -> @geom.Ring[@values.Vec2]
+  fn contains(Self, @values.Vec2) -> Bool
+  fn centroid(Self) -> @values.Vec2
+  fn is_closed(Self, Double) -> Bool
+}
+pub impl Loop2Geom for @values.Loop2
+
+pub trait Region2Geom {
+  fn area(Self) -> Double
+  fn interior_point(Self) -> @values.Vec2
+  fn contains(Self, @values.Vec2) -> Bool
+  fn prepared(Self) -> PreparedRegion2
+  fn inradius(Self, Double) -> Double
+  fn triangulate(Self, Double) -> Array[(@values.Vec2, @values.Vec2, @values.Vec2)]
+  fn centroid(Self) -> @values.Vec2
+  fn bounds(Self) -> @geom.Aabb2
+}
+pub impl Region2Geom for @values.Region2
+
+pub trait Seg2Geom {
+  fn check(Self, Double) -> Unit raise SegmentRefused
+  fn derivative(Self, Double) -> @values.Vec2
+  fn derivatives(Self, Double, Int32) -> Array[@values.Vec2]?
+  fn start(Self) -> @values.Vec2
+  fn end(Self) -> @values.Vec2
+  fn point_at(Self, Double) -> @values.Vec2
+  fn mid(Self) -> @values.Vec2
+  fn start_tangent(Self) -> @values.Vec2
+  fn end_tangent(Self) -> @values.Vec2
+  fn reversed(Self) -> @values.Seg2
+  fn map_controls(Self, (@values.Vec2) -> @values.Vec2) -> @values.Seg2
+  fn similar(Self, Similarity2) -> @values.Seg2
+  fn mapped(Self, (@values.Vec2) -> @values.Vec2, ArcMap) -> @values.Seg2
+  fn bounds(Self) -> @geom.Aabb2
+  fn length(Self) -> Double
+  fn split_at(Self, Double) -> (@values.Seg2, @values.Seg2)
+  fn part(Self, Double, Double) -> @values.Seg2
+  fn closest_param(Self, @values.Vec2) -> Double
+  fn distance_to(Self, @values.Vec2) -> Double
+  fn uncovered_by(Self, ArrayView[@values.Seg2], Double) -> Array[@values.Seg2]
+  fn split_half(Self) -> (@values.Seg2, @values.Seg2)
+  fn area_term(Self) -> Double
+  fn chords(Self, Double) -> Double
+  fn polyline(Self, Double) -> Array[@values.Vec2]
+}
+pub impl Seg2Geom for @values.Seg2

@@ -1,0 +1,57 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/uses"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/set",
+}
+
+// Values
+pub fn places(@json.Json, @set.Set[String]) -> Array[Place] raise UsesError
+
+pub fn rename_problem(@json.Json, String, String) -> String?
+
+pub fn users(ArrayView[Place], (Place) -> Bool) -> Array[String]
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror UsesError {
+  Invalid(String)
+}
+pub fn UsesError::to_string(Self) -> String
+pub impl Show for UsesError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Place {
+  path : Array[Step]
+  text : String
+  reads : Reads
+  user : String
+}
+pub fn Place::reads_parameter(Self, String) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Reads {
+  Numeric
+  NumericOverride
+  Curve
+  Text
+  Name
+  RuleField(String)
+  TextOverride
+  TypedOverride
+  UnlistedNumeric
+  UnlistedText
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Step {
+  Key(String)
+  At(Int32)
+}
+
+// Type aliases
+
+// Traits

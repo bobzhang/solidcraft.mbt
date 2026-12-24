@@ -1,0 +1,689 @@
+// Not a port (see error.mbt): every branch in which a rational patch crosses a surface that
+// has an equation. The equation over the patch is a polynomial in Bernstein form; the patch is
+// halved until each cell is certainly clear of the surface, or certainly holds no closed
+// branch, so that every branch in it runs out over the cell's sides, where it is found. What
+// stays undecided holds a point where the two touch.
+
+///|
+/// A point of `a` where its normal is `b`'s too, `b`'s distance there, and how that distance
+/// grows about it: `½ (q0 x² + 2 q1 x y + q2 y²)` along the unit tangents `x` and `y`.
+priv struct Contact {
+  p : @values.Vec3
+  x : @values.Vec3
+  y : @values.Vec3
+  off : Double
+  q0 : Double
+  q1 : Double
+  q2 : Double
+}
+
+///|
+/// How the distance from `b` grows along the unit tangents of `a` at a point of both.
+fn growth(
+  a : Srf,
+  b : Srf,
+  p : @values.Vec3,
+  x : @values.Vec3,
+  y : @values.Vec3,
+) -> (Double, Double, Double) {
+  let k = a.grad(p).dot(b.grad(p))
+  let by = (d : @values.Vec3) => b.bend(p, d) - k * a.bend(p, d)
+  let (q0, q2) = (by(x), by(y))
+  (q0, 0.5 * (by(x + y) - q0 - q2), q2)
+}
+
+///|
+/// The contact Newton's method finds from `p`; `None` where it doesn't settle within `reach`.
+fn contact_from(
+  a : Srf,
+  b : Srf,
+  start : @values.Vec3,
+  reach : Double,
+) -> Contact? {
+  let mut p = start
+  for _ in 0..<40 {
+    for _ in 0..<2 {
+      p = along(p, -a.dist(p), a.grad(p))
+    }
+    let n = a.grad(p)
+    let x = unit_or_z(n.any_perp())
+    let y = n.cross(x)
+    let g = b.grad(p)
+    let (gx, gy) = (g.dot(x), g.dot(y))
+    let (q0, q1, q2) = growth(a, b, p, x, y)
+    let det = q0 * q2 - q1 * q1
+    let size = q0.abs() + q1.abs() + q2.abs()
+    if gx.abs() + gy.abs() < 1.0e-11 {
+      return Some({ p, x, y, off: b.dist(p), q0, q1, q2, })
+    }
+    if !(det.abs() > 1.0e-14 * size * size) {
+      return None
+    }
+    let u = -(gx * q2 - gy * q1) / det
+    let v = -(q0 * gy - q1 * gx) / det
+    let step = @det.hypot(u, v)
+    let f = if step > 0.5 * reach { 0.5 * reach / step } else { 1.0 }
+    p = along(along(p, u * f, x), v * f, y)
+    if !(p.dist(start) <= reach) {
+      return None
+    }
+    if step < 1.0e-13 * (1.0 + p.len()) {
+      return Some({ p, x, y, off: b.dist(p), q0, q1, q2, })
+    }
+  }
+  None
+}
+
+///|
+/// Whether the distance grows one way and falls another there (1), or the same every way
+/// (-1), or stays along some line (0).
+fn Contact::kind(self : Contact) -> Int32 {
+  let disc = self.q1 * self.q1 - self.q0 * self.q2
+  let size = dmax(self.q0.abs(), dmax(self.q1.abs(), self.q2.abs()))
+  if disc > 1.0e-7 * size * size {
+    1
+  } else if disc < -1.0e-7 * size * size {
+    -1
+  } else {
+    0
+  }
+}
+
+///|
+/// The point where the intersection crosses itself, with the ways it leaves by.
+fn Contact::node(self : Contact) -> Node {
+  // q = mean + r cos(2(t - t0))
+  let mean = 0.5 * (self.q0 + self.q2)
+  let half = 0.5 * (self.q0 - self.q2)
+  let r = @det.hypot(half, self.q1)
+  let t0 = 0.5 * @det.atan2(self.q1, half)
+  let dt = 0.5 * @det.acos(clamp(-mean / r, -1.0, 1.0))
+  {
+    p: self.p,
+    ways: [t0 + dt, t0 - dt, t0 + dt + PI, t0 - dt + PI].map(t => {
+      let (s, c) = @det.sin_cos(t)
+      along(self.x.scale(c), s, self.y)
+    }),
+  }
+}
+
+///|
+/// A cell of a patch, with the other surface's equation over it.
+priv struct Cell {
+  at : Coords
+  f : Bern
+}
+
+///|
+fn Coords::halves(self : Coords, second : Bool) -> (Coords, Coords) {
+  let (x, y) = (self.x.halves(second), self.y.halves(second))
+  let (z, w) = (self.z.halves(second), self.w.halves(second))
+  ({ x: x.0, y: y.0, z: z.0, w: w.0, }, { x: x.1, y: y.1, z: z.1, w: w.1, })
+}
+
+///|
+fn Coords::point(self : Coords, i : Int32) -> @values.Vec3 {
+  let w = self.w.c[i]
+  @values.vec3(self.x.c[i] / w, self.y.c[i] / w, self.z.c[i] / w)
+}
+
+///|
+fn Coords::box(self : Coords) -> Box {
+  let b = Box::new()
+  for i in 0..<self.w.c.length() {
+    b.add(self.point(i))
+  }
+  b
+}
+
+///|
+/// The length of the net each way, at most.
+fn Coords::spans(self : Coords) -> (Double, Double) {
+  let n = self.x.dv + 1
+  let mut u = 0.0
+  let mut v = 0.0
+  for j in 0..<n {
+    let mut l = 0.0
+    for i in 0..<self.x.du {
+      l += self.point(i * n + j).dist(self.point((i + 1) * n + j))
+    }
+    u = dmax(l, u)
+  }
+  for i in 0..<(self.x.du + 1) {
+    let mut l = 0.0
+    for j in 0..<self.x.dv {
+      l += self.point(i * n + j).dist(self.point(i * n + j + 1))
+    }
+    v = dmax(l, v)
+  }
+  (u, v)
+}
+
+///|
+/// The point at parameter `t` of a side.
+fn Coords::on_side(
+  self : Coords,
+  second : Bool,
+  high : Bool,
+  t : Double,
+) -> @values.Vec3 {
+  let at = (b : Bern) => b.side(second, high).value(t)
+  let w = at(self.w)
+  @values.vec3(at(self.x) / w, at(self.y) / w, at(self.z) / w)
+}
+
+///|
+/// What a search found: points on every branch, points where the crossing crosses itself,
+/// and how far past the region the points may lie.
+priv struct Found {
+  seeds : Array[@values.Vec3]
+  nodes : Array[Node]
+  past : Double
+}
+
+///|
+/// Whether nothing is left to find in a small cell that couldn't be decided: it is at a
+/// place where the surfaces touch, which joins the nodes when the crossing goes through it.
+fn settled(
+  a : Srf,
+  b : Srf,
+  mid : @values.Vec3,
+  size : Double,
+  small : Double,
+  nodes : Array[Node],
+  dots : Array[(@values.Vec3, Double)],
+  eps : Double,
+) -> Bool raise BooleanError {
+  if dots.iter().any(d => d.0.dist(mid) <= 1.5 * size) {
+    return true
+  }
+  if nodes.iter().any(n => n.p.dist(mid) <= 1.5 * size) {
+    return true
+  }
+  if contact_from(a, b, mid, 4.0 * small) is Some(c) &&
+    c.off.abs() <= eps &&
+    c.p.dist(mid) <= 1.5 * size {
+    match c.kind() {
+      1 => {
+        if !nodes.iter().any(n => n.p.dist(c.p) <= 1.0e-6) {
+          nodes.push(c.node())
+        }
+        return true
+      }
+      0 =>
+        raise NotCovered(
+          "the \{a.name()} and the \{b.name()} touch along a curve near \{show_point(c.p)}",
+        )
+      _ =>
+        // one point, and the gap grows every way from it: nothing else is near
+        if c.off.abs() <= 1.0e-9 {
+          let mean = 0.5 * (c.q0 + c.q2)
+          let r = @det.hypot(0.5 * (c.q0 - c.q2), c.q1)
+          let least = dmax(mean.abs() - r, 1.0e-6)
+          dots.push(
+            (c.p, 2.0 * (2.0 * dmax(c.off.abs(), 1.0e-13) / least).sqrt()),
+          )
+          return true
+        }
+    }
+  }
+  // (else they touch at a point, or nearly)
+  size < 1.0e-6
+}
+
+///|
+/// Cells a search may look at.
+const CELLS : Int32 = 200000
+
+///|
+/// Points on every branch of the crossing of `a`, given by its patches, with `b` in the
+/// region. `small` is a length over which neither surface turns much.
+fn search(
+  a : Srf,
+  patches : Array[Coords],
+  b : Srf,
+  region : Box,
+  small : Double,
+  eps : Double,
+) -> Found raise BooleanError {
+  let seeds = []
+  let nodes : Array[Node] = []
+  let dots = []
+  let mut past = 0.0
+  let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
+  let todo : Array[Cell] = []
+  for p in patches {
+    if p.box().meets(region, eps) {
+      guard b.equation(p) is Some(f) else {
+        raise NotCovered("the \{a.name()} meets the \{b.name()}")
+      }
+      todo.push({ at: p, f, })
+    }
+  }
+  let mut seen = 0
+  while todo.pop() is Some(cell) {
+    seen += 1
+    if seen > CELLS {
+      raise NotCovered(
+        "the \{a.name()} and the \{b.name()} touch along a curve, or nearly",
+      )
+    }
+    let most = cell.f.c.fold(init=0.0, (m, x) => dmax(x.abs(), m))
+    let tiny = 1.0e-15 * most
+    if cell.f.sign(tiny) != 0 {
+      continue
+    }
+    let box = cell.at.box()
+    if !box.meets(region, eps) {
+      continue
+    }
+    let size = box.diagonal()
+    if size <= wide {
+      let one = (second : Bool) => {
+        let s = cell.f.slope(second)
+        let mut lo = inf
+        let mut hi = -inf
+        for x in s.c {
+          lo = dmin(x, lo)
+          hi = dmax(x, hi)
+        }
+        // (not nearly: a contact at a corner has a slope of 0 there)
+        let least = dmax(tiny, 1.0e-9 * dmax(hi, -lo))
+        lo > least || hi < -least
+      }
+      if one(false) || one(true) {
+        past = dmax(size, past)
+        for second in [false, true] {
+          for high in [false, true] {
+            for t in cell.f.side(second, high).roots(1.0e-9) {
+              seeds.push(cell.at.on_side(second, high, t))
+            }
+          }
+        }
+        continue
+      }
+      if size < small {
+        let mid = {
+          let (l, _) = cell.at.halves(false)
+          l.on_side(false, true, 0.5)
+        }
+        if settled(a, b, mid, size, small, nodes, dots, eps) {
+          continue
+        }
+      }
+    }
+    let (u, v) = cell.at.spans()
+    let second = v > u
+    let (g, h) = cell.at.halves(second)
+    let (f, e) = cell.f.halves(second)
+    todo.push({ at: h, f: e, })
+    todo.push({ at: g, f, })
+  }
+  seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
+  { seeds, nodes, past, }
+}
+
+///|
+/// A part of a surface in the search of a pair, with what is known of it.
+priv struct Leaf {
+  at : Coords
+  box : Box
+  size : Double
+  /// The cone its normals lie in.
+  axis : @values.Vec3
+  wide : Double
+  mut kids : (Leaf, Leaf)?
+  /// Where its sides meet the other surface.
+  mut sides : Array[@values.Vec3]?
+}
+
+///|
+fn Leaf::new(at : Coords) -> Leaf {
+  let box = at.box()
+  let (du, dv) = at.hodographs()
+  let ((a, x), (b, y)) = (cone_of(du), cone_of(dv))
+  // the cone of the cross products of two cones' vectors (Sederberg and Meyers)
+  let n = a.cross(b)
+  let s = n.len()
+  let (si, sj) = (@det.sin(dmin(x, FRAC_PI_2)), @det.sin(dmin(y, FRAC_PI_2)))
+  let up = (si * si + sj * sj + 2.0 * si * sj * a.dot(b).abs()).sqrt()
+  let wide = if x + y < 1.2 && up < 0.95 * s {
+    @det.atan2(up / s, (1.0 - up / s * (up / s)).sqrt())
+  } else {
+    PI
+  }
+  {
+    at,
+    box,
+    size: box.diagonal(),
+    axis: unit_or_z(n),
+    wide,
+    kids: None,
+    sides: None,
+  }
+}
+
+///|
+fn Leaf::split(self : Leaf) -> (Leaf, Leaf) {
+  if self.kids is Some(k) {
+    return k
+  }
+  let (u, v) = self.at.spans()
+  let (g, h) = self.at.halves(v > u)
+  let k = (Leaf::new(g), Leaf::new(h))
+  self.kids = Some(k)
+  k
+}
+
+///|
+/// Whether two parts lie on different sides of a slab across `n`.
+fn Leaf::apart(self : Leaf, o : Leaf, n : @values.Vec3, eps : Double) -> Bool {
+  let over = (l : Leaf) => {
+    let mut lo = inf
+    let mut hi = -inf
+    for i in 0..<l.at.w.c.length() {
+      let d = l.at.point(i).dot(n)
+      lo = dmin(d, lo)
+      hi = dmax(d, hi)
+    }
+    (lo, hi)
+  }
+  let ((a, b), (c, d)) = (over(self), over(o))
+  a > d + eps || c > b + eps
+}
+
+///|
+/// Where the sides of a part meet the other surface.
+fn Leaf::ends(
+  self : Leaf,
+  o : Srf,
+  eps : Double,
+) -> Array[@values.Vec3] raise BooleanError {
+  if self.sides is Some(s) {
+    return s
+  }
+  let out = []
+  for second in [false, true] {
+    for high in [false, true] {
+      let side = (b : Bern) => b.side(second, high)
+      let (x, y) = (side(self.at.x), side(self.at.y))
+      let (z, w) = (side(self.at.z), side(self.at.w))
+      let n = x.du
+      let ctrl : Array[@geom.HPoint] = Array::makei(n + 1, i => {
+        x: x.c[i],
+        y: y.c[i],
+        z: z.c[i],
+        w: w.c[i],
+      })
+      let knots = Array::makei(2 * n + 2, i => if i <= n { 0.0 } else { 1.0 })
+      guard SplineCrv::new(knots, ctrl, true) is Some(c) else { continue }
+      match curve_surface(Spline(c), 0.0, 1.0, o, eps) {
+        Along => out.push(c.at(0.5).0)
+        At(ts) =>
+          for t in ts {
+            out.push(c.at(t).0)
+          }
+      }
+    }
+  }
+  self.sides = Some(out)
+  out
+}
+
+///|
+/// Points on every branch of the crossing of two surfaces held as patches. A pair of parts
+/// whose normals have no direction in common holds no closed branch (Sinha, Klassen and
+/// Wang), so every branch in it runs out over a side of one of them.
+fn paired(
+  a : Srf,
+  pa : Array[Coords],
+  b : Srf,
+  pb : Array[Coords],
+  region : Box,
+  small : Double,
+  eps : Double,
+) -> Found raise BooleanError {
+  let seeds = []
+  let nodes : Array[Node] = []
+  let dots = []
+  let mut past = 0.0
+  let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
+  let near = (p : Array[Coords]) => {
+    p.map(Leaf::new).filter(l => l.box.meets(region, eps))
+  }
+  let (la, lb) = (near(pa), near(pb))
+  let todo = []
+  for x in la {
+    for y in lb {
+      todo.push((x, y))
+    }
+  }
+  let mut seen = 0
+  while todo.pop() is Some((x, y)) {
+    seen += 1
+    if seen > CELLS {
+      raise NotCovered(
+        "the \{a.name()} and the \{b.name()} touch along a curve, or nearly",
+      )
+    }
+    if !x.box.meets(y.box, eps) ||
+      !x.box.meets(region, eps) ||
+      !y.box.meets(region, eps) ||
+      (x.wide < 1.0 && x.apart(y, x.axis, eps)) ||
+      (y.wide < 1.0 && x.apart(y, y.axis, eps)) {
+      continue
+    }
+    let size = dmax(x.size, y.size)
+    if size <= wide {
+      let turn = @det.atan2(x.axis.cross(y.axis).len(), x.axis.dot(y.axis))
+      let both = x.wide + y.wide + 1.0e-6
+      if turn > both && PI - turn > both {
+        past = dmax(size, past)
+        for l in [(x, b), (y, a)] {
+          for p in l.0.ends(l.1, eps) {
+            if region.holds(p, size) {
+              seeds.push(p)
+            }
+          }
+        }
+        continue
+      }
+      if size < small {
+        let (l, _) = x.at.halves(false)
+        if settled(
+            a,
+            b,
+            l.on_side(false, true, 0.5),
+            size,
+            small,
+            nodes,
+            dots,
+            eps,
+          ) {
+          continue
+        }
+      }
+    }
+    if x.size >= y.size {
+      let (g, h) = x.split()
+      todo.push((g, y))
+      todo.push((h, y))
+    } else {
+      let (g, h) = y.split()
+      todo.push((x, g))
+      todo.push((x, h))
+    }
+  }
+  seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
+  { seeds, nodes, past, }
+}
+
+///|
+/// A torus as sixteen rational patches, each a quarter of a turn both ways.
+fn torus_patches(a : Axis, big : Double, r : Double) -> Array[Coords] {
+  let half = 0.7071067811865476
+  let dirs = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
+  let arc = (i : Int32) => {
+    let (p, q) = (dirs[i % 4], dirs[(i + 1) % 4])
+    [(p.0, p.1, 1.0), (p.0 + q.0, p.1 + q.1, half), (q.0, q.1, 1.0)]
+  }
+  let out = []
+  for i in 0..<4 {
+    for j in 0..<4 {
+      let h = []
+      for p in arc(i) {
+        for q in arc(j) {
+          let w = p.2 * q.2
+          let rho = big + r * q.0
+          let c = along(
+            along(along(a.o, rho * p.0, a.x), rho * p.1, a.y),
+            r * q.1,
+            a.z,
+          ).scale(w)
+          h.push(({ x: c.x, y: c.y, z: c.z, w, } : @geom.HPoint))
+        }
+      }
+      out.push(Coords::new(2, 2, h))
+    }
+  }
+  out
+}
+
+///|
+/// The rational Bezier pieces of `[t0, t1]` of a curve, each with its ends and the map from
+/// its own parameter in [0, 1].
+fn Crv::pieces(
+  self : Crv,
+  t0 : Double,
+  t1 : Double,
+) -> Array[(Coords, (Double) -> Double)] raise BooleanError {
+  match self {
+    Line(_, _) =>
+      [
+        (
+          Coords::new(1, 0, [hom(self.at(t0)), hom(self.at(t1))]),
+          q => t0 + q * (t1 - t0),
+        ),
+      ]
+    Conic(c) => {
+      let n = ((t1 - t0) / FRAC_PI_2 - 1.0e-9).ceil().to_int().max(1)
+      Array::makei(n, i => {
+        let a = t0 + (t1 - t0) * i.to_double() / n.to_double()
+        let b = t0 + (t1 - t0) * (i + 1).to_double() / n.to_double()
+        let al = 0.5 * (b - a)
+        let (sa, ca) = @det.sin_cos(al)
+        let (s, k) = @det.sin_cos(a + al)
+        let m = along(along(c.o.scale(ca), c.a * k, c.x), c.b * s, c.y)
+        (
+          Coords::new(2, 0, [
+            hom(self.at(a)),
+            { x: m.x, y: m.y, z: m.z, w: ca, },
+            hom(self.at(b)),
+          ]),
+          (q : Double) => a + 2.0 * @det.atan2(q * sa, 1.0 - q + q * ca),
+        )
+      })
+    }
+    Spline(s) => {
+      let out = []
+      let marks = [t0]
+      for k in s.knots {
+        if k > marks[marks.length() - 1] && k < t1 {
+          marks.push(k)
+        }
+      }
+      marks.push(t1)
+      for i in 1..<marks.length() {
+        let (a, b) = (marks[i - 1], marks[i])
+        if b - a <= 1.0e-12 * (1.0 + b.abs()) {
+          continue
+        }
+        let (_, h) = restricted(s.p, s.knots, s.ctrl, a, b)
+        if h.length() != s.p + 1 {
+          raise Failed("a span of a curve isn't one")
+        }
+        out.push((Coords::new(s.p, 0, h), q => a + q * (b - a)))
+      }
+      out
+    }
+  }
+}
+
+///|
+/// Where a curve meets a surface that has an equation: between the places where the equation
+/// turns along the curve it is monotone, so its signs there tell everything. `None` for a
+/// surface without one.
+fn curve_equation(
+  c : Crv,
+  t0 : Double,
+  t1 : Double,
+  s : Srf,
+  eps : Double,
+) -> Meets? raise BooleanError {
+  let marks = [t0]
+  for piece in c.pieces(t0, t1) {
+    let (p, at) = piece
+    guard s.equation(p) is Some(f) else { return None }
+    // (f / w^n)' = 0
+    let n = (f.du / p.w.du.max(1)).to_double()
+    let slope = f.slope(false).mul(p.w).mix(1.0, f.mul(p.w.slope(false)), -n)
+    for q in slope.roots(1.0e-7) {
+      marks.push(at(q))
+    }
+    marks.push(at(1.0))
+  }
+  marks.sort()
+  marks[marks.length() - 1] = t1
+  if along_field(c, t0, t1, p => s.dist(p), eps) {
+    return Some(Along)
+  }
+  let value = (t : Double) => s.dist(c.at(t))
+  let off = marks.map(value)
+  let n = marks.length()
+  let flat = (i : Int32) => off[i].abs() <= TINY
+  let crosses = (i : Int32) => {
+    // between marks i and i + 1
+    i >= 0 &&
+    i + 1 < n &&
+    !flat(i) &&
+    !flat(i + 1) &&
+    (off[i] > 0.0) != (off[i + 1] > 0.0)
+  }
+  let out = []
+  for i in 0..<n {
+    let end = i == 0 || i == n - 1
+    if flat(i) ||
+      (!end && off[i].abs() <= eps && !crosses(i - 1) && !crosses(i)) {
+      if !(out.length() > 0 && marks[i] <= out[out.length() - 1]) {
+        out.push(marks[i])
+      }
+    }
+    if crosses(i) {
+      let slope = (t : Double) => {
+        let (p, d, _) = c.ders(t)
+        (s.dist(p), s.grad(p).dot(d))
+      }
+      out.push(bracket(slope, marks[i], off[i], marks[i + 1], off[i + 1]))
+    }
+  }
+  let slope = (t : Double) => {
+    let (p, d, _) = c.ders(t)
+    s.grad(p).dot(d)
+  }
+  let found = one_touch(c, out, value, slope, eps, inf)
+  // Where the curve touches the surface to the fourth order it stays within the tolerance
+  // for tenths of a millimetre, and nothing says where along that the vertex belongs.
+  for t in found {
+    let speed = c.ders(t).1.len()
+    let step = 0.05 / dmax(speed, 1.0e-300)
+    if t - step > t0 && t + step < t1 {
+      let (a, b) = (value(t - step), value(t + step))
+      if (a > 0.0) == (b > 0.0) && a.abs() < 1.0e-7 && b.abs() < 1.0e-7 {
+        raise NotCovered(
+          "an edge that all but follows the \{s.name()} near \{show_point(c.at(t))}",
+        )
+      }
+    }
+  }
+  Some(At(found))
+}

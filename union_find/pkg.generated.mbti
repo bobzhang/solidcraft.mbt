@@ -1,0 +1,15 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/union_find"
+
+// Values
+pub fn find(Array[Int32], Int32) -> Int32
+
+pub fn union(Array[Int32], Int32, Int32) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

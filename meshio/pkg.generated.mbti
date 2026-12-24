@@ -1,0 +1,174 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/meshio"
+
+import {
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const FACE_TAGS_NS : String = "https://github.com/bherbruck/solidcraft/formats/3mf-face-tags/2026/10"
+
+pub const MAX_3MF_BYTES : Int32 = 536870912
+
+pub const MAX_ELEMENTS : Int32 = 20_000_000
+
+pub const MAX_PART : Int32 = 1073741824
+
+pub const MAX_STL_TRIANGLES : Int32 = 20_000_000
+
+pub fn has_surviving_facets(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)], as_f32~ : Bool) -> Bool
+
+pub fn is_ply(BytesView) -> Bool
+
+pub fn mesh_topology_note(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)], as_f32~ : Bool, require_closed~ : Bool) -> String?
+
+pub fn model_xml(ArrayView[MeshObject], parts? : ArrayView[(String, Array[Int32])], metadata? : ArrayView[(String, String)], parts_as? : PartsAs) -> String
+
+pub fn obj(ArrayView[(String, @mesh.Mesh)]) -> String
+
+pub fn obj_files(ArrayView[ObjBody], String) -> ObjFiles
+
+pub fn ply_counts(BytesView) -> (UInt64, UInt64) raise IoError
+
+pub fn read_3mf(BytesView, max_bytes? : Int32, max_part? : Int32, max_triangles? : Int32) -> (Array[MeshObject], Array[String]) raise IoError
+
+pub fn read_obj(BytesView, String) -> (Array[MeshObject], Array[String]) raise IoError
+
+pub fn read_ply_cloud(BytesView, Int32) -> PlyCloud raise IoError
+
+pub fn read_ply_mesh(BytesView, String) -> (Array[MeshObject], Array[String]) raise IoError
+
+pub fn read_stl(BytesView) -> Array[((Float, Float, Float), (Float, Float, Float), (Float, Float, Float))] raise IoError
+
+pub fn stl_ascii(ArrayView[@mesh.Mesh], String) -> String
+
+pub fn stl_binary(ArrayView[@mesh.Mesh], String) -> Bytes
+
+pub fn stl_binary_facet_count(BytesView) -> UInt32
+
+pub fn weld(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)], Double, tags? : ArrayView[UInt32], lines? : ArrayView[Array[@values.Vec3]]) -> Welded
+
+pub fn weld_closed(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)], Double, tags? : ArrayView[UInt32], lines? : ArrayView[Array[@values.Vec3]], require_closed? : Bool, as_f32~ : Bool) -> ClosedWeld
+
+pub fn weld_distance(Double) -> Double
+
+pub fn write_3mf(ArrayView[MeshObject], parts? : ArrayView[(String, Array[Int32])], metadata? : ArrayView[(String, String)], thumbnail? : BytesView, parts_as? : PartsAs) -> Bytes raise IoError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror IoError {
+  Invalid(String)
+}
+pub fn IoError::to_string(Self) -> String
+pub impl Show for IoError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ClosedWeld {
+  mesh : Welded
+  distance : Double
+  note : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Column {
+  name : String
+  on : On
+  integer : Bool
+  values : Array[Float]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Complex {
+  segments : Array[UInt32]
+  triangles : Array[UInt32]
+  columns : Array[Column]
+  names : Array[Names]
+}
+pub fn Complex::check(Self, Int32) -> Unit raise IoError
+pub fn Complex::column(Self, String, On) -> Column?
+pub fn Complex::count(Self, On, Int32) -> Int32
+pub fn Complex::integer(Self, String) -> Bool
+pub fn Complex::names(Self, String) -> Names?
+pub fn Complex::segment_count(Self) -> Int32
+pub fn Complex::triangle_count(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MeshObject {
+  name : String
+  positions : Array[@values.Vec3]
+  triangles : Array[(UInt32, UInt32, UInt32)]
+  corner_normals : Array[(@values.Vec3, @values.Vec3, @values.Vec3)]
+  color : (Float, Float, Float)?
+  transparency : Float
+  looks : Array[((Float, Float, Float), Float)]
+  tri_looks : Array[UInt32]
+  tri_faces : Array[UInt32]
+  faces : UInt32
+  fan_diagonals : Array[(UInt32, UInt32)]
+}
+pub fn MeshObject::new(name? : String, positions? : Array[@values.Vec3], triangles? : Array[(UInt32, UInt32, UInt32)], corner_normals? : Array[(@values.Vec3, @values.Vec3, @values.Vec3)], color? : (Float, Float, Float), transparency? : Float, looks? : Array[((Float, Float, Float), Float)], tri_looks? : Array[UInt32], tri_faces? : Array[UInt32], faces? : UInt32, fan_diagonals? : Array[(UInt32, UInt32)]) -> Self
+pub impl Default for MeshObject
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Names {
+  property : String
+  values : Array[(Int32, String)]
+}
+pub fn Names::name(Self, Int32) -> String?
+pub fn Names::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ObjBody {
+  name : String
+  mesh : @mesh.Mesh
+  color : (Float, Float, Float)?
+  require_closed : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ObjFiles {
+  obj : String
+  mtl : String
+  warnings : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum On {
+  Point
+  Segment
+  Triangle
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PartsAs {
+  Components
+  OneMesh
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlyCloud {
+  positions : Array[@values.Vec3]
+  colors : Array[(Byte, Byte, Byte)]?
+  complex : Complex
+  vertices : UInt64
+  bad_faces : Int32
+  cells_left_out : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Welded {
+  positions : Array[@values.Vec3]
+  triangles : Array[(UInt32, UInt32, UInt32)]
+  tags : Array[UInt32]
+  lines : Array[Array[UInt32]]
+}
+
+// Type aliases
+pub type Color = (Float, Float, Float)
+
+pub type FloatPoint = (Float, Float, Float)
+
+// Traits

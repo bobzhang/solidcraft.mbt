@@ -1,0 +1,120 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/values"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MAX_BEZIER_CTRL : Int32 = 10
+
+pub const MAX_BEZIER_DEGREE : Int32 = 9
+
+pub const TAU : Double = 6.283185307179586
+
+pub fn is_finite(Double) -> Bool
+
+pub let plane_xy : Plane
+
+pub let plane_xz : Plane
+
+pub let plane_yz : Plane
+
+pub fn round_half_away(Double) -> Double
+
+pub fn vec2(Double, Double) -> Vec2
+
+pub let vec2_x : Vec2
+
+pub let vec2_y : Vec2
+
+pub let vec2_zero : Vec2
+
+pub fn vec3(Double, Double, Double) -> Vec3
+
+pub let vec3_x : Vec3
+
+pub let vec3_y : Vec3
+
+pub let vec3_z : Vec3
+
+pub let vec3_zero : Vec3
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Loop2 {
+  segs : Array[Seg2]
+}
+pub fn Loop2::circle(Vec2, Double, start? : Double) -> Self
+pub fn Loop2::polygon(ArrayView[Vec2]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Plane {
+  origin : Vec3
+  x : Vec3
+  y : Vec3
+}
+pub fn Plane::named(String) -> Self?
+pub fn Plane::to_json(Self) -> @json.Json
+pub impl @json.FromJson for Plane
+pub impl @json.ToJson for Plane
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Region2 {
+  outer : Loop2
+  holes : Array[Loop2]
+}
+pub fn Region2::loops(Self) -> Array[Loop2]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Seg2 {
+  Line(a~ : Vec2, b~ : Vec2)
+  Arc(center~ : Vec2, radius~ : Double, start~ : Double, sweep~ : Double)
+  Cubic(p0~ : Vec2, p1~ : Vec2, p2~ : Vec2, p3~ : Vec2)
+  Conic(a~ : Vec2, apex~ : Vec2, b~ : Vec2, w~ : Double)
+  Bezier(Array[Vec2])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Vec2 {
+  x : Double
+  y : Double
+}
+pub fn Vec2::is_finite(Self) -> Bool
+pub fn Vec2::over(Self, Double) -> Self
+pub fn Vec2::scale(Self, Double) -> Self
+pub fn Vec2::to_json(Self) -> @json.Json
+pub fn Vec2::with_z(Self, Double) -> Vec3
+pub impl Add for Vec2
+pub impl Default for Vec2
+pub impl Neg for Vec2
+pub impl Sub for Vec2
+pub impl @json.FromJson for Vec2
+pub impl @json.ToJson for Vec2
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Vec3 {
+  x : Double
+  y : Double
+  z : Double
+}
+pub fn Vec3::is_finite(Self) -> Bool
+pub fn Vec3::over(Self, Double) -> Self
+pub fn Vec3::scale(Self, Double) -> Self
+pub fn Vec3::to_floats(Self) -> (Float, Float, Float)
+pub fn Vec3::to_json(Self) -> @json.Json
+pub fn Vec3::to_string(Self) -> String
+pub impl Add for Vec3
+pub impl Default for Vec3
+pub impl Neg for Vec3
+pub impl Show for Vec3
+pub impl Sub for Vec3
+pub impl @json.FromJson for Vec3
+pub impl @json.ToJson for Vec3
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,159 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/loft"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/dress",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn begun_at_profile(Array[@dress.PathPiece], @values.Plane, @values.Vec3) -> Array[@dress.PathPiece]
+
+pub fn chain_along(Array[Array[@geom.PathSpan]], @values.Vec3) -> Array[@geom.PathSpan] raise LoftError
+
+pub fn chain_closes(Array[@values.Seg2]) -> Bool
+
+pub fn chain_order(Array[(@values.Vec3, @values.Vec3)], @values.Vec3) -> Array[(Int32, Bool)] raise LoftError
+
+pub fn chain_spans_plane(Array[@values.Seg2]) -> Bool
+
+pub fn curve_path(@brep.Curve, (Double, Double)) -> Array[@geom.PathSpan] raise LoftError
+
+pub fn edge_path(@brep.Brep, Array[@values.Vec3], @values.Vec3, profile? : @values.Plane) -> Array[@geom.PathSpan] raise LoftError
+
+pub fn leading_prisms(@brep.Brep, @values.Vec3) -> Array[@brep.Brep] raise LoftError
+
+pub fn loft(Array[Profile], measured? : Bool, continuity? : (Continuity, Continuity), leave? : (Leave, Leave), by_segment? : Bool, rails? : Array[Array[@values.Vec3]], fit? : RailFit) -> Solid raise LoftError
+
+pub fn loft_along_centerline(Array[Profile], Array[@geom.PathSpan], measured? : Bool) -> Solid raise LoftError
+
+pub fn loft_sheet(Array[SheetSection], measured? : Bool, continuity? : (Continuity, Continuity), crown? : (Double, Double), leave? : (Leave, Leave), faced? : Bool, rails? : Array[Array[@values.Vec3]], leaning? : Bool) -> Sheet raise LoftError
+
+pub fn loft_to_point(Array[Profile], @values.Vec3, tangent? : Bool) -> Solid raise LoftError
+
+pub fn pipe(Array[@dress.PathPiece], Double, wall? : Double) -> Solid raise LoftError
+
+pub fn pipe_along(Array[@geom.PathSpan], Double, wall? : Double) -> Solid raise LoftError
+
+pub fn rail_through(Array[@geom.PathSpan]) -> Array[@values.Vec3]
+
+pub fn rail_through_middles(Array[Profile], Array[@values.Vec3]) -> Bool
+
+pub fn round_slid(@brep.Brep, @values.Vec3) -> Array[@brep.Brep]? raise LoftError
+
+pub fn sweep(@values.Plane, @values.Region2, Array[@dress.PathPiece]) -> Solid raise LoftError
+
+pub fn sweep_along(@values.Plane, @values.Region2, Array[@geom.PathSpan]) -> Solid raise LoftError
+
+pub fn sweep_controlled(@values.Plane, @values.Region2, Array[@geom.PathSpan], SweepControl) -> Solid raise LoftError
+
+pub fn sweep_cornered(@values.Plane, @values.Region2, Array[@geom.PathSpan], SweepControl) -> Array[CorneredRun]? raise LoftError
+
+pub fn sweep_sheet(@values.Plane, Array[Array[@values.Seg2]], Array[@dress.PathPiece], one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Walls raise LoftError
+
+pub fn sweep_sheet_along(@values.Plane, Array[Array[@values.Seg2]], Array[@geom.PathSpan], one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Walls raise LoftError
+
+pub fn torus_slid(@brep.Brep, @values.Vec3) -> Solid? raise LoftError
+
+pub fn uncapped(Solid) -> Solid raise LoftError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror LoftError {
+  Invalid(String)
+  Failed(String)
+  Unsupported(String)
+}
+pub fn LoftError::message(Self) -> String
+pub fn LoftError::to_string(Self) -> String
+pub impl Show for LoftError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Continuity {
+  G0
+  G1
+  G2
+  G3
+}
+
+pub(all) enum CornerStep {
+  Join(Solid)
+  Cut(@brep.Brep)
+}
+
+pub(all) struct CorneredRun {
+  body : Solid
+  steps : Array[CornerStep]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceOrigin {
+  StartCap
+  EndCap
+  Side(loop_~ : Int32, segments~ : Array[Array[Int32]])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Leave {
+  angle : Double
+  strength : Double
+}
+pub fn Leave::default() -> Self
+
+pub(all) enum Orientation {
+  Perpendicular
+  Parallel
+  Direction(@values.Vec3)
+}
+
+pub(all) struct Profile {
+  plane : @values.Plane
+  region : @values.Region2
+  joins : Array[Array[Bool]]
+}
+pub fn Profile::new(@values.Plane, @values.Region2, joins? : Array[Array[Bool]]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RailFit {
+  Scale
+  Stretch
+  LeaningWarp
+}
+
+pub(all) struct Sheet {
+  brep : @brep.Brep
+  segments : Array[Array[Array[Int32]]]
+}
+
+pub(all) enum SheetSection {
+  Planar(plane~ : @values.Plane, segs~ : Array[@values.Seg2], joins~ : Array[Bool])
+  InSpace(spans~ : Array[@geom.PathSpan], joins~ : Array[Bool])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Solid {
+  brep : @brep.Brep
+  origins : Array[FaceOrigin]
+}
+
+pub(all) struct SweepControl {
+  orientation : Orientation
+  twist : Double
+  scale : Double
+  rails : Array[Array[@values.Vec3]]
+  fit : RailFit
+}
+pub fn SweepControl::default() -> Self
+
+pub(all) struct Walls {
+  brep : @brep.Brep
+  segments : Array[Array[Int32]]
+}
+
+// Type aliases
+
+// Traits

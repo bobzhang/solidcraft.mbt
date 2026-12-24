@@ -1,0 +1,445 @@
+// New in this port, not ported: the rounds beside a moved face go with it, rolled again with
+// their own radius. The original takes them off, moves the sharp faces and rolls the rounds
+// again (solidcore-offset, offset_faces.rs); a round between a moved face and one that keeps
+// its place is the same surface shifted along the one that keeps its place, so here it is
+// shifted.
+
+///|
+/// Whether the two faces run into each other smoothly along edge `e`.
+fn Model::smooth(
+  self : Model,
+  e : Int32,
+  f : Int32,
+  g : Int32,
+) -> Bool raise FacesError {
+  if f == g {
+    return false
+  }
+  let path = self.edge(e).path
+  for t in [0.25, 0.5, 0.75] {
+    let p = path.at(t).0
+    let a = self.normal_at(f, e, t, p)
+    let b = self.normal_at(g, e, t, p)
+    if a.cross(b).len() > 1.0e-4 || a.dot(b) < 0.0 {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// The outward normal of face `f` at a point of its edge `e`.
+fn Model::normal_at(
+  self : Model,
+  f : Int32,
+  e : Int32,
+  t : Double,
+  p : @values.Vec3,
+) -> @values.Vec3 raise FacesError {
+  let face = self.face(f)
+  if !(face.sup is Other(_)) {
+    return face.sup.grad(p).scale(face.outward())
+  }
+  for l in face.loops {
+    for u in l {
+      if u.edge == e && u.pcurve is Some(c) {
+        let (t0, t1) = self.edge(e).path.interval
+        let q = pcurve_at(c, t0 + (t1 - t0) * t).0
+        let (_, du, dv) = surface_at(
+          face.nurbs.unwrap_or(face.surface),
+          q.x,
+          q.y,
+        )
+        let n = unit_or(du.cross(dv))
+        return if face.out { n } else { -n }
+      }
+    }
+  }
+  raise Broken("an edge that isn't the face's")
+}
+
+///|
+/// Two surfaces that touch along a line or circle, as one of them and a surface across it
+/// there.
+fn touching(a : Sup, b : Sup) -> (Sup, Sup)? {
+  let lined = (
+    o : @values.Vec3,
+    z : @values.Vec3,
+    p : @values.Vec3,
+    y : @values.Vec3,
+  ) => z.cross(y).len() <= 1.0e-7 && across(p - o, z).len() <= 1.0e-6
+  match (a, b) {
+    (Plane(_, n), Cyl(p, z, _))
+    | (Cyl(p, z, _), Plane(_, n))
+    | (Plane(_, n), Cone(p, z, _))
+    | (Cone(p, z, _), Plane(_, n)) => {
+      let flat = if a is Plane(_, _) { a } else { b }
+      Some((flat, Plane(p, unit_or(z.cross(n)))))
+    }
+    (Plane(_, _), Ring(p, z, major, _)) => Some((a, Cyl(p, z, major)))
+    (Ring(p, z, major, _), Plane(_, _)) => Some((b, Cyl(p, z, major)))
+    (Cyl(o, z, _), Cyl(p, _, _)) => {
+      let v = across(p - o, z)
+      if v.len() > 1.0e-9 {
+        Some((a, Plane(p, unit_or(z.cross(v)))))
+      } else {
+        None
+      }
+    }
+    (Cyl(o, z, _), Ring(p, y, _, _)) =>
+      if lined(o, z, p, y) {
+        Some((a, Plane(p, y)))
+      } else {
+        Some((a, Plane(o + z.scale((p - o).dot(z)), z)))
+      }
+    (Cone(o, z, k), Ring(p, y, major, _)) =>
+      if lined(o, z, p, y) {
+        let h = ((p - o).dot(z) + k * major) / (1.0 + k * k)
+        Some((a, Plane(o + z.scale(h), z)))
+      } else {
+        None
+      }
+    (Cyl(_, z, _), Ball(c, _)) => Some((a, Plane(c, z)))
+    (Ring(p, z, _, _), Ball(c, _)) =>
+      Some((a, Plane(c, unit_or(z.cross(c - p)))))
+    (Ring(_, _, _, _), Cyl(_, _, _))
+    | (Ring(_, _, _, _), Cone(_, _, _))
+    | (Ball(_, _), Cyl(_, _, _))
+    | (Ball(_, _), Ring(_, _, _, _)) => touching(b, a)
+    _ => None
+  }
+}
+
+///|
+/// The least shift with each `(direction, amount)` along it; `None` where they disagree.
+fn shift_with(wanted : Array[(@values.Vec3, Double)]) -> @values.Vec3? {
+  let q : Array[(@values.Vec3, Double)] = []
+  let mut t = v3(0.0, 0.0, 0.0)
+  for w in wanted {
+    let mut v = w.0
+    let mut r = w.1
+    for e in q {
+      let a = w.0.dot(e.0)
+      v = v - e.0.scale(a)
+      r = r - a * e.1
+    }
+    let l = v.len()
+    if l > 1.0e-6 {
+      let u = v.scale(1.0 / l)
+      q.push((u, r / l))
+      t = t + u.scale(r / l)
+    }
+  }
+  for w in wanted {
+    if (t.dot(w.0) - w.1).abs() > 1.0e-9 * (1.0 + t.len()) {
+      return None
+    }
+  }
+  Some(t)
+}
+
+///|
+fn Mover::shifted(f : MFace, t : @values.Vec3) -> Mover {
+  let m : Motion = {
+    pivot: v3(0.0, 0.0, 0.0),
+    axis: v3(0.0, 0.0, 1.0),
+    angle: 0.0,
+    shift: t,
+  }
+  let base = Mover::motion(f, m)
+  if f.sup is Other(_) {
+    let form = f.nurbs.unwrap_or(f.surface)
+    { ..base, rigid: Some(t), surface: _ => shifted_net(form, t), }
+  } else {
+    base
+  }
+}
+
+///|
+fn shifted_net(s : @brep.Surface, t : @values.Vec3) -> @brep.Surface {
+  match s {
+    Spline(u_knots~, v_knots~, points~) =>
+      Spline(u_knots~, v_knots~, points=points.map(row => row.map(p => p + t)))
+    RationalSpline(u_knots~, v_knots~, homogeneous~) =>
+      RationalSpline(
+        u_knots~,
+        v_knots~,
+        homogeneous=homogeneous.map(row => {
+          row.map(h => {
+            (
+              {
+                x: h.x + t.x * h.w,
+                y: h.y + t.y * h.w,
+                z: h.z + t.z * h.w,
+                w: h.w,
+              } : @geom.HPoint)
+          })
+        }),
+      )
+    _ => s
+  }
+}
+
+///|
+fn Curved::shifted(self : Curved, t : @values.Vec3) -> Curved {
+  let point = (h : @geom.HPoint) => {
+    (
+      { x: h.x + t.x * h.w, y: h.y + t.y * h.w, z: h.z + t.z * h.w, w: h.w, } :
+      @geom.HPoint)
+  }
+  letrec go = (c : @brep.Curve) => {
+    match c {
+      Line(start~, end~) => @brep.Curve::Line(start=start + t, end=end + t)
+      Circle(frame~, radius~) =>
+        Circle(frame={ ..frame, origin: frame.origin + t, }, radius~)
+      Ellipse(frame~, radii~) =>
+        Ellipse(frame={ ..frame, origin: frame.origin + t, }, radii~)
+      Polyline(points~) => Polyline(points=points.map(p => p + t))
+      Spline(knots~, points~) => Spline(knots~, points=points.map(p => p + t))
+      RationalSpline(knots~, homogeneous~) =>
+        RationalSpline(knots~, homogeneous=homogeneous.map(point))
+      SurfaceIntersection(leader~, ..) => go(leader)
+    }
+  }
+  {
+    curve: go(self.curve),
+    nurbs: self.nurbs.map(go),
+    interval: self.interval,
+    shape: match self.shape {
+      Line(a, b) => Line(a + t, b + t)
+      Arc(c, t0, t1) => Arc({ ..c, o: c.o + t, }, t0, t1)
+      Free => Free
+    },
+  }
+}
+
+///|
+/// The rounds that go along with the faces in `movers`, each moved `d` along its outward
+/// normal.
+fn Model::followers(
+  self : Model,
+  movers : Map[Int32, Mover],
+  d : Double,
+) -> Unit raise FacesError {
+  let users = self.users()
+  let moved = movers.keys().to_array()
+  let next = (i : Int32) => {
+    // the faces beside face i, with the edge between
+    let out = []
+    for l in self.face(i).loops {
+      for u in l {
+        for g in at(users, u.edge) {
+          if g != i {
+            out.push((g, u.edge))
+          }
+        }
+      }
+    }
+    out
+  }
+  let shifts : Map[Int32, @values.Vec3] = Map([])
+  let todo : Array[Int32] = []
+  for i in moved {
+    let f = self.face(i)
+    for p in next(i) {
+      let (g, e) = p
+      if movers.contains(g) || !self.smooth(e, i, g) {
+        continue
+      }
+      let round = self.face(g)
+      match (f.sup, round.sup) {
+        (Plane(_, _), Plane(_, _)) => continue
+        // the rest of a round face divided on purpose
+        (a, b) if a.same(b, self.edge(e).path.at(0.5).0, self.size, 1.0e-6) =>
+          continue
+        (Cyl(o, z, _), Ring(q, y, major, minor)) if z.cross(y).len() <= 1.0e-7 &&
+          across(q - o, z).len() <= 1.0e-6 => {
+          // a rim's round on a wall whose radius changes: its other face is square to the axis
+          let beside = next(g).filter(p => {
+            p.0 != i &&
+            !(self.face(p.0).sup is Plane(_, n) && n.cross(z).len() <= 1.0e-7)
+          })
+          if !beside.is_empty() {
+            raise Unsupported("the round beside the moved wall")
+          }
+          let by = d * f.outward()
+          movers[g] = {
+            sup: s => {
+              if major + by * s > 1.0e-9 {
+                Some(Ring(q, y, major + by * s, minor))
+              } else {
+                None
+              }
+            },
+            carry: (x, _) => x,
+            surface: old => old,
+            rigid: None,
+          }
+        }
+        (Plane(_, n), _) => {
+          // along the moved face's normal by the distance, along the others not at all
+          let wanted = [(n.scale(f.outward()), d)]
+          for p in next(g) {
+            let h = self.face(p.0)
+            if p.0 == i || (movers.contains(p.0) && !shifts.contains(p.0)) {
+              if h.sup is Plane(_, m) && p.0 != i && self.smooth(p.1, g, p.0) {
+                wanted.push((m.scale(h.outward()), d))
+              }
+              continue
+            }
+            if !self.smooth(p.1, g, p.0) {
+              continue
+            }
+            match h.sup {
+              Plane(_, m) => wanted.push((m, 0.0))
+              Cyl(_, z, _) => {
+                // one along the axis of the round itself, or a wall it is rolled on
+                let x = square_to(z)
+                wanted.push((x, 0.0))
+                wanted.push((z.cross(x), 0.0))
+              }
+              _ => ()
+            }
+          }
+          let t = match shift_with(wanted) {
+            Some(t) => t
+            None =>
+              // a round run into by others: only what the moved face asks
+              match
+                shift_with(
+                  wanted.filter(w => w.1 != 0.0) +
+                  next(g).filter_map(p => {
+                    match self.face(p.0).sup {
+                      Plane(_, m) if !movers.contains(p.0) &&
+                        self.smooth(p.1, g, p.0) => Some((m, 0.0))
+                      _ => None
+                    }
+                  }),
+                ) {
+                Some(t) => t
+                None =>
+                  raise Unsupported(
+                    "the round beside the moved face, which can't be rolled again there",
+                  )
+              }
+          }
+          shifts[g] = t
+          movers[g] = Mover::shifted(round, t)
+          todo.push(g)
+        }
+        _ => raise Unsupported("the round beside the moved face")
+      }
+    }
+  }
+  // the rounds run on round corners
+  while todo.pop() is Some(g) {
+    let t = shifts.get_or_default(g, v3(0.0, 0.0, 0.0))
+    for p in next(g) {
+      let (h, e) = p
+      if movers.contains(h) || !self.smooth(e, g, h) {
+        continue
+      }
+      let f = self.face(h)
+      let still = match f.sup {
+        Plane(_, n) => n.dot(t).abs() <= 1.0e-9 * (1.0 + t.len())
+        Cyl(_, z, _) => across(t, z).len() <= 1.0e-9 * (1.0 + t.len())
+        _ => false
+      }
+      if still {
+        continue
+      }
+      if f.sup is Plane(_, _) {
+        raise Unsupported(
+          "the round beside the moved face, which runs on into another",
+        )
+      }
+      shifts[h] = t
+      movers[h] = Mover::shifted(f, t)
+      todo.push(h)
+    }
+  }
+}
+
+///|
+/// The move of a round itself: rolled again between the same faces, with a radius smaller or
+/// larger by `d` (the original's result for a round given to Offset Face). `None` where the
+/// face isn't a round: it doesn't run smoothly into two faces beside it.
+fn Model::rerolled(
+  self : Model,
+  i : Int32,
+  users : Array[Array[Int32]],
+  d : Double,
+) -> Mover? raise FacesError {
+  let f = self.face(i)
+  guard f.sup is (Cyl(_, _, _) | Ring(_, _, _, _)) else { return None }
+  let beside = []
+  for l in f.loops {
+    for u in l {
+      for g in at(users, u.edge) {
+        if g != i && !beside.contains(g) && self.smooth(u.edge, i, g) {
+          beside.push(g)
+        }
+      }
+    }
+  }
+  if beside.length() < 2 {
+    return None
+  }
+  let odd = "the radius of a round between faces of these kinds"
+  let less = d * f.outward()
+  match f.sup {
+    Cyl(o, z, r) => {
+      let wanted = []
+      for g in beside {
+        let h = self.face(g)
+        guard h.sup is Plane(_, n) else { raise Unsupported(odd) }
+        wanted.push((n.scale(h.outward()), d))
+      }
+      guard shift_with(wanted) is Some(t) else { raise Unsupported(odd) }
+      Some({
+        sup: s => {
+          if r - less * s > 1.0e-9 {
+            Some(Cyl(o + t.scale(s), z, r - less * s))
+          } else {
+            None
+          }
+        },
+        carry: (g, s) => {
+          match g {
+            Plane(p, n) => Plane(p + t.scale(s), n)
+            _ => g
+          }
+        },
+        surface: old => old,
+        rigid: None,
+      })
+    }
+    Ring(o, z, major, r) => {
+      let mut up = 0.0
+      let mut wide = 0.0
+      for g in beside {
+        let h = self.face(g)
+        match h.sup {
+          Plane(_, n) if n.cross(z).len() <= 1.0e-7 =>
+            up = d * n.dot(z) * h.outward()
+          Cyl(p, y, _) if y.cross(z).len() <= 1.0e-7 &&
+            across(p - o, z).len() <= 1.0e-6 => wide = d * h.outward()
+          _ => raise Unsupported(odd)
+        }
+      }
+      Some({
+        sup: s => {
+          if r - less * s > 1.0e-9 && major + wide * s > 1.0e-9 {
+            Some(Ring(o + z.scale(up * s), z, major + wide * s, r - less * s))
+          } else {
+            None
+          }
+        },
+        carry: (g, _) => g,
+        surface: old => old,
+        rigid: None,
+      })
+    }
+    _ => None
+  }
+}

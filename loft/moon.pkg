@@ -1,0 +1,26 @@
+import {
+  "bobzhang/solidcraft/primitives",
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/dress",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/surfaces",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/thin",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+}
+
+import {
+  "bobzhang/solidcraft/fit",
+  "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/regions",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/zip",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+} for "wbtest"

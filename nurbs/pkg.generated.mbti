@@ -1,0 +1,405 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/nurbs"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub const CLAMPED_MAX_CONTROLS : Int32 = 16_384
+
+pub const CLAMPED_MAX_KNOTS : Int32 = 16_401
+
+pub const CUT_MAX_KNOTS : Int32 = 262_144
+
+pub const DOMAIN_ROUNDING : Double = 8.0
+
+pub const MAX_COORDINATES : Int32 = 18_000
+
+pub const MAX_END_FACTOR : Double = 3.0
+
+pub const MAX_KNOTS : Int32 = 0x4000
+
+pub const MAX_SHARED_UNKNOWNS : Int32 = 4000
+
+pub const MAX_SPACE_DIMENSION : Int32 = 2048
+
+pub const MAX_SPLINE_CONTROLS : Int32 = 131_072
+
+pub const MAX_SPLINE_DEGREE : Int32 = 16
+
+pub const MAX_SURFACE_POINTS : Int32 = 0x10_0000
+
+pub const W : Int32 = 17
+
+pub fn basis_bezier(ArrayView[Double], Double, Double) -> Array[Double] raise SplineError
+
+pub fn basis_derivatives(ArrayView[Double], Int32, Int32, Double, Int32) -> (Int32, Array[Array[Double]])?
+
+pub fn basis_derivatives_array(ArrayView[Double], Int32, Int32, Double, Int32, Int32) -> (Int32, FixedArray[FixedArray[Double]])?
+
+pub fn basis_ders(ArrayView[Double], Int32, Int32, Double) -> (FixedArray[Double], FixedArray[Double])?
+
+pub fn basis_ders_into(ArrayView[Double], Int32, Int32, Double, FixedArray[Double], FixedArray[Double]) -> Bool
+
+pub fn basis_ders_upto(ArrayView[Double], Int32, Int32, Double, Int32, FixedArray[FixedArray[Double]]) -> Bool
+
+pub fn basis_funs(ArrayView[Double], Int32, Int32, Double, FixedArray[Double]) -> Bool
+
+pub fn bernstein(Int32, Int32, Double) -> Double
+
+pub fn bezier_segment(ArrayView[@geom.HPoint], Double, Double) -> Array[@geom.HPoint] raise SplineError
+
+pub fn binomial(Int32, Int32) -> Double
+
+pub fn check_knots(ArrayView[Double]) -> Unit raise SplineError
+
+pub fn clamped(Int32, ArrayView[Double], ArrayView[@geom.HPoint]) -> (Array[Double], Array[@geom.HPoint]) raise ClampFault
+
+pub fn clamped_basis(ArrayView[Double], Int32, @ref.Ref[Int64]) -> (Int32, (Double, Double)) raise ClampedRefusal
+
+pub fn clamped_validate(ArrayView[Double], Int32, @ref.Ref[Int64]) -> (Int32, (Double, Double)) raise ClampedRefusal
+
+pub fn[T : Linear] contract(ArrayView[Array[T]], (Int32, Array[Double]), (Int32, Array[Double])) -> T
+
+pub fn curve_net(Int32, ArrayView[Double], ArrayView[@values.Vec3], weights? : ArrayView[Double]) -> (Array[Double], Array[@geom.HPoint]) raise NetFault
+
+pub fn[T] drop_unsupported_knots(Int32, Array[Double], Array[T]) -> Bool
+
+pub fn[T : Linear] embed(Space, ArrayView[T], Space) -> Array[T] raise SpaceRefusal
+
+pub fn embedding(Space, Space) -> Array[Array[(Int32, Double)]] raise SpaceRefusal
+
+pub fn extract_parameter_line((Int32, Int32), (ArrayView[Double], ArrayView[Double]), (Int32, Int32), ArrayView[@geom.HPoint], (Double, Double), (Double, Double), @ref.Ref[Int64]) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+
+pub fn find_span(ArrayView[Double], Int32, Int32, Double) -> Int32?
+
+pub let gauss_8 : ReadOnlyArray[(Double, Double)]
+
+pub fn insert_guide_knot(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double) -> (Array[Double], Array[@geom.HPoint]) raise SegmentError
+
+pub fn insert_knot(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+
+pub fn insert_knot_data(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double) -> (Array[Double], Array[@geom.HPoint]) raise SegmentError
+
+pub fn insert_knot_with(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double, (Double, Double, Double) -> (Double, Double)) -> (Array[Double], Array[@geom.HPoint]) raise SegmentError
+
+pub fn insert_to_multiplicity(Int32, ArrayView[Double], ArrayView[@geom.HPoint], ArrayView[Double], Int32) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+
+pub fn interpolate_closed_curve(ArrayView[Double], ArrayView[Array[Double]], Int32) -> Interpolated raise InterpolationInvalid
+
+pub fn[S] interpolate_cubic_tensor(ArrayView[S], ArrayView[Double], (S) -> @values.Vec3) -> Interpolated raise InterpolationInvalid
+
+pub fn interpolate_curve(ArrayView[Double], ArrayView[Array[Double]], Int32) -> Interpolated raise InterpolationInvalid
+
+pub fn local_basis(ArrayView[Double], Double, Side, Int32) -> Array[Double]
+
+pub fn local_basis_array(ArrayView[Double], Double, Side, Int32) -> FixedArray[Double]
+
+pub fn nurbs_derivs((Int32, Int32), (ArrayView[Double], ArrayView[Double]), (Int32, Int32), ArrayView[@geom.HPoint], (Double, Double)) -> (@values.Vec3, @values.Vec3, @values.Vec3)?
+
+pub fn record_spline(Surface, Double) -> (Int32, Int32)? raise NetFault
+
+pub fn restrict_row(Int32, ArrayView[Double], ArrayView[@geom.HPoint], (Double, Double)) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+
+pub fn reversed_metadata(ArrayView[Double], ArrayView[Double]) -> (Array[Double], Array[Double])
+
+pub fn segment(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double, Double) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+
+pub fn segment_data(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double, Double) -> (Array[Double], Array[@geom.HPoint]) raise SegmentError
+
+pub fn segment_guide_data(Int32, ArrayView[Double], ArrayView[@geom.HPoint], Double, Double) -> (Array[Double], Array[@geom.HPoint]) raise SegmentError
+
+pub fn span_of(ArrayView[Double], Int32, Int32, Double) -> Int32
+
+pub fn split_basis(ArrayView[Double], Double) -> (Double, Double)?
+
+pub fn split_knots(ArrayView[Double], Int32) -> Unit raise SpacingFault
+
+pub fn strays(ArrayView[Double], ArrayView[@geom.HPoint], (Double, Double), @values.Vec3, @values.Vec3, Double) -> Bool
+
+pub fn tensor_dimensions((Int32, Int32), (ArrayView[Double], ArrayView[Double]), Int32) -> (Int32, Int32) raise TensorRefusal
+
+pub fn[T : Linear] tensor_fit(Interpolant, Interpolant, (Int32, Int32) -> T) -> Array[Array[T]] raise SpaceRefusal
+
+pub fn tensor_net((Int32, Int32), (ArrayView[Double], ArrayView[Double]), ArrayView[Array[@values.Vec3]], weights? : ArrayView[Array[Double]]) -> Surface raise NetFault
+
+pub fn tensor_point((Int32, Int32), (ArrayView[Double], ArrayView[Double]), (Int32, Int32), ArrayView[@geom.HPoint], (Double, Double)) -> @values.Vec3?
+
+pub fn[T] transposed(ArrayView[Array[T]]) -> Array[Array[T]]
+
+pub fn weighted_points(ArrayView[@values.Vec3], ArrayView[Double]) -> Array[@geom.HPoint] raise SplineError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClampFault {
+  Segment(SegmentError)
+  TooManyPoints(Int32)
+}
+pub fn ClampFault::to_string(Self) -> String
+pub impl Show for ClampFault
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClampedRefusal {
+  Budget
+  Invalid
+  WorkExhausted
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror InterpolationInvalid {
+  InterpolationInvalid(String)
+}
+pub fn InterpolationInvalid::reason(Self) -> String
+pub fn InterpolationInvalid::to_string(Self) -> String
+pub impl Show for InterpolationInvalid
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror LinearSolveFailure {
+  Allocation
+  BlocksNonFinite
+  FitNonFinite
+  FitSingular
+  InvalidShape
+  PatchNonFinite
+  PatchSingular
+  SharedLimit(given~ : Int32)
+  TooLarge
+}
+pub fn LinearSolveFailure::to_string(Self) -> String
+pub impl Show for LinearSolveFailure
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror NetFault {
+  Degree(Int32)
+  Count(Int32)
+  KnotCount(knots~ : Int32, count~ : Int32, degree~ : Int32)
+  Knots
+  EmptyDomain
+  Point
+  Weight
+  Ragged
+  WeightLayout(surface~ : Bool)
+  NotFinite
+  Clamp(surface~ : Bool, why~ : ClampFault)
+  Unclamped
+  TooFar(bound~ : Double)
+}
+pub fn NetFault::to_string(Self) -> String
+pub impl Show for NetFault
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror SegmentError {
+  Input(String)
+  Invariant(String)
+  TooManyKnots
+  Interval(a~ : Double, b~ : Double, lo~ : Double, hi~ : Double)
+  Knot(Double)
+}
+pub fn SegmentError::kernel_reason(Self) -> (CutKind, String)
+pub fn SegmentError::to_string(Self) -> String
+pub impl Show for SegmentError
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror SpaceRefusal {
+  CurveDefinition
+  Degree
+  Index
+  Input
+  Knots
+  Memory
+  Numerical
+  Parameter
+  Singular
+  Storage
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror SpacingFault {
+  TooClose(values~ : (Double, Double))
+  Split(value~ : Double, multiplicity~ : Int32)
+}
+pub fn SpacingFault::to_string(Self) -> String
+pub impl Show for SpacingFault
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror SplineError {
+  Invalid(String)
+  Unsupported(String)
+  TooLarge(String)
+}
+pub fn SplineError::from_linear_solve(LinearSolveFailure) -> Self
+pub fn SplineError::message(Self) -> String
+pub fn SplineError::to_string(Self) -> String
+pub impl Show for SplineError
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror TensorRefusal {
+  Degree
+  Storage
+  Knots
+  SurfaceDefinition
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+type ArcLength
+pub fn ArcLength::of(CurveN) -> Self?
+pub fn ArcLength::param_at(Self, CurveN, Double) -> Double?
+pub fn ArcLength::total(Self) -> Double
+
+type Band
+pub fn Band::add(Self, Int32, Int32, Double) -> Unit
+pub fn Band::factor_rows(Self) -> Self raise LinearSolveFailure
+pub fn Band::new(Int32, Int32) -> Self raise LinearSolveFailure
+pub fn Band::solve(Self, ArrayView[Double]) -> Array[Double] raise LinearSolveFailure
+pub fn Band::substitute(Self, ArrayView[Double]) -> Array[Double] raise LinearSolveFailure
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Cond {
+  t : Double
+  der : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CurveN {
+  degree : Int32
+  knots : Array[Double]
+  ctrl : Array[Array[Double]]
+}
+pub fn CurveN::eval(Self, Double) -> (Array[Double], Array[Double])?
+pub fn CurveN::interpolate(ArrayView[Double], ArrayView[Array[Double]], Int32) -> Self raise SplineError
+pub fn CurveN::interpolate_closed(ArrayView[Double], ArrayView[Array[Double]], Int32) -> Self raise SplineError
+
+#derive(Eq, @debug.Debug)
+type CurvePiece
+pub fn CurvePiece::ctrl(Self) -> Array[@geom.HPoint]
+pub fn CurvePiece::span(Self) -> (Double, Double)
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CutKind {
+  InvalidInput
+  PortInvariant
+  Unsupported
+}
+pub fn CutKind::words(Self) -> String
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Dir {
+  S
+  T
+}
+pub fn[X] Dir::pick(Self, X, X) -> X
+
+#derive(Eq, @debug.Debug)
+type Grid[T]
+pub fn[T] Grid::cells(Self[T]) -> ArrayView[T]
+pub fn[T] Grid::cells_mut(Self[T]) -> MutArrayView[T]
+pub fn[T] Grid::count(Self[T]) -> (Int32, Int32)
+pub fn[T] Grid::from_fn((Int32, Int32), (Int32, Int32) -> T) -> Self[T]?
+pub fn[T] Grid::from_u_rows(ArrayView[Array[T]]) -> Self[T]?
+pub fn[T] Grid::get(Self[T], Int32, Int32) -> T?
+pub fn[T] Grid::is_empty(Self[T]) -> Bool
+pub fn[T] Grid::lines(Self[T]) -> Array[ArrayView[T]]
+pub fn[T, U] Grid::map(Self[T], (T) -> U raise?) -> Self[U] raise?
+pub fn[T] Grid::row(Array[T]) -> Self[T]
+pub fn[T] Grid::to_u_rows(Self[T]) -> Array[Array[T]]
+pub fn[T] Grid::transposed(Self[T]) -> Self[T]
+
+#derive(@debug.Debug)
+type Interpolant
+pub fn Interpolant::complete(Space, ArrayView[Double]) -> Self raise SpaceRefusal
+pub fn Interpolant::conds(Self) -> ArrayView[Cond]
+pub fn[T : Linear] Interpolant::fit(Self, ArrayView[T]) -> Array[T] raise SpaceRefusal
+pub fn Interpolant::lowest(ArrayView[Cond], Double, Double) -> Self raise SpaceRefusal
+pub fn Interpolant::new(Space, ArrayView[Cond]) -> Self raise SpaceRefusal
+pub fn Interpolant::periodic(Space, ArrayView[Double]) -> Self raise SpaceRefusal
+pub fn Interpolant::space(Self) -> Space
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Interpolated {
+  knots : Array[Double]
+  controls : Array[Array[Double]]
+}
+
+#derive(Eq, @debug.Debug)
+type Monotone
+pub fn Monotone::eval(Self, Double) -> (Double, Double, Double)
+pub fn Monotone::new(ArrayView[Double], ArrayView[Double]) -> Self raise SpaceRefusal
+pub fn Monotone::with_end_factors(ArrayView[Double], ArrayView[Double], (Double, Double)) -> Self raise SpaceRefusal
+
+type Normal
+pub fn Normal::add(Self, Int32, Int32, Double) -> Unit
+pub fn Normal::blocks(ArrayView[Int32?]) -> Self raise LinearSolveFailure
+pub fn Normal::new(Int32, Int32) -> Self raise LinearSolveFailure
+pub fn Normal::solve(Self, ArrayView[Double]) -> Array[Double] raise LinearSolveFailure
+
+#derive(Eq, @debug.Debug)
+type NurbsCurve
+pub fn NurbsCurve::from_homogeneous(Int32, ArrayView[Double], ArrayView[@geom.HPoint]) -> Self raise SplineError
+pub fn NurbsCurve::pieces(Self) -> Array[CurvePiece] raise SplineError
+
+#derive(Eq, @debug.Debug)
+type NurbsSurface
+pub fn NurbsSurface::clamped(Self) -> Self raise SplineError
+pub fn NurbsSurface::count(Self) -> (Int32, Int32)
+pub fn NurbsSurface::degree(Self) -> (Int32, Int32)
+pub fn NurbsSurface::derivs(Self, (Double, Double)) -> (@values.Vec3, @values.Vec3, @values.Vec3)?
+pub fn NurbsSurface::domain(Self) -> ((Double, Double), (Double, Double))
+pub fn NurbsSurface::eval(Self, Double, Double) -> @values.Vec3 raise SplineError
+pub fn NurbsSurface::from_homogeneous((Int32, Int32), (ArrayView[Double], ArrayView[Double]), ArrayView[@geom.HPoint]) -> Self raise SplineError
+pub fn NurbsSurface::homogeneous(Self) -> ArrayView[@geom.HPoint]
+pub fn NurbsSurface::insert_knot(Self, Dir, Double) -> Self raise SplineError
+pub fn NurbsSurface::iso_curve_segment(Self, Dir, Double, (Double, Double)) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+pub fn NurbsSurface::knots(Self) -> (ArrayView[Double], ArrayView[Double])
+pub fn NurbsSurface::net(Self) -> Grid[@geom.HPoint]
+pub fn NurbsSurface::new((Int32, Int32), (ArrayView[Double], ArrayView[Double]), ArrayView[@values.Vec3], ArrayView[Double]) -> Self raise SplineError
+pub fn NurbsSurface::parameter_line(Self, (Double, Double), (Double, Double)) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+pub fn NurbsSurface::parameter_line_bounded(Self, (Double, Double), (Double, Double), @ref.Ref[Int64]) -> (Array[Double], Array[@geom.HPoint]) raise SplineError
+pub fn NurbsSurface::point(Self, Int32, Int32) -> @geom.HPoint
+pub fn NurbsSurface::reach(Self) -> Double
+pub fn NurbsSurface::restricted_chart(Self, ((Double, Double), (Double, Double), (Double, Double), (Double, Double))) -> Self raise SplineError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Side {
+  Right
+  Left
+}
+
+#derive(Eq, @debug.Debug)
+type Space
+pub fn Space::basis(Self, Double, Int32) -> (Int32, Array[Double]) raise SpaceRefusal
+pub fn Space::basis_left(Self, Double, Int32) -> (Int32, Array[Double]) raise SpaceRefusal
+pub fn Space::count(Self) -> Int32
+pub fn Space::degree(Self) -> Int32
+pub fn Space::domain(Self) -> (Double, Double)
+pub fn[T : Linear] Space::eval(Self, ArrayView[T], Double, Int32) -> T raise SpaceRefusal
+pub fn[C] Space::eval_mapped(Self, ArrayView[C], Double, Int32, (C) -> @geom.HPoint) -> @geom.HPoint raise SpaceRefusal
+pub fn Space::knots(Self) -> ArrayView[Double]
+pub fn Space::new(Int32, ArrayView[Double]) -> Self raise SpaceRefusal
+pub fn Space::polynomial(Int32, Double, Double) -> Self raise SpaceRefusal
+pub fn Space::refined(Self, ArrayView[Double]) -> Self raise SpaceRefusal
+pub fn Space::with_breaks(Int32, ArrayView[Double]) -> Self raise SpaceRefusal
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Surface {
+  Spline(u_knots~ : Array[Double], v_knots~ : Array[Double], points~ : Array[Array[@values.Vec3]])
+  RationalSpline(u_knots~ : Array[Double], v_knots~ : Array[Double], homogeneous~ : Array[Array[(Double, Double, Double, Double)]])
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait Linear {
+  fn zero() -> Self
+  fn plus(Self, Self) -> Self
+  fn times(Self, Double) -> Self
+  fn to_h(Self) -> @geom.HPoint
+  fn from_h(@geom.HPoint) -> Self
+  fn finite(Self) -> Bool
+}
+pub impl Linear for Double
+pub impl Linear for @geom.HPoint

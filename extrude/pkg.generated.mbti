@@ -1,0 +1,51 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/extrude"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn extrude_on_frame(@values.Plane, @values.Region2, Double, Double) -> Extruded raise ExtrudeError
+
+pub fn extrude_region(@values.Plane, @values.Region2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Extruded raise ExtrudeError
+
+pub fn extrude_regions(@values.Plane, ArrayView[@values.Region2], Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Array[Extruded] raise ExtrudeError
+
+pub fn extrude_tapered(@values.Plane, @values.Region2, Double, Double, Double, corners? : CornerRule, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Extruded? raise ExtrudeError
+
+pub fn wedge(@values.Vec3, @values.Vec3, (Double, Double), (Double, Double)) -> @brep.Brep raise ExtrudeError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ExtrudeError {
+  Invalid(String)
+  Failed(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum CornerRule {
+  PreserveCurvature
+  Tangent
+  Round
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Extruded {
+  brep : @brep.Brep
+  origins : Array[FaceOrigin]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceOrigin {
+  StartCap
+  EndCap
+  Side(loop_~ : Int32, segments~ : Array[Int32])
+}
+
+// Type aliases
+
+// Traits

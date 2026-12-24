@@ -1,0 +1,14 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/numerics",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/sorted_map",
+}
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+} for "test"

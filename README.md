@@ -1,0 +1,326 @@
+# solidcraft, in MoonBit
+
+A port, in progress, of the headless core of
+[SolidCraft](https://github.com/tangency-labs/solidcraft), a parametric CAD
+program written in Rust. It is an independent project, not SolidCraft itself.
+
+**This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
+tests; what is here is about 273,000 lines. It opens SolidCraft's design files, solves
+their sketches, follows their parameters and rebuilds their bodies with the common
+modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
+can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
+
+## The demo
+
+A page with the modelling engine in WebAssembly: open a design, change a parameter and
+see the bodies follow, draw sketches, and add features.
+
+```bash
+sh demo/build.sh
+```
+
+```bash
+python3 -m http.server -d demo/web 8000
+```
+
+Then open <http://localhost:8000>. It needs a recent browser: the engine uses WebAssembly's
+garbage collection and built-in strings.
+
+- **Designs.** Samples from the SolidCraft project, the largest of them with 1,936 bodies,
+  a new design, or a file of yours, which stays in the browser: a design or a STEP file.
+  *Save copy* writes a file SolidCraft opens.
+- **Sketches.** On a plane, at a distance from one, or on a flat face: lines, rectangles,
+  circles, arcs, splines, polygons, slots and ellipses, with dimensions and constraints;
+  trim, extend, break, fillet, chamfer, offset and mirror what is drawn.
+- **Tools.** Extrude (to both sides, tapered, or as a thin wall), revolve, sweep (with a
+  twist), pipe and loft; box, cylinder, cone, sphere, torus and coil; hole, fillet, chamfer,
+  shell, rib, emboss, lip and groove, tab and slot; move, slope or delete a face; surfaces
+  from lines, offset, stitched or thickened into solids; sheet metal plates, flanges and hems, laid flat and folded up
+  again; move, mirror, pattern, combine, split, scale and remove. Each shows its result
+  before you accept it.
+- **Section.** Cut the picture open along X, Y or Z and slide the cut through; cut faces are
+  hatched. The design stays as it is.
+- **Looks.** A colour and an opacity for each body, saved in the design.
+- **Measure.** Lengths, areas and radii of faces and edges, and how far two are apart, exactly
+  where they are flat or round.
+- **History.** Go back to any step, or play them all; edit, rename, suppress or delete a
+  step, and undo.
+- **Export.** The bodies shown as STEP, with their exact shapes, or as STL, 3MF or OBJ.
+  SolidCraft reads the STEP files of the samples with the same volumes, areas and counts.
+- **Compare.** For the samples, the numbers SolidCraft 0.70.0 gives beside the ones worked
+  out here. `node demo/check.mjs` does the same for all of them outside the browser.
+
+It is not SolidCraft's interface, which is a Rust program of its own; the page is new.
+Assemblies' joints, drawings, simulation and rendering, among others, are not in it.
+
+## What is here
+
+| Package | What it does | Ported from | State |
+|---|---|---|---|
+| `values` | Points, planes, loops and regions | `solidcore/crates/cad-values` | the types the rest needs |
+| `numerics` | Neighbouring doubles, integer powers | `solidcore-numerics` | those functions |
+| `det` | Elementary functions with the same bits on every backend | `solidcore/crates/cad-geom` (`det`) and the `libm` crate | complete |
+| `geom` | Vectors, boxes, rings, interval arithmetic, affine and rigid maps, planes, Bézier curves, ellipses, cylinders, sweep paths, helices, arc fitting | `solidcore/crates/cad-geom` | about 25 modules of about seventy |
+| `profile` | The maths of segments, loops and regions: length, area, distance, splitting, containment | `solidcore/crates/cad-geom` (`profile`) | complete |
+| `nurbs` | NURBS curves and surfaces: evaluation, knots, splitting, interpolation | `solidcore/crates/solidcore-nurbs` | without evaluation plans and T-splines |
+| `brep` | Bodies as SolidCraft records them, read, checked and written | `cad-values` (`brep`) and `solidcore-record` | complete |
+| `build` | A design's features worked out in order, and again after a change | `crates/doc` (`eval`, `document`, `profile_refs`, `history_names` and others) | the common features; see below |
+| `extrude` | Prisms of profiles, straight or tapered | `solidcore-kernel` and `crates/kernel-solidcore` | tapers on one side, of lines and circles |
+| `primitives` | Box, cylinder, cone, sphere, torus and full or partial revolves | `solidcore-kernel` (`primitive`) and `crates/kernel-solidcore` | those shapes |
+| `boolean` | Join, cut and intersect | new, but for separating pieces (`cad-values`, `brep/part`) | planes, cylinders, cones, spheres, tori, extruded splines and lofted or turned free-form walls; swept walls only where they are out of the way |
+| `dress` | Fillets, chamfers, shells, holes, sweeps and coils | rules, picks, holes and coils from `crates/doc`, `crates/kernel-solidcore` and `solidcore-sweep`; the blends and shells are new | common cases; the rest is refused |
+| `loft` | Lofts, with rails or a centreline, and pipes and sweeps along lines, arcs and splines in space, with mitred corners | `solidcore-sweep` and `solidcore-kernel` | the rest it refuses is named |
+| `surfaces` | Sheets: patches, extruded and turned sheets, thickening, offsets, trimming, extending and stitching | `crates/kernel-solidcore` and `solidcore-kernel` | common cases; the rest is refused |
+| `faces` | Moving, turning, deleting and splitting faces | texts and rules from `crates/kernel-solidcore`; the geometry is new | common cases; the rest is refused |
+| `step` | STEP files, both ways, with exact surfaces: written as AP242, read from AP203, AP214 and AP242 | `solidcore-step-export`, `solidcore-step` and `crates/kernel-solidcore` (`step_in`) | bodies with their names and colours; no drawings, meshes or kinematics |
+| `thin` | The outline of a wall along sketch lines, for thin extrudes | `crates/sketch` (`thin`) | complete |
+| `sheetmetal` | Sheet metal: base, edge and contour flanges, hems, cuts, unfolding, conversion and flat patterns | `crates/doc` (`sheet_surface`, `sheet_surface_convert`, `eval_more`) | flat and bent plates with straight bends; the rest is refused |
+| `tess` | Bodies to triangles, and their volume and area | `solidcore-tess` and `crates/kernel-solidcore` | see its refusals |
+| `between` | One face or edge measured, and the nearest points of two | what it says from `crates/engine` (`measure_sel`, `measure_shape`); the search is new | exact for flat and round shapes, from a mesh for free ones |
+| `counts` | Faces, edges and vertices as SolidCraft counts them | `crates/kernel-solidcore` | those counts |
+| `dims` | Where a sketch's dimensions are drawn | `crates/sketch` and `crates/ui-egui` | layout only |
+| `demo` | The browser demo: `engine` for JavaScript to call, and the page in `web` | new | runs on `wasm-gc` only |
+| `union_find` | Disjoint sets | `crates/sketch` (`union_find`) | complete |
+| `linalg` | Dense and sparse linear algebra for the solver | `crates/sketch` (`linalg`, `sparse`) | complete |
+| `fit` | Cubic interpolation, open and closed, compact fits, and the closest point on a B-spline | `solidcore-kernel` (`curve/fit_projection`) and `crates/sketch` | what the solver needs |
+| `sketch` | A 2D geometric constraint solver | `crates/sketch` | solving, saving and opening; see below |
+| `sketchedit` | Editing sketches: trim, extend, break, fillet, chamfer, offset, mirror, and polygons, slots and ellipses | `crates/engine` (`cmd/sketch*`) and `crates/sketch` | splines and ellipses are not trimmed, extended or rounded; no mirror about an axis itself |
+| `regions` | The closed regions of a sketch, intersections and snapping | `crates/sketch` (`profiles`, `shape`) | without its cache |
+| `design` | The sketches, parameters and timeline of a design file, `.sc` or `.solidcraft` | `crates/io` (`design`), `crates/format` and `crates/doc` (`format`, `params`, `driven_own`, parts of `document`) | sketches and parameters; steps added, renamed, suppressed and deleted; see below |
+| `inputs` | The numeric inputs of every type of feature, found in its JSON | `crates/doc` (`document`, `walk`) | where they are and what they say, not what a feature does with them |
+| `uses` | Where else a design reads its parameters: configurations, joints, motion studies, rules | `crates/doc` (`params`, `config`, `joints`, `sheet` and others) | those places only |
+| `paramtext` | Lists of parameters as CSV and JSON, and parameters that are texts | `crates/doc` (`csv`, `params`, `text_params`) | complete, but for what needs a design, which `design` does |
+| `jsontext` | JSON text as SolidCraft writes it | `crates/doc/src/json_layout.rs` | without layout around fixed text |
+| `expr` | The expression language of parameters: units, functions, references | `crates/doc/src/expr.rs` | complete, without its caches |
+| `mesh` | Triangle meshes, normals, area and mass properties | `solidcore/crates/cad-mesh`, `cad-geom` (`mass`) and `crates/geom` (`mesh`) | without display plans |
+| `meshio` | STL, OBJ and 3MF both ways, and reading PLY meshes and point clouds | `crates/io` | mesh level only |
+| `zip` | ZIP archives and deflate, both ways | the behaviour the original gets from its `zip` crate; `safe_zip` | without encryption or writing ZIP64 |
+| `xml` | A pull parser for XML | the behaviour the original gets from `quick-xml` | what 3MF needs |
+
+## Solving a sketch
+
+```moonbit
+let sk = @sketch.Sketch::new()
+let base = sk.add_line(@values.vec2(0.3, -0.2), @values.vec2(38.0, 1.0), a=0)
+sk.add_constraint(Horizontal(l=base)) |> ignore
+sk.add_constraint(Length(l=base, value=40.0)) |> ignore
+let report = sk.solve()
+// report.ok(), report.dof == 0, and the far end is at (40, 0)
+```
+
+`solve` moves the geometry as little as it can. When the constraints conflict,
+nothing moves and `report.failing` names them. The report also counts the
+freedoms left, says which points and curves are fixed, and lists the redundant
+constraints. `solve_with` holds points still, for dragging. After changing the
+value of a dimension, `solve_after_value_edit` goes there in steps and
+keeps, where it can, to the way round the shape was.
+
+A solve starts from places worked out in closed form where the constraints pin
+points down, and iterates on the rest. Beside the plain constraints there are:
+
+- **Groups**, which move, turn and, when free, scale as one: `make_group`,
+  `open_group`, `close_group`, `ungroup`.
+- **Patterns**, in rows or round a point, whose copies follow what they copy:
+  `patterns` and `update_pattern`.
+- **Offsets** of chains of lines and arcs, and of free-form curves to a proven
+  tolerance: `offset_freeform`, `offset_freeform_chain`, `add_convex_offset`. After
+  a solve moved their sources, `refresh_offsets` makes them again.
+- **Splines** through points or on control points, open or closed, with tangent
+  handles or with knots and weights of their own.
+
+## Saving a sketch
+
+```moonbit
+let text = sk.save()
+let opened = @sketch.Sketch::open(text)
+// opened.sketch, opened.notes and opened.unknown
+```
+
+The text is the JSON that a SolidCraft design has for a sketch, laid out the same
+way. `open` treats it as SolidCraft treats a design it opens: it refuses damaged
+or oversized sketches with an error, puts right what older versions left broken
+(`notes` says what), and closes a group that was open. `unknown` lists the fields
+this port does not know, such as a newer version's: saving again leaves them out.
+`Sketch::from_json` and `to_json` only read and write, without those checks.
+
+### What sketches do not have yet
+
+- Text, 3D curves, links to geometry outside the sketch, formulas of curves and
+  points: they are read, kept and saved, and linked geometry stays where it is in a
+  solve, but nothing here makes or updates them. The checks SolidCraft makes on 3D
+  curves and links when it opens a design are missing too.
+- The memory of earlier runs that saves the original repeated work
+
+## Changing the sketches of a design file
+
+```moonbit
+let design = @design.Design::open(bytes)
+// design.sketches has the id and the name of each
+let sketch = design.sketch(0).sketch
+// change it, solve it
+design.replace(0, sketch)
+let bytes = design.save()
+```
+
+Both kinds of design file open: packages and plain JSON. This changes nothing
+but the sketches, the parameters of their dimensions, and the sketches that read
+those. The rest of the design's
+text stays as it was, byte for byte, and other files in a package are copied.
+SolidCraft works out the features made from a changed sketch when it opens the file.
+
+- **Dimensions.** SolidCraft takes a dimension's value from the design's
+  parameters, so `replace` writes a changed one there too. It refuses when that
+  value comes from a formula or from the design's configurations.
+- **What goes.** Saving a changed package leaves out its caches, among them the
+  preview picture, which SolidCraft makes again, and its log of signatures, which was
+  of the old design.
+- **Formats.** A file keeps the number of its format. SolidCraft brings an older one
+  up to date when it opens it, as it would have before.
+- **Not checked.** Apart from the sketches a design is only checked for being a
+  design, so a file SolidCraft refuses may open here. Sketches in drawings are not
+  listed, and sketches can't be added or removed.
+
+## Changing the parameters of a design
+
+```moonbit
+for p in design.parameters() {
+  // p.name, p.expression, p.unit, p.value, p.error…
+}
+let followed = design.set_parameter("width", "2 * height + 5 mm")
+// followed.changed: the sketches that moved; followed.left: those that could not
+let bytes = design.save()
+```
+
+The table has the parameters of the user and of dimensions, the named inputs of
+features, texts, and what named driven dimensions measure. `set_parameter` changes one
+or adds it, `change_parameters` changes several at once, and there are
+`rename_parameter`, `remove_parameter`, `parameter_users`, `set_comment`,
+`set_favorite`, `parameters_csv` and `import_parameters`. A change that would leave a
+parameter without a value is refused, and then nothing changes.
+
+- **Sketches follow.** Every sketch that reads a changed parameter, straight or through
+  a formula, takes the new value and is solved. One that can't, because its
+  constraints conflict or it would turn over, stays as it was and is in `left`, with
+  the reason. So is one with a text or a 3D dimension that reads
+  the parameter: `sketch` can work out most of those (`follow_wires`), but `design` does
+  not use it yet. Suppressed sketches wait.
+- **Placed points.** Where only points placed by expressions move, the file keeps the
+  sketch as it was drawn, as SolidCraft does: it is in `followed.placed`, and
+  `design.solved(i)` has it as it is now.
+- **Bodies don't**, in this package: that is `build`, below. What is projected onto a
+  sketch from a body stays where it was; SolidCraft does it when it opens the file.
+- **Refused.** Designs whose configurations have rules, since a rule may forbid a
+  value; renaming and removing in a design that a later version of SolidCraft saved,
+  which may use the parameter somewhere unknown here; and changes to a design from
+  before format 78 with a parameter called as a unit is now, which SolidCraft renames.
+- **As in the original.** A parameter that only the plane under a joint's origin or an
+  annotation's plane reads counts as unused: it can be removed, and a rename misses it.
+- **Not here.** Groups of parameters are kept, but can't be made or changed, and a
+  parameter can't move from one namespace to another. Parameters can't be put in
+  another order.
+
+## Rebuilding the bodies of a design
+
+`build` works a design's features out in their order and gives the bodies; after a change
+it works out again only what the change reaches:
+
+```moonbit
+let model = @build.Model::open(bytes)
+model.set_parameter("width", "120 mm") |> ignore
+for body in model.bodies() {
+  // body.name, body.brep, body.faces (their names), body.not_final
+}
+```
+
+A step it can't do is never guessed at. It stays in the list with the reason, the bodies
+it would have changed are marked, and the rest of the design is built.
+
+**Steps it knows**, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
+cylinder, cone, sphere, torus and wedge; hole, fillet, chamfer, shell, lip and groove, rest, snap fit, tab and slot,
+dogbone; move, offset, turn, draft, split and delete faces; combine, split, mirror, pattern, scale, move and remove
+bodies, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, offset, trimmed, extended,
+matched, stitched and thickened; sheet metal bases, flanges, contours, hems, unfolding, perforation and conversion;
+construction planes, axes and points; and imported STEP files.
+
+**How it was checked.** In three ways. First, every design file in SolidCraft's repository was opened in the
+released app (0.70.0) and its bodies measured there. A body counts as right when its volume
+and area agree within one part in a million and it has the same number of faces, edges and
+vertices.
+
+| Designs | All bodies right | Some steps not covered | Different from the app |
+|---|---|---|---|
+| 288 test designs, most made to try one hard case each | 177 | 95 | 0 |
+| 52 example parts and assemblies | 38 | 14 | 0 |
+
+14 more test designs come out as the source this port was made from has them, by its own
+tests, where the released app is still wrong. 2 the app itself does not build.
+
+Second, small designs, most of them random with two to nine steps and the rest made to try one
+feature each, were built here and in the app: 9,657 of them. 8,431 came out the same. The others:
+
+- 1144 where this port refuses a step
+- 48 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 19 differ in the number of edges or corners
+- 11 where the app refuses a step and this port builds it
+- 4 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+
+Third, the samples of the demo are compared with several settings
+of their parameters each: `node demo/check.mjs`.
+
+**Limits to know of.**
+
+- Most small designs take well under a second. A few with patches or lofts across
+  several bodies take five to fifteen.
+- Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.
+- The order of a body's faces is not the app's; their names are.
+- Joints, imported meshes, forms, threads and frames are not covered.
+- Where a ring only just touches an edge, the app leaves a sliver of an edge and this port
+  refuses.
+- Two known faults: hollowing a body so that two walls meet can give too much area (the
+  volume is right), and a round on a part of a boss's rim, without the edges that run on
+  from it, can stop short.
+- When a cut leaves a body in pieces, which piece keeps the name can differ from the app.
+  This port says so where it can't tell.
+
+## Files from strangers
+
+Readers refuse malformed files with an error. Their size limits are the
+original's, meant for a desktop program: a small 3MF that places one object many
+times may stay within them and still need more memory than the `wasm-gc` and `js`
+backends have, which ends the program. Give `read_3mf` a lower `max_triangles`
+there; in one measurement `wasm-gc` managed 5 million and `js` 10 million.
+
+## Developing
+
+`wasm-gc` is the default backend; every package is tested on all four.
+
+```bash
+moon test
+```
+
+```bash
+moon test --target all
+```
+
+The original's test expectations are the reference. There was no Rust toolchain where
+this was ported; the bodies were compared with what the released SolidCraft (0.70.0, in
+the browser) says of the same designs.
+
+### Rust and MoonBit's core differ
+
+- `Double::min` and `max` give NaN when either side is NaN (since toolchain
+  0.1.20261218); Rust gives the other side. Use a package's own `fmin`/`fmax`.
+- `Double::signum(0.0)` is 0, where Rust gives 1.
+- `@string.parse_double` raises on overflow and accepts `1_000`.
+- `Array::sort_by` is not stable.
+- Numbers from 1e21 up print with an exponent, where Rust writes them out. A
+  message showing a `Vec3` that far out reads differently.
+
+## Licence
+
+[Apache-2.0](LICENSE-APACHE) as a whole, because the parts from solidcore are
+under it alone. The parts from SolidCraft's own crates may also be used under the
+[MIT licence](LICENSE-MIT). [NOTICE](NOTICE) says which is which.
+
+The SolidCraft name and logo are under a separate brand licence and are not
+covered by these.

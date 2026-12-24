@@ -1,0 +1,36 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/counts"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn merged(@brep.Brep, keep? : ArrayView[Array[@values.Vec3]]) -> Counts raise CountError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CountError {
+  Malformed(String)
+}
+pub fn CountError::message(Self) -> String
+pub impl Show for CountError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Counts {
+  faces : Int32
+  edges : Int32
+  vertices : Int32
+  planes : Int32
+  cylinders : Int32
+  cones : Int32
+  spheres : Int32
+  others : Int32
+}
+
+// Type aliases
+
+// Traits

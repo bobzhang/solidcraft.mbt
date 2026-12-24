@@ -1,0 +1,19 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/paramtext",
+  "moonbitlang/core/math",
+  "moonbitlang/core/set",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+  "moonbitlang/core/set",
+} for "test"
+
+import {
+  "moonbitlang/core/json",
+} for "wbtest"

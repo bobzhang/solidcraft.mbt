@@ -1,0 +1,533 @@
+// Not a port (see error.mbt), but its rules are the original's
+// (solidcore-kernel/src/boolean/merge/p1.rs `boolean_post_process`): an edge where the two
+// bodies met goes when the same surface runs on across it, and its faces become one; a
+// vertex the operation made goes when one curve runs on through it.
+
+///|
+/// One face of the result.
+priv struct Sheet {
+  /// The face it is written as.
+  face : Int32
+  /// Every operand face it holds a part of.
+  members : Array[Int32]
+  /// Whether its natural normal points out of the result.
+  forward : Bool
+  mut loops : Array[Array[Half]]
+  /// Whether it is its operand's face unchanged.
+  mut whole : Bool
+}
+
+///|
+/// The kept parts as faces.
+fn Work::keep(self : Work, parts : Array[Part], op : Op) -> Array[Sheet] {
+  let count : Map[Int32, Int32] = Map([])
+  for p in parts {
+    count[p.face] = count.get_or_default(p.face, 0) + 1
+  }
+  let out = []
+  for p in parts {
+    let f = self.faces[p.face]
+    if op.keeps(f.op == 0, p.side) is Some(flip) {
+      out.push({
+        face: p.face,
+        members: [p.face],
+        forward: f.out != flip,
+        loops: p.loops,
+        whole: count.get_or_default(p.face, 0) == 1,
+      })
+    }
+  }
+  out
+}
+
+///|
+/// Which sheets use each arc.
+fn uses_of(sheets : Array[Sheet]) -> Map[Int32, Array[(Int32, Half)]] {
+  let uses : Map[Int32, Array[(Int32, Half)]] = Map([])
+  for i, s in sheets {
+    for l in s.loops {
+      for h in l {
+        match uses.get(h.arc) {
+          Some(u) => u.push((i, h))
+          None => uses[h.arc] = [(i, h)]
+        }
+      }
+    }
+  }
+  uses
+}
+
+///|
+fn root(up : Array[Int32], i : Int32) -> Int32 {
+  let mut i = i
+  while up[i] != i {
+    up[i] = up[up[i]]
+    i = up[i]
+  }
+  i
+}
+
+///|
+/// Which of the face's whole turns the angles lie at an end of.
+fn Fac::seams_at(self : Fac, angle : @values.Vec2) -> (Bool, Bool) {
+  let (a, b) = self.map.angles()
+  let on = (range : (Double, Double), th : Double) => {
+    let (lo, hi) = range
+    hi - lo > TAU - 1.0e-9 && (near_angle(th, lo) - lo).abs() < 1.0e-7
+  }
+  (on(a, angle.x), on(b, angle.y))
+}
+
+///|
+/// Whether the point of the face's surface lies on a seam of it.
+fn Fac::on_seam(self : Fac, p : @values.Vec3) -> Bool {
+  let (a, b) = self.seams_at(self.srf.angles_of(self.srf.chart(p, self.middle)))
+  a || b
+}
+
+///|
+/// Joins faces over the edges where the bodies met on one surface.
+fn Work::merge_faces(
+  self : Work,
+  sheets : Array[Sheet],
+) -> (Array[Sheet], Map[Int32, Bool]) raise BooleanError {
+  let uses = uses_of(sheets)
+  let up = Array::makei(sheets.length(), i => i)
+  let gone : Map[Int32, Bool] = Map([])
+  let touched : Map[Int32, Bool] = Map([])
+  let seams = []
+  for id, u in uses {
+    let a = self.arcs[id]
+    if !(a.on_a && a.on_b) || u.length() != 2 {
+      continue
+    }
+    let (i, h) = u[0]
+    let (j, k) = u[1]
+    let (s, t) = (sheets[i], sheets[j])
+    let (f, g) = (self.faces[s.face], self.faces[t.face])
+    // where bodies touch, a curve that is none of the other face's is no edge of a flat one
+    if a.soft && f.srf.turns() {
+      continue
+    }
+    if h.bound && k.bound && s.face == t.face && f.srf.turns() {
+      // its own seam
+      continue
+    }
+    let p = a.middle()
+    if s.face != t.face {
+      let on = (f : Fac) => f.srf.turns() && f.on_seam(p)
+      if f.op == g.op && on(f) && on(g) {
+        // two faces of one body with their surface's seam between them
+        continue
+      }
+      guard same_surface(f.srf, g.srf, p, a.box.diagonal(), self.eps) is Some(_) else {
+        continue
+      }
+      let n = f.outward(p).scale(if s.forward == f.out { 1.0 } else { -1.0 })
+      let m = g.outward(p).scale(if t.forward == g.out { 1.0 } else { -1.0 })
+      if n.dot(m) < 0.0 || !self.one_turn(f, g) {
+        continue
+      }
+    }
+    if a.src is Cut(_, m, n) && m == n {
+      seams.push(id)
+    } else {
+      gone[id] = true
+    }
+    touched[a.v0] = true
+    touched[a.v1] = true
+    let (x, y) = (root(up, i), root(up, j))
+    if x != y {
+      // the first body's earliest face gives the surface
+      if x < y {
+        up[y] = x
+      } else {
+        up[x] = y
+      }
+    }
+  }
+  // a seam run on over the second body stays where the first's face took that in
+  for id in seams {
+    let a = self.arcs[id]
+    guard uses.get(id) is Some(u) else { continue }
+    let f = self.faces[sheets[root(up, u[0].0)].face]
+    if f.op != 0 || !f.on_seam(a.middle()) {
+      gone[id] = true
+    }
+  }
+  if gone.is_empty() {
+    return (sheets, touched)
+  }
+  // slits: edges with one face on both sides now (one that face had before too goes only
+  // when the face was joined to another, as the original looks at joined faces' edges again)
+  let slits : Map[(Int32, Int32), Bool] = Map([])
+  for id, u in uses {
+    if gone.contains(id) || self.arcs[id].soft {
+      continue
+    }
+    if u.length() > 2 {
+      // where the body touches itself, one of the edges there
+      for x in 0..<u.length() {
+        for y in (x + 1)..<u.length() {
+          let (i, h) = u[x]
+          let (j, k) = u[y]
+          let r = root(up, i)
+          if h.edge >= 0 &&
+            h.edge == k.edge &&
+            h.forward != k.forward &&
+            r == root(up, j) &&
+            self.joined(up, r) &&
+            !self.faces[sheets[r].face].srf.turns() {
+            slits[(id, h.edge)] = true
+          }
+        }
+      }
+      continue
+    }
+    guard u is [(i, h), (j, k)] else { continue }
+    let r = root(up, i)
+    if r != root(up, j) || (i == j && !self.joined(up, r)) {
+      continue
+    }
+    let f = self.faces[sheets[r].face]
+    let a = self.arcs[id]
+    if f.srf.turns() && h.bound && k.bound && sheets[i].face == sheets[j].face {
+      // a seam: the written face's own stays
+      if f.on_seam(a.middle()) {
+        continue
+      }
+    } else if f.srf.turns() && f.on_seam(a.middle()) {
+      // the first's, run on over the second
+      continue
+    } else if i == j && f.srf.turns() {
+      continue
+    }
+    gone[id] = true
+    touched[a.v0] = true
+    touched[a.v1] = true
+  }
+  // each joined face walked again
+  let groups : Map[Int32, Array[Int32]] = Map([])
+  for i in 0..<sheets.length() {
+    let r = root(up, i)
+    match groups.get(r) {
+      Some(g) => g.push(i)
+      None => groups[r] = [i]
+    }
+  }
+  let goes = (h : Half) => {
+    gone.contains(h.arc) || slits.contains((h.arc, h.edge))
+  }
+  let changed = (i : Int32) => {
+    sheets[i].loops.iter().any(l => l.iter().any(goes))
+  }
+  let out = []
+  for r, group in groups {
+    if group.length() == 1 && !changed(r) {
+      out.push(sheets[r])
+      continue
+    }
+    let s = sheets[r]
+    let f = self.faces[s.face]
+    let halves = []
+    let members = []
+    for i in group {
+      let t = sheets[i]
+      for m in t.members {
+        if !members.contains(m) {
+          members.push(m)
+        }
+      }
+      let turned = t.forward != s.forward
+      for l in t.loops {
+        let l = if turned {
+          l.rev().map(h => { ..h, forward: !h.forward, })
+        } else {
+          l
+        }
+        for h in l {
+          if !goes(h) {
+            halves.push(
+              if t.face == s.face {
+                h
+              } else {
+                { ..h, angle: self.angle_on(f, h), }
+              },
+            )
+          }
+        }
+      }
+    }
+    if halves.is_empty() {
+      raise NotCovered("faces that merge into a closed one without an edge")
+    }
+    for loops in self.regions(f, self.walk(f, halves)) {
+      out.push({
+        face: s.face,
+        members: if group.length() == 1 {
+          members
+        } else {
+          self.members_of(sheets, group, loops, members)
+        },
+        forward: s.forward,
+        loops,
+        whole: false,
+      })
+    }
+  }
+  (out, touched)
+}
+
+///|
+fn Work::joined(_self : Work, up : Array[Int32], r : Int32) -> Bool {
+  let mut n = 0
+  for i in 0..<up.length() {
+    if root(up, i) == r {
+      n += 1
+    }
+  }
+  n > 1
+}
+
+///|
+/// The operand faces that gave the boundary of one of a group's regions; all of the
+/// group's when none did.
+fn Work::members_of(
+  _self : Work,
+  sheets : Array[Sheet],
+  group : Array[Int32],
+  loops : Array[Array[Half]],
+  all : Array[Int32],
+) -> Array[Int32] {
+  let out = []
+  for i in group {
+    let t = sheets[i]
+    if t.loops
+      .iter()
+      .any(l => {
+        l
+        .iter()
+        .any(h => loops.iter().any(m => m.iter().any(k => k.arc == h.arc)))
+      }) &&
+      !out.contains(t.face) {
+      out.push(t.face)
+    }
+  }
+  if out.is_empty() {
+    all
+  } else {
+    out
+  }
+}
+
+///|
+/// Whether two faces on one turning surface may become one: the first's own angles must
+/// hold the second's.
+fn Work::one_turn(self : Work, f : Fac, g : Fac) -> Bool {
+  if !f.srf.turns() {
+    return true
+  }
+  let (one, two) = f.map.angles()
+  let out = (range : (Double, Double), th : Double) => {
+    let (lo, hi) = range
+    hi - lo <= TAU - 1.0e-9 && hi > lo && (th < lo - 1.0e-9 || th > hi + 1.0e-9)
+  }
+  for l in g.loops {
+    for u in l {
+      let e = self.edges[u.edge]
+      for t in [e.t0, 0.5 * (e.t0 + e.t1), e.t1] {
+        let th = f.srf.angles_of(f.srf.chart(e.crv.at(t), f.middle))
+        if out(one, th.x) ||
+          (f.srf is (Torus(_, ..) | Net(_)) && out(two, th.y)) {
+          return false
+        }
+      }
+    }
+  }
+  true
+}
+
+///|
+/// The chart angles on `f` of a half arc from another face: along a seam, the side the
+/// region lies on.
+fn Work::angle_on(self : Work, f : Fac, h : Half) -> @values.Vec2 {
+  if !f.srf.turns() {
+    return @values.vec2_zero
+  }
+  let a = self.arcs[h.arc]
+  let t = 0.5 * (a.t0 + a.t1)
+  let (p, d, _) = a.crv.ders(t)
+  let th = f.srf.angles_of(f.srf.chart(p, f.middle))
+  let (first, second) = f.seams_at(th)
+  if !first && !second {
+    return th
+  }
+  let (one, two) = f.map.angles()
+  // the region lies left of the way it runs, seen from the natural normal
+  let left = f.srf.grad(p).scale(f.sign).cross(if h.forward { d } else { -d })
+  guard f.srf.turning(p) is Some(e) else { return th }
+  let side = (range : (Double, Double), e : @values.Vec3) => {
+    if left.dot(e) > 0.0 {
+      range.0
+    } else {
+      range.1
+    }
+  }
+  {
+    x: if first {
+      side(one, e)
+    } else {
+      th.x
+    },
+    y: if second {
+      side(two, f.srf.grad(p).cross(e))
+    } else {
+      th.y
+    },
+  }
+}
+
+///|
+/// Removes the vertices the operation made where one curve runs on through them.
+fn Work::merge_edges(
+  self : Work,
+  sheets : Array[Sheet],
+  touched : Map[Int32, Bool],
+) -> Unit {
+  let ends : Map[Int32, Array[Int32]] = Map([])
+  let uses = uses_of(sheets)
+  for a in self.arcs {
+    if uses.contains(a.id) {
+      for v in [a.v0, a.v1] {
+        match ends.get(v) {
+          Some(e) => e.push(a.id)
+          None => ends[v] = [a.id]
+        }
+      }
+      if a.on_a && a.on_b {
+        touched[a.v0] = true
+        touched[a.v1] = true
+      }
+    }
+  }
+  let order = touched.keys().collect()
+  order.sort()
+  for v in order {
+    guard ends.get(v) is Some([i, j]) else { continue }
+    if i == j {
+      continue
+    }
+    let (i, j) = if i < j { (i, j) } else { (j, i) }
+    let (a, b) = (self.arcs[i], self.arcs[j])
+    guard uses.get(i) is Some(ua) && uses.get(j) is Some(ub) else { continue }
+    if ua.length() != ub.length() {
+      continue
+    }
+    // not on a seam of a face there
+    if ua.length() == 2 &&
+      ua[0].0 == ua[1].0 &&
+      self.faces[sheets[ua[0].0].face].srf.turns() {
+      continue
+    }
+    if ua
+      .iter()
+      .any(u => {
+        let f = self.faces[sheets[u.0].face]
+        // nor on the end of an axis, where the seam and every angle meet
+        let pole = f.srf is (Sphere(x, ..) | Cone(x, ..)) &&
+          !(x.turn(self.verts[v]) is Some((rho, _)) && rho > self.eps)
+        pole || (f.srf.turns() && f.on_seam(self.verts[v]))
+      }) {
+      continue
+    }
+    guard self.run_on(a, b, v) is Some(arc) else { continue }
+    self.arcs.push(arc)
+    // in the loops: the first arc's halves become the new one's, the second's go
+    let fresh = []
+    for u in ua {
+      let s = sheets[u.0]
+      let f = self.faces[s.face]
+      s.loops = s.loops.map(l => {
+        let out = []
+        for h in l {
+          if h.arc == i {
+            let angle = if h.angle.x.is_nan() || !f.srf.turns() {
+              h.angle
+            } else {
+              f.srf.angles_of(f.srf.chart(arc.middle(), h.angle))
+            }
+            let h = { ..h, arc: arc.id, angle, }
+            out.push(h)
+          } else if h.arc != j {
+            out.push(h)
+          }
+        }
+        out
+      })
+      s.whole = false
+      fresh.push((u.0, { ..u.1, arc: arc.id, }))
+    }
+    uses.remove(i)
+    uses.remove(j)
+    uses[arc.id] = fresh
+    ends.remove(v)
+    for end in [arc.v0, arc.v1] {
+      if ends.get(end) is Some(e) {
+        for k in 0..<e.length() {
+          if e[k] == i || e[k] == j {
+            e[k] = arc.id
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+/// The arc that runs through `v` over both, in the first's direction; `None` when their
+/// curves differ there.
+fn Work::run_on(self : Work, a : Arc, b : Arc, v : Int32) -> Arc? {
+  // the parameter each has at v, and at its other end
+  let (ta, sa, va) = if a.v1 == v {
+    (a.t1, a.t0, a.v0)
+  } else {
+    (a.t0, a.t1, a.v1)
+  }
+  let (tb, sb, vb) = if b.v1 == v {
+    (b.t1, b.t0, b.v0)
+  } else {
+    (b.t0, b.t1, b.v1)
+  }
+  let one = match (a.src, b.src) {
+    (Piece(i), Piece(j)) => i == j
+    (Cut(s, i, j), Cut(t, k, l)) =>
+      physical_equal(s.crv, t.crv) && i == k && j == l
+    _ => false
+  }
+  let mut far = sb
+  // (over the start of a whole circle the parameters differ, and the vertex stays: the
+  // original's `is_topological_vertex` asks for the same parameter)
+  if one {
+    if (ta - tb).abs() > 1.0e-9 * (1.0 + ta.abs()) || (sa < ta) == (sb < tb) {
+      return None
+    }
+  } else {
+    guard a.crv is Line(p, d) && b.crv is Line(_, _) else { return None }
+    let q = self.verts[vb]
+    let l = d.dot(d)
+    far = (q - p).dot(d) / l
+    if along(p, far, d).dist(q) > 0.5 * self.eps ||
+      along(p, ta, d).dist(self.verts[v]) > 0.5 * self.eps ||
+      (sa < ta) == (far < ta) {
+      return None
+    }
+  }
+  let arc = if sa < far {
+    self.new_arc(a.src, a.crv, sa, far, va, vb)
+  } else {
+    self.new_arc(a.src, a.crv, far, sa, vb, va)
+  }
+  arc.on_a = a.on_a && b.on_a
+  arc.on_b = a.on_b && b.on_b
+  Some(arc)
+}

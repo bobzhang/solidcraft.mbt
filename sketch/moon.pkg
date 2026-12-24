@@ -1,0 +1,43 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/fit",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/linalg",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/paramtext",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/union_find",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/deque",
+  "moonbitlang/core/double",
+  "moonbitlang/core/int64",
+  "moonbitlang/core/json",
+  "moonbitlang/core/sorted_map",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/fit",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/paramtext",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/regions",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
+} for "test"
+
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+} for "wbtest"

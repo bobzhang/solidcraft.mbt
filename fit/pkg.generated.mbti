@@ -1,0 +1,77 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/fit"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub const MAX_CONTROLS : Int32 = 16_384
+
+pub const MAX_DEGREE : Int32 = 9
+
+pub fn bezier_scalar_range(ArrayView[@geom.HPoint], Double, @ref.Ref[Int32]) -> (Double, Double) raise FitError
+
+pub fn bezier_spans(ArrayView[Double], ArrayView[@geom.HPoint], Int32, Double, Double) -> Array[Array[@geom.HPoint]]?
+
+pub fn bspline_closest(ArrayView[@values.Vec2], Int32, @values.Vec2, periodic? : Bool, knots? : ArrayView[Double], weights? : ArrayView[Double]) -> Closest?
+
+pub fn check_control(Int32, Int32, ArrayView[Double], ArrayView[Double], limit? : Int32) -> Unit raise FitError
+
+pub fn check_periodic(ArrayView[@values.Vec2]) -> Unit raise FitError
+
+pub fn fit_beziers(ArrayView[@values.Vec2], periodic? : Bool) -> Array[@values.Seg2] raise FitError
+
+pub fn fit_splines(ArrayView[@values.Vec2], Bool, Int32) -> Array[PlanarSpline] raise FitError
+
+pub fn homogeneous_controls(ArrayView[@values.Vec2], ArrayView[Double]) -> Array[@geom.HPoint] raise FitError
+
+pub fn linear_image(ArrayView[@values.Vec2], Int32, ArrayView[Double], ArrayView[Double], Double) -> (@values.Vec2, @values.Vec2)? raise FitError
+
+pub fn natural_spans(ArrayView[@values.Vec2]) -> Array[Span] raise FitError
+
+pub fn points_aabb_dist2(ArrayView[@values.Vec2], @values.Vec2) -> Double
+
+pub fn rational_closest(ArrayView[@values.Vec2], Int32, ArrayView[Double], ArrayView[Double], @values.Vec2) -> (@values.Vec2, @values.Vec2)?
+
+pub fn uniform_knots(Int32, Int32) -> (Int32, Array[Double]) raise FitError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror FitError {
+  Invalid(String)
+}
+
+// Types and methods
+#derive(@debug.Debug)
+pub(all) struct Closest {
+  signed_dist : Double
+  normal : @values.Vec2
+  degree : Int32
+  cp_indices : FixedArray[Int32]
+  basis : FixedArray[Double]
+  analytic_grad_ok : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlanarSpline {
+  degree : Int32
+  knots : Array[Double]
+  points : Array[@values.Vec2]
+  weights : Array[Double]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Span {
+  a : @values.Vec2
+  b : @values.Vec2
+  da : @values.Vec2
+  db : @values.Vec2
+}
+
+// Type aliases
+
+// Traits

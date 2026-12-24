@@ -1,0 +1,82 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/tess"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn body_size(@brep.Brep) -> Double
+
+pub fn curve_points(@brep.Curve, (Double, Double), @mesh.MeshTolerance) -> Array[@values.Vec3] raise TessError
+
+pub fn edge_curve_points(@brep.Brep, Int32, @mesh.MeshTolerance, Double) -> Array[@values.Vec3] raise TessError
+
+pub fn face_area(@brep.Brep, Int32) -> Double raise TessError
+
+pub fn measure(@brep.Brep) -> Measures raise TessError
+
+pub fn tessellate(@brep.Brep, Spec) -> BodyMesh raise TessError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror TessError {
+  Invalid(String)
+  Unsupported(kind~ : String, what~ : String)
+  Failed(String)
+}
+pub fn TessError::message(Self) -> String
+pub impl Show for TessError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct BodyMesh {
+  positions : Array[@values.Vec3]
+  normals : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  face_of_triangle : Array[Int32]
+  edges : Array[Array[@values.Vec3]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DisplayQuality {
+  Coarse
+  Normal
+  Fine
+  Ultra
+}
+pub fn DisplayQuality::angle(Self) -> Double
+pub fn DisplayQuality::chord(Self, Double) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExportQuality {
+  Standard
+  Fine
+  Finest
+  Chord(Double)
+}
+pub fn ExportQuality::chord(Self, Double) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Measures {
+  volume : Double
+  area : Double
+  centre : @values.Vec3
+  min : @values.Vec3
+  max : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Spec {
+  Display(DisplayQuality)
+  Export(ExportQuality)
+  Tolerance(@mesh.MeshTolerance)
+}
+pub fn Spec::tolerance(Self, Double) -> @mesh.MeshTolerance
+
+// Type aliases
+
+// Traits

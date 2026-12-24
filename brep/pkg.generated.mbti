@@ -1,0 +1,353 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/brep"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub const ITEM_BYTES : UInt64 = 16
+
+pub const ITEM_LIMIT_CEILING : Int32 = 16_000_000
+
+pub const MAX_BYTES : Int32 = 268_435_456
+
+pub const MAX_DEPTH : Int32 = 16
+
+pub const MAX_ITEMS : Int32 = 4_000_000
+
+pub const MAX_SHELLS : Int32 = 1024
+
+pub const MAX_SPLINE_CONTROLS : Int32 = 131_072
+
+pub const MAX_SPLINE_DEGREE : Int32 = 16
+
+pub const MAX_VALUES : Int32 = 20_000_000
+
+pub const METADATA_VERSION : UInt32 = 1
+
+pub const NATIVE_MAX_ITEMS : Int32 = 1_000_000
+
+pub const OLDEST_VERSION : UInt32 = 4
+
+pub const VERSION : UInt32 = 5
+
+pub fn approximation_tolerance(Double, Double) -> Double
+
+pub fn check(Saved) -> Unit raise NativeError
+
+pub fn check_built(Saved) -> Unit raise NativeError
+
+pub fn check_curve(Curve, Budget) -> Unit raise Invalid
+
+pub fn check_curve2(Curve2, Budget) -> Unit raise Invalid
+
+pub fn check_file(Saved, UInt64) -> Unit raise NativeError
+
+pub fn check_interval((Double, Double), Natural) -> Unit raise Invalid
+
+pub fn check_surface(Surface, Budget) -> Unit raise Invalid
+
+pub fn check_value(Value) -> Unit raise NativeError
+
+pub fn decode(BytesView) -> Saved raise NativeError
+
+pub fn encode(Saved) -> Bytes raise NativeError
+
+pub fn item_limit(UInt64) -> Int32
+
+pub fn knot_domain(ArrayView[Double], Int32) -> Natural
+
+pub let magic : Bytes
+
+pub fn read_value(BytesView, @ref.Ref[Int32]) -> (Value, BytesView) raise NativeError
+
+pub let unbounded : Natural
+
+pub fn write_value(Value, @buffer.Buffer) -> Unit raise NativeError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror DecodeError {
+  DecodeError(String)
+}
+pub fn DecodeError::to_string(Self) -> String
+pub impl Show for DecodeError
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Invalid {
+  Invalid(String)
+}
+pub fn Invalid::to_string(Self) -> String
+pub impl Show for Invalid
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror NativeError {
+  NativeError(String)
+}
+pub fn NativeError::to_string(Self) -> String
+pub impl Show for NativeError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Brep {
+  version : UInt32
+  tolerance : Double
+  regions : Array[Region]
+  shells : Array[Shell]
+  faces : Array[Face]
+  edges : Array[Edge]
+  vertices : Array[Vertex]
+}
+pub fn Brep::from_json(@json.Json) -> Self raise DecodeError
+pub fn Brep::parse(StringView) -> Self raise DecodeError
+pub fn Brep::to_json(Self) -> @json.Json
+pub fn Brep::validate(Self) -> Unit raise Invalid
+pub fn Brep::validate_built(Self) -> Unit raise Invalid
+pub fn Brep::validate_file(Self, UInt64) -> Unit raise Invalid
+pub impl @json.ToJson for Brep
+
+type Budget
+pub fn Budget::input() -> Self
+pub fn Budget::used(Self) -> Int64
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Change {
+  Kept
+  Modified
+  Split
+  Merged
+  Generated
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Curve {
+  Line(start~ : @values.Vec3, end~ : @values.Vec3)
+  Circle(frame~ : Frame, radius~ : Double)
+  Ellipse(frame~ : Frame, radii~ : (Double, Double))
+  Polyline(points~ : Array[@values.Vec3])
+  Spline(knots~ : Array[Double], points~ : Array[@values.Vec3])
+  RationalSpline(knots~ : Array[Double], homogeneous~ : Array[@geom.HPoint])
+  SurfaceIntersection(surfaces~ : (Surface, Surface), leader~ : Curve, tolerance~ : Double)
+}
+pub fn Curve::from_json(@json.Json) -> Self raise DecodeError
+pub fn Curve::natural(Self) -> Natural
+pub fn Curve::to_json(Self) -> @json.Json
+pub impl @json.ToJson for Curve
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Curve2 {
+  Spline(knots~ : Array[Double], points~ : Array[@values.Vec2])
+  RationalSpline(knots~ : Array[Double], homogeneous~ : Array[@values.Vec3])
+}
+pub fn Curve2::from_json(@json.Json) -> Self raise DecodeError
+pub fn Curve2::interval(Self) -> (Double, Double)?
+pub fn Curve2::to_json(Self) -> @json.Json
+pub impl @json.ToJson for Curve2
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Edge {
+  curve : Curve
+  nurbs : Curve?
+  interval : (Double, Double)
+  vertices : (Int32, Int32)
+  tolerance : Double
+  uses : Array[EdgeUseRef]
+}
+pub fn Edge::parameters(Self) -> Curve
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EdgeHistory {
+  faces : Array[Int32]
+  origins : Array[EdgeOrigin]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EdgeOrigin {
+  Edge(operand~ : Int32, edge~ : Int32)
+  Meeting(sides~ : (Array[FaceOrigin], Array[FaceOrigin]))
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EdgeUseRef {
+  face : Int32
+  loop_ : Int32
+  position : Int32
+  upper : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Face {
+  surface : Surface
+  nurbs : Surface?
+  domain : ((Double, Double), (Double, Double))
+  loops : Array[Loop]
+}
+pub fn Face::parameters(Self) -> Surface
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FaceHistory {
+  origins : Array[FaceOrigin]
+  change : Change
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceOrigin {
+  Face(operand~ : Int32, face~ : Int32)
+  Profile(segment~ : Int32)
+  Cap(end~ : Bool)
+  Edge(operand~ : Int32, edge~ : Int32)
+  Offset(operand~ : Int32, face~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FacePaint {
+  face : Int32
+  color : (Float, Float, Float)
+  opacity : Float
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceSource {
+  ExtrusionSide(segment~ : @values.Seg2, plane~ : @values.Plane?, coalesced~ : Bool)
+  CertifiedExtrusionSide(producer~ : UInt64, sketch~ : UInt64, curve~ : String, plane~ : @values.Plane?)
+  ExtrusionCap(high~ : Bool, region~ : @values.Region2, plane~ : @values.Plane)
+  CertifiedExtrusionCap(producer~ : UInt64, sketch~ : UInt64, high~ : Bool, outer~ : Array[String], holes~ : Array[Array[String]], plane~ : @values.Plane)
+  CylinderCap(producer~ : UInt64, high~ : Bool, plane~ : @values.Plane)
+  BoxFace(producer~ : UInt64?, axis~ : Byte, high~ : Bool, plane~ : @values.Plane)
+  PlanarShell(producer~ : UInt64?, source~ : FaceSource, inner~ : Bool, plane~ : @values.Plane)
+  Imported(item~ : UInt64, face~ : UInt64, payload_sha256~ : String?, producer~ : UInt64?)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Frame {
+  origin : @values.Vec3
+  x_axis : @values.Vec3
+  y_axis : @values.Vec3
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct History {
+  operands : Int32
+  faces : Array[FaceHistory]
+  edges : Array[EdgeHistory]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Loop {
+  Edges(edges~ : Array[OrientedEdge])
+  Vertex(vertex~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Metadata {
+  version : UInt32
+  color : (Float, Float, Float)?
+  paint : Paint?
+  boundaries : Array[Array[@values.Vec3]]?
+  face_sources : Array[FaceSource?]?
+  history : History?
+  preserve_boundaries : Bool
+}
+pub fn Metadata::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Natural {
+  Periodic
+  Range(Double, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OrientedEdge {
+  edge : Int32
+  forward : Bool
+  pcurve : Curve2
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OrientedFace {
+  face : Int32
+  forward : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Paint {
+  opacity : Float
+  faces : Array[FacePaint]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Region {
+  shells : Array[Int32]
+  void_ : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Runtime {
+  size : Double
+  coarse_missing : (Double, UInt64)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Saved {
+  solid : Brep
+  metadata : Metadata
+  runtime : Runtime
+}
+pub fn Saved::from_value(Value) -> Self raise DecodeError
+pub fn Saved::to_value(Self) -> Value
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Shell {
+  Faces(faces~ : Array[OrientedFace], wires~ : Array[Int32])
+  Wire(edges~ : Array[Int32])
+  Vertex(vertex~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Surface {
+  Plane(origin~ : @values.Vec3, u_axis~ : @values.Vec3, v_axis~ : @values.Vec3)
+  PlaneThrough(origin~ : @values.Vec3, u_point~ : @values.Vec3, v_point~ : @values.Vec3)
+  Cylinder(frame~ : Frame, radius~ : Double)
+  Cone(frame~ : Frame, radius_at_origin~ : Double, half_angle~ : Double)
+  Sphere(frame~ : Frame, radius~ : Double)
+  Torus(frame~ : Frame, major_radius~ : Double, minor_radius~ : Double, tube_start~ : Double)
+  BallPatch(center~ : @values.Vec3, radius~ : Double)
+  Spline(u_knots~ : Array[Double], v_knots~ : Array[Double], points~ : Array[Array[@values.Vec3]])
+  RationalSpline(u_knots~ : Array[Double], v_knots~ : Array[Double], homogeneous~ : Array[Array[@geom.HPoint]])
+  PlacedRevolution(profile~ : Curve, origin~ : @values.Vec3, axis~ : @values.Vec3, matrix~ : Array[@geom.HPoint], forward~ : Bool)
+  Blend(definition~ : @json.Json)
+  Sweep(definition~ : @json.Json)
+}
+pub fn Surface::from_json(@json.Json) -> Self raise DecodeError
+pub fn Surface::to_json(Self) -> @json.Json
+pub impl @json.ToJson for Surface
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Value {
+  Null
+  Bool(Bool)
+  UInt(UInt64)
+  Int(Int64)
+  Float(Double)
+  String(String)
+  Array(Array[Value])
+  Object(Map[String, Value])
+}
+pub fn Value::json(Self) -> @json.Json
+pub fn Value::of_json(@json.Json) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Vertex {
+  point : @values.Vec3
+  tolerance : Double
+}
+
+// Type aliases
+
+// Traits

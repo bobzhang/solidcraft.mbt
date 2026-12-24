@@ -1,0 +1,18 @@
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/json",
+} for "test"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+} for "wbtest"

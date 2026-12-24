@@ -1,0 +1,13 @@
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/primitives",
+  "bobzhang/solidcraft/values",
+} for "test"

@@ -1,0 +1,18 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/numerics",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/numerics",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+} for "test"
+
+import {
+  "bobzhang/solidcraft/numerics",
+} for "wbtest"

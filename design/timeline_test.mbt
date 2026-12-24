@@ -1,0 +1,153 @@
+///|
+/// A plate: a sketch, what is made from it and by it, and a step of its own.
+let steps : String =
+  #|{
+  #|  "format": "solidcraft/99", "name": "Steps", "units": "mm", "next_id": 9, "marker": 4,
+  #|  "params": [
+  #|    {"name": "width", "expr": "40", "unit": "mm"},
+  #|    {"name": "d1", "expr": "width / 2", "unit": "mm", "model": true},
+  #|    {"name": "d2", "expr": "d1 + 1", "unit": "mm", "model": true},
+  #|    {"name": "d9", "expr": "3", "unit": "mm", "model": true}
+  #|  ],
+  #|  "param_comments": {"d3": "how high", "d4": "kept"}, "favorites": ["d3", "d4", "width"],
+  #|  "materials": {"Body1": "steel", "Body2": "brass"},
+  #|  "timeline_groups": [{"id": 8, "name": "All", "features": [1, 2, 3, 4]}],
+  #|  "features": [
+  #|    {"id": 1, "name": "Sketch1", "type": "sketch", "plane": {"type": "origin", "name": "XY"}, "sketch": {
+  #|      "points": [{"id": "origin", "x": 0.0, "y": 0.0, "fixed": true}, {"id": "p1", "x": 21.0, "y": 0.0}],
+  #|      "curves": [{"id": "c1", "type": "line", "a": "origin", "b": "p1"}],
+  #|      "constraints": [{"id": "k1", "type": "length", "l": "c1", "value": 21.0, "param": "d2"}]}, "suppressed": false},
+  #|    {"id": 2, "name": "Extrude1", "type": "extrude", "sketch": 1, "distance": "5", "param_names": ["d3"], "body_names": ["Body1"]},
+  #|    {"id": 3, "name": "Hole1", "type": "hole", "points": {"sketch": 1, "ids": ["p1"]}, "diameter": "d9", "param_names": ["d5"]},
+  #|    {"id": 4, "name": "Box1", "type": "box", "length": "1", "param_names": ["d4"], "body_names": ["Body2"]}
+  #|  ]
+  #|}
+
+///|
+fn json_of(design : @design.Design) -> Map[String, Json] raise {
+  guard @json.parse(@utf8.decode(design.save())) is Object(fields) else {
+    fail("no object")
+  }
+  fields
+}
+
+///|
+fn count(design : @design.Design) -> Int32 raise {
+  guard json_of(design)["features"] is Array(features) else {
+    fail("no features")
+  }
+  features.length()
+}
+
+///|
+test "a deleted sketch takes what is made from it, and only that" {
+  let design = opened(steps)
+  assert_eq(design.delete_feature(1), [1, 2, 3])
+  let now = json_of(design)
+  json_inspect(now["features"], content=[
+    {
+      "id": 4,
+      "name": "Box1",
+      "type": "box",
+      "length": "1",
+      "param_names": ["d4"],
+      "body_names": ["Body2"],
+    },
+  ])
+  // d2 went with its dimension, d1 with d2, d9 with the hole.
+  json_inspect(now["params"], content=[
+    { "name": "width", "expr": "40", "unit": "mm" },
+  ])
+  json_inspect(now["param_comments"], content={ "d4": "kept" })
+  json_inspect(now["favorites"], content=["d4", "width"])
+  json_inspect(now["materials"], content={ "Body2": "brass" })
+  json_inspect(now["marker"], content=1)
+  json_inspect(now["deleted_feature_names"], content={
+    "1": "Sketch1",
+    "2": "Extrude1",
+    "3": "Hole1",
+  })
+  json_inspect(now["timeline_groups"], content=[
+    { "id": 8, "name": "All", "features": [4] },
+  ])
+  assert_eq(design.sketches.length(), 0)
+}
+
+///|
+test "steps deleted one by one from any place leave a whole file" {
+  for
+    order in ([[4, 3, 2, 1], [2, 4, 3, 1], [3, 2, 1, 4]] : Array[Array[UInt64]]) {
+    let design = opened(steps)
+    for id in order {
+      let before = count(design)
+      assert_eq(design.delete_feature(id), [id])
+      assert_eq(count(design), before - 1)
+    }
+    json_inspect(json_of(design)["features"], content=[])
+  }
+}
+
+///|
+test "a feature is suppressed and taken back" {
+  let design = opened(steps)
+  design.suppress_feature(2, true)
+  design.suppress_feature(1, true)
+  assert_true(design.sketches[0].suppressed)
+  guard json_of(design)["features"] is Array([_, Object(extrude), ..]) else {
+    fail("no features")
+  }
+  assert_eq(extrude.get("suppressed"), Some(true))
+  design.suppress_feature(1, false)
+  assert_false(design.sketches[0].suppressed)
+}
+
+///|
+test "a feature is renamed, but not to a name that is taken" {
+  let design = opened(steps)
+  design.rename_feature(1, "  Outline ")
+  assert_eq(design.sketches[0].name, "Outline")
+  let refused = (id : UInt64, name : String) => {
+    try {
+      design.rename_feature(id, name)
+      ""
+    } catch {
+      e => e.to_string()
+    }
+  }
+  assert_true(refused(4, "Hole1").contains("another feature is called `Hole1`"))
+  assert_true(refused(4, " ").contains("1…128"))
+  assert_true(refused(77, "x").contains("unknown feature 77"))
+  assert_eq(refused(4, "outline"), "")
+}
+
+///|
+test "what takes more with it is not deleted" {
+  let refused = (text : String, id : UInt64) => {
+    let design = opened(text)
+    let before = design.save()
+    let said = try {
+      design.delete_feature(id) |> ignore
+      ""
+    } catch {
+      e => e.to_string()
+    }
+    assert_eq(design.save(), before)
+    said
+  }
+  assert_true(
+    refused(
+      steps.replace(old="\"type\": \"box\"", new="\"type\": \"import\""),
+      4,
+    ).contains("`import` can't be deleted here yet"),
+  )
+  assert_true(
+    refused(
+      steps.replace(
+        old="\"units\": \"mm\", \"next_id\"",
+        new="\"units\": \"mm\", \"configs\": {\"columns\": [{\"suppress\": 4}], \"rows\": []}, \"next_id\"",
+      ),
+      4,
+    ).contains("configurations"),
+  )
+  assert_true(refused(steps, 12).contains("unknown feature 12"))
+}

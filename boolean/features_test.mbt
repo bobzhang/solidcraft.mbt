@@ -1,0 +1,553 @@
+// Not a port: single situations, each with the numbers it must give.
+
+///|
+fn at(x : Double, y : Double, z : Double) -> @values.Vec3 {
+  @values.vec3(x, y, z)
+}
+
+///|
+fn run(a : Body, b : Body, op : @boolean.Op) -> @brep.Brep raise {
+  match @boolean.boolean(a.brep, b.brep, op).body {
+    Some(b) => b
+    None => fail("nothing left")
+  }
+}
+
+///|
+fn as_body(brep : @brep.Brep) -> Body {
+  { brep, depth: _ => 0.0, text: "", }
+}
+
+///|
+/// Faces, edges, vertices, shells and lumps.
+fn counts(b : @brep.Brep) -> String {
+  "\{b.faces.length()} \{b.edges.length()} \{b.vertices.length()} \{b.shells.length()} \{@boolean.material_regions(b).length()}"
+}
+
+///|
+fn assert_near(a : Double, b : Double, within : Double) -> Unit raise {
+  assert_true((a - b).abs() <= within, msg="\{a}, not \{b}")
+}
+
+///|
+const PI : Double = 3.141592653589793
+
+///|
+test "a hole knows where its faces come from" {
+  let plate = block(at(0.0, 0.0, 0.0), at(30.0, 20.0, 10.0))
+  let drill = rod(at(10.0, 10.0, -1.0), still.z, 4.0, 12.0)
+  let r = @boolean.boolean(plate.brep, drill.brep, Difference)
+  guard r.body is Some(b) else { fail("nothing left") }
+  inspect(counts(b), content="7 15 10 1 1")
+  assert_near(@boolean.measure(b).0, 6000.0 - PI * 160.0, 1.0e-9)
+  let from = r.origins.map(o => {
+    o.faces.map(f => "\{if f.0 == 0 { "a" } else { "b" }}\{f.1}").join("+")
+  })
+  // the plate's six faces and the drill's side
+  from.sort()
+  inspect(from.join(" "), content="a0 a1 a2 a3 a4 a5 b0")
+}
+
+///|
+test "faces that run on in one plane merge, and tell both origins" {
+  let a = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+  let b = block(at(10.0, 0.0, 0.0), at(5.0, 10.0, 10.0))
+  let r = @boolean.boolean(a.brep, b.brep, Union)
+  guard r.body is Some(c) else { fail("nothing left") }
+  inspect(counts(c), content="6 12 8 1 1")
+  assert_eq(@boolean.measure(c).0, 1500.0)
+  let both = r.origins.filter(o => o.faces.length() == 2)
+  inspect(both.length(), content="4")
+}
+
+///|
+test "a body inside the other leaves a void, and one inside the void is a lump" {
+  let a = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+  let hollow = run(a, ball(at(5.0, 5.0, 5.0), 3.0), Difference)
+  inspect(counts(hollow), content="7 13 10 2 1")
+  let ball_volume = r => 4.0 / 3.0 * PI * r * r * r
+  assert_near(@boolean.measure(hollow).0, 1000.0 - ball_volume(3.0), 1.0e-9)
+  let pit = ball(at(5.0, 5.0, 5.0), 1.0)
+  let both = run(as_body(hollow), pit, Union)
+  inspect(counts(both), content="8 14 12 3 2")
+  let lumps = @boolean.lumps(both)
+  inspect(
+    lumps.map(l => counts(l.brep)).join(", "),
+    content="7 13 10 2 1, 1 1 2 1 1",
+  )
+  assert_near(@boolean.measure(lumps[1].brep).0, ball_volume(1.0), 1.0e-12)
+  // filling the void gives the box back
+  let full = run(as_body(hollow), ball(at(5.0, 5.0, 5.0), 3.0), Union)
+  inspect(counts(full), content="6 12 8 1 1")
+}
+
+///|
+test "bodies apart" {
+  let a = block(at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0))
+  let b = block(at(5.0, 0.0, 0.0), at(1.0, 1.0, 1.0))
+  inspect(counts(run(a, b, Union)), content="12 24 16 2 2")
+  assert_true(@boolean.boolean(a.brep, b.brep, Intersection).body is None)
+  assert_true(@boolean.boolean(a.brep, a.brep, Difference).body is None)
+  assert_eq(run(a, b, Difference), a.brep)
+  assert_eq(run(a, a, Intersection), a.brep)
+  assert_eq(run(a, a, Union), a.brep)
+}
+
+///|
+test "touching along an edge or at a corner joins nothing" {
+  let a = block(at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0))
+  for b in [at(1.0, 1.0, 0.0), at(1.0, 1.0, 1.0)] {
+    let b = block(b, at(1.0, 1.0, 1.0))
+    let c = run(a, b, Union)
+    inspect(counts(c), content="12 24 16 2 2")
+    assert_near(@boolean.measure(c).0, 2.0, 1.0e-15)
+    assert_true(@boolean.boolean(a.brep, b.brep, Intersection).body is None)
+    assert_eq(run(a, b, Difference), a.brep)
+  }
+}
+
+///|
+test "a cut in two, taken apart and put together" {
+  let a = block(at(0.0, 0.0, 0.0), at(30.0, 20.0, 10.0))
+  let b = run(a, block(at(13.0, -5.0, -5.0), at(4.0, 40.0, 40.0)), Difference)
+  inspect(counts(b), content="12 24 16 2 2")
+  let lumps = @boolean.lumps(b)
+  inspect(lumps.length(), content="2")
+  for l in lumps {
+    inspect(counts(l.brep), content="6 12 8 1 1")
+    assert_eq(@boolean.measure(l.brep).0, 2600.0)
+  }
+  let whole = @boolean.compound(lumps.map(l => l.brep))
+  inspect(counts(whole.brep), content="12 24 16 2 2")
+  assert_eq(@boolean.measure(whole.brep).0, 5200.0)
+  let regions = @boolean.material_regions(b)
+  assert_eq(@boolean.part(b, regions).brep.faces.length(), 12)
+  let e = try @boolean.part(b, [9]) catch {
+    BadOperand(_) => "bad"
+    _ => "other"
+  } noraise {
+    _ => "none"
+  }
+  inspect(e, content="bad")
+}
+
+///|
+test "coaxial cylinders become one, wherever their seams are" {
+  let a = rod(at(0.0, 0.0, 0.0), still.z, 2.0, 3.0)
+  for th in [0.3, 1.7, 3.0, 4.5, 6.0] {
+    let (s, c) = @det.sin_cos(th)
+    let turn = {
+      x: at(c, s, 0.0),
+      y: at(-s, c, 0.0),
+      z: still.z,
+      at: at(0.0, 0.0, 0.0),
+    }
+    let b = rod(at(0.0, 0.0, 3.0), still.z, 2.0, 2.0).moved(turn)
+    let u = run(a, b, Union)
+    // one side and two caps; the second's own seam is gone, its end vertex stays
+    inspect(counts(u), content="3 5 4 1 1")
+    assert_near(@boolean.measure(u).0, 20.0 * PI, 1.0e-12)
+    assert_true(@boolean.boolean(a.brep, b.brep, Intersection).body is None)
+    let c = rod(at(0.0, 0.0, 1.0), still.z, 2.0, 4.0).moved(turn)
+    let u = run(a, c, Union)
+    assert_near(@boolean.measure(u).0, 20.0 * PI, 1.0e-12)
+    let i = run(a, c, Intersection)
+    assert_near(@boolean.measure(i).0, 8.0 * PI, 1.0e-12)
+  }
+}
+
+///|
+test "a cut that all but goes through a sphere's poles" {
+  // the quadrature must not miss the turn about the pole
+  for d in [1.0e-4, 1.0e-3, 1.0e-2, 0.1, 1.0] {
+    let b = ball(at(0.0, 0.0, 0.0), 3.0)
+    let half = run(
+      b,
+      block(at(d, -5.0, -5.0), at(9.0, 10.0, 10.0)),
+      Intersection,
+    )
+    let h = 3.0 - d
+    let (v, a) = @boolean.measure(half)
+    assert_near(v, PI * h * h * (9.0 - h) / 3.0, 1.0e-10)
+    assert_near(a, 6.0 * PI * h + PI * (9.0 - d * d), 1.0e-10)
+  }
+}
+
+///|
+test "a cut that all but goes through a cone's apex" {
+  for d in [1.0e-4, 1.0e-2, 0.5] {
+    let cone : Body = as_body(
+      @primitives.make_cone(at(0.0, 0.0, 0.0), still.z, 3.0, 0.0, 4.0).brep,
+    )
+    let tool = block(at(d, -5.0, -5.0), at(9.0, 10.0, 10.0))
+    let (v, _) = @boolean.measure(cone.brep)
+    assert_near(v, 12.0 * PI, 1.0e-12)
+    // (the cut's edge, a hyperbola, is a fitted spline: at most 1e-6 off both surfaces,
+    // over a length of about 10)
+    let some = @boolean.measure(run(cone, tool, Intersection)).0
+    let rest = @boolean.measure(run(cone, tool, Difference)).0
+    assert_near(some + rest, v, 1.0e-6)
+    // the slab between the axis and the cut is d times the triangle of 12, to first order
+    assert_true((0.5 * v - some - 12.0 * d).abs() <= 6.0 * d * d + 1.0e-6)
+  }
+}
+
+///|
+test "the same cut again changes nothing" {
+  // the ball's seam runs across the hollow and leaves it in two faces, which stay two
+  let a = block(at(0.0, 0.0, 0.0), at(4.0, 4.0, 4.0))
+  let b = ball(at(0.0, 2.0, 2.0), 1.5)
+  let once = run(a, b, Difference)
+  let twice = run(as_body(once), b, Difference)
+  assert_eq(counts(twice), counts(once))
+  assert_near(@boolean.measure(once).0, 64.0 - PI * 2.25, 1.0e-12)
+  assert_near(@boolean.measure(twice).0, 64.0 - PI * 2.25, 1.0e-12)
+}
+
+///|
+test "a crossing that starts at a pole, along the seam" {
+  let a = rod(at(1.0, 0.0, -4.0), still.x, 4.0, 6.0)
+  let b = ball(at(1.0, -4.0, 0.0), 4.0)
+  let rng = { state: 9, }
+  inspect(rng.check_pair(a, b), content="")
+  inspect(counts(run(a, b, Union)), content="4 7 5 1 1")
+}
+
+///|
+test "a plate with many holes, one after another" {
+  let n = 6
+  let size = 10.0 * n.to_double()
+  let mut plate = block(at(0.0, 0.0, 0.0), at(size, size, 5.0))
+  for i in 0..<n {
+    for j in 0..<n {
+      let c = at(5.0 + 10.0 * i.to_double(), 5.0 + 10.0 * j.to_double(), -1.0)
+      plate = as_body(run(plate, rod(c, still.z, 3.0, 7.0), Difference))
+    }
+  }
+  inspect(counts(plate.brep), content="42 120 80 1 1")
+  assert_near(
+    @boolean.measure(plate.brep).0,
+    size * size * 5.0 - 36.0 * PI * 45.0,
+    1.0e-9,
+  )
+}
+
+///|
+test "results are records like any other" {
+  let a = block(at(0.0, 0.0, 0.0), at(8.0, 8.0, 8.0))
+  let b = run(a, ball(at(8.0, 8.0, 8.0), 3.0), Difference)
+  let c = run(
+    as_body(b),
+    rod(at(4.0, -1.0, 4.0), still.y, 2.0, 12.0),
+    Difference,
+  )
+  let text = c.to_json().stringify()
+  assert_eq(@brep.Brep::from_json(@json.parse(text)), c)
+}
+
+///|
+test "what isn't covered is refused in words" {
+  let ring = as_body(@primitives.make_torus(at(0.0, 0.0, 0.0), 5.0, 1.0).brep)
+  let a = block(at(0.0, 0.0, -2.0), at(9.0, 9.0, 4.0))
+  // two rings whose crests touch, both flat along the ring there
+  let low = @primitives.make_torus(at(0.0, 0.0, 0.0), 6.0, 1.0)
+  let wide = @primitives.make_torus(at(0.0, 3.0, -3.0), 9.0, 4.0)
+  let e = try @boolean.boolean(low.brep, wide.brep, Difference) catch {
+    e => e.to_string()
+  } noraise {
+    _ => "made"
+  }
+  assert_true(e.has_prefix("boolean: not covered yet: "), msg=e)
+  // a torus out of reach is no matter
+  let far = block(at(20.0, 0.0, -2.0), at(9.0, 9.0, 4.0))
+  inspect(counts(run(far, ring, Union)).split(" ").to_array()[0], content="7")
+  let nan = { ..a.brep, tolerance: @double.not_a_number, }
+  let e = try @boolean.boolean(nan, a.brep, Union) catch {
+    BadOperand(_) => "bad"
+    e => e.to_string()
+  } noraise {
+    _ => "made"
+  }
+  inspect(e, content="bad")
+}
+
+///|
+test "a quarter of a ring out of a block" {
+  // (refused until the engine knew tori)
+  let ring = as_body(@primitives.make_torus(at(0.0, 0.0, 0.0), 5.0, 1.0).brep)
+  let a = block(at(0.0, 0.0, -2.0), at(9.0, 9.0, 4.0))
+  let quarter = 2.0 * PI * PI * 5.0 / 4.0
+  let skin = 4.0 * PI * PI * 5.0 / 4.0
+  let cut = @boolean.measure(run(a, ring, Difference))
+  assert_near(cut.0, 324.0 - quarter, 1.0e-9)
+  assert_near(cut.1, 306.0 - 2.0 * PI + skin, 1.0e-9)
+  let both = @boolean.measure(run(a, ring, Intersection))
+  assert_near(both.0, quarter, 1.0e-9)
+  assert_near(both.1, 2.0 * PI + skin, 1.0e-9)
+  let all = @boolean.measure(run(a, ring, Union))
+  assert_near(all.0, 324.0 + 3.0 * quarter, 1.0e-9)
+  assert_near(all.1, 306.0 - 2.0 * PI + 3.0 * skin, 1.0e-9)
+}
+
+///|
+/// Changes one number (or one flag, or one list's length) somewhere in a record.
+fn Rng::damage(self : Rng, j : Json) -> Json {
+  match j {
+    Object(m) if m.length() > 0 => {
+      let at = (self.next() * m.length().to_double()).to_int()
+      let out = Map([])
+      let mut i = 0
+      for k, v in m {
+        out[k] = if i == at { self.damage(v) } else { v }
+        i += 1
+      }
+      Json::object(out)
+    }
+    Array(l) if l.length() > 0 => {
+      let at = (self.next() * l.length().to_double()).to_int()
+      if self.next() < 0.01 {
+        let l = l.copy()
+        l.remove(at) |> ignore
+        Json::array(l)
+      } else {
+        Json::array(l.mapi((i, v) => if i == at { self.damage(v) } else { v }))
+      }
+    }
+    Number(x, ..) => {
+      let odd = [
+        0.0, 1.0, -1.0, 2.0, 1.0e-300, 1.0e300, 1.0e9, -1.0e9, 1.0e-5, 0.5, 3.0,
+        2147483647.0,
+      ]
+      let k = self.next()
+      Json::number(
+        if k < 0.4 {
+          odd[(self.next() * 12.0).to_int()]
+        } else if k < 0.7 {
+          x + self.whole(-2, 2)
+        } else {
+          x * (1.0 + self.between(-1.0e-3, 1.0e-3))
+        },
+      )
+    }
+    True => Json::boolean(false)
+    False => Json::boolean(true)
+    _ => j
+  }
+}
+
+///|
+test "damaged records are refused or give a sound body, and never stop the program" {
+  let rng = { state: 7, }
+  let a = block(at(0.0, 0.0, 0.0), at(4.0, 4.0, 4.0))
+  let c = rod(at(1.0, 1.0, 1.0), still.z, 2.0, 6.0)
+  let whole = [
+    a,
+    c,
+    ball(at(2.0, 2.0, 2.0), 2.0),
+    taper(at(1.0, 1.0, -1.0), 2.0, 1.0, 4.0),
+    as_body(run(a, c, Union)),
+    as_body(run(a, ball(at(4.0, 4.0, 4.0), 2.0), Difference)),
+  ]
+  let json = whole.map(b => b.brep.to_json())
+  let mut read = 0
+  let mut made = 0
+  for _ in 0..<2500 {
+    let k = (rng.next() * 6.0).to_int()
+    let mut j = json[k]
+    for _ in 0..<(1 + (rng.next() * 2.0).to_int()) {
+      j = rng.damage(j)
+    }
+    let b = @brep.Brep::from_json(j) catch { _ => continue }
+    read += 1
+    let other = whole[(rng.next() * 6.0).to_int()].brep
+    let op : @boolean.Op = if rng.next() < 0.5 { Union } else { Difference }
+    let r = try {
+      if rng.next() < 0.5 {
+        @boolean.boolean(b, other, op)
+      } else {
+        @boolean.boolean(other, b, op)
+      }
+    } catch {
+      _ => continue
+    }
+    if r.body is Some(b) {
+      b.validate()
+      let (v, _) = @boolean.measure(b)
+      assert_true(v > 0.0)
+      made += 1
+    }
+  }
+  assert_true(read > 500 && made > 100, msg="\{read} read, \{made} made")
+}
+
+///|
+/// What the closed curve of `spline_column` encloses: 574/5, by Green's formula on its cubics.
+const SPLINE_AREA : Double = 114.8
+
+///|
+/// A smooth closed curve through four points of a plane, swept from it over `height`.
+fn spline_column(plane : @values.Plane, height : Double) -> Body raise {
+  let p : Array[@values.Vec2] = [
+    { x: 25.0, y: 5.0, },
+    { x: 35.0, y: 6.0, },
+    { x: 36.0, y: 15.0, },
+    { x: 27.0, y: 14.0, },
+  ]
+  let segs = Array::makei(4, i => {
+    let (a, b) = (p[(i + 3) % 4], p[i])
+    let (c, d) = (p[(i + 1) % 4], p[(i + 2) % 4])
+    @values.Seg2::Cubic(
+      p0=b,
+      p1=b + (c - a).scale(1.0 / 6.0),
+      p2=c - (d - b).scale(1.0 / 6.0),
+      p3=c,
+    )
+  })
+  let (lo, hi) = if height < 0.0 { (height, 0.0) } else { (0.0, height) }
+  as_body(
+    @extrude.extrude_region(plane, { outer: { segs, }, holes: [], }, lo, hi, one_curve=(
+      _,
+      _,
+    ) => true).brep,
+  )
+}
+
+///|
+test "a pocket the shape of a closed spline" {
+  let plate = block(at(0.0, 0.0, 0.0), at(60.0, 40.0, 20.0))
+  let side : @values.Plane = {
+    origin: at(60.0, 0.0, 0.0),
+    x: still.y,
+    y: still.z,
+  }
+  let b = run(plate, spline_column(side, -8.0), Difference)
+  // the wall and the floor; a rim each, and the wall's seam
+  inspect(counts(b), content="8 15 10 1 1")
+  assert_near(@boolean.measure(b).0, 48000.0 - 8.0 * SPLINE_AREA, 1.0e-8)
+  // straight through, the wall runs from side to side
+  let through = run(
+    plate,
+    spline_column({ ..side, origin: at(65.0, 0.0, 0.0), }, -70.0),
+    Difference,
+  )
+  inspect(counts(through), content="7 15 10 1 1")
+  assert_near(@boolean.measure(through).0, 48000.0 - 60.0 * SPLINE_AREA, 1.0e-8)
+  // and the column between the two sides is what that took away
+  let core = run(
+    plate,
+    spline_column({ ..side, origin: at(65.0, 0.0, 0.0), }, -70.0),
+    Intersection,
+  )
+  inspect(counts(core), content="3 3 2 1 1")
+  assert_near(@boolean.measure(core).0, 60.0 * SPLINE_AREA, 1.0e-8)
+  // stacked, the walls are one again, its seam in two pieces, as with two stacked rods
+  let rods = run(
+    rod(at(0.0, 0.0, 0.0), still.z, 3.0, 5.0),
+    rod(at(0.0, 0.0, 5.0), still.z, 3.0, 7.0),
+    Union,
+  )
+  inspect(counts(rods), content="3 4 3 1 1")
+  let low = spline_column(side, 5.0)
+  let high = spline_column({ ..side, origin: at(65.0, 0.0, 0.0), }, 7.0)
+  let both = run(low, high, Union)
+  inspect(counts(both), content="3 4 3 1 1")
+  assert_near(@boolean.measure(both).0, 12.0 * SPLINE_AREA, 1.0e-8)
+}
+
+///|
+test "spline walls cut at random" {
+  let rng = { state: 41, }
+  let column = spline_column(@values.plane_xy, 12.0)
+  let (va, _) = @boolean.measure(column.brep)
+  assert_near(va, 12.0 * SPLINE_AREA, 1.0e-8)
+  let mut cut = 0
+  for k in 0..<45 {
+    let c = at(
+      rng.between(24.0, 37.0),
+      rng.between(4.0, 16.0),
+      rng.between(0.0, 12.0),
+    )
+    let way = at(
+      rng.between(-1.0, 1.0),
+      rng.between(-1.0, 1.0),
+      rng.between(-1.0, 1.0),
+    )
+    let b = match k % 5 {
+      0 => block(c, at(20.0, 20.0, 20.0))
+      1 => rod(c, way, rng.between(1.0, 6.0), 25.0)
+      2 => rod(c, still.z, rng.between(1.0, 6.0), 25.0)
+      3 => ball(c, rng.between(1.0, 8.0))
+      _ =>
+        spline_column(
+          { ..@values.plane_xy, origin: at(c.x - 27.0, c.y - 11.0, c.z), },
+          9.0,
+        )
+    }
+    let (vb, _) = @boolean.measure(b.brep)
+    let size = (op : @boolean.Op) => {
+      match @boolean.boolean(column.brep, b.brep, op).body {
+        Some(x) => {
+          x.validate()
+          @boolean.measure(x).0
+        }
+        None => 0.0
+      }
+    }
+    let common = size(Intersection)
+    assert_near(size(Union) + common, va + vb, 2.0e-8 * (va + vb))
+    assert_near(size(Difference) + common, va, 2.0e-8 * (va + vb))
+    if common > 0.0 && common < va {
+      cut += 1
+    }
+  }
+  assert_true(cut > 30, msg="\{cut} cut")
+}
+
+///|
+test "balls that overlap by less than the tolerance join at the rim of the lens" {
+  let h = 1.0e-5
+  let two = run(
+    ball(at(0.0, 0.0, 0.0), 5.0),
+    ball(at(0.0, 10.0 - h, 0.0), 5.0),
+    Union,
+  )
+  assert_eq(two.shells.length(), 1)
+  assert_eq(two.faces.length(), 2)
+  let v = 2.0 * 4.0 / 3.0 * PI * 125.0 - PI * (20.0 - h) * h * h / 12.0
+  assert_near(@boolean.measure(two).0, v, 1.0e-12 * v)
+  // apart by the same, they stay two
+  let apart = run(
+    ball(at(0.0, 0.0, 0.0), 5.0),
+    ball(at(0.0, 10.0 + h, 0.0), 5.0),
+    Union,
+  )
+  assert_eq(apart.shells.length(), 2)
+}
+
+///|
+test "a trough that touches the bottom, partly filled, leaves no slit in the bottom" {
+  let trough = rod(at(109.0, 2.0, 100.0), still.y, 100.0, 86.0)
+  let left = run(
+    block(at(20.0, 0.0, 0.0), at(89.0, 90.0, 25.0)),
+    trough,
+    Difference,
+  )
+  let right = run(
+    block(at(109.0, 0.0, 0.0), at(89.0, 90.0, 25.0)),
+    trough,
+    Difference,
+  )
+  let cradle = run(as_body(left), as_body(right), Union)
+  // two halves of the trough, which meet in one edge; the bottom touches itself there
+  inspect(counts(cradle), content="10 22 14 1 1")
+  let fill = block(at(20.0, 20.0, 0.0), at(178.0, 50.0, 25.0))
+  let b = run(as_body(cradle), fill, Union)
+  // two pockets of four faces and nine edges each
+  inspect(counts(b), content="14 30 20 1 1")
+  let segment = 7227.342478134157 - 75.0 * 66.14378277661476
+  assert_near(
+    @boolean.measure(b).0,
+    178.0 * 90.0 * 25.0 - 36.0 * segment,
+    1.0e-6,
+  )
+}

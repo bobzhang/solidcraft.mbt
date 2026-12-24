@@ -1,0 +1,93 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/mesh"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const DISPLAY_ANGLE : Double = 0.3490658503988659
+
+pub fn closed_mesh_mass_properties(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)]) -> MeshMassProperties?
+
+pub fn closed_surface_volume(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)]) -> (Double, @values.Vec3?)?
+
+pub fn faceted_area_properties(ArrayView[@values.Vec3], ArrayView[(UInt32, UInt32, UInt32)], () -> Bool) -> (Double, @values.Vec3, @values.Vec3?)?
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror MeshError {
+  Invalid(String)
+}
+pub fn MeshError::to_string(Self) -> String
+pub impl Show for MeshError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Mesh {
+  positions : Array[@values.Vec3]
+  normals : Array[@values.Vec3]
+  mut triangles : Array[(UInt32, UInt32, UInt32)]
+  mut tri_face : Array[UInt32]
+  edges : Array[Array[@values.Vec3]]
+  mut display_only_edges : Bool
+  seams : Array[Bool]
+  smooth_edges : Array[Bool]
+  sharp_edges : Array[Bool]
+  edge_faces : Array[Array[UInt32]]
+}
+pub fn Mesh::buffers_within(Self, MeshBufferLimits) -> Bool
+pub fn Mesh::crease_corner_normals(Self, Double, groups? : ArrayView[UInt32]) -> Array[(@values.Vec3, @values.Vec3, @values.Vec3)] raise MeshError
+pub fn Mesh::edge_pickable(Self, Int32) -> Bool
+pub fn Mesh::edge_visible(Self, Int32) -> Bool
+pub fn Mesh::face_edges(Self, UInt32) -> Array[Int32]
+pub fn Mesh::faces_with_triangles(Self) -> Int32
+pub fn Mesh::heap_bytes(Self) -> Int64
+pub fn Mesh::is_flat_lit(Self) -> Bool
+pub fn Mesh::new(positions? : Array[@values.Vec3], normals? : Array[@values.Vec3], triangles? : Array[(UInt32, UInt32, UInt32)], tri_face? : Array[UInt32], edges? : Array[Array[@values.Vec3]], display_only_edges? : Bool, seams? : Array[Bool], smooth_edges? : Array[Bool], sharp_edges? : Array[Bool], edge_faces? : Array[Array[UInt32]]) -> Self
+pub fn Mesh::push_triangle(Self, (UInt32, UInt32, UInt32), UInt32) -> Unit
+pub fn Mesh::remap_faces(Self, (UInt32) -> UInt32? raise?) -> Unit raise?
+pub fn Mesh::shaded_edge_visible(Self, Int32) -> Bool
+pub fn Mesh::to_json(Self) -> @json.Json
+pub fn Mesh::tri(Self, (UInt32, UInt32, UInt32)) -> (@values.Vec3, @values.Vec3, @values.Vec3)?
+pub fn Mesh::triangle_count(Self) -> Int32
+pub fn Mesh::triangle_indices(Self) -> ArrayView[(UInt32, UInt32, UInt32)]
+pub fn Mesh::triangle_sides(Self) -> Array[(@values.Vec3, @values.Vec3)]
+pub impl Default for Mesh
+pub impl @json.FromJson for Mesh
+pub impl @json.ToJson for Mesh
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MeshBufferLimits {
+  positions : Int32
+  triangles : Int32
+  edges : Int32
+  stations : Int32
+  faces : Int32
+  unowned_face : UInt32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MeshMassProperties {
+  volume : Double
+  centroid : @values.Vec3
+  inertia : Array[Array[Double]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MeshTolerance {
+  chord : Double
+  angle : Double?
+}
+pub fn MeshTolerance::chord(Double) -> Self
+pub fn MeshTolerance::display(Double) -> Self
+pub fn MeshTolerance::display_of(Double) -> Self
+pub fn MeshTolerance::export_of(Double) -> Self
+pub fn MeshTolerance::key(Self) -> (UInt64, UInt64)
+
+// Type aliases
+pub type Triangle = (UInt32, UInt32, UInt32)
+
+// Traits

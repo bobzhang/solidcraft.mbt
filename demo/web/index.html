@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolidCraft in MoonBit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%233a88ee'/%3E%3Cpath d='M12 12 21 7M12 12v10M12 12 3 7' stroke='%231c1f26' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+<body>
+<header id="bar">
+  <span class="mark" aria-hidden="true"></span><h1>SolidCraft <small>in MoonBit</small></h1>
+  <div class="tab" id="docname" title="The open design">No design</div>
+  <span class="grow"></span>
+  <span id="busy" role="status" aria-live="polite"></span>
+  <button id="theme" class="quiet" title="Light or dark"></button>
+  <button id="about" class="quiet" title="About this demo"></button>
+</header>
+<nav id="tools" aria-label="Tools"></nav>
+<main>
+  <canvas id="view" tabindex="0" aria-label="3D view of the design"></canvas>
+  <canvas id="ink" tabindex="-1" aria-label="The sketch"></canvas>
+  <section id="browser" class="panel" aria-label="Browser">
+    <h2><span>Browser</span><button id="fold" class="quiet" title="Fold or unfold"></button></h2>
+    <input id="find" type="search" placeholder="Find a body or component" aria-label="Find a body or component">
+    <div id="tree" role="tree"></div>
+  </section>
+  <aside id="side" class="panel" aria-label="Details">
+    <div id="tabs" role="tablist"></div>
+    <div id="pane"></div>
+  </aside>
+  <svg id="axes" viewBox="-52 -52 104 104" aria-label="View directions"></svg>
+  <div id="cut" class="panel" role="group" aria-label="Section" hidden></div>
+  <div id="navbar" class="panel" role="toolbar" aria-label="View"></div>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="drop" hidden><p>Drop a .solidcraft design or a STEP file to open it</p></div>
+</main>
+<footer id="history" aria-label="History">
+  <b>History</b>
+  <div id="play"></div>
+  <div id="strip"><div id="chips"></div></div>
+  <span id="where"></span>
+</footer>
+<div id="menu" popover role="menu"></div>
+<dialog id="dialog"></dialog>
+<input id="file" type="file" accept=".solidcraft,.sc,.step,.stp" hidden>
+<script type="module" src="app.js"></script>
+</html>

@@ -1,0 +1,61 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/primitives"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const BUILD_PARAMETER_LIMIT : Double = 1.0e7
+
+pub const SEAM_ANGLE : Double = 0.6131
+
+pub fn canonical_revolve_axis(@values.Plane, @values.Region2, @values.Vec2, @values.Vec2) -> @values.Vec3 raise PrimitiveError
+
+pub fn make_box(@values.Vec3, @values.Vec3) -> Solid raise PrimitiveError
+
+pub fn make_cone(@values.Vec3, @values.Vec3, Double, Double, Double) -> Solid raise PrimitiveError
+
+pub fn make_cylinder(@values.Vec3, @values.Vec3, Double, Double) -> Solid raise PrimitiveError
+
+pub fn make_sphere(@values.Vec3, Double) -> Solid raise PrimitiveError
+
+pub fn make_torus(@values.Vec3, Double, Double) -> Solid raise PrimitiveError
+
+pub fn motion(@values.Vec3, @values.Vec3, @values.Vec3, Double) -> @geom.Matrix raise PrimitiveError
+
+pub fn revolve_region(@values.Plane, @values.Region2, @values.Vec2, @values.Vec2, Double, start? : Double, join_arcs? : Bool) -> Solid raise PrimitiveError
+
+pub fn transform(Solid, @geom.Matrix) -> Solid raise PrimitiveError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror PrimitiveError {
+  Invalid(String)
+  Failed(String)
+  Unsupported(String)
+}
+pub fn PrimitiveError::message(Self) -> String
+pub fn PrimitiveError::to_string(Self) -> String
+pub impl Show for PrimitiveError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum FaceOrigin {
+  Named(String)
+  Segment(loop_~ : Int32, segments~ : Array[Int32])
+  StartCap
+  EndCap
+}
+
+pub(all) struct Solid {
+  brep : @brep.Brep
+  origins : Array[FaceOrigin]
+}
+
+// Type aliases
+
+// Traits

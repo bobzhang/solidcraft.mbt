@@ -1,0 +1,153 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/expr"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub let all_kinds : ReadOnlyArray[Kind]
+
+pub fn canonical_unit(String) -> String
+
+pub let constants : ReadOnlyArray[String]
+
+pub fn definition(StringView) -> (String, String)?
+
+pub fn eval_count(String, Map[String, Value]) -> Double raise ExprError
+
+pub fn eval_def(ParamDef, (String) -> Value raise ExprError, Double) -> Value raise ExprError
+
+pub fn eval_params(ArrayView[ParamDef], Double, driven? : Map[String, Value], unavailable? : Map[String, String]) -> (Map[String, Value], Map[String, String])
+
+pub fn eval_with(String, (String) -> Value raise ExprError, members? : (String, String) -> Value raise ExprError, defaults? : Defaults) -> Value raise ExprError
+
+pub fn eval_with_vars(String, ArrayView[(String, Value)], (String) -> Value raise ExprError) -> Value raise ExprError
+
+pub let functions : ReadOnlyArray[(String, String)]
+
+pub fn halved_definition(StringView) -> (String, String)?
+
+pub fn is_bare_number(String) -> Bool
+
+pub fn is_literal(String) -> Bool
+
+pub fn is_name_shaped(StringView) -> Bool
+
+pub fn is_reserved(String) -> Bool
+
+pub fn length_unit_or_mm(String) -> String
+
+pub fn param_edges(ArrayView[ParamDef]) -> Array[(String, String)]
+
+pub fn parameter_path(StringView) -> Bool
+
+pub fn point_members(String) -> Array[(String, String)]
+
+pub fn reads_bare_length(String, (String) -> Value raise ExprError) -> Bool
+
+pub fn references(String) -> Array[String]
+
+pub fn rename_reference(String, String, String) -> String
+
+pub fn rename_references(String, (String) -> String?) -> String
+
+pub fn rename_word(String, String, String) -> String
+
+pub fn reported_value(Value) -> Double
+
+pub fn reserved_kind(String) -> String?
+
+pub fn round_reported(Double) -> Double
+
+pub fn share_formula(String, (String) -> String) -> String?
+
+pub fn unit_for_design(Kind, String) -> String
+
+pub fn unit_info(String) -> (Kind, Double)?
+
+pub fn unit_problem(String) -> String?
+
+pub let units : ReadOnlyArray[(String, Kind, Double)]
+
+pub fn value_in_unit(Value, String) -> Double
+
+pub fn with_unit_on_added_numbers(String, String, Double, (String) -> Value raise ExprError) -> String?
+
+pub fn without_formula_marker(String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ExprError {
+  ExprError(String)
+}
+pub fn ExprError::message(Self) -> String
+pub fn ExprError::to_string(Self) -> String
+pub impl Show for ExprError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Defaults {
+  len : Double
+  ang : Double
+  mass : Double
+  vol : Double
+  area : Double
+}
+pub fn Defaults::default() -> Self
+pub fn Defaults::for_unit(String, Double) -> Self
+pub impl Default for Defaults
+
+#derive(Default, Eq, Hash, @debug.Debug)
+pub(all) struct Expr(String)
+pub fn Expr::as_str(Self) -> String
+pub fn Expr::to_json(Self) -> @json.Json
+pub fn Expr::to_string(Self) -> String
+pub impl Compare for Expr
+pub impl Show for Expr
+pub impl @json.FromJson for Expr
+pub impl @json.ToJson for Expr
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Kind {
+  Length
+  Angle
+  Unitless
+  Mass
+  Volume
+  Area
+}
+pub fn Kind::default_unit(Self) -> String
+pub fn Kind::from_unit(String) -> Self
+pub fn Kind::to_json(Self) -> @json.Json
+pub impl @json.FromJson for Kind
+pub impl @json.ToJson for Kind
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ParamDef {
+  name : String
+  expr : String
+  unit : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Value {
+  v : Double
+  len : Int32
+  ang : Int32
+  mass : Int32
+}
+pub fn Value::angle(Double) -> Self
+pub fn Value::describe(Self) -> String
+pub fn Value::kind(Self) -> Kind?
+pub fn Value::length(Double) -> Self
+pub fn Value::mass(Double) -> Self
+pub fn Value::num(Double) -> Self
+pub fn Value::of_kind(Kind, Double) -> Self
+pub fn Value::to_kind(Self, Kind, defaults? : Defaults) -> Double raise ExprError
+pub fn Value::unitless(Self) -> Bool
+
+// Type aliases
+
+// Traits

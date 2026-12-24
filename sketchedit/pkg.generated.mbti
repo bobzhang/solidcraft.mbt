@@ -1,0 +1,124 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/sketchedit"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn break_around(@sketch.Sketch, Int32, @values.Vec2) -> Array[String] raise Refused
+
+pub fn break_at(@sketch.Sketch, Int32, Array[@values.Vec2]) -> Array[String] raise Refused
+
+pub fn break_offset(@sketch.Sketch, String) -> Array[String] raise Refused
+
+pub fn break_shared_end(@sketch.Sketch, Int32, @values.Vec2) -> Int32?
+
+pub fn chamfer(@sketch.Sketch, Array[Corner], Double, second? : Second, params? : (String?, String?)) -> Cornered raise Refused
+
+pub fn[T] edit(@sketch.Sketch, (@sketch.Sketch) -> T raise Refused, strict? : Bool) -> (T, @sketch.SolveReport) raise Refused
+
+pub fn ellipse(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> String raise Refused
+
+pub fn extend_curve(@sketch.Sketch, Int32, @values.Vec2) -> String raise Refused
+
+pub fn extend_pair(@sketch.Sketch, Int32, Int32, ats? : (@values.Vec2, @values.Vec2)) -> String raise Refused
+
+pub fn extend_piece(@sketch.Sketch, Int32, @values.Vec2) -> Array[@values.Vec2]?
+
+pub fn fillet(@sketch.Sketch, Array[Corner], Double, param? : String, far_end? : Bool, at? : @values.Vec2, shown? : (Double) -> String?) -> Cornered raise Refused
+
+pub fn ids_of(@sketch.Sketch, Array[Int32]) -> Array[String]
+
+pub fn minor_radius_through(@values.Vec2, @values.Vec2, @values.Vec2) -> Double raise Refused
+
+pub fn mirror(@sketch.Sketch, Array[String], String) -> Mirrored raise Refused
+
+pub fn offset(@sketch.Sketch, Array[String], Double, side? : @values.Vec2, chain? : Bool, symmetric? : Bool, second? : Double, instances? : Int32, free_ends? : Bool, construction? : Bool) -> Array[OffsetSide] raise Refused
+
+pub fn offset_leaves_out(@sketch.Sketch, Array[String], String, chain? : Bool) -> Bool
+
+pub fn polygon(@sketch.Sketch, @values.Vec2, Double, Double, Int32, outside? : Bool) -> Polygon raise Refused
+
+pub fn polygon_on_edge(@sketch.Sketch, @values.Vec2, @values.Vec2, Int32) -> Polygon raise Refused
+
+pub fn resolve(@sketch.Sketch, before? : Map[String, Double]) -> @sketch.SolveReport raise Refused
+
+pub fn slot(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> Slot raise Refused
+
+pub fn slot_overall(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> Slot raise Refused
+
+pub fn trim(@sketch.Sketch, Int32, @values.Vec2) -> Trimmed raise Refused
+
+pub fn trim_piece(@sketch.Sketch, Int32, @values.Vec2) -> Array[@values.Vec2]?
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Corner {
+  At(String)
+  Between(String, String)
+}
+
+pub(all) struct Cornered {
+  curves : Array[String]
+  dimensions : Array[String]
+  virtual_corners : Array[String]
+  moved : Array[String]
+  released : Array[String]
+  used_up : Array[(String, String?)]
+  dropped : Array[String]
+}
+pub fn Cornered::warning(Self) -> String?
+
+pub struct Mirrored {
+  curves : Array[String]
+  constraints : Array[String]
+}
+
+pub struct OffsetSide {
+  distance : Double
+  curves : Array[String]
+  constraints : Array[String]
+  association : String?
+  instance : Int32
+  second : Bool
+}
+
+pub struct Polygon {
+  curves : Array[String]
+  constraints : Array[String]
+  support_circle : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Second {
+  Equal
+  Distance(Double)
+  Angle(Double)
+}
+
+pub struct Slot {
+  curves : Array[String]
+  constraints : Array[String]
+  centre_line : String
+  middle : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Trimmed {
+  curve : String
+  deleted : Bool
+  released : Array[String]
+}
+
+// Type aliases
+
+// Traits

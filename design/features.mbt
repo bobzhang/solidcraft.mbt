@@ -1,0 +1,299 @@
+// Features added to the end of the timeline of a design, as SolidCraft's commands add
+// them: an id, a numbered name, names for the feature's parameters and its new bodies.
+// Written for this port against what `crates/doc/src/document.rs` saves; which fields
+// a feature needs is for its maker to know, and SolidCraft checks them on opening.
+
+///|
+/// The names a feature may take: its own, one for each of its inputs, one for each body.
+#derive(Debug)
+pub(all) struct NewFeature {
+  /// The kind as files have it, `box`, and as a name begins, `Box`.
+  kind : String
+  title : String
+  /// What it is made of: every field but `type`, `id`, `name` and `param_names`.
+  fields : Map[String, Json]
+  /// How many inputs get a parameter of their own (`d1`).
+  inputs : Int32
+  /// How many new bodies it makes, which get names when `body_names` is not given.
+  bodies : Int32
+}
+
+///|
+/// The number at the end of `name` after `prefix`; 0 for another name.
+fn number_after(prefix : String, name : String) -> Int32 {
+  guard name.strip_prefix(prefix) is Some(rest) &&
+    rest.length() is (1..<=9) &&
+    rest.iter().all(c => c is ('0'..<='9')) else {
+    return 0
+  }
+  rest.iter().fold(init=0, (n, c) => n * 10 + (c.to_int() - '0'))
+}
+
+///|
+/// Add a feature after the last one, and give the id it got. Refused for a design a
+/// later version saved, and when the design is full.
+pub fn Design::add_feature(
+  self : Design,
+  feature : NewFeature,
+) -> UInt64 raise DesignError {
+  self.settle()
+  let table = self.table()
+  self.check_open(table)
+  if self.newer {
+    raise Invalid(
+      "a later version of SolidCraft saved this design: a feature added here may not fit it",
+    )
+  }
+  guard parse(self.text) is Object(root) else {
+    raise Invalid("not a SolidCraft design (expected a JSON object)")
+  }
+  let features = list_at(root, "features")
+  if features.length() >= MAX_FEATURES {
+    raise Invalid("document too large")
+  }
+  // Ids are never used again, so the file counts them.
+  let mut id = whole(root.get("next_id")).unwrap_or(0)
+  if id == 0 {
+    id = 1
+  }
+  let mut named = 0
+  let mut input = 0
+  let mut body = 0
+  let see_body = name => body = Int32::max(body, number_after("Body", name))
+  for item in list_at(root, "reserved_body_names") {
+    if item is String(name) {
+      see_body(name)
+    }
+  }
+  for other in features {
+    guard other is Object(other) else { continue }
+    if whole(other.get("id")) is Some(theirs) && theirs >= id {
+      id = theirs + 1
+    }
+    if other.get("name") is Some(String(name)) {
+      named = Int32::max(named, number_after(feature.title, name))
+    }
+    for name in list_at(other, "param_names") {
+      if name is String(name) {
+        input = Int32::max(input, number_after("d", name))
+      }
+    }
+    for name in list_at(other, "body_names") {
+      if name is String(name) {
+        see_body(name)
+      }
+    }
+  }
+  for row in table.rows() {
+    input = Int32::max(input, number_after("d", row.name))
+  }
+  if id >= 9007199254740991 {
+    raise Invalid("document too large")
+  }
+  let value = feature.fields.copy()
+  value["type"] = Json::string(feature.kind)
+  value["id"] = Json::number(id.to_double())
+  value["name"] = Json::string("\{feature.title}\{named + 1}")
+  if !value.contains("suppressed") {
+    value["suppressed"] = Json::boolean(false)
+  }
+  if feature.inputs > 0 {
+    value["param_names"] = Json::array(
+      Array::makei(feature.inputs, i => Json::string("d\{input + 1 + i}")),
+    )
+  }
+  if feature.bodies > 0 && !value.contains("body_names") {
+    value["body_names"] = Json::array(
+      Array::makei(feature.bodies, i => Json::string("Body\{body + 1 + i}")),
+    )
+  }
+  let edits = self.edits()
+  edits.add_items("features", [Json::object(value)])
+  let root_place = edits.places.root()
+  match edits.places.field(root_place, "next_id") {
+    Some(place) => edits.put(place, Json::number((id + 1).to_double()))
+    None =>
+      edits.add_fields(root_place, [
+        ("next_id", Json::number((id + 1).to_double())),
+      ])
+  }
+  self.become(self.with_text(spliced(self.text, edits.changes)))
+  id
+}
+
+///|
+/// The name of a sheet metal rule with this thickness and bend radius, each an expression:
+/// one the design has, or a new one, which becomes the active one if none was.
+pub fn Design::sheet_rule(
+  self : Design,
+  thickness : String,
+  bend_radius : String,
+) -> String raise DesignError {
+  self.settle()
+  self.check_open(self.table())
+  guard parse(self.text) is Object(root) else {
+    raise Invalid("not a SolidCraft design (expected a JSON object)")
+  }
+  let sheet = match root.get("sheet") {
+    Some(Object(sheet)) => sheet.copy()
+    _ => Map([])
+  }
+  let rules = list_at(sheet, "rules").copy()
+  let taken = Map([("Steel", true)])
+  for rule in rules {
+    guard rule is Object({ "name": String(name), .. } as rule) else { continue }
+    if rule.get("thickness") is Some(String(t)) &&
+      t == thickness &&
+      rule.get("bend_radius") is Some(String(r)) &&
+      r == bend_radius {
+      return name
+    }
+    taken[name] = true
+  }
+  let mut n = 1
+  while taken.contains("Sheet\{n}") {
+    n += 1
+  }
+  let name = "Sheet\{n}"
+  // What is left out is as in the rule SolidCraft starts with.
+  rules.push({
+    "name": Json::string(name),
+    "thickness": Json::string(thickness),
+    "k_factor": "0.44",
+    "bend_radius": Json::string(bend_radius),
+  })
+  sheet["rules"] = Json::array(rules)
+  if !(sheet.get("active") is Some(String(_))) {
+    sheet["active"] = Json::string(name)
+  }
+  let edits = self.edits()
+  let root_place = edits.places.root()
+  match edits.places.field(root_place, "sheet") {
+    Some(place) => edits.put(place, Json::object(sheet))
+    None => edits.add_fields(root_place, [("sheet", Json::object(sheet))])
+  }
+  self.become(self.with_text(spliced(self.text, edits.changes)))
+  name
+}
+
+///|
+/// Add an empty sketch on `plane`, as files have planes, and give its id.
+/// `write_sketch` fills it.
+pub fn Design::add_sketch(
+  self : Design,
+  plane : Json,
+) -> UInt64 raise DesignError {
+  let empty = parse(@sketch.Sketch::new().save())
+  self.add_feature({
+    kind: "sketch",
+    title: "Sketch",
+    fields: { "plane": plane, "sketch": empty },
+    // The distance of a plane beside another has a name, as other inputs do.
+    inputs: if plane is Object({ "type": String("offset"), .. }) {
+      1
+    } else {
+      0
+    },
+    bodies: 0,
+  })
+}
+
+///|
+/// `replace`, for a sketch with new dimensions: each gets a parameter of its own (`d1`),
+/// as SolidCraft gives them. `typed` has, by the id of its constraint, what was typed for
+/// the value of a dimension, such as `width / 2`; the sketch then follows that.
+pub fn Design::write_sketch(
+  self : Design,
+  index : Int32,
+  sketch : @sketch.Sketch,
+  typed : Map[String, String],
+) -> Followed raise DesignError {
+  self.settle()
+  let table = self.table()
+  let sketch = sketch.copy()
+  let mut input = self.last_input(table)
+  let rows = []
+  let formulas = []
+  let first = []
+  for c in sketch.constraints {
+    guard c.kind.value() is Some(value) && !c.driven else { continue }
+    let angle = c.kind.is_angle()
+    let name = match c.param {
+      Some(name) => {
+        // A formula stands in the way of another value: the number goes there first.
+        if typed.contains(c.id) {
+          first.push((name, expression(name, value, angle)))
+        }
+        name
+      }
+      None => {
+        input += 1
+        let name = "d\{input}"
+        let unit = if angle { "deg" } else { table.units }
+        rows.push(
+          Json::object({
+            "expr": Json::string(expression(name, value, angle)),
+            "model": Json::boolean(true),
+            "name": Json::string(name),
+            "unit": Json::string(unit),
+          }),
+        )
+        c.param = Some(name)
+        name
+      }
+    }
+    if typed.get(c.id) is Some(text) {
+      formulas.push((name, text))
+    }
+  }
+  if !rows.is_empty() {
+    let edits = self.edits()
+    edits.add_items("params", rows)
+    self.become(self.with_text(spliced(self.text, edits.changes)))
+  }
+  if !first.is_empty() {
+    self.change_parameters(first) |> ignore
+  }
+  let followed = self.replace(index, sketch)
+  self.settle()
+  if formulas.is_empty() {
+    return followed
+  }
+  self.change_parameters(formulas)
+}
+
+///|
+/// The highest number of the parameters `d1`, `d2`… the design has given out.
+fn Design::last_input(self : Design, table : Table) -> Int32 raise DesignError {
+  let mut input = 0
+  if parse(self.text) is Object(root) {
+    for other in list_at(root, "features") {
+      guard other is Object(other) else { continue }
+      for name in list_at(other, "param_names") {
+        if name is String(name) {
+          input = Int32::max(input, number_after("d", name))
+        }
+      }
+    }
+  }
+  for row in table.rows() {
+    input = Int32::max(input, number_after("d", row.name))
+  }
+  input
+}
+
+///|
+/// The design as it is now, on its own: changes to one leave the other.
+pub fn Design::copy(self : Design) -> Design raise DesignError {
+  self.with_text(spliced(self.text, self.pending()))
+}
+
+///|
+/// Make this the design that `copy` kept, for undoing.
+pub fn Design::restore(self : Design, kept : Design) -> Unit raise DesignError {
+  if (self.archive is Some(_)) != (kept.archive is Some(_)) ||
+    self.format != kept.format {
+    raise Invalid("this is a copy of another design")
+  }
+  self.become(kept.copy())
+}

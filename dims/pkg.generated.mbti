@@ -1,0 +1,101 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/dims"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn chain_centres(@sketch.Sketch) -> Array[@values.Vec2]
+
+pub fn circles_axis(@sketch.Sketch, @sketch.ConstraintKind, @values.Vec2) -> @sketch.LinearAxis
+
+pub fn clear_start(@values.Vec2, @values.Vec2, Double, ArrayView[@values.Seg2], Double) -> @values.Vec2
+
+pub fn decode_text(DimFrame, @values.Vec2) -> @values.Vec2
+
+pub fn default_text(DimFrame, @values.Vec2, Double, @values.Vec2) -> @values.Vec2?
+
+pub fn default_text_offset(DimFrame, Double, @values.Vec2) -> @values.Vec2
+
+pub fn dim_frame(@sketch.Sketch, @sketch.ConstraintKind) -> DimFrame?
+
+pub fn dim_frame_at(@sketch.Sketch, @sketch.ConstraintKind, @values.Vec2?) -> DimFrame?
+
+pub fn dim_layout(DimFrame, @values.Vec2?, Double, @values.Vec2) -> DimLayout
+
+pub fn dim_layout_reaching(DimFrame, @values.Vec2?, Double, @values.Vec2, ((@values.Vec2, @values.Vec2)?, (@values.Vec2, @values.Vec2)?)) -> DimLayout
+
+pub fn dim_layout_sized(DimFrame, DimText, DimSizes, @values.Vec2, ((@values.Vec2, @values.Vec2)?, (@values.Vec2, @values.Vec2)?)) -> DimLayout
+
+pub fn dim_reach(@sketch.Sketch, @sketch.ConstraintKind) -> ((@values.Vec2, @values.Vec2)?, (@values.Vec2, @values.Vec2)?)
+
+pub fn encode_text(DimFrame, @values.Vec2) -> @values.Vec2
+
+pub fn extension_start(@values.Vec2, @values.Vec2, Double) -> @values.Vec2
+
+pub fn in_sector(@values.Vec2, Double, @values.Vec2) -> Bool
+
+pub fn is_aligned(@sketch.LinearAxis) -> Bool
+
+pub fn linear_axis(@values.Vec2, @values.Vec2, @values.Vec2) -> @sketch.LinearAxis
+
+pub fn picked_far_edge_from_point(@sketch.Sketch, Int32, Int32, @values.Vec2, @sketch.LinearAxis) -> Bool
+
+pub fn picked_far_side(@sketch.Sketch, Int32, Int32, @values.Vec2) -> Bool
+
+pub fn picked_far_side_along(@sketch.Sketch, Int32, Int32, @values.Vec2, @sketch.LinearAxis) -> Bool
+
+pub fn quarter_turned(@sketch.LinearAxis) -> @sketch.LinearAxis
+
+pub fn settle_point_side(@sketch.Sketch, @sketch.ConstraintKind) -> @sketch.ConstraintKind
+
+pub fn turned_back(@values.Seg2, Double, Double) -> @values.Seg2
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum DimFrame {
+  Linear(p0~ : @values.Vec2, p1~ : @values.Vec2, dir~ : @values.Vec2)
+  Radial(center~ : @values.Vec2, radius~ : Double, diameter~ : Bool, arc~ : (Double, Double)?)
+  Angular(vertex~ : @values.Vec2, d0~ : @values.Vec2, sweep~ : Double)
+  ArcLength(center~ : @values.Vec2, radius~ : Double, start~ : Double, sweep~ : Double)
+  HalfAxis(center~ : @values.Vec2, dir~ : @values.Vec2, len~ : Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DimLayout {
+  lines : Array[Array[@values.Vec2]]
+  arrows : Array[(@values.Vec2, @values.Vec2)]
+  text : @values.Vec2
+  text_dir : @values.Vec2
+  extensions : Int32
+}
+pub impl Default for DimLayout
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DimSizes {
+  arrow : Double
+  gap : Double
+  overshoot : Double
+  offset : Double
+  above : Bool
+}
+pub fn DimSizes::screen(Double) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DimText {
+  Default
+  At(@values.Vec2)
+  Across(Double)
+}
+
+// Type aliases
+pub type DimReach = ((@values.Vec2, @values.Vec2)?, (@values.Vec2, @values.Vec2)?)
+
+pub using @sketch {type LinearAxis}
+
+// Traits

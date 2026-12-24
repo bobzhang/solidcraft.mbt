@@ -1,0 +1,23 @@
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/faces",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/primitives",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+}
+
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/fit",
+  "moonbitlang/core/cmp",
+} for "test"

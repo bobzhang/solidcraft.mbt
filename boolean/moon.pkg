@@ -1,0 +1,23 @@
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "bobzhang/solidcraft/primitives",
+} for "wbtest"
+
+import {
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/loft",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/primitives",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+} for "test"

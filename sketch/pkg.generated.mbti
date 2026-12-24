@@ -1,0 +1,921 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/sketch"
+
+import {
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/paramtext",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/set",
+}
+
+// Values
+pub const CEILING_CONSTRAINTS : Int32 = 400000
+
+pub const CEILING_CURVES : Int32 = 200000
+
+pub const CEILING_POINTS : Int32 = 200000
+
+pub const CONSISTENT : Double = 1.0e-6
+
+pub const DEFAULT_POINTS : Int32 = 20000
+
+pub const DEFAULT_TOLERANCE : Double = 0.01
+
+pub const DESIGN_LEN : String = "\x01design_len"
+
+pub const MAX_COMPONENT_VARS : Int32 = 4000
+
+pub const MAX_COORD : Double = 1.0e9
+
+pub const MAX_COUNT : UInt32 = 10000
+
+pub const MAX_DEVIATION : Double = 1.0e6
+
+pub const MAX_GROUP_CURVES : Int32 = 200000
+
+pub const MAX_GROUP_NAME : Int32 = 200
+
+pub const MAX_LIMIT : Double = 1.0e9
+
+pub const MAX_REAL : Double = 1.0e9
+
+pub const MAX_SPLINE_POINTS : Int32 = 500
+
+pub const OFFSET_TOLERANCE : Double = 0.002
+
+pub const TOL : Double = 1.0e-9
+
+pub fn arc_middle(@values.Vec2, @values.Vec2, @values.Vec2) -> @values.Vec2?
+
+pub fn arc_nurbs(@values.Vec2, @values.Vec2, @values.Vec2) -> (Array[@values.Vec2], Nurbs)
+
+pub fn arc_seg(@values.Vec2, @values.Vec2, @values.Vec2) -> @values.Seg2
+
+pub fn axis_supports(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> (@values.Vec2, (@values.Vec2?, @values.Vec2?))?
+
+pub fn bezier_distance(@values.Seg2, @values.Vec2) -> Double
+
+pub fn check_annotation(DimensionRole, DimensionTolerance?, UInt32?, Bool) -> Unit raise SketchError
+
+pub fn conic_rho_from_point(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> Double
+
+pub fn ellipse_axes(@values.Vec2, @values.Vec2, @values.Vec2) -> (@values.Vec2, @values.Vec2)
+
+pub fn fillets_kept(Sketch, Sketch) -> Bool
+
+pub fn fit_beziers_mode(Array[@values.Vec2], Bool) -> Array[@values.Seg2] raise SketchError
+
+pub fn fit_beziers_with_handles(Array[@values.Vec2], Array[@values.Vec2], Bool) -> Array[@values.Seg2] raise SketchError
+
+pub fn fit_tangent_handles(Array[@values.Vec2], Bool) -> Array[@values.Vec2] raise SketchError
+
+pub fn fit_within_tolerance(Array[@values.Vec2], Double, Bool) -> ToleranceFit raise SketchError
+
+pub fn intersections(Shape, Shape) -> Array[@values.Vec2]
+
+pub fn intersections_within(Shape, Shape, Double) -> Array[@values.Vec2]
+
+pub fn line_on_support(@values.Vec2, @values.Vec2, (Bool, Bool), @values.Vec2, @values.Vec2) -> (@values.Vec2?, @values.Vec2?)?
+
+pub fn line_or_arc_seg(Sketch, Int32) -> @values.Seg2?
+
+pub fn max_constraints() -> Int32
+
+pub fn max_curves() -> Int32
+
+pub fn max_points() -> Int32
+
+pub fn mirror_target(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> (@values.Vec2, @values.Vec2)?
+
+pub fn periodic_beziers(Array[@values.Vec2]) -> Array[@values.Seg2] raise SketchError
+
+pub fn pierce_point(@values.Plane, @values.Plane, ArrayView[@values.Vec2]) -> @values.Vec2?
+
+pub fn pierce_point_world(@values.Plane, ArrayView[@values.Vec3]) -> @values.Vec2?
+
+pub fn pierce_points(@values.Plane, @values.Plane, ArrayView[@values.Vec2]) -> Array[@values.Vec2]
+
+pub fn pierce_points_world(@values.Plane, ArrayView[@values.Vec3]) -> Array[@values.Vec2]
+
+pub fn seed_distance(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> Double
+
+pub fn set_max_points(Int32) -> Bool
+
+pub fn shape_of(Sketch, Int32) -> Shape?
+
+pub fn valid_fit(String) -> Bool
+
+pub fn validate_closed_control(Int32, Int32) -> Unit raise SketchError
+
+pub fn with_exact_crossings(@values.Plane, ArrayView[@values.Vec3], ArrayView[@values.Vec2]) -> Array[@values.Vec3]
+
+pub fn[R] within(CancelToken, () -> R) -> R
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SketchError {
+  Unknown(String)
+  WrongKind(String, String)
+  Duplicate(String)
+  Invalid(String)
+  TooLarge
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Analysis {
+  Full
+  Freedom
+  StatusOnly
+}
+
+type Budget
+pub fn Budget::exhausted(Self) -> Bool
+pub fn Budget::frame() -> Self
+pub fn Budget::full() -> Self
+pub fn Budget::new(Int64) -> Self
+pub fn Budget::numeric_exhausted(Self) -> Bool
+pub fn Budget::spent(Self) -> Int64
+pub fn Budget::with_numeric(Self, Int64) -> Self
+
+type CancelToken
+pub fn CancelToken::after_polls(Int32) -> Self
+pub fn CancelToken::cancel(Self) -> Unit
+pub fn CancelToken::is_cancelled(Self) -> Bool
+pub fn CancelToken::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CircularPattern {
+  center : String
+  count : Int32
+  angle : Double
+  alignment : PatternAlignment
+  reversed : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Constraint {
+  id : String
+  mut kind : ConstraintKind
+  mut param : String?
+  mut driven : Bool
+  mut driven_param : String?
+  mut text : @values.Vec2?
+  mut tolerance : DimensionTolerance?
+  mut role : DimensionRole
+  mut count : UInt32?
+}
+pub fn Constraint::of(String, ConstraintKind, param? : String) -> Self
+pub fn Constraint::set_value(Self, Double) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ConstraintKind {
+  PatternPoint(p~ : Int32, q~ : Int32, center~ : Int32?, angle~ : Double, offset~ : @values.Vec2, directions~ : Array[(Int32, @values.Vec2)?])
+  PatternRadius(a~ : Int32, b~ : Int32)
+  Coincident(p~ : Int32, q~ : Int32)
+  PointOnCurve(p~ : Int32, c~ : Int32)
+  PointAlong(p~ : Int32, c~ : Int32, at~ : Double)
+  Horizontal(l~ : Int32)
+  Vertical(l~ : Int32)
+  HorizontalPoints(p~ : Int32, q~ : Int32)
+  VerticalPoints(p~ : Int32, q~ : Int32)
+  Parallel(a~ : Int32, b~ : Int32)
+  Perpendicular(a~ : Int32, b~ : Int32)
+  Collinear(a~ : Int32, b~ : Int32)
+  Tangent(a~ : Int32, b~ : Int32)
+  Smooth(a~ : Int32, b~ : Int32)
+  Equal(a~ : Int32, b~ : Int32)
+  Concentric(a~ : Int32, b~ : Int32)
+  Midpoint(p~ : Int32, l~ : Int32)
+  Symmetric(p~ : Int32, q~ : Int32, l~ : Int32)
+  SymmetricLines(a~ : Int32, b~ : Int32, l~ : Int32)
+  Fix(p~ : Int32)
+  Pierce(p~ : Int32, sketch~ : UInt64, curve~ : String, plane~ : @values.Plane, world~ : Array[@values.Vec3])
+  Distance(p~ : Int32, q~ : Int32, value~ : Double)
+  DistanceX(p~ : Int32, q~ : Int32, value~ : Double)
+  DistanceY(p~ : Int32, q~ : Int32, value~ : Double)
+  PointLineDistance(p~ : Int32, l~ : Int32, value~ : Double)
+  LineCircleDistance(l~ : Int32, c~ : Int32, value~ : Double, inside~ : Bool, far~ : Bool)
+  PointCircleDistance(p~ : Int32, c~ : Int32, value~ : Double, inside~ : Bool, far~ : Bool, axis~ : LinearAxis)
+  CircleCircleDistance(a~ : Int32, b~ : Int32, value~ : Double, circles~ : TwoCircles, axis~ : LinearAxis)
+  Length(l~ : Int32, value~ : Double)
+  LineAngle(l~ : Int32, value~ : Double)
+  ArcSweep(c~ : Int32, value~ : Double)
+  SlotOverallLength(a~ : Int32, b~ : Int32, value~ : Double)
+  Radius(c~ : Int32, value~ : Double)
+  Diameter(c~ : Int32, value~ : Double)
+  Angle(a~ : Int32, b~ : Int32, value~ : Double, flip~ : Bool)
+  ArcLength(c~ : Int32, value~ : Double)
+  LinearDiameter(p~ : Int32, l~ : Int32, value~ : Double)
+  OffsetDistance(output~ : String, value~ : Double, reverse~ : Bool)
+  PatternSpacing(pattern~ : String, second~ : Bool, value~ : Double)
+}
+pub fn ConstraintKind::indices(Self) -> (Array[Int32], Array[Int32])
+pub fn ConstraintKind::is_angle(Self) -> Bool
+pub fn ConstraintKind::remap(Self, (Int32) -> Int32?, (Int32) -> Int32?) -> Self?
+pub fn ConstraintKind::value(Self) -> Double?
+pub fn ConstraintKind::with_value(Self, Double) -> Self
+
+pub struct CopiedOffsets {
+  analytic : Array[OffsetChain]
+  freeform : Array[FreeformOffset]
+  freeform_chains : Array[FreeformChainOffset]
+}
+pub fn CopiedOffsets::owns_output(Self, String) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Curve {
+  id : String
+  mut kind : CurveKind
+  mut construction : Bool
+  mut reversed : Bool
+  mut fixed : Bool
+  mut infinite : Bool
+  mut centerline : Bool
+  mut spline_handle_of : String?
+  mut spline_control_polygon_of : String?
+  mut link : String?
+  mut cut_from : String?
+}
+pub fn Curve::of(String, CurveKind) -> Self
+pub fn Curve::spline_guide_owner(Self) -> String?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CurveKind {
+  Line(a~ : Int32, b~ : Int32)
+  Circle(c~ : Int32, r~ : Double)
+  Arc(c~ : Int32, a~ : Int32, b~ : Int32)
+  Ellipse(c~ : Int32, m~ : Int32, r~ : Double)
+  Spline(pts~ : Array[Int32], control~ : Bool, degree~ : Int32, periodic~ : Bool, nurbs~ : Nurbs?, handles~ : Array[Int32])
+  Conic(a~ : Int32, b~ : Int32, apex~ : Int32, rho~ : Double)
+}
+pub fn CurveKind::ends(Self) -> (Int32, Int32)?
+pub fn CurveKind::is_freeform(Self) -> Bool
+pub fn CurveKind::map_points(Self, (Int32) -> Int32) -> Self
+pub fn CurveKind::point_ids(Self) -> Array[Int32]
+pub fn CurveKind::spline(Array[Int32], control? : Bool, degree? : Int32, periodic? : Bool, nurbs? : Nurbs, handles? : Array[Int32]) -> Self
+pub fn CurveKind::uses(Self, Int32) -> Bool
+
+pub(all) struct DesignParameters {
+  defs : Array[@expr.ParamDef]
+  driven : Array[(String, String)]
+  length_unit : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DimensionRole {
+  Normal
+  Auxiliary
+  Exact
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DimensionTolerance {
+  PlusMinus(plus~ : Double, minus~ : Double)
+  Limits(upper~ : Double, lower~ : Double)
+  Fit(String)
+}
+pub fn DimensionTolerance::suffix(Self, (Double) -> Double) -> String
+pub fn DimensionTolerance::validate(Self, Bool) -> Unit raise SketchError
+
+#derive(Eq, @debug.Debug)
+pub struct EquationCurve {
+  curve : String
+  // private fields
+}
+pub fn EquationCurve::formulas(Self) -> Formulas raise SketchError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EquationFit {
+  points : Array[@values.Vec2]
+  closed : Bool
+  deviation : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EquationFit3 {
+  points : Array[@values.Vec3]
+  closed : Bool
+  deviation : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Formulas {
+  x : String?
+  y : String
+  z : String?
+  start : String
+  end : String
+  tolerance : Double
+  range_unit : Bool
+  radians_trig : Bool
+}
+pub fn Formulas::check(Self) -> Unit raise SketchError
+pub fn Formulas::fit(Self, Map[String, @expr.Value]) -> EquationFit raise SketchError
+pub fn Formulas::fit3(Self, Map[String, @expr.Value]) -> EquationFit3 raise SketchError
+pub fn Formulas::sample(Self, Map[String, @expr.Value], Int32, closed? : Bool) -> EquationFit raise SketchError
+pub fn Formulas::sample3(Self, Map[String, @expr.Value], Int32, closed? : Bool) -> EquationFit3 raise SketchError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FreeformChainOffset {
+  sources : Array[(String, Bool)]
+  outputs : Array[String]
+  distance : Double
+}
+pub fn FreeformChainOffset::copy(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FreeformOffset {
+  source : String
+  output : String
+  forward : Bool
+  distance : Double
+  divisions : Int32
+  pieces : Int32
+  closed : Bool
+  tolerance : Double
+  certificate : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FreeformOffsetOutput {
+  Linked(Int32)
+  Unlinked(Array[Int32])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GroupClosed {
+  made : GroupMade?
+  added : Array[String]
+  left_out : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GroupMade {
+  group : String
+  axis : String
+  origin : String
+  held : Array[String]
+}
+
+type GroupMembers
+pub fn GroupMembers::hold(Self, ConstraintKind) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GroupOpen {
+  mut driving : Array[String]
+  mut outside : Array[String]
+  mut points : Array[String]
+  mut own : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GroupScale {
+  Fixed
+  Free
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hold {
+  points : Array[Int32]
+  radii : Array[Int32]
+}
+pub fn Hold::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LinearAxis {
+  Aligned
+  Horizontal
+  Vertical
+}
+pub fn LinearAxis::dir(Self) -> @values.Vec2?
+
+#derive(Eq, @debug.Debug)
+pub struct Link {
+  id : String
+  kind : LinkKind
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LinkKind {
+  Project
+  Include
+  Intersect
+  Text
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Nurbs {
+  knots : Array[Double]
+  weights : Array[Double]
+}
+pub fn Nurbs::check(Self, Int32, Int32) -> Unit raise SketchError
+pub fn Nurbs::from_fit_points(Array[@values.Vec2], Bool) -> Array[(Array[@values.Vec2], Self)] raise SketchError
+pub fn Nurbs::linear_image(Self, Array[@values.Vec2], Int32, Double) -> (@values.Vec2, @values.Vec2)? raise SketchError
+pub fn Nurbs::point(Self, Array[@values.Vec2], Int32, Double) -> @values.Vec2?
+pub fn Nurbs::polyline(Self, Array[@values.Vec2], Int32) -> Array[@values.Vec2]
+pub fn Nurbs::reversed(Self) -> Self
+pub fn Nurbs::segs(Self, Array[@values.Vec2], Int32) -> Array[@values.Seg2]?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetChain {
+  mut sources : Array[(String, Bool)]
+  mut outputs : Array[String]
+  mut distance : Double
+  closed : Bool
+  free_ends : Bool
+  mut topology : OffsetTopology?
+}
+pub fn OffsetChain::copy(Self) -> Self
+pub fn OffsetChain::owns_output(Self, String) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetCreated {
+  association : String
+  curves : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetRole {
+  mut output : String
+  kind : OffsetRoleKind
+  mut start : String
+  mut end : String
+  mut retired : Bool
+  mut flags : OffsetRoleFlags
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetRoleFlags {
+  construction : Bool
+  centerline : Bool
+  reversed : Bool
+  fixed : Bool
+  infinite : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OffsetRoleKind {
+  Line
+  Arc
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetTopology {
+  version : Int32
+  mut id : String
+  mut roles : Array[OffsetRole]
+}
+pub fn OffsetTopology::copy(Self) -> Self
+
+#derive(@debug.Debug)
+pub(all) struct Opened {
+  sketch : Sketch
+  notes : Array[String]
+  unknown : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PatternAlignment {
+  Left
+  Center
+  Right
+}
+pub fn PatternAlignment::multiplier(Self, Int32, Bool) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PatternDistance {
+  CountSpacing
+  CountExtent
+  CountTotal
+  SpacingExtent
+  CountList
+}
+pub fn PatternDistance::as_str(Self) -> String
+pub fn PatternDistance::from_word(String) -> Self?
+pub fn PatternDistance::is_default(Self) -> Bool
+pub fn PatternDistance::uses_count(Self) -> Bool
+pub fn PatternDistance::uses_extent(Self) -> Bool
+pub fn PatternDistance::uses_list(Self) -> Bool
+pub fn PatternDistance::uses_spacing(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PatternInstance {
+  index : (Int32, Int32)
+  curves : Array[String]
+  points : Array[(String, String)]
+  constraints : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PointExprs {
+  x : String?
+  y : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RectangularPattern {
+  dir : @values.Vec2
+  dir2 : @values.Vec2?
+  direction : String?
+  direction2 : String?
+  count : Int32
+  spacing : Double
+  count2 : Int32
+  spacing2 : Double
+  alignment : PatternAlignment
+  alignment2 : PatternAlignment
+  reversed : Bool
+  reversed2 : Bool
+  row : SketchPatternRow
+  row2 : SketchPatternRow
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Released {
+  restored : Array[String]
+  dropped : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SPoint {
+  id : String
+  mut pos : @values.Vec2
+  mut fixed : Bool
+  mut construction : Bool
+  mut link : String?
+  mut exprs : PointExprs?
+}
+pub fn SPoint::at(String, @values.Vec2, fixed? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Shape {
+  Line(a~ : @values.Vec2, b~ : @values.Vec2)
+  Round(c~ : @values.Vec2, r~ : Double, start~ : Double, sweep~ : Double)
+}
+pub fn Shape::dist(Self, @values.Vec2) -> Double
+pub fn Shape::is_full(Self) -> Bool
+pub fn Shape::param(Self, @values.Vec2) -> Double
+pub fn Shape::param_on(Self, @values.Vec2, Double) -> Double?
+pub fn Shape::point(Self, Double) -> @values.Vec2
+pub fn Shape::project(Self, @values.Vec2) -> @values.Vec2
+pub fn Shape::range(Self) -> (Double, Double)
+pub fn Shape::tangent(Self, Double) -> @values.Vec2
+
+#derive(Eq, @debug.Debug)
+pub struct Sketch {
+  mut points : Array[SPoint]
+  mut curves : Array[Curve]
+  mut constraints : Array[Constraint]
+  mut offsets : Array[OffsetChain]
+  mut freeform_offsets : Array[FreeformOffset]
+  mut freeform_chain_offsets : Array[FreeformChainOffset]
+  mut patterns : Array[SketchPattern]
+  mut groups : Array[SketchGroup]
+  mut links : Array[Link]
+  mut wires : Array[WireRecord]
+  mut wire_constraints : Array[WireRecord]
+  mut wires_joined : Bool
+  mut equations : Array[EquationCurve]
+  mut view : SketchView
+  // private fields
+}
+pub fn Sketch::add_arc(Self, @values.Vec2, @values.Vec2, @values.Vec2, c? : Int32, a? : Int32, b? : Int32, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_circle(Self, @values.Vec2, Double, c? : Int32, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_constraint(Self, ConstraintKind, param? : String) -> String raise SketchError
+pub fn Sketch::add_convex_offset(Self, Array[(String, Bool)], Double) -> OffsetCreated raise SketchError
+pub fn Sketch::add_copied_offsets(Self, CopiedOffsets, Map[String, String]) -> Unit raise SketchError
+pub fn Sketch::add_curve(Self, CurveKind, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_freeform_offset(Self, Int32, Bool, Double) -> Int32 raise SketchError
+pub fn Sketch::add_line(Self, @values.Vec2, @values.Vec2, a? : Int32, b? : Int32, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_line_pts(Self, Int32, Int32, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_missing_spline_handles(Self) -> Unit raise SketchError
+pub fn Sketch::add_point(Self, @values.Vec2, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_spline_control_polygon(Self, Int32) -> Array[Int32] raise SketchError
+pub fn Sketch::add_spline_handles(Self, Int32) -> Unit raise SketchError
+pub fn Sketch::apply_values(Self, Map[String, @expr.Value]) -> Unit raise SketchError
+pub fn Sketch::become(Self, Self) -> Unit
+pub fn Sketch::break_offset_topology(Self, String) -> Array[String]? raise SketchError
+pub fn Sketch::carried_spline_handles(Self, Array[Int32], Array[Int32]) -> Array[(Int32, Int32, @values.Vec2)]
+pub fn Sketch::carry_spline_handles(Self, Array[(Int32, Int32, @values.Vec2)]) -> Unit
+pub fn Sketch::center(Self, Int32) -> @values.Vec2?
+pub fn Sketch::close_group(Self, String) -> GroupClosed raise SketchError
+pub fn Sketch::close_open_groups(Self) -> Unit
+pub fn Sketch::close_open_groups_as_saved(Self) -> Unit
+pub fn Sketch::closed_group_with(Self, String) -> SketchGroup?
+pub fn Sketch::constraint_residual(Self, Int32) -> Double?
+pub fn Sketch::convex_offset_supported(Self, Array[(String, Bool)]) -> Bool raise SketchError
+pub fn Sketch::copy(Self) -> Self
+pub fn Sketch::curve_index(Self, String) -> Int32?
+pub fn Sketch::curve_locked(Self, Int32) -> Bool
+pub fn Sketch::cut_sources(Self) -> Array[Bool]
+pub fn Sketch::detach_offset_points(Self) -> Array[String] raise SketchError
+pub fn Sketch::determined_by(Self, Int32) -> Array[Int32]
+pub fn Sketch::discard_spline_handles(Self, String) -> Unit
+pub fn Sketch::driven_values(Self) -> Map[String, @expr.Value]
+pub fn Sketch::driving_values(Self) -> Map[String, Double]
+pub fn Sketch::edit_group(Self, String, scale? : GroupScale, name? : String, add? : Array[String], remove? : Array[String]) -> (GroupMade, Released) raise SketchError
+pub fn Sketch::ellipse_axis_lines(Self, Int32) -> ((Int32, Int32)?, (Int32, Int32, Int32)?)?
+pub fn Sketch::exact_pieces(Self, Int32) -> Array[@values.Seg2]
+pub fn Sketch::extend_spline(Self, Int32, @values.Vec2, Bool) -> Int32 raise SketchError
+pub fn Sketch::fixed_points(Self) -> Array[Bool]
+pub fn Sketch::flips_from_stored(Self, Self) -> Array[String]
+pub fn Sketch::follow_parameters(Self, Map[String, @expr.Value], DesignParameters, Map[String, Double], moved_from? : Self, analysis? : Analysis, places? : WirePlaces) -> SolveReport raise SketchError
+pub fn Sketch::follow_pattern_seeds(Self) -> Unit
+pub fn Sketch::follow_wires(Self, Map[String, @expr.Value], places? : WirePlaces, count? : Bool) -> WireReport raise SketchError
+pub fn Sketch::fresh(Self, String) -> String raise SketchError
+pub fn Sketch::from_json(@json.Json) -> Self raise SketchError
+pub fn Sketch::group_curves(Self, Array[String], Bool) -> Array[Int32]
+pub fn Sketch::group_members_now(Self, Bool) -> GroupMembers
+pub fn Sketch::group_of(Self, String) -> SketchGroup?
+pub fn Sketch::group_refusal(Self, String) -> String?
+pub fn Sketch::group_with_member(Self, String) -> SketchGroup?
+pub fn Sketch::groups_touching(Self, Array[Int32], Array[Int32]) -> Array[String]
+pub fn Sketch::has_drawn_wires(Self) -> Bool
+pub fn Sketch::has_freeform_offsets(Self) -> Bool
+pub fn Sketch::held_kind_now(Self, String) -> ConstraintKind?
+pub fn Sketch::hold_added(Self, Array[String], Array[String]) -> Unit
+pub fn Sketch::insert_spline_point(Self, Int32, @values.Vec2) -> Int32 raise SketchError
+pub fn Sketch::inside_a_group(Self, ConstraintKind) -> Bool
+pub fn Sketch::is_control_polygon_segment(Self, Int32) -> Bool
+pub fn Sketch::is_freeform_offset_output(Self, String) -> Bool
+pub fn Sketch::is_held(Self, String) -> Bool
+pub fn Sketch::is_linked_curve(Self, Int32) -> Bool
+pub fn Sketch::is_linked_freeform_offset_source(Self, String) -> Bool
+pub fn Sketch::is_text_curve(Self, Int32) -> Bool
+pub fn Sketch::keep_sides_at_zero(Self, Array[@values.Vec2]) -> Unit
+pub fn Sketch::kind_residual(Self, ConstraintKind) -> Double
+pub fn Sketch::link(Self, String) -> Link?
+pub fn Sketch::locked_points(Self) -> Array[Bool]
+pub fn Sketch::locks_a_closed_group(Self, ConstraintKind) -> Bool
+pub fn Sketch::loose_inside_closed(Self, Array[Constraint]) -> (String, String)?
+pub fn Sketch::make_group(Self, Array[String], GroupScale, origin? : Int32, name? : String) -> GroupMade raise SketchError
+pub fn Sketch::make_group_at(Self, Array[String], GroupScale, @values.Vec2, Double, name? : String) -> GroupMade raise SketchError
+pub fn Sketch::make_group_on(Self, Array[String], String, GroupScale, name? : String) -> GroupMade raise SketchError
+pub fn Sketch::mark_offset_pinned_points(Self, Array[Bool]) -> Unit
+pub fn Sketch::measure(Self, ConstraintKind) -> Double?
+pub fn Sketch::natural_handle_splines(Self) -> Array[Int32]
+pub fn Sketch::new() -> Self
+pub fn Sketch::offset_boundary(Self, String) -> Array[String] raise SketchError
+pub fn Sketch::offset_boundary_for_curves(Self, Array[String]) -> String? raise SketchError
+pub fn Sketch::offset_boundary_for_reserved_curves(Self, Array[String]) -> String? raise SketchError
+pub fn Sketch::offset_dimension_points(Self, String) -> (@values.Vec2, @values.Vec2)?
+pub fn Sketch::offset_distance(Self, String) -> Double?
+pub fn Sketch::offset_freeform(Self, Int32, Bool, Double) -> FreeformOffsetOutput raise SketchError
+pub fn Sketch::offset_freeform_chain(Self, Array[(Int32, Bool)], Double) -> Array[Int32] raise SketchError
+pub fn Sketch::offset_pinned_point_curve(Self, Int32) -> String?
+pub fn Sketch::offsets_among(Self, @set.Set[String]) -> CopiedOffsets
+pub fn Sketch::open(String) -> Opened raise SketchError
+pub fn Sketch::open_contents(Self) -> (Array[Bool], Array[Bool])?
+pub fn Sketch::open_group(Self, String) -> (Released, String?) raise SketchError
+pub fn Sketch::open_group_now(Self) -> SketchGroup?
+pub fn Sketch::outside_change(Self, Self) -> String?
+pub fn Sketch::own_driven_problem(Self, DesignParameters) -> (String?, String)?
+pub fn Sketch::parameters_read(Self) -> Array[String]
+pub fn Sketch::pattern_spacing_points(Self, String, Bool) -> (@values.Vec2, @values.Vec2)?
+pub fn Sketch::point(Self, Int32) -> @values.Vec2?
+pub fn Sketch::point_index(Self, String) -> Int32?
+pub fn Sketch::point_locked(Self, Int32) -> Bool
+pub fn Sketch::point_used_by_curve(Self, Int32) -> Bool
+pub fn Sketch::polyline(Self, Int32) -> Array[@values.Vec2]
+pub fn Sketch::prune_groups(Self) -> Array[String]
+pub fn Sketch::prune_groups_and_axes(Self) -> Unit
+pub fn Sketch::prune_patterns(Self) -> Unit
+pub fn Sketch::radius(Self, Int32) -> Double?
+pub fn Sketch::record_freeform_chain_offset(Self, Array[(Int32, Bool)], Array[Int32], Double) -> Unit raise SketchError
+pub fn Sketch::refresh_offsets(Self) -> Unit raise SketchError
+pub fn Sketch::refresh_pattern_spacings(Self) -> Unit raise SketchError
+pub fn Sketch::release_offsets_following(Self, Array[String]) -> Unit
+pub fn Sketch::release_pattern_radius(Self, Int32) -> Unit
+pub fn Sketch::remove_curves(Self, Array[Int32]) -> Unit
+pub fn Sketch::remove_points(Self, Array[Int32]) -> Unit
+pub fn Sketch::remove_spline_point(Self, Int32, Int32) -> Bool raise SketchError
+pub fn Sketch::rename_parameter(Self, String, String) -> Int32 raise SketchError
+pub fn Sketch::renew_natural_handles(Self, Array[Int32]) -> Unit
+pub fn Sketch::repair_spline_handles(Self) -> Array[String] raise SketchError
+pub fn Sketch::resize_circular_pattern(Self, String, Int32) -> Unit raise SketchError
+pub fn Sketch::resolve_point(Self, String) -> Int32?
+pub fn Sketch::reverse_spline(Self, Int32) -> Unit raise SketchError
+pub fn Sketch::same_constraint(Self, ConstraintKind) -> String?
+pub fn Sketch::save(Self) -> String
+pub fn Sketch::scale_group_lengths(Self, Array[String], Double) -> Unit raise SketchError
+pub fn Sketch::set_group_held(Self, String, Array[String]) -> Unit
+pub fn Sketch::set_group_show_held(Self, String, Bool) -> GroupMade raise SketchError
+pub fn Sketch::side_flips_from_stored(Self, Self) -> Array[String]
+pub fn Sketch::smooth_ends(Self, Int32, Int32) -> (Int32, Int32)?
+pub fn Sketch::solve(Self) -> SolveReport
+pub fn Sketch::solve_after_link_move(Self, Self, Map[String, Double], analysis? : Analysis) -> SolveReport?
+pub fn Sketch::solve_after_offset_edit(Self, Map[String, Double], reference? : Array[@values.Vec2], analysis? : Analysis) -> SolveReport?
+pub fn Sketch::solve_after_value_edit(Self, Map[String, Double], analysis? : Analysis, reference? : Array[@values.Vec2]) -> SolveReport
+pub fn Sketch::solve_wires(Self, places? : WirePlaces, hold? : WirePoint, count? : Bool) -> WireReport raise SketchError
+pub fn Sketch::solve_with(Self, hold? : Hold, reference? : Array[@values.Vec2], analysis? : Analysis, budget? : Budget) -> SolveReport
+pub fn Sketch::spline_handle_preview(Self, Int32) -> Array[@values.Vec2]?
+pub fn Sketch::text_values(Self, Map[String, @expr.Value], (String) -> String raise @paramtext.TextError) -> Array[TextValues] raise SketchError
+pub fn Sketch::to_json(Self) -> @json.Json
+pub fn Sketch::unfollowed(Self, wires? : WireReport, texts? : Array[TextValues]) -> Array[Unfollowed]
+pub fn Sketch::ungroup(Self, String) -> (Array[String], Released) raise SketchError
+pub fn Sketch::update_pattern(Self, Int32, SketchPatternKind) -> Unit raise SketchError
+pub fn Sketch::validate(Self, ConstraintKind) -> Unit raise SketchError
+pub fn Sketch::validate_freeform_chain_offsets(Self) -> Unit raise SketchError
+pub fn Sketch::validate_freeform_offsets(Self) -> Unit raise SketchError
+pub fn Sketch::validate_groups(Self) -> Unit raise SketchError
+pub fn Sketch::validate_offset_topologies(Self) -> Unit raise SketchError
+pub fn Sketch::validate_patterns(Self) -> Unit raise SketchError
+pub fn Sketch::validate_periodic_splines(Self) -> Unit raise SketchError
+pub fn Sketch::validate_point_positions(Self) -> Unit raise SketchError
+pub fn Sketch::validate_spline_handles(Self) -> Unit raise SketchError
+pub fn Sketch::validate_spline_knots(Self) -> Unit raise SketchError
+pub fn Sketch::wire_constraints_hold(Self, places? : WirePlaces) -> Bool raise SketchError
+pub fn Sketch::would_hold(Self, SketchGroup) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SketchGroup {
+  id : String
+  mut name : String?
+  mut curves : Array[String]
+  axis : String
+  mut scale : GroupScale
+  mut length : Double
+  mut points : Array[(String, @values.Vec2)]
+  mut radii : Array[(String, Double)]
+  mut held : Array[String]
+  mut loose : Array[String]
+  mut show_held : Bool
+  mut open : GroupOpen?
+}
+pub fn SketchGroup::is_open(Self) -> Bool
+pub fn SketchGroup::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SketchPattern {
+  id : String
+  mut entities : Array[String]
+  mut kind : SketchPatternKind
+  mut count_expression : String?
+  mut instances : Array[PatternInstance]
+  mut expressions : Map[String, String]
+}
+pub fn SketchPattern::circular_quantity(Double) -> Int32 raise SketchError
+pub fn SketchPattern::contains(Self, String) -> Bool
+pub fn SketchPattern::has_expressions(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SketchPatternKind {
+  Circular(CircularPattern)
+  Rectangular(RectangularPattern)
+}
+pub fn SketchPatternKind::row_expressions(Self) -> Array[String]
+pub fn SketchPatternKind::row_inputs(Self) -> Array[(String, String)]
+pub fn SketchPatternKind::rows(Self) -> (SketchPatternRow, SketchPatternRow)?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SketchPatternRow {
+  distance : PatternDistance
+  extent : String?
+  spacing_list : Array[String]
+  copy_at_end : Bool
+  offsets : Array[Double]
+}
+pub fn SketchPatternRow::expressions(Self) -> Array[String]
+pub fn SketchPatternRow::is_plain(Self) -> Bool
+pub fn SketchPatternRow::plain() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SketchView {
+  mut hide_profile : Bool
+  mut hide_points : Bool
+  mut hide_dimensions : Bool
+  mut hide_constraints : Bool
+  mut hide_projected : Bool
+  mut hide_construction : Bool
+  mut hide_control_polygons : Bool
+  mut hide_grid : Bool
+  mut no_snap : Bool
+  mut slice : Bool
+  mut three_d : Bool
+  mut no_plane_chosen : Bool
+  mut color : (Byte, Byte, Byte)?
+}
+pub fn SketchView::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SolveReport {
+  status : SolveStatus
+  dof : Int32
+  sliding : Int32
+  iterations : Int32
+  max_residual : Double
+  failing : Array[String]
+  folded : Array[String]
+  continuations : Int32
+  point_determined : Array[Bool]
+  curve_determined : Array[Bool]
+  redundant : Array[String]
+  oversized : Int32?
+  oversized_group : Bool
+  wires : WireReport?
+}
+pub fn SolveReport::failure(Self, (String) -> String) -> String
+pub fn SolveReport::fully_constrained(Self) -> Bool
+pub fn SolveReport::keeps_orientation(Self) -> Bool
+pub fn SolveReport::ok(Self) -> Bool
+pub fn SolveReport::shown_dof(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SolveStatus {
+  Solved
+  Failed
+}
+
+#derive(Eq, @debug.Debug)
+pub struct TextValues {
+  id : String
+  words : String
+  at : @values.Vec2
+  height : Double
+  angle : Double
+  letter_spacing : Double
+  line_spacing : Double
+  changed : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToleranceFit {
+  chosen : Array[@values.Vec2]
+  deviation : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TwoCircles {
+  Apart
+  Crossing
+  Nested
+  Overall
+  FarA
+  FarB
+}
+pub fn TwoCircles::centres_apart(Self, Double, Double, Double) -> Double
+pub fn TwoCircles::gap(Self, Double, Double, Double) -> Double
+pub fn TwoCircles::measured(Self, Double, Double, Double) -> Double
+pub fn TwoCircles::of(Double, Double, Double) -> Self
+pub fn TwoCircles::picked(Double, Double, Double, Bool, Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct Unfollowed {
+  id : String
+  inputs : Array[String]
+  reads : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WirePath {
+  Arc(start~ : @values.Vec3, center~ : @values.Vec3, normal~ : @values.Vec3, sweep~ : Double)
+  Control(knots~ : Array[Double], points~ : Array[@values.Vec3])
+  Fit(spans~ : Array[(@values.Vec3, @values.Vec3, @values.Vec3, @values.Vec3)], points~ : Array[@values.Vec3])
+  Exact(Array[(@json.Json, (Double, Double))])
+  Points(Array[@values.Vec3])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WirePlaces {
+  plane : @values.Plane?
+  planes : Map[String, @values.Plane]
+}
+pub fn WirePlaces::default() -> Self
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) struct WirePoint {
+  wire : String
+  index : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct WireRecord {
+  id : String
+  link : String?
+  // private fields
+}
+pub fn WireRecord::is_in_world(Self) -> Bool raise SketchError
+pub fn WireRecord::path(Self) -> WirePath raise SketchError
+pub fn WireRecord::shown_points(Self) -> Array[@values.Vec3] raise SketchError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WireReport {
+  ok : Bool
+  dof : Int32
+  failing : Array[String]
+  oversized : Int32?
+  oversized_rows : Int32?
+  out_of_time : Bool
+  uncounted : Bool
+  unplaced : Array[String]
+  unmeasured : Array[String]
+}
+pub fn WireReport::failure(Self, (String) -> String) -> String
+
+// Type aliases
+
+// Traits

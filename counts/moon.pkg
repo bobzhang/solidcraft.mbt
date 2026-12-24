@@ -1,0 +1,19 @@
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+  "moonbitlang/core/hashmap",
+}
+
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/dress",
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/primitives",
+  "bobzhang/solidcraft/zip",
+  "moonbitlang/core/encoding/base64",
+} for "wbtest"

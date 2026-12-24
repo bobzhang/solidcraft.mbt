@@ -1,0 +1,14 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+} for "test"

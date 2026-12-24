@@ -1,0 +1,31 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/union_find",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/sorted_set",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+} for "test"
+
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/int",
+} for "wbtest"

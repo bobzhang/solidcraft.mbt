@@ -1,0 +1,100 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/zip"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn checked_path(String) -> Result[String, String]
+
+pub fn crc32(BytesView) -> UInt32
+
+pub fn deflate(BytesView) -> Bytes
+
+pub fn entry_names(BytesView) -> Array[String] raise ZipError
+
+pub fn inflate(BytesView, Int32) -> Bytes raise InflateError
+
+pub fn inflate_prefix(BytesView, Int32) -> (Bytes, Int32) raise InflateError
+
+pub fn is_windows_device_name(StringView) -> Bool
+
+pub fn read(BytesView, Limits) -> Array[File] raise ZipError
+
+pub fn write(ArrayView[(String, BytesView)]) -> Bytes raise ZipError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror InflateError {
+  Corrupt(String)
+  OverLimit(Int32)
+}
+pub fn InflateError::to_string(Self) -> String
+pub impl Show for InflateError
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ZipError {
+  NotAZip(String)
+  UnsafeEntry(entry~ : String, reason~ : String)
+  TooManyEntries(Int32)
+  EntryTooLarge(entry~ : String, limit~ : Int32)
+  TooLarge(limit~ : Int32)
+}
+pub fn ZipError::to_string(Self) -> String
+pub impl Show for ZipError
+
+// Types and methods
+pub struct Archive {
+  entries : Array[Entry]
+  has_duplicate_names : Bool
+  // private fields
+}
+pub fn Archive::open(BytesView) -> Self raise ZipError
+pub fn Archive::read(Self, Entry, Int32) -> Bytes raise ZipError
+pub fn Archive::rewrite(Self, ArrayView[Part], Int32) -> Bytes raise ZipError
+
+#derive(@debug.Debug)
+pub struct Entry {
+  name : String
+  raw_name : BytesView
+  compression : Method
+  compressed_size : UInt64
+  size : UInt64
+  crc32 : UInt32
+  encrypted : Bool
+  unix_mode : Int32?
+  header : UInt64
+  mut data : Int32
+}
+pub fn Entry::is_directory(Self) -> Bool
+pub fn Entry::is_symlink(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct File {
+  path : String
+  bytes : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Limits {
+  max_entries : Int32
+  max_entry_bytes : Int32
+  max_total_bytes : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Method {
+  Stored
+  Deflated
+  Other(Int32)
+}
+
+pub(all) enum Part {
+  Same(Entry)
+  New(String, BytesView)
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,86 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/step"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/geom",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn read(BytesView, closed_surfaces? : Bool) -> Import raise StepError
+
+pub fn write(Array[Part], header? : Header) -> String raise StepError
+
+pub fn write_products(Array[Product], Int32, header? : Header) -> String raise StepError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror StepError {
+  Refused(String)
+  NotCovered(String)
+}
+pub fn StepError::message(Self) -> String
+pub fn StepError::to_string(Self) -> String
+pub impl Show for StepError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Child {
+  product : Int32
+  place : @geom.Matrix
+  name : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Color {
+  rgb : (Float, Float, Float)
+  opacity : Float
+  name : String
+}
+pub fn Color::rgb(Float, Float, Float) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Header {
+  file_name : String
+  time : String
+  author : String
+  organization : String
+  description : String
+}
+pub fn Header::new(file_name? : String, time? : String, author? : String, organization? : String, description? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Import {
+  parts : Array[Part]
+  notes : Array[String]
+  left_out : Array[LeftOut]
+  lacking : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LeftOut {
+  at : Int32
+  name : String
+  why : StepError
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Part {
+  name : String
+  body : @brep.Brep
+  color : Color?
+  faces : Array[(Int32, Color)]
+}
+pub fn Part::new(String, @brep.Brep, color? : Color, faces? : Array[(Int32, Color)]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Product {
+  name : String
+  parts : Array[Part]
+  children : Array[Child]
+}
+
+// Type aliases
+
+// Traits
