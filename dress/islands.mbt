@@ -748,7 +748,10 @@ fn blend_all(
     }
   }
   let made = blend_or_past(body, cuts, style, blend, past)
-  if styled || curvature {
+  if curvature {
+    return rings_apart(body, cuts, made)
+  }
+  if styled {
     return made
   }
   let made = by_each_edge(body, cuts, made) catch { _ => made }

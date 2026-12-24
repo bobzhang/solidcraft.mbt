@@ -250,10 +250,54 @@ fn Run::picked_edge(
   f : Feature,
   fields : Map[String, Json],
 ) -> (Body, @brep.Brep, @brep.Edge, Placement) raise Failure {
-  guard text_in(fields, "name") is Some(name) else {
-    raise NotCovered("an edge picked without a name")
+  let at = vector_in(fields, "at")
+  match text_in(fields, "name") {
+    Some(name) => self.found_edge(f, name, at)
+    None => self.nearest_edge(f, at)
   }
-  self.found_edge(f, name, vector_in(fields, "at"))
+}
+
+///|
+/// The edge nearest `at` (`edge_pick` without a name).
+fn Run::nearest_edge(
+  self : Run,
+  f : Feature,
+  at : @values.Vec3,
+) -> (Body, @brep.Brep, @brep.Edge, Placement) raise Failure {
+  let mut best : (Body, @brep.Brep, @brep.Edge, Placement)? = None
+  let mut least = @double.infinity
+  let mut second = @double.infinity
+  let mut size = 1.0
+  for body in self.bodies {
+    guard body.shape.brep is Some(brep) else {
+      raise NotCovered("an edge that may be on a body not rebuilt")
+    }
+    let by = self.seen_from(f, body)
+    let p = into_body(by, at)
+    size = fmax(size, exact_size(brep))
+    for edge in brep.edges {
+      let d = edge_distance(edge, p)
+      if d < least {
+        second = least
+        least = d
+        best = Some((body, brep, edge, by))
+      } else {
+        second = fmin(second, d)
+      }
+    }
+  }
+  guard best is Some(found) && least <= 1.0e-3 else {
+    if self.unsure || least <= 1.0 + 0.02 * size {
+      raise NotCovered("an edge picked beside it without a name")
+    }
+    let c = (x : Double) => (x * 1000.0).round() / 1000.0 + 0.0
+    raise Invalid("no edge at [\{c(at.x)}, \{c(at.y)}, \{c(at.z)}]")
+  }
+  // The original measures along the edges as it draws them, by lines this far off them.
+  if second <= least + 4.0e-3 * size + 4.0e-3 {
+    raise NotCovered("an edge picked near two edges without a name")
+  }
+  found
 }
 
 ///|
@@ -268,26 +312,149 @@ fn Line::placed(self : Line, by : Placement) -> Line raise Failure {
 }
 
 ///|
+/// Whether the edge's record is known to run as the original's: it and its ends lie only on faces
+/// that steps made whose records do, and none of the faces beside it is of two that were merged.
+fn Run::runs_as_made(
+  self : Run,
+  shape : Shape,
+  brep : @brep.Brep,
+  edge : @brep.Edge,
+) -> Bool {
+  let (kept, untouched) = self.steps_keep_records()
+  if !(kept && untouched) {
+    return false
+  }
+  let plain = (i : Int32) => {
+    shape.faces.get(i) is Some(face) && self.made_plainly(face.name, false)
+  }
+  if edge.uses.any(u => {
+      !(shape.faces.get(u.face) is Some(face) && face.aliases.is_empty())
+    }) {
+    return false
+  }
+  let ends = [edge.vertices.0, edge.vertices.1]
+  brep.edges.all(e => {
+    !(ends.contains(e.vertices.0) || ends.contains(e.vertices.1)) ||
+    e.uses.all(u => plain(u.face))
+  })
+}
+
+///|
+/// Whether the steps so far leave the walls they don't touch as they were recorded, and the edges:
+/// compared with SolidCraft over random designs. Rounds and chamfers leave the edges so on parts
+/// made of boxes alone.
+fn Run::steps_keep_records(self : Run) -> (Bool, Bool) {
+  let mut blends = false
+  let mut boxes = true
+  for i, g in self.document.features {
+    if i >= self.at {
+      break
+    }
+    if g.suppressed {
+      continue
+    }
+    match g.kind {
+      "sketch"
+      | "construction_plane"
+      | "construction_axis"
+      | "construction_point"
+      | "box"
+      | "move"
+      | "scale"
+      | "mirror" => ()
+      "fillet" | "chamfer" => blends = true
+      "cylinder"
+      | "cone"
+      | "extrude"
+      | "hole"
+      | "pattern"
+      | "combine"
+      | "sphere"
+      | "torus"
+      | "revolve"
+      | "loft"
+      | "sweep"
+      | "pipe" => boxes = false
+      _ => return (false, false)
+    }
+  }
+  (true, !blends || boxes)
+}
+
+///|
+/// Whether every step a face's name tells of makes records that run as the original's: of `wall`s
+/// more do than of edges.
+fn Run::made_plainly(self : Run, name : String, wall : Bool) -> Bool {
+  let text = name.to_array()
+  let mut some = false
+  for i, c in text {
+    if c != 'F' ||
+      (
+        i > 0 &&
+        (text[i - 1].is_ascii_alphabetic() || text[i - 1].is_ascii_digit())
+      ) {
+      continue
+    }
+    let mut id : UInt64 = 0
+    let mut digits = 0
+    for k in (i + 1)..<text.length() {
+      guard text[k].is_ascii_digit() && digits < 18 else { break }
+      id = id * 10 + (text[k].to_int() - 48).to_uint64()
+      digits += 1
+    }
+    if digits == 0 {
+      continue
+    }
+    guard self.document.feature(id) is Some(g) else { return false }
+    match g.kind {
+      "box"
+      | "cylinder"
+      | "cone"
+      | "extrude"
+      | "mirror"
+      | "move"
+      | "pattern"
+      | "scale"
+      | "combine" => ()
+      "hole" if !(wall && name.contains(":point:")) => ()
+      "revolve" | "torus" if wall => ()
+      _ => return false
+    }
+    some = true
+  }
+  some
+}
+
+///|
 /// Along a straight edge or through a round one, or the axis of a round wall (`model_line`).
-/// Which way it runs is the record's.
+/// Which way it runs is the record's; with it, whether that is known to be the original's.
 fn Run::model_line(
   self : Run,
   f : Feature,
   kind : String,
   fields : Map[String, Json],
-) -> Line raise Failure {
+) -> (Line, Bool) raise Failure {
   if kind == "edge" {
-    let (_, _, edge, by) = self.picked_edge(f, fields)
+    let (body, brep, edge, by) = self.picked_edge(f, fields)
     let line = edge_line(edge) catch {
-      NotStraight =>
-        edge_circle(edge) catch {
+      NotStraight => {
+        let round = edge_circle(edge) catch {
           NotCircular =>
             raise Invalid("the edge is neither straight nor circular")
           e => raise worded(e, no_words)
         }
+        // Some round edges are circles no more in SolidCraft's records of a scaled body.
+        if self.document.features
+          .iter()
+          .take(self.at)
+          .any(g => g.kind == "scale" && !g.suppressed) {
+          raise NotCovered("the axis of a round edge that was scaled")
+        }
+        round
+      }
       e => raise worded(e, no_words)
     }
-    return line.placed(by)
+    return (line.placed(by), self.runs_as_made(body.shape, brep, edge))
   }
   let hit = self.found_face(f, fields)
   guard analytic_of(hit.face.surface) is Some(surface) else {
@@ -311,7 +478,9 @@ fn Run::model_line(
         }
       })
   }
-  line.placed(hit.by)
+  let sure = self.steps_keep_records().0 &&
+    self.made_plainly(text_in(fields, "name").unwrap_or(""), true)
+  (line.placed(hit.by), sure)
 }
 
 ///|
@@ -381,7 +550,7 @@ fn Run::line(
 ) -> (Line, Bool) raise Failure {
   let (kind, fields) = reference(json)
   match kind {
-    "edge" | "face" => (self.model_line(f, kind, fields), false)
+    "edge" | "face" => self.model_line(f, kind, fields)
     "sketch_curve" => (self.sketch_line(f, fields), true)
     "world" => {
       let axis = text_in(fields, "axis").unwrap_or("")
@@ -415,25 +584,33 @@ fn Run::label(self : Run, id : UInt64) -> String {
 }
 
 ///|
+/// A construction axis and the way it points (`construction_axis_in`).
+fn Run::construction_axis(
+  self : Run,
+  f : Feature,
+  id : UInt64,
+) -> Line raise Failure {
+  match self.construct(f, id, "construction axis") {
+    Axis(line, true) => line
+    Axis(_, false) =>
+      raise NotCovered("telling which way a construction axis points")
+    _ => raise Invalid("`\{self.label(id)}` is not a construction axis")
+  }
+}
+
+///|
 /// The axis a feature turns about, its largest part positive where a model edge, wall or sketch
 /// line gives it (`model_axis_in`).
 fn Run::model_axis(self : Run, f : Feature, json : Json?) -> Line raise Failure {
   let (kind, fields) = reference(json)
   match kind {
-    "axis" => {
-      let id = whole(fields.get("feature")).unwrap_or(0)
-      match self.construct(f, id, "construction axis") {
-        Axis(line, true) => line
-        Axis(_, false) =>
-          raise NotCovered("telling which way a construction axis points")
-        _ => raise Invalid("`\{self.label(id)}` is not a construction axis")
-      }
-    }
+    "axis" =>
+      self.construction_axis(f, whole(fields.get("feature")).unwrap_or(0))
     "edge" | "face" | "sketch_curve" => {
       let line = if kind == "sketch_curve" {
         self.sketch_line(f, fields)
       } else {
-        self.model_line(f, kind, fields)
+        self.model_line(f, kind, fields).0
       }
       guard line.origin.is_finite() &&
         @geom.directed_unit(line.dir) is Some(dir) else {
@@ -654,15 +831,6 @@ fn FlatSide::sided(self : FlatSide) -> @values.Plane raise Failure {
 }
 
 ///|
-/// A line whose sense the result keeps.
-fn sensed(line : (Line, Bool)) -> Line raise Failure {
-  if !line.1 {
-    raise NotCovered("telling which way an edge runs")
-  }
-  line.0
-}
-
-///|
 fn quoted_angle(self : Run, fields : Map[String, Json]) -> Double raise Failure {
   match expression_in(fields, "angle") {
     Some(angle) => self.document.val(angle, Angle)
@@ -741,7 +909,11 @@ fn Run::geo_plane(
   depth : Int32,
 ) -> SketchPlane raise Failure {
   let made = (plane : @values.Plane) => {
-    ({ plane, stored: false, left: false, } : SketchPlane)
+    ({ plane, stored: false, left: false, loose: false, } : SketchPlane)
+  }
+  let loosely = (loose : Bool, plane : @values.Plane) => {
+    ..made(plane),
+    loose,
   }
   let degenerate = Failure::Invalid("degenerate plane")
   match kind {
@@ -763,7 +935,7 @@ fn Run::geo_plane(
       if !parallel(a.plane, b.plane) {
         a.sided() |> ignore
         b.sided() |> ignore
-        return { plane: m, stored, left, }
+        return { plane: m, stored, left, loose: false, }
       }
       if !is_on(fields, "old_frame") {
         // Parallel to a world plane: in that plane's frame. The step to format 64 keeps the
@@ -773,17 +945,20 @@ fn Run::geo_plane(
             let plane = plane_through_point(world, m.origin) catch {
               e => raise refused(e)
             }
-            return { plane, stored, left, }
+            return { plane, stored, left, loose: false, }
           }
         }
       }
       a.whole() |> ignore
-      { plane: m, stored, left, }
+      { plane: m, stored, left, loose: false, }
     }
     "two_edges" => {
-      let a = sensed(self.line(f, fields.get("a")))
-      let b = sensed(self.line(f, fields.get("b")))
-      made(
+      let (a, a_sure) = self.line(f, fields.get("a"))
+      let (b, b_sure) = self.line(f, fields.get("b"))
+      // Which way the second runs counts only where they cross.
+      let parallel = a.dir.cross(b.dir).len() <= 1.0e-9
+      loosely(
+        !(a_sure && (b_sure || parallel)),
         plane_through_lines(a, b) catch {
           NotCoplanar => raise Invalid("the edges are not in one plane")
           CollinearPoints => raise Invalid("the edges are on one line")
@@ -792,9 +967,10 @@ fn Run::geo_plane(
       )
     }
     "axis_point" => {
-      let axis = sensed(self.line(f, fields.get("axis")))
+      let (axis, sure) = self.line(f, fields.get("axis"))
       let p = self.spot(f, fields.get("point"))
-      made(
+      loosely(
+        !sure,
         plane_through_line_and_point(axis, p) catch {
           PointOnAxis =>
             if reference(fields.get("point")).0 == "edge" {
@@ -884,10 +1060,11 @@ fn Run::geo_plane(
       }
       made(plane)
     }
+    "along_path" => made(self.plane_along(f, fields))
     "perpendicular" => {
       let base = self.side(f, fields.get("plane"), depth)
-      let l = sensed(self.line(f, fields.get("line")))
-      let side = base.sided()
+      let (l, sure) = self.line(f, fields.get("line"))
+      let side = base.plane
       let plane = plane_perpendicular_through_line(side, l) catch {
         LineSquareToPlane =>
           raise Invalid(
@@ -895,18 +1072,23 @@ fn Run::geo_plane(
           )
         e => raise worded(e, no_words)
       }
-      { plane, stored: base.stored, left: base.left, }
+      {
+        plane,
+        stored: base.stored,
+        left: base.left,
+        loose: !(sure && base.faced),
+      }
     }
     "square_to_line" => {
-      let l = sensed(self.line(f, fields.get("line")))
+      let (l, sure) = self.line(f, fields.get("line"))
       guard plane_from_normal(self.spot(f, fields.get("point")), l.dir)
         is Some(plane) else {
         raise Invalid("the line has no direction")
       }
-      made(plane)
+      loosely(!sure, plane)
     }
     "through_point" => {
-      let base = self.plane(f, fields.get("base"), depth + 1)
+      let base = self.plane(f, fields.get("base"), depth + 1, any_frame=true)
       let p = self.spot(f, fields.get("point"))
       let plane = plane_through_point(base.plane, p) catch {
         e => raise worded(e, no_words)
@@ -931,12 +1113,12 @@ fn Run::defined_axis(
       if kind != "edge" {
         return self.line(f, def.get("edge"))
       }
-      let (_, _, edge, by) = self.picked_edge(f, fields)
+      let (body, brep, edge, by) = self.picked_edge(f, fields)
       let line = edge_line(edge) catch {
         NotStraight => raise Invalid("the edge is not straight")
         e => raise worded(e, no_words)
       }
-      (line.placed(by), false)
+      (line.placed(by), self.runs_as_made(body.shape, brep, edge))
     }
     Some("normal_to_face") => {
       let (kind, face) = reference(def.get("face"))
@@ -1083,7 +1265,7 @@ fn Run::source_bodies(
 /// A step that makes a plane, an axis or a point.
 fn Run::construction_step(self : Run, f : Feature) -> Outcome raise Failure {
   if f.kind == "construction_plane" {
-    let at = self.plane(f, f.fields.get("plane"), 0)
+    let at = self.plane(f, f.fields.get("plane"), 0, any_frame=true)
     self.constructs[f.id] = {
       component: f.component,
       geometry: Flat(at),

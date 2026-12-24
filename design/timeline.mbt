@@ -208,8 +208,8 @@ fn Edits::thin_object(
 /// record for its bodies. Gives the ids of all that went, `id` first.
 ///
 /// Refused for what takes more with it than this port knows of: imported files, forms,
-/// captured positions, patterns of components, sheet metal flanges, and any feature of a
-/// design with configurations.
+/// captured positions, patterns of components and sheet metal flanges. Configurations keep a
+/// column that suppresses it, as in SolidCraft, and say that it is gone when a row is applied.
 pub fn Design::delete_feature(
   self : Design,
   id : UInt64,
@@ -218,11 +218,6 @@ pub fn Design::delete_feature(
   let table = self.table()
   self.check_open(table)
   let (root, features, index) = self.timeline_with(id)
-  if root.get("configs") is Some(Object({ "columns": Array([_, ..]), .. })) {
-    raise Invalid(
-      "the design has configurations, which may go by this feature: it can't be deleted here yet",
-    )
-  }
   let kind_of = (f : Json) => {
     match f {
       Object({ "type": String(kind), .. }) => kind
@@ -355,7 +350,19 @@ pub fn Design::delete_feature(
       gone.any(id => name.has_prefix("F\{id}:"))
     )
   })
+  if root.get("appearances") is Some(Object({ "bodies": Object(looks), .. } as all)) &&
+    all.length() == 1 &&
+    looks.keys().all(lost) {
+    edits.thin_object([], name => name == "appearances")
+  }
   let mut next = self.with_edits(edits)
+  next.forget_columns(c => {
+    match c {
+      Suppress(id) => gone.contains(id)
+      Material(name) | Appearance(name) => lost(name)
+      _ => false
+    }
+  })
   // The parameters of its dimensions, and then those only they read.
   let todo = read.to_array()
   while todo.pop() is Some(name) {

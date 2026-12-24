@@ -167,6 +167,10 @@ fn Sheet::name_part(
       made(i, if outer { "bend.outer" } else { "bend.inner" }, None)
     End(i, first) =>
       made(i, if first { "bend.end0" } else { "bend.end1" }, None)
+    OnBead(k, role) => {
+      let (before, after) = at(self.beads, k).names
+      Some(before + role + after)
+    }
     TabFace(i, surface) => {
       let mut toward = false
       for j in self.joints {
@@ -295,7 +299,9 @@ fn Sheet::names(
   for r in roles {
     names.push(
       match r {
-        (OfPanel(i), Side(surface~)) => of(Face(i, surface))
+        (OfPanel(_), OnForm(k, role)) => of(OnBead(k, role))
+        (OfZone(_) | TabOf(..), OnForm(_, _)) => None
+        (OfPanel(i), Side(surface~)) => of(Face(self.root(i), surface))
         (OfPanel(i), Wall(s)) =>
           match relief(s) {
             Some((p, ends)) => at_ends(p, ends)
@@ -305,7 +311,7 @@ fn Sheet::names(
                 let (a, b) = (back.point(a), back.point(b))
                 let m = a.lerp2(b, 0.5)
                 if at(outlines, i).any(l => from_stretch(m, l.0, l.1) <= 1.0e-6) {
-                  self.rim(i, at(outlines, i), a, b)
+                  self.rim(self.root(i), at(outlines, i), a, b)
                 } else {
                   None
                 }
@@ -313,7 +319,7 @@ fn Sheet::names(
                 None
               }
               match rim {
-                Some(role) => of(Edge(i, role))
+                Some(role) => of(Edge(self.root(i), role))
                 None => hole(s, false)
               }
             }
@@ -358,9 +364,10 @@ fn Sheet::names(
 /// the edge stands on.
 fn Sheet::rim_name(self : Sheet, e : FreeEdge) -> String raise SheetError {
   let region = at(self.panels, e.panel).region
-  if self.rim(e.panel, lines_of(region), e.a, e.b) is Some(role) {
+  let root = self.root(e.panel)
+  if self.rim(root, lines_of(region), e.a, e.b) is Some(role) {
     for k in self.known {
-      if k.0 == Edge(e.panel, role) {
+      if k.0 == Edge(root, role) {
         return ":" + k.1
       }
     }

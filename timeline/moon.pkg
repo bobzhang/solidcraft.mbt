@@ -1,0 +1,8 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+}
+
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "test"

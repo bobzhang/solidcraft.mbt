@@ -140,16 +140,21 @@ test "what takes more with it is not deleted" {
       4,
     ).contains("`import` can't be deleted here yet"),
   )
-  assert_true(
-    refused(
-      steps.replace(
-        old="\"units\": \"mm\", \"next_id\"",
-        new="\"units\": \"mm\", \"configs\": {\"columns\": [{\"suppress\": 4}], \"rows\": []}, \"next_id\"",
-      ),
-      4,
-    ).contains("configurations"),
-  )
   assert_true(refused(steps, 12).contains("unknown feature 12"))
+}
+
+///|
+/// `remove_configuration_bodies` of the original, and as 0.70.0 leaves the column that suppresses
+/// a deleted feature.
+test "the configurations of a deleted feature and its body go with it" {
+  let design = opened(
+    steps.replace(
+      old="\"units\": \"mm\", \"next_id\"",
+      new="\"units\": \"mm\", \"configs\": {\"columns\": [{\"material\": \"Body2\"}, {\"suppress\": 4}, {\"suppress\": 2}], \"rows\": [{\"id\": 7, \"name\": \"A\", \"cells\": [\"brass\", \"true\", \"false\"]}]}, \"next_id\"",
+    ),
+  )
+  design.delete_feature(4) |> ignore
+  json_inspect(json_of(design)["configs"], content=({"columns":[{"suppress":2}],"rows":[{"id":7,"name":"A","cells":["false"]}]}))
 }
 
 ///|

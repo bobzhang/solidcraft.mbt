@@ -523,7 +523,7 @@ fn loop_points(
 /// The record with each flat face in separate parts told apart: a face for each outline with
 /// the openings in it, the first in its place and the others after all. `from` tells which
 /// face each is of.
-fn split_islands(brep : @brep.Brep) -> (@brep.Brep, Array[Int32]) {
+fn split_islands(brep : @brep.Brep) -> (@brep.Brep, Array[Int32]) raise Failure {
   let from = Array::makei(brep.faces.length(), i => i)
   let faces = brep.faces.copy()
   // Where each loop of a face now is.
@@ -660,7 +660,8 @@ fn split_islands(brep : @brep.Brep) -> (@brep.Brep, Array[Int32]) {
       s => s
     }
   })
-  ({ ..brep, faces, edges, shells, }, from)
+  // the new faces come last, so the walk meets the edges in another order
+  (canonical({ ..brep, faces, edges, shells, }), from)
 }
 
 ///|

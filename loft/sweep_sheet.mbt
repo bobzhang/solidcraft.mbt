@@ -14,7 +14,7 @@ pub(all) struct Walls {
 ///|
 fn sheet_trouble(e : @surfaces.SurfacesError) -> LoftError {
   match e {
-    Refused(why) | NotCovered(why) =>
+    Refused(why) | Unfit(why) | NotCovered(why) =>
       Unsupported("a stretch of the path: \{why}")
     Broken(why) => Failed(why)
   }

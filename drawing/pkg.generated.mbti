@@ -169,6 +169,14 @@ pub fn Drawing::view(Self, UInt64) -> View?
 pub fn Drawing::view_centre(Self, UInt64) -> @values.Vec2 raise DrawingError
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Fallback {
+  Unsupported
+  Unread
+  InFront
+  Refused
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Field {
   from : Double
   to : Double
@@ -545,7 +553,10 @@ pub struct ViewLines {
   lines : Array[ViewLine]
   covered : Int32
   uncertain : Int32
+  from_mesh : Array[Fallback?]
+  split_edges : Int32
 }
+pub fn ViewLines::provenance(Self) -> String
 pub fn ViewLines::strokes(Self, LineGroup) -> Array[(Item, Int32)]
 
 pub struct ViewPiece {

@@ -21,6 +21,11 @@ pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
   if notes_threads(root) {
     raise NotYet("a view of a design with threads that are noted, not cut")
   }
+  // A shown body's own geometry is already where its part is; the views place it themselves.
+  let own : Map[String, @build.Body] = Map([])
+  for body in model.own_bodies() {
+    own[body.name] = body
+  }
   let shapes : Array[(@brep.Brep, Shape, Array[Vec3])] = []
   let bodies = []
   let points = []
@@ -33,7 +38,8 @@ pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
     if body.path.iter().any(id => references.contains(id)) {
       raise NotYet("a view with reference parts (\"\{body.name}\")")
     }
-    guard body.brep is Some(brep) else {
+    guard own.get(body.name)
+      is Some({ shape: { brep: Some(brep), faces, .. }, .. }) else {
       raise NotYet(
         "a view of the body \"\{body.name}\", which has no exact faces (a mesh)",
       )
@@ -42,15 +48,10 @@ pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
     let (shape, at) = match kept {
       Some((_, shape, at)) => (shape, at)
       None => {
-        let shape = Shape::of(brep, @build.split_lines(brep, body.faces))
-        let mesh = @tess.tessellate(brep, Display(Normal)) catch {
-          e =>
-            raise NotYet(
-              "a view of the body \"\{body.name}\", which can't be meshed: \{e.message()}",
-            )
-        }
-        shapes.push((brep, shape, mesh.positions))
-        (shape, mesh.positions)
+        let shape = Shape::of(brep, @build.split_lines(brep, faces))
+        let points = shape.rough(body.name)
+        shapes.push((brep, shape, points))
+        (shape, points)
       }
     }
     let column = (v : Vec3) => body.place.vector(v)

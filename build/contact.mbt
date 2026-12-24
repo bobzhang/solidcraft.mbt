@@ -433,8 +433,12 @@ fn come_within(
   if outer_box(a).grown(reach).apart(outer_box(b)) {
     return false
   }
-  let a = NearBody::of(a, work)
-  let b = NearBody::of(b, work)
+  reaches(NearBody::of(a, work), NearBody::of(b, work), reach)
+}
+
+///|
+/// `come_within` of bodies made ready for it.
+fn reaches(a : NearBody, b : NearBody, reach : Double) -> Bool raise Failure {
   let slack = fmax(a.slack, b.slack)
   let mut unsure = false
   let corners_reach = (of : NearBody, face : NearFace, surface : Analytic) => {
@@ -520,7 +524,145 @@ fn meets(a : @brep.Brep, b : @brep.Brep) -> Bool raise Failure {
     box_of(mesh.positions.iter()).size()
   }
   let size = fmax(size_of(a), size_of(b))
-  come_within(a, b, 2.0 * fmax(size * 1.0e-4, 1.0e-6))
+  let reach = 2.0 * fmax(size * 1.0e-4, 1.0e-6)
+  if outer_box(a).grown(reach).apart(outer_box(b)) {
+    return false
+  }
+  let work = Ref(0)
+  let (a, b) = (NearBody::of(a, work), NearBody::of(b, work))
+  if reaches(a, b, reach) {
+    return true
+  }
+  let whole = (body : NearBody) => {
+    box_of(body.faces.iter().flat_map(f => [f.box.lo, f.box.hi].iter()))
+  }
+  if whole(a).grown(reach).apart(whole(b)) {
+    return false
+  }
+  // Bodies apart whose boxes meet: the original asks whether one holds the other at the middle
+  // of a face of each, and where it finds no such point it takes them to meet
+  // (`meets_for_modelling`).
+  match (a.has_middles(), b.has_middles()) {
+    (Some(true), Some(true)) => false
+    (Some(false), _) | (_, Some(false)) => true
+    _ => raise NotCovered("telling whether bodies touch")
+  }
+}
+
+///|
+/// Whether every shell of the body has a face that holds the middle of a patch of its surface
+/// (`point_in` of solidcore-kernel's `query/contact.rs`): a face keeps the extent it was made
+/// with when a cut takes most of it away. `None` where this can't be told.
+fn NearBody::has_middles(self : NearBody) -> Bool? {
+  let mut sure = true
+  for shell in self.brep.shells {
+    guard shell is Faces(faces~, ..) else { continue }
+    let mut found = false
+    let mut told = true
+    for f in faces {
+      guard self.faces.get(f.face) is Some(near) &&
+        self.brep.faces.get(f.face) is Some(face) else {
+        told = false
+        continue
+      }
+      match middles(face) {
+        None => told = false
+        Some(points) =>
+          for p in points {
+            // Of a flat face the mesh is exact but along curved edges; of a round one it lies
+            // inside the surface, so there the edges must be further off than that.
+            if near.surface is Some(Flat(_, _)) {
+              if near.holds(p, 1.0e-6) {
+                found = true
+                break
+              }
+              if near.holds(p, self.slack) {
+                told = false
+              }
+            } else if near.holds(p, self.slack * 25.0) {
+              if near.edges.all(e => {
+                  self.brep.edges.get(e) is Some(edge) &&
+                  edge_distance(edge, p) > self.slack * 50.0
+                }) {
+                found = true
+                break
+              }
+              told = false
+            }
+          }
+      }
+      if found {
+        break
+      }
+    }
+    if !found {
+      if told {
+        return Some(false)
+      }
+      sure = false
+    }
+  }
+  if sure {
+    Some(true)
+  } else {
+    None
+  }
+}
+
+///|
+/// The middles of the patches a face's surface is made of, within the face's extent.
+fn middles(face : @brep.Face) -> Array[@values.Vec3]? {
+  let ((u0, u1), (v0, v1)) = face.domain
+  match face.surface {
+    Plane(origin~, u_axis~, v_axis~) =>
+      return Some([
+        origin + u_axis.scale(0.5 * (u0 + u1)) + v_axis.scale(0.5 * (v0 + v1)),
+      ])
+    PlaneThrough(origin~, u_point~, v_point~) =>
+      return Some([
+        origin +
+        (u_point - origin).scale(0.5 * (u0 + u1)) +
+        (v_point - origin).scale(0.5 * (v0 + v1)),
+      ])
+    _ => ()
+  }
+  let (us, vs, net) = match face.nurbs.unwrap_or(face.surface) {
+    RationalSpline(u_knots~, v_knots~, homogeneous~) =>
+      (u_knots, v_knots, homogeneous)
+    Spline(u_knots~, v_knots~, points~) =>
+      (
+        u_knots,
+        v_knots,
+        points.map(row => row.map(p => @geom.HPoint::weighted(p, 1.0))),
+      )
+    _ => return None
+  }
+  guard net.get(0) is Some(row) else { return None }
+  let form = @nurbs.NurbsSurface::from_homogeneous(
+    (us.length() - net.length() - 1, vs.length() - row.length() - 1),
+    (us, vs),
+    // along the first parameter fastest
+    Array::makei(row.length(), j => net.filter_map(line => line.get(j))).flatten(),
+  ) catch {
+    _ => return None
+  }
+  let halves = (knots : Array[Double], lo : Double, hi : Double) => {
+    let at = [lo, ..knots.filter(k => k > lo && k < hi), hi]
+    let out = []
+    for i in 1..<at.length() {
+      if at[i] > at[i - 1] {
+        out.push(0.5 * (at[i - 1] + at[i]))
+      }
+    }
+    out
+  }
+  let points = []
+  for u in halves(us, u0, u1) {
+    for v in halves(vs, v0, v1) {
+      points.push(form.eval(u, v) catch { _ => return None })
+    }
+  }
+  Some(points)
 }
 
 ///|

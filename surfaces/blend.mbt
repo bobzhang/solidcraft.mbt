@@ -618,7 +618,8 @@ fn Leaving::controls(
 
 ///|
 /// The spline surface through the cross-sections between paired stations: its knots along, and
-/// its control points, along and then across.
+/// its control points, along and then across. Along it a cubic runs through the stations, or
+/// what fewer than four of them fix.
 fn bridged(
   a : Array[Leaving],
   b : Array[Leaving],
@@ -641,14 +642,15 @@ fn bridged(
     let to = fb.controls(kb, n, chord / 3.0 * (1.0 + spec.crown.1))
     for j, layer in layers {
       let c = if j < ka { at(from, j) } else { at(to, n - j) }
+      if !c.is_finite() {
+        raise Broken("bridge: the cross-section is not finite")
+      }
       layer.push([c.x, c.y, c.z])
     }
   }
-  let last = BLEND_STATIONS - 1
-  let params = []
-  for i in 0..<BLEND_STATIONS {
-    params.push(i.to_double() / last.to_double())
-  }
+  let last = a.length() - 1
+  let params = Array::makei(a.length(), i => i.to_double() / last.to_double())
+  let degree = if closed { 3 } else { last.min(3) }
   let mut knots = []
   let rows = []
   for layer in layers {
@@ -656,7 +658,7 @@ fn bridged(
       if closed {
         @nurbs.interpolate_closed_curve(params, layer[:last], 3)
       } else {
-        @nurbs.interpolate_curve(params, layer, 3)
+        @nurbs.interpolate_curve(params, layer, degree)
       }
     } catch {
       e => raise Broken("bridge: \{e.to_string()}")

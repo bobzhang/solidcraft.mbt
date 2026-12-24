@@ -1,6 +1,15 @@
-// New in this port: a sheet that runs into itself, folded or laid flat, has no true body, and is
-// not covered. (The original checks only flanges in holes, laid flat: `refuse_overlaps` of
-// crates/doc/src/sheet_surface.rs, whose cases all come here as not covered.)
+// New in this port: a sheet that runs into itself, folded or laid flat. The original builds it
+// without a word; here it says so, and nothing is cut from it later. (Flanges in holes the original
+// checks laid flat, `refuse_overlaps` of crates/doc/src/sheet_surface.rs: its cases all come here as
+// not covered.)
+
+///|
+/// What a sheet that runs into itself when folded says.
+const CROSSED : String = "the sheet runs into itself when folded: its volume counts what overlaps twice"
+
+///|
+/// What a sheet whose pieces overlap laid flat says.
+const LAPPED : String = "the sheet overlaps itself laid flat: its volume counts what overlaps twice"
 
 ///|
 /// How deep one piece must reach into another to run into it, as a share of the sheet's size.
@@ -172,15 +181,15 @@ fn Lump::runs_into(
 }
 
 ///|
-/// Refuses a sheet whose pieces run into each other, folded or, unfolded or where a flange
-/// hangs in a hole, laid flat.
-fn Sheet::refuse_clashes(
+/// Whether the sheet's pieces run into each other as it lies. A flange that hangs in a hole and
+/// overlaps the sheet laid flat is refused.
+fn Sheet::crosses(
   self : Sheet,
   flat : Flat,
   pieces : Array[(Piece, @values.Region2)],
-) -> Unit raise SheetError {
+) -> Bool raise SheetError {
   if self.joints.is_empty() {
-    return
+    return false
   }
   let boxes = pieces.map(p => {
     box_of(
@@ -226,7 +235,10 @@ fn Sheet::refuse_clashes(
           continue
         }
         if common(p.1, q.1).any(r => width_of(r) > by) {
-          raise NotCovered("flanges that overlap in the flat pattern")
+          guard hung.is_empty() else {
+            raise NotCovered("flanges that overlap in the flat pattern")
+          }
+          return true
         }
         // and what no bend joins may not touch, beside a flange in a hole
         if !hung.is_empty() &&
@@ -259,7 +271,7 @@ fn Sheet::refuse_clashes(
     }
   }
   if self.unfolded {
-    return
+    return false
   }
   let places = self.places()
   let lumps = pieces.map(p => {
@@ -288,7 +300,32 @@ fn Sheet::refuse_clashes(
         continue
       }
       if a.runs_into(b, self.rule, by) || b.runs_into(a, self.rule, by) {
-        raise NotCovered("a sheet that runs into itself when folded")
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Refuses the body of a sheet that runs into itself with edges of its pieces on one another: how
+/// their faces join there is ambiguous.
+fn refuse_shared_edges(body : @brep.Brep, by : Double) -> Unit raise SheetError {
+  let ends = []
+  for e in body.edges {
+    let (a, b) = e.vertices
+    ends.push((at(body.vertices, a).point, at(body.vertices, b).point))
+  }
+  for i, e in ends {
+    for k in (i + 1)..<ends.length() {
+      let g = ends[k]
+      let apart = (p : @values.Vec3, q : @values.Vec3) => (p - q).len()
+      if fmin(
+          fmax(apart(e.0, g.0), apart(e.1, g.1)),
+          fmax(apart(e.0, g.1), apart(e.1, g.0)),
+        ) <=
+        by {
+        raise NotCovered("a sheet whose pieces meet edge on edge when folded")
       }
     }
   }

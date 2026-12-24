@@ -8,6 +8,7 @@ import {
   "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/hlr",
+  "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/numerics",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/tess",
