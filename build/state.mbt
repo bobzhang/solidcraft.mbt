@@ -58,8 +58,31 @@ const MAX_NAMED_DEPTH : Int32 = 400
 /// Something worked out, kept for the next time the design is.
 priv enum Kept {
   Tools(Array[Tool])
+  /// Sheets whose crown SolidCraft may shape otherwise (`crowned`).
+  Unsure(Array[Tool])
   One(Shape)
   Read(@step.Import)
+}
+
+///|
+/// What is said of a body whose crown hangs on rounding.
+const CROWN_IN_DOUBT : String = "SolidCraft may shape the slope of this crown differently: it hangs on rounding here."
+
+///|
+/// The sheet `made`, kept with whether its crown hangs on rounding.
+fn crowned(made : @surfaces.Made) -> Kept {
+  let tools : Array[Tool] = [
+    {
+      brep: made.body,
+      roles: made.faces.mapi((k, _) => ["face:\{k}"]),
+      prism: None,
+    },
+  ]
+  if made.notes.contains(@surfaces.CROWN_HANGS_ON_ROUNDING) {
+    Unsure(tools)
+  } else {
+    Tools(tools)
+  }
 }
 
 ///|

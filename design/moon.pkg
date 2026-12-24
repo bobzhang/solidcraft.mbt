@@ -6,6 +6,7 @@ import {
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/uses",
+  "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
@@ -14,7 +15,6 @@ import {
 
 import {
   "bobzhang/solidcraft/sketch",
-  "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",

@@ -40,12 +40,83 @@ fn H4::project(
 }
 
 ///|
-/// The B-splines that aren't zero at `t`: the first one's index, their values and derivatives.
-fn basis(
+/// The most B-splines of one knot row that aren't zero at one place.
+const MOST : Int32 = 26
+
+///|
+/// Room for the evaluators' sums, used within one call and never across two: a body's check asks
+/// for points by the million.
+let room_nu : FixedArray[Double] = FixedArray::make(MOST, 0.0)
+
+///|
+let room_du : FixedArray[Double] = FixedArray::make(MOST, 0.0)
+
+///|
+let room_nv : FixedArray[Double] = FixedArray::make(MOST, 0.0)
+
+///|
+let room_dv : FixedArray[Double] = FixedArray::make(MOST, 0.0)
+
+///|
+/// A control point's homogeneous coordinates, read one by one.
+priv trait Control {
+  fn cx(Self) -> Double
+  fn cy(Self) -> Double
+  fn cz(Self) -> Double
+  fn cw(Self) -> Double
+}
+
+///|
+impl Control for @geom.HPoint with fn cx(self) {
+  self.x
+}
+
+///|
+impl Control for @geom.HPoint with fn cy(self) {
+  self.y
+}
+
+///|
+impl Control for @geom.HPoint with fn cz(self) {
+  self.z
+}
+
+///|
+impl Control for @geom.HPoint with fn cw(self) {
+  self.w
+}
+
+///|
+impl Control for @values.Vec3 with fn cx(self) {
+  self.x
+}
+
+///|
+impl Control for @values.Vec3 with fn cy(self) {
+  self.y
+}
+
+///|
+impl Control for @values.Vec3 with fn cz(self) {
+  self.z
+}
+
+///|
+impl Control for @values.Vec3 with fn cw(self) {
+  ignore(self)
+  1.0
+}
+
+///|
+/// The B-splines that aren't zero at `t`: the first one's index, and their values and derivatives
+/// written to `values` and `slopes`, which hold `MOST` numbers each.
+fn basis_into(
   knots : Array[Double],
   count : Int32,
   t : Double,
-) -> (Int32, Array[Double], Array[Double]) raise DressError {
+  values : FixedArray[Double],
+  slopes : FixedArray[Double],
+) -> Int32 raise DressError {
   let degree = knots.length() - count - 1
   guard degree >= 1 && degree <= 25 && count > degree else {
     raise Broken("a spline's knots don't fit its points")
@@ -69,8 +140,10 @@ fn basis(
   }
   let s = a
   // in place, from one degree to the next
-  let values = Array::make(degree + 1, 0.0)
-  let slopes = Array::make(degree + 1, 0.0)
+  for i in 0..<=degree {
+    values[i] = 0.0
+    slopes[i] = 0.0
+  }
   values[0] = 1.0
   for p in 1..<=degree {
     let top = p == degree
@@ -102,7 +175,21 @@ fn basis(
       slopes[p] = fall
     }
   }
-  (s - degree, values, slopes)
+  s - degree
+}
+
+///|
+/// `basis_into` in arrays of its own.
+fn basis(
+  knots : Array[Double],
+  count : Int32,
+  t : Double,
+) -> (Int32, Array[Double], Array[Double]) raise DressError {
+  let values = FixedArray::make(MOST, 0.0)
+  let slopes = FixedArray::make(MOST, 0.0)
+  let first = basis_into(knots, count, t, values, slopes)
+  let n = knots.length() - count
+  (first, Array::makei(n, i => values[i]), Array::makei(n, i => slopes[i]))
 }
 
 ///|
@@ -112,13 +199,13 @@ fn[P] spline_at(
   read : (P) -> H4,
   t : Double,
 ) -> (H4, H4) raise DressError {
-  let (first, n, d) = basis(knots, points.length(), t)
+  let first = basis_into(knots, points.length(), t, room_nu, room_du)
   let mut p = h4_zero
   let mut q = h4_zero
-  for i, b in n {
+  for i in 0..<(knots.length() - points.length()) {
     let c = read(at(points, first + i))
-    p = p.plus(c, b)
-    q = q.plus(c, at(d, i))
+    p = p.plus(c, room_nu[i])
+    q = q.plus(c, room_du[i])
   }
   (p, q)
 }
@@ -235,24 +322,24 @@ fn surface_at(
       (p + z.scale(v), d, z + q.scale(slope))
     }
     Spline(u_knots~, v_knots~, points~) =>
-      net_at(u_knots, v_knots, points, h_of_point, u, v)
+      net_at(u_knots, v_knots, points, u, v)
     RationalSpline(u_knots~, v_knots~, homogeneous~) =>
-      net_at(u_knots, v_knots, homogeneous, h_of, u, v)
+      net_at(u_knots, v_knots, homogeneous, u, v)
     _ => raise NotCovered("a face on a surface this check doesn't read")
   }
 }
 
 ///|
-fn[P] net_at(
+fn[P : Control] net_at(
   u_knots : Array[Double],
   v_knots : Array[Double],
   net : Array[Array[P]],
-  read : (P) -> H4,
   u : Double,
   v : Double,
 ) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError {
-  let (fu, nu, du) = basis(u_knots, net.length(), u)
-  let (fv, nv, dv) = basis(v_knots, at(net, 0).length(), v)
+  let across = at(net, 0).length()
+  let fu = basis_into(u_knots, net.length(), u, room_nu, room_du)
+  let fv = basis_into(v_knots, across, v, room_nv, room_dv)
   // (in plain numbers: a body's measure asks for points by the million)
   let mut px = 0.0
   let mut py = 0.0
@@ -266,9 +353,10 @@ fn[P] net_at(
   let mut vy = 0.0
   let mut vz = 0.0
   let mut vw = 0.0
-  for i, a in nu {
+  for i in 0..<(u_knots.length() - net.length()) {
     let row = at(net, fu + i)
-    let da = at(du, i)
+    let a = room_nu[i]
+    let da = room_du[i]
     let mut qx = 0.0
     let mut qy = 0.0
     let mut qz = 0.0
@@ -277,17 +365,18 @@ fn[P] net_at(
     let mut ry = 0.0
     let mut rz = 0.0
     let mut rw = 0.0
-    for j, b in nv {
-      let c = read(at(row, fv + j))
-      let db = at(dv, j)
-      qx = qx + c.x * b
-      qy = qy + c.y * b
-      qz = qz + c.z * b
-      qw = qw + c.w * b
-      rx = rx + c.x * db
-      ry = ry + c.y * db
-      rz = rz + c.z * db
-      rw = rw + c.w * db
+    for j in 0..<(v_knots.length() - across) {
+      let c = at(row, fv + j)
+      let b = room_nv[j]
+      let db = room_dv[j]
+      qx = qx + c.cx() * b
+      qy = qy + c.cy() * b
+      qz = qz + c.cz() * b
+      qw = qw + c.cw() * b
+      rx = rx + c.cx() * db
+      ry = ry + c.cy() * db
+      rz = rz + c.cz() * db
+      rw = rw + c.cw() * db
     }
     px = px + qx * a
     py = py + qy * a
@@ -308,6 +397,159 @@ fn[P] net_at(
   let (point, su) = p.project(pu)
   let (_, sv) = p.project(pv)
   (point, su, sv)
+}
+
+///|
+/// A net's points along lines of constant `v`: what each row comes to at that `v` is summed once.
+priv struct Across {
+  u_knots : Array[Double]
+  v_knots : Array[Double]
+  /// By row: the sums for the value and the slope, eight numbers.
+  sums : FixedArray[Double]
+  /// By row: the line they were summed for.
+  line : FixedArray[Int32]
+  mut now : Int32
+  mut first : Int32
+  nv : FixedArray[Double]
+  dv : FixedArray[Double]
+}
+
+///|
+fn[P] Across::of(
+  u_knots : Array[Double],
+  v_knots : Array[Double],
+  net : Array[Array[P]],
+) -> Across {
+  {
+    u_knots,
+    v_knots,
+    sums: FixedArray::make(8 * net.length(), 0.0),
+    line: FixedArray::make(net.length(), 0),
+    now: 0,
+    first: 0,
+    nv: FixedArray::make(MOST, 0.0),
+    dv: FixedArray::make(MOST, 0.0),
+  }
+}
+
+///|
+/// Goes to the line at `v`.
+fn[P] Across::go(
+  self : Across,
+  net : Array[Array[P]],
+  v : Double,
+) -> Unit raise DressError {
+  self.first = basis_into(
+    self.v_knots,
+    at(net, 0).length(),
+    v,
+    self.nv,
+    self.dv,
+  )
+  self.now += 1
+}
+
+///|
+/// `net_at` on that line: the same sums in the same order.
+fn[P : Control] Across::at_u(
+  self : Across,
+  net : Array[Array[P]],
+  u : Double,
+) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError {
+  let fu = basis_into(self.u_knots, net.length(), u, room_nu, room_du)
+  let sums = self.sums
+  let mut px = 0.0
+  let mut py = 0.0
+  let mut pz = 0.0
+  let mut pw = 0.0
+  let mut ux = 0.0
+  let mut uy = 0.0
+  let mut uz = 0.0
+  let mut uw = 0.0
+  let mut vx = 0.0
+  let mut vy = 0.0
+  let mut vz = 0.0
+  let mut vw = 0.0
+  for i in 0..<(self.u_knots.length() - net.length()) {
+    let row = at(net, fu + i)
+    let o = 8 * (fu + i)
+    if self.line[fu + i] != self.now {
+      let mut qx = 0.0
+      let mut qy = 0.0
+      let mut qz = 0.0
+      let mut qw = 0.0
+      let mut rx = 0.0
+      let mut ry = 0.0
+      let mut rz = 0.0
+      let mut rw = 0.0
+      for j in 0..<(self.v_knots.length() - at(net, 0).length()) {
+        let c = at(row, self.first + j)
+        let b = self.nv[j]
+        let db = self.dv[j]
+        qx = qx + c.cx() * b
+        qy = qy + c.cy() * b
+        qz = qz + c.cz() * b
+        qw = qw + c.cw() * b
+        rx = rx + c.cx() * db
+        ry = ry + c.cy() * db
+        rz = rz + c.cz() * db
+        rw = rw + c.cw() * db
+      }
+      sums[o] = qx
+      sums[o + 1] = qy
+      sums[o + 2] = qz
+      sums[o + 3] = qw
+      sums[o + 4] = rx
+      sums[o + 5] = ry
+      sums[o + 6] = rz
+      sums[o + 7] = rw
+      self.line[fu + i] = self.now
+    }
+    let a = room_nu[i]
+    let da = room_du[i]
+    px = px + sums[o] * a
+    py = py + sums[o + 1] * a
+    pz = pz + sums[o + 2] * a
+    pw = pw + sums[o + 3] * a
+    ux = ux + sums[o] * da
+    uy = uy + sums[o + 1] * da
+    uz = uz + sums[o + 2] * da
+    uw = uw + sums[o + 3] * da
+    vx = vx + sums[o + 4] * a
+    vy = vy + sums[o + 5] * a
+    vz = vz + sums[o + 6] * a
+    vw = vw + sums[o + 7] * a
+  }
+  let p : H4 = { x: px, y: py, z: pz, w: pw, }
+  let pu : H4 = { x: ux, y: uy, z: uz, w: uw, }
+  let pv : H4 = { x: vx, y: vy, z: vz, w: vw, }
+  let (point, su) = p.project(pu)
+  let (_, sv) = p.project(pv)
+  (point, su, sv)
+}
+
+///|
+/// `surface_at` for many places that share their `v`: `go(v)`, then the places along it.
+fn along_u(
+  surface : @brep.Surface,
+) -> (
+  (Double) -> Unit raise DressError,
+  (Double) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError,
+) {
+  match surface {
+    Spline(u_knots~, v_knots~, points~) => {
+      let c = Across::of(u_knots, v_knots, points)
+      (v => c.go(points, v), u => c.at_u(points, u))
+    }
+    RationalSpline(u_knots~, v_knots~, homogeneous~) => {
+      let c = Across::of(u_knots, v_knots, homogeneous)
+      (v => c.go(homogeneous, v), u => c.at_u(homogeneous, u))
+    }
+    _ => {
+      let mut line = 0.0
+      (v => line = v, u => surface_at(surface, u, line))
+    }
+  }
 }
 
 ///|

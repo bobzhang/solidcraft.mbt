@@ -204,6 +204,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_extend" => self.surface_extend_step(f)
     "surface_match" => self.surface_match_step(f)
     "surface_network" => self.surface_network_step(f)
+    "surface_boundary" => self.surface_boundary_step(f)
     "stitch" => self.stitch_step(f)
     "unstitch" => self.unstitch_step(f)
     "reverse_normal" => self.reverse_normal_step(f)

@@ -55,6 +55,7 @@ fn Wall::trace(
   near : @values.Vec3,
   inside~ : Bool = false,
   kinks~ : Array[Double] = [],
+  pieces~ : Int32 = LEVEL_PIECES,
 ) -> @brep.Curve2 raise DressError {
   let ((u0, u1), (v0, v1)) = domain
   // the nearest of places all over the wall
@@ -144,6 +145,7 @@ fn Wall::trace(
       v3(p.x, p.y, 0.0)
     },
     breaks~,
+    pieces~,
   )
   Spline(knots~, points=points.map(p => v2(p.x, p.y)))
 }
@@ -209,6 +211,8 @@ fn DFace::recut_use(
       place,
       place(0.5),
       inside=true,
+      // (it may run most of the way round the wall)
+      pieces=4 * LEVEL_PIECES,
       kinks=own
         .map(k => (k - t0) / (t1 - t0))
         .filter(x => x > 1.0e-6 && x < 1.0 - 1.0e-6),

@@ -363,8 +363,8 @@ fn blend_group(
 }
 
 ///|
-/// Blends the straight edges together, then the rims one at a time, each found again on the
-/// body as it then is.
+/// The blends by the kind of their edges, or, where straight and curved ones or two curved ones
+/// meet round a flat face, all that go round it together.
 fn blend_these(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
@@ -373,6 +373,64 @@ fn blend_these(
   styled~ : Bool = false,
   curvature~ : Bool = false,
 ) -> Dressed raise DressError {
+  blend_by_kind(body, cuts, warning, keep_edges, styled~, curvature~) catch {
+    NotCovered(_) as e if !styled && cuts.length() > 1 => {
+      let body = with_lines_drawn(body, cuts)
+      let draft = Draft::hollow(body)
+      // the edges that follow each other from a curved one on, and the others
+      let round = cuts.map(c => draft.flat_beside(c.1) is Some(_))
+      guard round.contains(true) else { raise e }
+      for _ in cuts {
+        for i, c in cuts {
+          let (a, b) = at(draft.edges, c.1).ends
+          for j, o in cuts {
+            let (v, w) = at(draft.edges, o.1).ends
+            if at(round, j) && (a == v || a == w || b == v || b == w) {
+              round[i] = true
+            }
+          }
+        }
+      }
+      let straight = []
+      let curved = []
+      for i, c in cuts {
+        if at(round, i) {
+          curved.push(c)
+        } else {
+          straight.push(c)
+        }
+      }
+      try {
+        let done : Dressed = if straight.is_empty() {
+          {
+            body,
+            faces: Array::makei(body.faces.length(), i => Operand(i)),
+            warning,
+          }
+        } else {
+          blend_by_kind(body, straight, warning, keep_edges)
+        }
+        blend_runs(done, draft, cuts, canal_runs(draft, curved))
+      } catch {
+        _ => raise e
+      }
+    }
+    e => raise e
+  }
+}
+
+///|
+/// Blends the straight edges together, then the rims one at a time, each found again on the
+/// body as it then is.
+fn blend_by_kind(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  keep_edges : Bool,
+  styled~ : Bool = false,
+  curvature~ : Bool = false,
+) -> Dressed raise DressError {
+  let body = with_lines_drawn(body, cuts)
   let draft = Draft::hollow(body)
   let straight : Array[(Int32, Int32, Cut)] = []
   let rims : Array[(Int32, Int32, Cut)] = []
@@ -514,9 +572,9 @@ fn blend_runs(
       }
       (c.0, edge, c.2)
     })
-    // as it does beside another blend of the same feature on one of its faces
-    guard run.iter().all(c => c.2 is Round(_)) ||
-      !cuts
+    // a chamfer that shares a face with another blend of the same feature keeps other distances
+    let beside = !run.iter().all(c => c.2 is Round(_)) &&
+      cuts
       .iter()
       .any(o => {
         !run.iter().any(c => c.1 == o.1) &&
@@ -527,10 +585,8 @@ fn blend_runs(
           let (f, g) = draft.edge_faces(o.1) catch { _ => return true }
           a == f || a == g || b == f || b == g
         })
-      }) else {
-      raise NotCovered("a curved chamfer beside another of the same feature")
-    }
-    let next = blend_run(done.body, here)
+      })
+    let next = blend_run(done.body, here, beside~)
     let faces : Array[FaceFrom] = []
     for f in next.faces {
       faces.push(

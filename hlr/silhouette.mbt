@@ -46,10 +46,16 @@ fn silhouettes(
     // A traced curve's chords stand up to their deviation off the surface.
     let slack = if acc is Sampled(dev) { dev } else { 0.0 }
     let ranges = []
-    for part in parts {
-      ranges.append(inside_ranges(curve, part.0, part.1, slack))
-    }
     let (t0, t1) = curve.domain()
+    for part in parts {
+      let inside = inside_ranges(curve, part.0, part.1, slack)
+      if acc is Analytic && curve is Arc(..) {
+        for along in ranges_along_boundary(curve, part.0, part.1) {
+          ranges.append(gaps(along, inside, 0.01 * (t1 - t0)))
+        }
+      }
+      ranges.append(inside)
+    }
     let merged = merged_ranges(ranges, 1.0e-12 * (t1 - t0))
     if !merged.is_empty() {
       out.push({ curve, acc, ranges: merged, })
@@ -232,6 +238,77 @@ fn inside_ranges(c : C3, s : S3, trim : Trim, slack : Double) -> Array[Pair] {
     out.push((s0, t1))
   }
   out.filter(r => r.1 - r.0 > 1.0e-12 * (t1 - t0))
+}
+
+///|
+/// The parts of `whole` longer than `least` that `held`, ranges in order, leave free. The ends of what is held
+/// stay where they are.
+fn gaps(whole : Pair, held : Array[Pair], least : Double) -> Array[Pair] {
+  let out = []
+  let mut from = whole.0
+  for r in held {
+    let to = r.0.fmin(whole.1)
+    if to - from > least {
+      out.push((from, to))
+    }
+    from = from.fmax(r.1)
+  }
+  if whole.1 - from > least {
+    out.push((from, whole.1))
+  }
+  out
+}
+
+///|
+/// Parameter ranges of the circle or ellipse `c` that run along the face's boundary, within 1e-6 of the face's
+/// size of it. An outline on a smooth joint whose faces meet a rounding askew lies that far beside them both,
+/// and the joint itself is not drawn. Where `c` only crosses the boundary, it is near it for too short a way.
+fn ranges_along_boundary(c : C3, s : S3, trim : Trim) -> Array[Pair] {
+  let (t0, t1) = c.domain()
+  let n = 256
+  let tol = 1.0e-6 * (1.0 + (trim.hi - trim.lo).len())
+  let along = (t : Double) => {
+    let p = c.at(t)
+    trim.near(p, tol) &&
+    s.inverse(p, None) is Some(uv) &&
+    s.point(uv).dist(p) <= 2.0 * tol
+  }
+  let at = (i : Int32) => t0 + (t1 - t0) * i.to_double() / n.to_double()
+  let states = Array::makei(n + 1, i => along(at(i)))
+  // Where the state changes between a sample that is near and one that is not.
+  let change = (near : Double, far : Double) => {
+    let mut a = near
+    let mut b = far
+    for _ in 0..<50 {
+      let mid = 0.5 * (a + b)
+      if along(mid) {
+        a = mid
+      } else {
+        b = mid
+      }
+    }
+    a
+  }
+  let out = []
+  let mut first = 0
+  while first <= n {
+    if !states[first] {
+      first += 1
+      continue
+    }
+    let mut last = first
+    while last < n && states[last + 1] {
+      last += 1
+    }
+    // Several samples in a row: far longer than any crossing's stay within `tol`.
+    if last - first >= 3 {
+      let from = if first == 0 { t0 } else { change(at(first), at(first - 1)) }
+      let to = if last == n { t1 } else { change(at(last), at(last + 1)) }
+      out.push((from, to))
+    }
+    first = last + 1
+  }
+  out
 }
 
 ///|

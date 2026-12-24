@@ -13,6 +13,8 @@ import {
 // Values
 pub fn axis_frame(@values.Vec3, @values.Vec3, @values.Vec3?, @values.Vec3?, strict_x? : Bool) -> Mat?
 
+pub fn constraints_fitting(Origin, Origin) -> Array[Constraint] raise JointError
+
 pub fn frame(@values.Vec3, @values.Vec3, @values.Vec3?, strict_x? : Bool) -> Mat?
 
 pub fn mismatch(Mat, Mat) -> (Double, Double)
@@ -95,6 +97,17 @@ pub(all) enum Constraint {
 }
 pub fn Constraint::name(Self) -> String
 pub fn Constraint::parse(String) -> Self?
+
+pub(all) struct ConstraintChange {
+  rule : Constraint?
+  name : String?
+  offset : String?
+  angle : String?
+  flip : Bool
+  suppressed : Bool?
+  center_faces : Bool?
+}
+pub fn ConstraintChange::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Coupling {
@@ -255,6 +268,18 @@ pub(all) struct Moved {
   warnings : Array[String]
 }
 
+pub(all) struct NewConstraint {
+  rule : Constraint
+  a : Origin
+  b : Origin
+  name : String?
+  offset : String?
+  angle : String?
+  flip : Bool
+  center_faces : Bool?
+}
+pub fn NewConstraint::new(Constraint, Origin, Origin) -> Self
+
 pub(all) enum NewCoupling {
   Gears(ra~ : Size?, rb~ : Size?, internal~ : Bool)
   Rack(radius~ : Size?)
@@ -340,6 +365,7 @@ pub fn Setting::as_built(Self, Assembly, UInt64, Kind, UInt64, UInt64, at? : Ori
 pub fn Setting::both_held(Self, Joint) -> String?
 pub fn Setting::cannot_move(Self, Assembly, Solution, UInt64) -> (String, Bool)?
 pub fn Setting::component_of(Self, UInt64) -> UInt64 raise JointError
+pub fn Setting::constrain(Self, Assembly, UInt64, NewConstraint) -> Edited raise JointError
 pub fn Setting::couple(Self, Assembly, UInt64, UInt64, NewCoupling, reverse? : Bool, replace? : Int32) -> Linked raise JointError
 pub fn Setting::coupled(Self, ArrayView[Joint], MotionLink) -> Double? raise JointError
 pub fn Setting::create(Self, Assembly, UInt64, NewJoint) -> Edited raise JointError
@@ -347,6 +373,7 @@ pub fn Setting::delete(Self, Assembly, Array[UInt64]) -> Placed raise JointError
 pub fn Setting::drive(Self, Assembly, UInt64, Array[Double], Array[Int32]) -> Driven raise JointError
 pub fn Setting::drive_to(Self, Assembly, UInt64, Drive) -> Moved raise JointError
 pub fn Setting::edit(Self, Assembly, UInt64, Change) -> Edited raise JointError
+pub fn Setting::edit_constraint(Self, Assembly, UInt64, ConstraintChange) -> Edited raise JointError
 pub fn Setting::expressed(Self, Joint) -> Joint raise JointError
 pub fn Setting::expressed_limits(Self, Joint) -> Array[(Double, Double)?] raise JointError
 pub fn Setting::in_side(Self, Origin) -> Mat raise JointError

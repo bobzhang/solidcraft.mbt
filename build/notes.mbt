@@ -72,8 +72,25 @@ fn closed_voids(brep : @brep.Brep) -> Int32 {
 }
 
 ///|
+/// The bodies measured last and their volumes: one step's result is the next one's start.
+let measured : Array[(@brep.Brep, Double?)] = []
+
+///|
+/// A body's volume; the same record (not one like it) isn't measured again while it is among the
+/// last few.
 fn volume_of(brep : @brep.Brep) -> Double? {
-  Some(@boolean.measure(brep).0) catch {
-    _ => None
+  for i, known in measured {
+    if physical_equal(known.0, brep) {
+      if i + 1 < measured.length() {
+        measured.push(measured.remove(i))
+      }
+      return known.1
+    }
   }
+  let volume = Some(@boolean.measure(brep).0) catch { _ => None }
+  if measured.length() >= 16 {
+    ignore(measured.remove(0))
+  }
+  measured.push((brep, volume))
+  volume
 }

@@ -159,3 +159,93 @@ test "a chamfer along the slanted cut of a cone says so" {
   )
   assert_eq(made.warning, "")
 }
+
+///|
+/// A round bar with a flat key along it, cut off at 10 degrees. The blend of the key's edge ends
+/// on the round, whose own rim runs on around 335 degrees and is fitted again from there.
+test "a blend that ends on a long round" {
+  let a = 10.0 * PI / 180.0
+  let half = @det.atan2(3.0, 187.0.sqrt())
+  let (c, s) = (187.0.sqrt(), 3.0)
+  let segs : Array[@values.Seg2] = [
+    Arc(center=v2(0.0, 0.0), radius=14.0, start=half, sweep=2.0 * (PI - half)),
+    Line(a=v2(c, -s), b=v2(18.0, -s)),
+    Line(a=v2(18.0, -s), b=v2(18.0, s)),
+    Line(a=v2(18.0, s), b=v2(c, s)),
+  ]
+  let region : @values.Region2 = { outer: { segs, }, holes: [], }
+  let ground : @values.Plane = {
+    origin: v3(0.0, 0.0, 0.0),
+    x: v3(1.0, 0.0, 0.0),
+    y: v3(0.0, 1.0, 0.0),
+  }
+  let bar = @extrude.extrude_region(ground, region, 0.0, 70.0).brep
+  let x = v3(@det.cos(a), 0.0, @det.sin(a))
+  let top = slab(v3(0.0, 0.0, 30.0), x, v3(0.0, 1.0, 0.0), 150.0, 80.0)
+  let key = at_points([(16.0, -3.0, 30.0 + 16.0 * @det.tan(a))])
+  let made = fillet(less(bar, top), key, 0.8, tangent_chain=true).body
+  measures("key", made, 19280.6840523, measure(made).1, 1.0e-10)
+  measures("key", made, 19280.6840523, 4214.5954972, 1.0e-8)
+  // (the reference's count with pieces joined over a seam: this bar's round is in one)
+  assert_eq(sizes(made), (7, 15, 10))
+}
+
+///|
+/// The bar with a key, cut off at another slant: the long round of its rim and two edges of the
+/// key in one step, straight and curved ones round one flat face.
+test "straight and curved edges of one rim" {
+  let (c, s) = (187.0.sqrt(), 3.0)
+  let half = @det.atan2(s, c)
+  let segs : Array[@values.Seg2] = [
+    Arc(center=v2(0.0, 0.0), radius=14.0, start=half, sweep=2.0 * (PI - half)),
+    Line(a=v2(c, -s), b=v2(18.0, -s)),
+    Line(a=v2(18.0, -s), b=v2(18.0, s)),
+    Line(a=v2(18.0, s), b=v2(c, s)),
+  ]
+  let region : @values.Region2 = { outer: { segs, }, holes: [], }
+  let bar = @extrude.extrude_region(flat_xy, region, 0.0, 70.0).brep
+  let top = slab(
+    v3(0.0, 0.0, 30.0),
+    v3(0.9986295347545738, 0.0, 0.052335956242943835),
+    v3(-0.021262596079218453, 0.9137525073971808, 0.40571450212352117),
+    150.0,
+    80.0,
+  )
+  let picks = at_points([
+    (18.0, 0.0, 30.94334002709474),
+    (15.837397165588673, -3.0, 29.494316759146425),
+    (-14.0, 0.0, 29.266291090037424),
+  ])
+  let made = fillet(less(bar, top), picks, 0.8, tangent_chain=true).body
+  measures("rim", made, 19217.2509941, 4208.51606212, 1.0e-8)
+}
+
+///|
+/// A block with a round boss on one side, cut off at a slant: the boss's rim and an edge beside
+/// it. The rim's chamfer keeps one offset then, that of its middle.
+test "a curved chamfer beside a straight one" {
+  let segs : Array[@values.Seg2] = [
+    Line(a=v2(-20.0, -12.0), b=v2(20.0, -12.0)),
+    Line(a=v2(20.0, -12.0), b=v2(20.0, 12.0)),
+    Line(a=v2(20.0, 12.0), b=v2(6.0, 12.0)),
+    Arc(center=v2(0.0, 12.0), radius=6.0, start=0.0, sweep=PI),
+    Line(a=v2(-6.0, 12.0), b=v2(-20.0, 12.0)),
+    Line(a=v2(-20.0, 12.0), b=v2(-20.0, -12.0)),
+  ]
+  let region : @values.Region2 = { outer: { segs, }, holes: [], }
+  let block = @extrude.extrude_region(flat_xy, region, 0.0, 70.0).brep
+  let top = slab(
+    v3(0.0, 0.0, 30.0),
+    v3(0.9902680687415704, 0.0, 0.13917310096006544),
+    v3(-0.01918425173311595, 0.9904538775146066, 0.13650304392841003),
+    150.0,
+    80.0,
+  )
+  let picks = at_points([
+    (0.0, 18.0, 32.529735024643045),
+    (20.0, 0.0, 32.81081669404783),
+  ])
+  let made = chamfer(less(block, top), picks, 3.0, tangent_chain=true).body
+  measures("boss", made, 30437.9831208, 6027.65847783, 1.0e-8)
+  assert_eq(sizes(made), (10, 24, 16))
+}
