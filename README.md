@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 405,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 437,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -39,13 +39,17 @@ garbage collection and built-in strings.
   dimensions, constraints and construction lines; trim, extend, break, fillet, chamfer, offset,
   mirror, move, copy, turn, scale and repeat what is drawn; and take over the outline of a
   body, which follows it.
-- **Tools.** Extrude (to both sides, tapered, or as a thin wall), revolve, sweep (with a
-  twist), pipe and loft; box, cylinder, cone, sphere, torus, coil and a box round other
-  bodies; hole, thread, fillet, chamfer of edges or corners, shell, rib, emboss, lip and
-  groove, tab and slot, finger joint, cell grid, living hinge, dome; move, slope, replace or delete
-  a face; surfaces from lines, offset, stitched or thickened into solids; sheet metal plates,
-  flanges and hems, laid flat and folded up again; move, align, mirror, pattern, combine,
-  split, scale and remove. Each shows its result before you accept it.
+- **Solids.** Extrude (to both sides, up to a face, tapered, or as a thin wall), revolve, sweep
+  (with a twist), pipe and loft; box, cylinder, cone, sphere, torus, coil and a box round other
+  bodies; hole, thread, fillet, chamfer of edges or corners, shell, rib, web, emboss, dome; boss,
+  rest, snap fit, lip and groove, tab and slot, finger joint, dogbone, cell grid, living hinge;
+  fill a space between bodies; move, slope, turn, split, replace or delete a face; move, align,
+  mirror, combine, split, scale and remove bodies, and pattern bodies or steps. Each tool
+  shows its result before you accept it.
+- **Surfaces.** From lines, swept, lofted, or filling a boundary; offset, trim, extend, blend,
+  fillet, chamfer, match, stitch and unstitch, turn over, and thicken into solids.
+- **Sheet metal.** Plates, flanges along edges or a path, tabs, folds, hems, joined corners,
+  beads and perforations; solids recognised as sheet metal; laid flat and folded up again.
 - **Construction.** Planes, axes and points in 22 ways, picked in the view; sketch on a
   plane of yours, or mirror, split and draft with it.
 - **Parameters.** Add, rename, delete and comment them, see where each is used, and take
@@ -59,17 +63,21 @@ garbage collection and built-in strings.
   step, change what it is made on, move it, copy it, put steps into folders, ask what needs
   a step, and undo.
 - **Components.** The tree of parts: make, rename, colour and delete them, choose the one to
-  work on, and move or copy bodies into them.
+  work on, bring one part to another, move or copy bodies into them, and break the link to
+  another file. Linked assemblies that are flexible stand and move for themselves.
+- **Configurations.** Switch between the variants in a design's table, and change the table.
+- **Joints.** Join parts with two clicks or as they stand; drive, limit and drag them, link them
+  by gears, racks, screws and cams, and move them until they meet.
 - **Drawings.** Sheets with views of a body from any side, hidden lines worked out, with a
-  scale of their own, moved and added to; saved in the design, or as SVG or DXF. There are
-  no dimensions on them yet.
+  scale of their own, moved and added to; dimensions of lengths, diameters, radii and angles;
+  enlarged details; saved in the design, or as SVG or DXF.
 - **Export.** The bodies shown as STEP, with their exact shapes, or as STL, 3MF or OBJ.
   SolidCraft reads the STEP files of the samples with the same volumes, areas and counts.
 - **Compare.** For the samples, the numbers SolidCraft 0.70.0 gives beside the ones worked
   out here. `node demo/check.mjs` does the same for all of them outside the browser.
 
 It is not SolidCraft's interface, which is a Rust program of its own; the page is new.
-Making the joints of assemblies, simulation, rendering and toolpaths, among others, are not in it.
+Simulation, rendering and toolpaths, among others, are not in it.
 
 ## What is here
 
@@ -94,14 +102,15 @@ Making the joints of assemblies, simulation, rendering and toolpaths, among othe
 | `step` | STEP files, both ways, with exact surfaces: written as AP242, read from AP203, AP214 and AP242 | `solidcore-step-export`, `solidcore-step` and `crates/kernel-solidcore` (`step_in`) | bodies with their names and colours; no drawings, meshes or kinematics |
 | `thin` | The outline of a wall along sketch lines, for thin extrudes | `crates/sketch` (`thin`) | complete |
 | `sheetmetal` | Sheet metal: base, edge and contour flanges, hems, folds, jogs, tabs, corners, beads, cuts, unfolding, conversion and flat patterns | `crates/doc` (`sheet_surface`, `sheet_surface_convert`, `eval_more`) | flat and bent plates with straight bends; the rest is refused |
-| `joints` | The joints of an assembly: read, solved, limited, driven and edited | `crates/doc` (`joints`) and `crates/engine` (`cmd/joints`) | used by `build`; not on the page yet |
-| `limits` | How far a joint can go before parts meet, and how near two bodies come | `crates/engine` (`cmd/contact_sweep`, `cmd/motion_sweep`) and `crates/geom` (`bvh`) | from the bodies' meshes, as in the original; not on the page yet |
+| `frame` | Frames of beams and tubes: members along lines and arcs, their corners, trims, end caps, plates and copes | `crates/doc` (`frame_*`, `end_cap` and others), `crates/feature-frames` and `solidcore-kernel` | used by `build`; not on the page yet; no gussets or joint plates |
+| `joints` | The joints of an assembly: read, solved, limited, driven and edited | `crates/doc` (`joints`) and `crates/engine` (`cmd/joints`) | used by `build` and the page |
+| `limits` | How far a joint can go before parts meet, and how near two bodies come | `crates/engine` (`cmd/contact_sweep`, `cmd/motion_sweep`) and `crates/geom` (`bvh`) | from the bodies' meshes, as in the original |
 | `components` | The components of a design: made, named, coloured, placed and removed, and bodies moved between them | `crates/engine` (`cmd/component` and others) and `crates/doc` (`document`, `assembly`) | those changes |
 | `timeline` | Moving, copying and removing steps with what depends on them | `crates/engine` (`cmd/edit`) | those changes |
 | `configs` | The table of configurations of a design with its bodies | `crates/engine` (`cmd/config`) | switching to a row, and changes of the table |
 | `threads` | The sizes, classes and grooves of threads | `solidcore-threads` and `crates/doc` (`thread_forms`) | those tables |
 | `hlr` | Which edges of a body are seen from a side, and which are hidden | `solidcore-hlr` | used by `drawing` |
-| `drawing` | Technical drawings: sheets with views of a body, a border, a title block, labels and texts, saved in the design and written as SVG and DXF | `crates/doc`, `crates/engine`, `crates/geom` and `crates/io` (`drawing`, `paper`) | no dimensions, sections or details yet |
+| `drawing` | Technical drawings: sheets with views of a body, a border, a title block, labels and texts, saved in the design and written as SVG and DXF | `crates/doc`, `crates/engine`, `crates/geom` and `crates/io` (`drawing`, `paper`) | views, dimensions and details; no sections yet |
 | `fonts` | The outlines of letters, from TrueType files | new, in place of the crate ttf-parser | what texts in sketches and drawings need |
 | `tess` | Bodies to triangles, and their volume and area | `solidcore-tess` and `crates/kernel-solidcore` | see its refusals |
 | `between` | One face or edge measured, and the nearest points of two | what it says from `crates/engine` (`measure_sel`, `measure_shape`); the search is new | exact for flat and round shapes, from a mesh for free ones |
@@ -263,16 +272,16 @@ for body in model.bodies() {
 A step it can't do is never guessed at. It stays in the list with the reason, the bodies
 it would have changed are marked, and the rest of the design is built.
 
-**Steps it knows**, 89 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
+**Steps it knows**, 97 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
 cylinder, cone, sphere, torus and wedge; hole, thread, fillet, chamfer, shell, lip and groove, rest, snap fit, tab and slot,
 finger joint, dogbone, cell grid, living hinge, dome, vertex chamfer; move, offset, turn, draft, split, replace and delete faces; combine, split, mirror, pattern, scale, move, align and remove
 bodies, bounding solids, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, drawn through a network of curves, offset, trimmed, extended,
-matched, stitched, turned over and thickened; sheet metal bases, flanges, contours, paths, folds, jogs, tabs, beads, corners, hems, unfolding, perforation and conversion;
+matched, stitched, turned over and thickened; sheet metal bases, flanges, contours, paths, folds, jogs, tabs, beads, corners, hems, unfolding, perforation and conversion; frames of beams and tubes, with trims, end caps, plates and copes;
 construction planes, axes and points; and imported STEP files.
 
 **Kinds it has no code for yet** are left out of the list above and seldom occur in the designs
-compared below, so those numbers don't show them: frames, imported meshes and free forms, ruled,
-rebuilt and faired surfaces, and some rarer ones.
+compared below, so those numbers don't show them: imported meshes and free forms, gussets and
+joint plates of frames, ruled, rebuilt and faired surfaces, and some rarer ones.
 
 **How it was checked.** In three ways. First, every design file in SolidCraft's repository was opened in the
 released app (0.70.0), with the data saved in it, rebuilt and its bodies measured there. A body counts as right when its volume
@@ -281,28 +290,29 @@ vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 225 | 44 | 0 |
-| 52 example parts and assemblies | 48 | 3 | 1 |
+| 288 test designs, most made to try one hard case each | 227 | 42 | 0 |
+| 52 example parts and assemblies | 50 | 1 | 1 |
 
 17 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 24,660 of them. 21,968 came out the same. The others:
+feature each, were built here and in the app: 28,996 of them. 25,468 came out the same. The others:
 
-- 2,126 where this port refuses a step
-- 174 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 257 differ in the number of edges or corners
-- 85 where the app refuses a step and this port builds it
-- 9 where a step fails here and not in the app
-- 25 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 2,833 where this port refuses a step
+- 182 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 347 differ in the number of edges or corners
+- 111 where the app refuses a step and this port builds it
+- 37 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 15 where which piece of a cut body has which name is in doubt, and the body says so
-- 1 where the bodies are not the same ones
+- 2 where the bodies are not the same ones
+- 1 where a step fails here and not in the app
 
 Volumes and areas can't show a shape that is mirrored or in the wrong place. So where the volumes agree, the
-centre of mass and the outer box were compared too, for 30,533 bodies, 2,121 of them in the example
-parts. All agree but seven: three where the app refuses a step that is built here, and four where the app's own
-numbers are off or loose.
+centre of mass and the outer box were compared too, for 31,847 bodies, 2,123 of them in the example
+parts. All agree but 28: three where the app refuses a step that is built here, four where the app's own
+numbers are off or loose, two sheets whose loose pieces of equal size lie in the other order, and 19 that
+are wrong here (see the first limit below).
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
@@ -316,16 +326,15 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 
 **Limits to know of.**
 
+- When a sketch lies on a face that a later change removes, the sketch can end up in another place than
+  in the app, and the body doesn't say so. This will be mended in the next version.
 - Most small designs take well under a second. A few with patches or lofts across
   several bodies take five to fifteen.
 - Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.
 - The order of a body's faces is not the app's; their names are.
-- Two pieces that touch only along a line can become two bodies here where the app keeps one.
-- A fillet asked for on a smooth edge of some turned shapes rounds the nearest sharp edge,
-  where the app refuses. A note on the step says so; the body has none.
 - Threads are cut as real grooves, or kept as a note. A body that touches a cut thread in
   passing may be refused.
-- Imported meshes, forms and frames are not covered.
+- Imported meshes and forms are not covered.
 - Parts are put where the joints of the design hold them. Where a step records positions and the
   design has joints, the bodies it may place otherwise say so.
 - Along the end of some surface chamfers SolidCraft may take a slightly different curve; the
