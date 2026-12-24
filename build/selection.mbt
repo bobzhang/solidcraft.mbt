@@ -1054,3 +1054,34 @@ fn linked_face_indices(
   }
   indices
 }
+
+///|
+/// How thin a part of an outline is no wall of a body: its area over its length.
+const HAIRLINE_LOBE : Double = 1.0e-5
+
+///|
+/// Whether an outline of `region` meets itself around a part too thin to build.
+fn has_hairline_lobe(region : @values.Region2) -> Bool {
+  region
+  .loops()
+  .any(outline => {
+    let segs = outline.segs
+    for i in 0..<segs.length() {
+      for j in (i + 1)..<segs.length() {
+        if segs[i].start().dist(segs[j].start()) > 1.0e-9 {
+          continue
+        }
+        for part in [segs[i:j].to_owned(), [..segs[j:], ..segs[:i]]] {
+          let part : @values.Loop2 = { segs: part, }
+          let length = part.segs.fold(init=0.0, (sum, s) => {
+            sum + s.start().dist(s.end())
+          })
+          if part.signed_area().abs() < HAIRLINE_LOBE * length {
+            return true
+          }
+        }
+      }
+    }
+    false
+  })
+}

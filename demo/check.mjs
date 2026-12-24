@@ -132,6 +132,139 @@ if (!names.length) {
   }
   console.log(`sketches: ${shifted - off} of ${shifted} times moving, scaling and repeating did what was asked`);
   if (off || shifted < 100) failed++;
+  // What is done to a spline or a line and taken back again leaves the sketch as it was; lines
+  // merged into one cover what they covered.
+  let there = 0, strays = 0;
+  for (let round = 0; round < 200; round++) {
+    const error = sketched();
+    if (error) { console.log(`sketch: ${error}`); strays++; break; }
+    const before = drawn(), said = (what, ok, why) => { there++; if (!ok && strays++ < 3) console.log(`sketch: ${what}: ${why || "changed something else"}`); };
+    const spline = before.curves.findIndex(c => c.spline), line = before.curves.findIndex(c => c.kind === "line");
+    for (const [what, i] of [["handles", spline], ["reverse", spline], ["endless", line]]) if (i >= 0) {
+      const why = act(what, { curves: [i] }) || act(what, { curves: [i] }), after = drawn();
+      said(what, !why && after.points.length === before.points.length && after.curves.length === before.curves.length && after.curves.every((c, k) => close(flat(c), flat(before.curves[k]))), why);
+    }
+    // Two pieces of one line beside the drawing, and a third that turns off.
+    const x = 200 + random(50), y = random(50), dx = 5 + random(20), dy = random(20) - 10, n = before.curves.length;
+    act("line", { points: [{ x, y }, { x: x + dx, y: y + dy }, { x: x + 3 * dx, y: y + 3 * dy }, { x: x + 3 * dx, y: y + 50 }] });
+    const why = act("merge", { curves: [n, n + 1] }), after = drawn(), refused = act("merge", { curves: [n, n + 1] });
+    said("merge", !why && refused && after.curves.length === n + 2 && same(after.curves.slice(0, n), before.curves) && close(flat(after.curves[n]), [x, y, x + 3 * dx, y + 3 * dy]), why);
+  }
+  console.log(`sketches: ${there - strays} of ${there} times splines and lines came back or merged as they should`);
+  if (strays || there < 200) failed++;
+  // The outline of a plate with a hole, drawn into a sketch on it or below it: it stays with the
+  // plate when its sizes change, and opening the sketch again and writing it back changes nothing.
+  let plates = 0, astray = 0;
+  for (let round = 0; round < 40; round++) {
+    const sizes = () => ({ w: 20 + random(40), h: 20 + random(30), d: 3 + random(7), t: 4 + random(16), k: 3 + random(6) }), first = sizes(), then = sizes();
+    const e = (await WebAssembly.instantiate(module, {})).exports, plain = Buffer.from('{"format":"solidcraft/99","name":"plate","units":"mm","next_id":1,"params":[],"features":[]}');
+    const must = why => { if (why) throw new Error(why); }, act = (what, o) => must(e.sketch_do(JSON.stringify({ do: what, ...o }))), state = () => JSON.parse(e.state());
+    const extrude = (step, distance) => must(e.add(JSON.stringify({ kind: "extrude", title: "Extrude", edges: [], bodies: [], spots: [], face: null, regions: null, fields: { sketch: String(state().features[step].id), extent: "distance", distance, operation: "new_body", direction: "positive", wall: "solid", taper: "0 deg" } })));
+    const set = v => must(e.set_all(JSON.stringify(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, `${x} mm`])))));
+    const holds = (v, when) => {
+      state();
+      const area = v.w * v.h - Math.PI * v.d * v.d / 4, is = JSON.parse(e.measures()).map(m => m.volume), wanted = [area * v.t, area * v.k];
+      if (is.length !== 2 || is.some((x, i) => !near(x, wanted[i]))) throw new Error(`${when}: ${is}, not ${wanted}`);
+    };
+    plates++;
+    try {
+      e.reserve(plain.length);
+      new Uint8Array(e.memory.buffer, 0, plain.length).set(plain);
+      must(e.open(plain.length, "plate"));
+      for (const [name, x] of Object.entries(first)) must(e.param(JSON.stringify({ act: "add", name, expression: `${x} mm`, unit: "mm", comment: "" })));
+      must(e.sketch_begin('{"plane":"XY"}'));
+      act("rectangle", { a: { x: 0, y: 0, p: 0 }, b: { x: first.w, y: first.h } });
+      const lines = JSON.parse(e.sketch_state()).curves, along = i => lines.findIndex(c => Math.abs(c.path[0][i] - c.path[1][i]) > 1e-6);
+      act("dimension", { curves: [along(0)], points: [], x: 5, y: -5, value: "w" });
+      act("dimension", { curves: [along(1)], points: [], x: -5, y: 5, value: "h" });
+      act("circle", { c: { x: 8, y: 8 }, rim: { x: 8 + first.d / 2, y: 8 } });
+      act("dimension", { curves: [4], points: [], x: 12, y: 12, value: "d" });
+      act("constrain", { kind: "fix", curves: [], points: [JSON.parse(e.sketch_state()).curves[4].points[0]] });
+      must(e.sketch_end(true));
+      extrude(0, "t");
+      const face = { body: state().bodies[0].key, face: JSON.parse(e.faces(0)).findIndex(f => f.name.endsWith(":top")), point: [first.w - 1, first.h - 1, first.t] };
+      must(e.sketch_begin(JSON.stringify(round % 2 ? { face } : { plane: "XY" })));
+      act("project", { face });
+      must(e.sketch_end(true));
+      extrude(2, "k");
+      holds(first, "made");
+      set(then);
+      holds(then, "changed");
+      must(e.sketch_begin(JSON.stringify({ sketch: String(state().features[2].id) })));
+      must(e.sketch_end(true));
+      holds(then, "written back");
+      set(first);
+      holds(first, "changed back");
+    } catch (why) { if (astray++ < 3) console.log(`outline: ${why.message}`); }
+  }
+  console.log(`outlines: ${plates - astray} of ${plates} plates took their outline along`);
+  if (astray) failed++;
+  // The history: steps moved, grouped and copied. What is refused leaves the design as it was,
+  // and undo brings everything back.
+  let histories = 0, refusals = 0, broken = 0;
+  for (const file of fs.readdirSync(designs).filter(f => f.endsWith(".solidcraft"))) {
+    const bytes = fs.readFileSync(new URL(file, designs)), engine = (await WebAssembly.instantiate(module, {})).exports;
+    if (bytes.length > 3e5) continue;
+    engine.reserve(bytes.length);
+    new Uint8Array(engine.memory.buffer, 0, bytes.length).set(bytes);
+    if (engine.open(bytes.length, file)) continue;
+    const saved = () => { const n = engine.save(); return Buffer.from(new Uint8Array(engine.memory.buffer, 0, n).slice()).toString(); };
+    const steps = () => JSON.parse(engine.state()).features, n = steps().length, before = saved(), bodies = engine.measures();
+    if (n < 2) continue;
+    for (let k = 0; k < 8; k++) {
+      const i = random(n), more = i + 1 < n ? [i, i + 1] : [i], ask = [{ act: "move", steps: [i], before: random(n + 1) }, { act: "group", steps: more }, { act: "paste", steps: more, by: [0, 0, 500] }, { act: "move", steps: more, before: random(n + 1) }][k % 4];
+      const why = engine.history(JSON.stringify(ask)), after = saved(), count = steps().length;
+      if (why ? after !== before : ask.act === "group" ? engine.measures() !== bodies : count !== n + (ask.act === "paste" ? more.length : 0)) { if (broken++ < 3) console.log(`${file}: ${JSON.stringify(ask)} ${why || "went wrong"}`); }
+      if (why) refusals++; else { histories++; if (after !== before) engine.undo(); }
+      steps();
+      if (saved() !== before || engine.measures() !== bodies) { if (broken++ < 3) console.log(`${file}: undo of ${JSON.stringify(ask)} differs`); break; }
+    }
+  }
+  console.log(`history: ${histories} changes, ${refusals} refused, ${broken} wrong`);
+  if (broken || histories < 5) failed++;
+}
+// A letter as SolidCraft itself wrote it, and two lines of text turned and set about their middle.
+{
+  const e = (await WebAssembly.instantiate(module, {})).exports, given = JSON.parse(fs.readFileSync(new URL("letter.json", import.meta.url)));
+  const put = (bytes, take) => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); const why = take(bytes.length); if (why) throw new Error(why); };
+  const wrong = [], check = (what, ok) => { if (!ok) wrong.push(what); };
+  try {
+    put(Buffer.from('{"format":"solidcraft/99","name":"text","units":"mm","next_id":1,"params":[],"features":[]}'), n => e.open(n, "text"));
+    put(fs.readFileSync(new URL("web/fonts/liberation-sans/LiberationSans-Regular.ttf", import.meta.url)), n => e.sketch_font(n));
+    const lay = (text, x, y, height, angle, align) => {
+      const why = e.sketch_begin('{"plane":"XY"}') || e.sketch_do(JSON.stringify({ do: "text", text, at: { x, y }, height: `${height} mm`, angle: `${angle} deg`, align }));
+      if (why) throw new Error(why);
+      const state = JSON.parse(e.sketch_state());
+      e.sketch_end(false);
+      return state;
+    };
+    const near = (a, b) => a.length === b.length && a.every((v, i) => Math.hypot(v[0] - b[i][0], v[1] - b[i][1]) < 1e-9);
+    const { source: s, points, curves } = given, own = lay(s.text, s.at[0], s.at[1], s.height, 0, "left");
+    check("the points of the letter", near(own.points.slice(1).map(p => p.at), points));
+    check("the curves of the letter", own.curves.length === curves.length && own.curves.every((c, i) => (c.kind === "line") === (curves[i].length === 2)));
+    const plain = lay("Hi\nMoon", 0, 0, 10, 0, "left").points.slice(1).map(p => p.at), turned = lay("Hi\nMoon", 3, 4, 10, 90, "left").points.slice(1).map(p => p.at);
+    check("text turned by a right angle", near(turned, plain.map(([x, y]) => [3 - y, 4 + x])));
+    const middle = lay("Moon", 0, 0, 10, 0, "center").points.slice(1).map(p => p.at), right = lay("Moon", 0, 0, 10, 0, "right").points.slice(1).map(p => p.at), left = lay("Moon", 0, 0, 10, 0, "left").points.slice(1).map(p => p.at);
+    check("text about its middle", near(middle, left.map((p, i) => [(p[0] + right[i][0]) / 2, p[1]])) && right.every(p => p[0] < 0));
+  } catch (why) { wrong.push(why.message); }
+  console.log(wrong.length ? `text differs: ${wrong.join("; ")}` : "text: the letters stand as SolidCraft sets them");
+  if (wrong.length) failed++;
+}
+// What is hidden in the page is hidden in the file it saves, and nothing else in it changes.
+{
+  let tries = 0, wrong = 0;
+  for (const name of ["enclosure", "stage1", "tumblers"]) for (let round = 0; round < 2; round++) {
+    const e = (await WebAssembly.instantiate(module, {})).exports, load = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); return e.open(bytes.length, name) ? null : JSON.parse(e.state()); };
+    const file = () => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)); }, others = state => JSON.stringify({ ...state, bodies: state.bodies.map(b => ({ ...b, shown: 0, revision: 0, own: 0 })) }) + e.measures();
+    const path = new URL(name + ".solidcraft", designs);
+    if (!fs.existsSync(path)) continue;
+    const before = load(fs.readFileSync(path)), as = others(before), shown = Object.fromEntries(before.bodies.map((b, i) => [b.key, (i + round) % 2 === 0]));
+    const told = e.keep_view(JSON.stringify({ bodies: shown, constructions: [] })), after = load(file());
+    tries++;
+    if (told || !after || others(after) !== as || after.bodies.some(b => b.shown !== shown[b.key])) { wrong++; console.log(`hidden: ${name}: ${told || "it came back otherwise"}`); }
+  }
+  console.log(`hidden: ${tries - wrong} of ${tries} designs came back with the same bodies hidden`);
+  if (wrong || !tries) failed++;
 }
 console.log(failed ? `${failed} settings differ` : "all agree");
 process.exitCode = failed ? 1 : 0;

@@ -128,3 +128,15 @@ test "a hole on a wedge's slope, known by its number" {
   near(volume(body(model, "Body1")), 31792.18364596504)
   assert_eq(counts(body(model, "Body1")), (8, 16, 11))
 }
+
+///|
+test "a hole that starts on one body inside another" {
+  // Its drill starts a little above the face it was placed on, in both bodies alike.
+  let features = [
+    "{\"id\":1,\"name\":\"Drum\",\"type\":\"cylinder\",\"base\":[60,31,0],\"axis\":[0,0,1],\"radius\":\"31\",\"height\":\"58\",\"operation\":\"new_body\"}",
+    box(2, "0,0,0", "52 32 11", "new_body"),
+    "{\"id\":3,\"name\":\"Hole\",\"type\":\"hole\",\"position\":[52,10.5,3.5],\"direction\":[-1,0,0],\"hole\":{\"type\":\"simple\"},\"diameter\":\"5\"}",
+  ]
+  drilled(features, "Body1", 174789.65034, 17580.8404825, (5, 6, 4))
+  drilled(features, "Body2", 17282.9823876, 5953.54418176, (7, 15, 10))
+}

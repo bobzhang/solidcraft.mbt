@@ -266,8 +266,10 @@ fn Run::new(
   for i, s in design.sketches {
     sketch_index[s.id] = i
   }
+  let document = Document::read(design)
   {
-    document: Document::read(design),
+    document,
+    again: redefined(document, last),
     design,
     sketch_index,
     sketches: Map([]),
@@ -351,6 +353,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
           let e = match e {
             Unknown(_) if self.unsure =>
               Failure::NotCovered("what it needs from an earlier step")
+            Unknown(what) => Unknown(self.body_choices(f, what, after))
             // It works on a body that isn't as SolidCraft has it.
             Invalid(_) | Kernel(_) if after.any(b => b.differs()) &&
               !leaves_bodies(f.kind) &&
@@ -473,8 +476,9 @@ let keep_to_their_bodies : Array[String] = [
   "torus", "wedge", "hole", "combine", "move", "scale", "align", "remove", "body_transfer",
   "fillet", "chamfer", "vertex_chamfer", "shell", "dome", "draft", "parting_draft",
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
-  "tab_slot", "surface_trim", "surface_fillet", "surface_extend", "stitch", "unstitch",
-  "repair", "mesh_convert", "mesh_reduce", "surface_match", "surface_network", "reverse_normal",
+  "tab_slot", "surface_trim", "surface_fillet", "surface_chamfer", "surface_extend",
+  "stitch", "unstitch", "repair", "mesh_convert", "mesh_reduce", "surface_match",
+  "surface_network", "reverse_normal",
 ]
 
 ///|
@@ -664,7 +668,7 @@ fn Feature::bodies_named(self : Feature) -> Array[String] {
     }
   }
   let sides = match self.kind {
-    "surface_fillet" => ["a", "b"]
+    "surface_fillet" | "surface_chamfer" => ["a", "b"]
     "surface_blend" if is_on(self.fields, "stitch") => ["from", "to"]
     _ => []
   }

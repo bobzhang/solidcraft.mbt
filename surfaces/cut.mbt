@@ -400,6 +400,7 @@ fn Net::cut_by(
     let edge = at(self.edges, e)
     let c = edge.parameters()
     let cuts : Array[(Double, Int32)] = []
+    let along = []
     for j, tool in tools {
       let (ts, whole) = meetings(edge, tool.support, tol)
       for v in [edge.ends.0, edge.ends.1] {
@@ -408,12 +409,12 @@ fn Net::cut_by(
           at(on, j)[v] = true
         }
       }
-      if whole {
-        let (a, b) = edge.interval
-        if tool.reaches(curve_at(c, (a + b) / 2.0).0, tol) {
-          seams[e] = true
-        }
-        continue
+      // one that runs along the tool is parted where the tool's own face ends on it
+      let ts = if whole {
+        along.push(tool)
+        self.rim_marks(e, tool, tol)
+      } else {
+        ts
       }
       for t in ts {
         let p = curve_at(c, t).0
@@ -441,10 +442,13 @@ fn Net::cut_by(
         at(on, j)[v] = true
       }
     }
-    let pieces = self.split_edge(e, cuts)
-    if seams.contains(e) {
-      for p in pieces {
-        seams[p] = true
+    for p in self.split_edge(e, cuts) {
+      let (a, b) = at(self.edges, p).interval
+      let middle = curve_at(at(self.edges, p).parameters(), (a + b) / 2.0).0
+      for tool in along {
+        if tool.reaches(middle, tol) {
+          seams[p] = true
+        }
       }
     }
   }
@@ -535,6 +539,46 @@ fn Net::cut_by(
     self.faces.push(f)
   }
   { source, seams, cut, }
+}
+
+///|
+/// Where the edge `e`, which runs along the surface of `tool`, passes the edges of the tool's
+/// own face: those meet a face beside `e` there.
+fn Net::rim_marks(
+  self : Net,
+  e : Int32,
+  tool : ToolFace,
+  tol : Double,
+) -> Array[Double] raise SurfacesError {
+  let out : Array[Double] = []
+  guard tool.bound is Some((net, g)) else { return out }
+  let edge = at(self.edges, e)
+  let (a, b) = edge.interval
+  for f in self.faces {
+    if !f.loops.iter().any(l => l.iter().any(u => u.edge == e)) {
+      continue
+    }
+    let support = f.chart().support()
+    for l in at(net.faces, g).loops {
+      for u in l {
+        let rim = at(net.edges, u.edge)
+        let (ts, whole) = meetings(rim, support, tol)
+        let ts = if whole {
+          [rim.interval.0, rim.interval.1]
+        } else {
+          [..ts, rim.interval.0, rim.interval.1]
+        }
+        for t in ts {
+          let p = curve_at(rim.parameters(), t).0
+          let (s, d) = nearest_on(edge.parameters(), edge.interval, p)
+          if d <= tol && s > a && s < b {
+            out.push(s)
+          }
+        }
+      }
+    }
+  }
+  out
 }
 
 ///|

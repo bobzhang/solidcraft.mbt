@@ -217,15 +217,23 @@ fn is_smooth_edge(brep : @brep.Brep, edge : Int32) -> Bool {
 /// The edge a pick takes when its faces meet tangentially, `None` when it takes one to blend.
 fn smooth_pick(brep : @brep.Brep, p : @values.Vec3) -> Int32? {
   let mut any : (Double, Int32)? = None
-  // The line a round face closes on is no edge to pick (`is_seam`).
-  let distances = brep.edges.map(e => {
+  // The line a round face closes on is no edge to pick (`is_seam`). An edge that can't be the
+  // nearest isn't measured; `Err` keeps how far it is at least.
+  let distances : Array[Result[Double, Double]] = []
+  for i, e in brep.edges {
     if e.uses is [one, other] && one.face == other.face {
-      @double.infinity
-    } else {
-      edge_distance(e, p)
+      distances.push(Ok(@double.infinity))
+      continue
     }
-  })
-  for i, d in distances {
+    if any is Some((best, _)) && (e.interval.0 + e.interval.1).is_finite() {
+      let least = edge_reach(e.parameters(), p)
+      if least > best {
+        distances.push(Err(least))
+        continue
+      }
+    }
+    let d = edge_distance(e, p)
+    distances.push(Ok(d))
     if !(any is Some((best, _)) && best <= d) {
       any = Some((d, i))
     }
@@ -238,6 +246,15 @@ fn smooth_pick(brep : @brep.Brep, p : @values.Vec3) -> Int32? {
   // As near to a sharp edge, it takes that.
   let tie = fmax(exact_size(brep) * 1.0e-6, 1.0e-6)
   for i, d in distances {
+    let d = match d {
+      Ok(d) => d
+      Err(far) =>
+        if far > least + tie {
+          continue
+        } else {
+          edge_distance(brep.edges[i], p)
+        }
+    }
     if d <= least + tie && !is_smooth_edge(brep, i) {
       return None
     }

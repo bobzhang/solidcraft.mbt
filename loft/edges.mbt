@@ -144,7 +144,8 @@ fn picked_chain(
     chain.push((e, forward))
   }
   let mut start = ends(first).0
-  while pool.search_by(e => ends(e).0 == start || ends(e).1 == start) is Some(k) {
+  while pool.search_by(e => ends(e).0 == start || ends(e).1 == start)
+    is Some(k) {
     let e = pool.remove(k)
     let (a, z) = ends(e)
     let forward = z == start
@@ -300,7 +301,8 @@ fn closest_on(
     }
   }
   let mut lo = t0 + step * fmax(best.0.to_double() - 1.0, 0.0)
-  let mut hi = t0 + step * fmin(best.0.to_double() + 1.0, samples.to_double())
+  let mut hi = t0 +
+    step * fmin(best.0.to_double() + 1.0, samples.to_double())
   for _ in 0..<60 {
     let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0)
     if far(a) < far(b) {

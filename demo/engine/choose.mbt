@@ -146,8 +146,11 @@ fn volume(
 }
 
 ///|
+/// The bodies of the component that is worked on.
 fn own_bodies(s : Session) -> Array[@build.Shown] {
-  s.model.bodies().filter(b => b.component == 0 && b.brep is Some(_))
+  s.model
+  .bodies()
+  .filter(b => b.component == s.active.component && b.brep is Some(_))
 }
 
 ///|

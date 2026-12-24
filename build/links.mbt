@@ -40,19 +40,146 @@ fn Run::face_left(
   fields : Map[String, Json],
   plane : @values.Plane,
 ) -> Bool {
-  guard text_in(fields, "name") is Some(name) else { return false }
-  let body = match fields.get("anchor") {
-    Some(Object({ "target": Object(target), .. })) => text_in(target, "body")
-    _ => None
-  }
-  let found = self.faces_named(f, name, body)
+  let found = self.held_faces(f, fields, plane)
   let n = plane.normal()
-  !found.is_empty() &&
-  !found.any(hit => {
-    flat_side(hit.face.surface) is Some((at, normal)) &&
+  let here = (face : @brep.Face) => {
+    flat_side(face.surface) is Some((at, normal)) &&
     normal.cross(n).len() <= 1.0e-9 &&
     (at - plane.origin).dot(n).abs() <= OUTLINE_FIT
+  }
+  if found.is_empty() {
+    return false
+  }
+  !found.any(hit => {
+    here(hit.face) &&
+    // It faces the way it did, as far as the pick tells.
+    !((vector_in(fields, "at") is at && enters(hit.brep, at, n)) catch {
+      _ => false
+    })
   })
+}
+
+///|
+/// What the anchor of a plane on a face holds.
+fn held_target(fields : Map[String, Json]) -> Map[String, Json]? {
+  match fields.get("anchor") {
+    Some(Object({ "target": Object(target), .. })) => Some(target)
+    _ => None
+  }
+}
+
+///|
+/// Whether a face's surface looks out of its body.
+fn looks_out(brep : @brep.Brep, face : @brep.Face) -> Bool? {
+  let faced = BoneBody::of(brep)
+  for i, there in brep.faces {
+    if physical_equal(there, face) {
+      return faced.forward[i]
+    }
+  }
+  None
+}
+
+///|
+/// The faces a plane was saved on. The anchor tells the whole face, where the plane may have the
+/// name of the piece picked; a cap held by its curves has one of four names.
+fn Run::held_faces(
+  self : Run,
+  f : Feature,
+  fields : Map[String, Json],
+  plane : @values.Plane,
+) -> Array[FoundFace] {
+  guard text_in(fields, "name") is Some(name) else { return [] }
+  guard held_target(fields) is Some(target) else {
+    return self.faces_named(f, name, None)
+  }
+  let kind = match target.get("certificate") {
+    Some(Object(certificate)) => text_in(certificate, "kind")
+    _ => None
+  }
+  let whole = text_in(target, "name")
+  let names = match (kind, whole) {
+    (Some("lineage" | "box" | "extrude_side"), Some(whole)) => [whole, name]
+    (Some("extrude_cap"), Some(whole)) => {
+      let maker = whole.split(":").next().map_or("", v => v.to_owned())
+      [name] + ["top", "bottom", "start", "end"].map(role => "\{maker}:\{role}")
+    }
+    _ => [name]
+  }
+  let n = plane.normal()
+  for name in names {
+    let found = self.faces_named(f, name, text_in(target, "body"))
+    if !found.is_empty() &&
+      found.all(hit => {
+        flat_side(hit.face.surface) is Some((_, normal)) &&
+        looks_out(hit.brep, hit.face) is Some(forward) &&
+        ((if forward { normal } else { -normal }) - n).len() <= 1.0e-9
+      }) {
+      return found
+    }
+  }
+  self.faces_named(f, name, text_in(target, "body"))
+}
+
+///|
+/// Whether the face a plane was saved on can't be found by its name, and no other lies on that
+/// plane under the pick. Where it is known to be gone the plane is refused (`face_plane` of
+/// `crates/doc/src/eval.rs`), but one that holds what else is known of its face.
+fn Run::face_lost(
+  self : Run,
+  f : Feature,
+  fields : Map[String, Json],
+  plane : @values.Plane,
+) -> Bool raise Failure {
+  guard text_in(fields, "name") is Some(_) &&
+    fields.get("at") is Some(Array(_)) &&
+    vector_in(fields, "at") is at else {
+    return false
+  }
+  if held_target(fields) is Some(_) &&
+    !self.held_faces(f, fields, plane).is_empty() {
+    return false
+  }
+  let fields = fields.copy()
+  if fields.get("anchor") is Some(Object({ "target": Object(target), .. })) &&
+    target.get("body") is Some(body) {
+    fields["body"] = body
+  }
+  let why = try self.found_faces(f, fields) catch {
+    why => why
+  } noraise {
+    _ => return false
+  }
+  for body in self.bodies {
+    guard EdgeTable::of(body.shape, makers=self.makers()) is Some({ brep, .. }) &&
+      (Some(self.seen_from(f, body)) catch { _ => None }) is Some(by) &&
+      by.inverse() is Some(back) else {
+      continue
+    }
+    let (q, o) = (back.point(at), back.point(plane.origin))
+    let n = back.vector(plane.normal())
+    if (q - o).dot(n).abs() <= OUTLINE_FIT &&
+      brep.faces.any(face => {
+        flat_side(face.surface) is Some((p, m)) &&
+        m.cross(n).len() <= 1.0e-9 &&
+        (p - o).dot(n).abs() <= OUTLINE_FIT
+      }) &&
+      enters(brep, q, -n) {
+      return false
+    }
+  }
+  if fields.get("anchor") is (None | Some(Null)) {
+    // A sheet's own name for a face, which the steps to format 62 could not tell the face of.
+    if text_in(fields, "name") is Some(name) && name.has_prefix("sheet:") {
+      raise Invalid(
+        "lost face attachment: the sheet face `\{name}` no longer exists; reattach the sketch to a face",
+      )
+    }
+    if why is Invalid(_) {
+      raise why
+    }
+  }
+  true
 }
 
 ///|

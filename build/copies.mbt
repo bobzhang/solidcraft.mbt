@@ -157,7 +157,7 @@ fn Run::copy_plan(
       raise NotCovered("copies of a pattern that joins its copies")
     }
     let inner = if source.kind == "mirror" {
-      let at = self.plane(source, source.fields.get("plane"), 0)
+      let at = self.plane(source, source.fields.get("plane"), 0, any_frame=true)
       [Some(Placement::reflection(at.plane))]
     } else {
       guard source.fields.get("pattern") is Some(Object(p)) else {

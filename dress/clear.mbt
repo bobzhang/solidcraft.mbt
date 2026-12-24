@@ -117,9 +117,9 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
   let loose = match self.bent {
     None => 0.0
     Some(bent) => {
-      let bow = (axis : @values.Vec3?, back : Double) => {
-        match axis {
-          Some(c) => back * back / (8.0 * c.len()) * 1.1
+      let bow = (side : RunsAlong?, back : Double) => {
+        match side {
+          Some(side) => side.bow(back)
           None => 0.0
         }
       }

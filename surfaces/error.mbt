@@ -8,6 +8,8 @@ pub(all) suberror SurfacesError {
   /// The feature makes no sense as asked, as the original's kernel says it. The original shows
   /// these with `invalid input: ` before them.
   Refused(String)
+  /// The feature is refused by the original's document, which shows these as they are.
+  Unfit(String)
   /// The original may build this; this package can't build it right, so it doesn't.
   NotCovered(String)
   /// The body given is malformed, or what was built failed its own checks.
@@ -17,7 +19,7 @@ pub(all) suberror SurfacesError {
 ///|
 pub impl Show for SurfacesError with fn output(self, logger) {
   match self {
-    Refused(s) => logger.write_string(s)
+    Refused(s) | Unfit(s) => logger.write_string(s)
     NotCovered(s) => logger.write_string("not supported yet: \{s}")
     Broken(s) => logger.write_string("malformed body: \{s}")
   }

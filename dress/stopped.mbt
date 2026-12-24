@@ -9,6 +9,46 @@ priv struct EndFace {
   /// The face's surface where it isn't flat.
   wall : Wall?
   domain : ((Double, Double), (Double, Double))
+  /// Where the wall runs smoothly into this face, the one the wall goes on in, and the seam
+  /// between them: the blend then ends where the wall does, and what of it is past this face is
+  /// cut off on this side of there.
+  next : (Int32, DEdge)?
+}
+
+///|
+fn EndFace::within(self : EndFace) -> Bool {
+  self.next is Some(_)
+}
+
+///|
+/// How far a place is off the face, on the side where `p` is.
+fn EndFace::beyond(
+  self : EndFace,
+  p : @values.Vec3,
+) -> ((@values.Vec3) -> Double raise DressError) raise DressError {
+  let size = self.slope_at(p).len()
+  let size = if (self.off)(p) < 0.0 { -size } else { size }
+  guard size.abs() > 1.0e-6 else {
+    raise NotCovered("a blend that ends at a curved face")
+  }
+  q => (self.off)(q) / size
+}
+
+///|
+/// Which way, and how fast, a place gets off the face.
+fn EndFace::slope_at(
+  self : EndFace,
+  p : @values.Vec3,
+) -> @values.Vec3 raise DressError {
+  let h = 1.0e-4
+  let slope = (d : @values.Vec3) => {
+    ((self.off)(p + d.scale(h)) - (self.off)(p - d.scale(h))) / (2.0 * h)
+  }
+  v3(
+    slope(v3(1.0, 0.0, 0.0)),
+    slope(v3(0.0, 1.0, 0.0)),
+    slope(v3(0.0, 0.0, 1.0)),
+  )
 }
 
 ///|
@@ -37,6 +77,7 @@ fn Draft::end_face(self : Draft, face : Int32) -> EndFace raise DressError {
     face,
     off,
     domain: f.domain,
+    next: None,
     wall: if f.surface is Plane(..) {
       None
     } else {
@@ -55,6 +96,7 @@ fn Wall::trace(
   near : @values.Vec3,
   inside~ : Bool = false,
   kinks~ : Array[Double] = [],
+  pieces~ : Int32 = LEVEL_PIECES,
 ) -> @brep.Curve2 raise DressError {
   let ((u0, u1), (v0, v1)) = domain
   // the nearest of places all over the wall
@@ -85,6 +127,34 @@ fn Wall::trace(
   }
   for k in 1..<=first {
     known[first - k] = self.foot_near(step(first - k), at(known, first - k + 1))
+  }
+  // (one that starts beside the seam may be counted from its other side)
+  let turned = (value : (@values.Vec2) -> Double, r : (Double, Double)) => {
+    let mut low = @double.infinity
+    let mut high = -@double.infinity
+    for uv in known {
+      low = fmin(low, value(uv))
+      high = fmax(high, value(uv))
+    }
+    let turn = r.1 - r.0
+    ((0.5 * (low + high) - r.0) / turn).floor() * turn
+  }
+  let back = v2(
+    if self.round_u {
+      turned(uv => uv.x, self.u)
+    } else {
+      0.0
+    },
+    if self.round_v {
+      turned(uv => uv.y, self.v)
+    } else {
+      0.0
+    },
+  )
+  if back.x != 0.0 || back.y != 0.0 {
+    for i, uv in known {
+      known[i] = v2(uv.x - back.x, uv.y - back.y)
+    }
   }
   let foot = (x : Double) => {
     let y = fmin(fmax(x, 0.0), 1.0) * count.to_double()
@@ -144,6 +214,7 @@ fn Wall::trace(
       v3(p.x, p.y, 0.0)
     },
     breaks~,
+    pieces~,
   )
   Spline(knots~, points=points.map(p => v2(p.x, p.y)))
 }
@@ -201,6 +272,16 @@ fn DFace::recut_use(
     Spline(knots~, ..) | RationalSpline(knots~, ..) => distinct(knots)
     _ => []
   }
+  // (its slope is even across its own breaks: one next to an end or to another can go)
+  let kinks : Array[Double] = []
+  for k in own {
+    let x = (k - t0) / (t1 - t0)
+    if x > 2.0e-3 &&
+      x < 1.0 - 2.0e-3 &&
+      x - kinks.last().unwrap_or(0.0) > 2.0e-3 {
+      kinks.push(x)
+    }
+  }
   guard self
     .wider()
     .wall()
@@ -209,9 +290,9 @@ fn DFace::recut_use(
       place,
       place(0.5),
       inside=true,
-      kinks=own
-        .map(k => (k - t0) / (t1 - t0))
-        .filter(x => x > 1.0e-6 && x < 1.0 - 1.0e-6),
+      // (it may run most of the way round the wall)
+      pieces=4 * LEVEL_PIECES,
+      kinks~,
     )
     is Spline(knots~, points~) else {
     raise Broken("a trace of another kind")
@@ -220,4 +301,108 @@ fn DFace::recut_use(
     knots=knots.map(x => if x == 1.0 { t1 } else { t0 + (t1 - t0) * x }),
     points~,
   )
+}
+
+///|
+/// The face a blend ends on where a fourth one meets there: `rest`: the other edges at its end,
+/// the vertex `v`. The wall, the face it goes on in and the one the blend ends on all run into
+/// each other smoothly there, so that the blend's contact ends on the seam between the first two.
+fn Draft::smooth_end(
+  self : Draft,
+  canal : Canal,
+  v : Int32,
+  rest : Array[Int32],
+) -> EndFace raise DressError {
+  let unlike = NotCovered("a blend that ends where other than three faces meet")
+  guard rest.length() == 3 else { raise unlike }
+  // the face beside `face` over the one edge here that both have
+  let over = (face : Int32) => {
+    let found : Array[(Int32, Int32)] = []
+    for edge in rest {
+      let (f, g) = self.edge_faces(edge)
+      if f == face && g != face {
+        found.push((g, edge))
+      } else if g == face && f != face {
+        found.push((f, edge))
+      }
+    }
+    match found {
+      [f] => Some(f)
+      _ => None
+    }
+  }
+  guard over(canal.flat) is Some((end, _)) &&
+    over(canal.wall) is Some((next, seam)) else {
+    raise unlike
+  }
+  guard end != next &&
+    end != canal.wall &&
+    next != canal.flat &&
+    rest
+    .iter()
+    .any(edge => {
+      let (f, g) = self.edge_faces(edge) catch { _ => return false }
+      (f, g) == (end, next) || (f, g) == (next, end)
+    }) else {
+    raise unlike
+  }
+  let stop = self.end_face(end)
+  guard self.runs_into(canal, v, stop) else { raise unlike }
+  { ..stop, next: Some((next, at(self.edges, seam))), }
+}
+
+///|
+/// Whether the wall runs smoothly into the face at the blend's end, the vertex `v`: the way off
+/// that face is the wall's normal.
+fn Draft::runs_into(
+  self : Draft,
+  canal : Canal,
+  v : Int32,
+  stop : EndFace,
+) -> Bool raise DressError {
+  let p = at(self.vertices, v).point
+  let (a, _) = at(self.edges, canal.edge).ends
+  let k = canal.station(if a == v { 0.0 } else { 1.0 })
+  let (_, _, _, normal) = canal.wall_at(k.along, k.across_e)
+  unit_of(stop.slope_at(p)).cross(normal).len() < 1.0e-6
+}
+
+///|
+/// How far a place is past a circle or a line on a surface, square to it along the surface:
+/// `normal` the surface's at `p`, a place on the curve; more than 0 on the side `way` points to.
+/// None for another curve.
+fn DEdge::past(
+  self : DEdge,
+  p : @values.Vec3,
+  normal : @values.Vec3,
+  way : @values.Vec3,
+) -> ((@values.Vec3) -> Double raise DressError)? raise DressError {
+  match self.curve {
+    Circle(frame~, radius~) => {
+      let axis = frame.x_axis.cross(frame.y_axis)
+      let out = (p : @values.Vec3) => {
+        let w = p - frame.origin
+        unit_of(w - axis.scale(w.dot(axis)))
+      }
+      // square to both the normal and the circle, in the plane through the axis
+      let square = normal.cross(axis.cross(out(p)))
+      let square = if square.dot(way) < 0.0 { -square } else { square }
+      let (r, z) = (square.dot(out(p)), square.dot(axis))
+      Some(q => {
+        let w = q - frame.origin
+        let up = w.dot(axis)
+        ((w - axis.scale(up)).len() - radius) * r + up * z
+      })
+    }
+    _ if self.is_straight() => {
+      let (_, along) = curve_at(
+        self.nurbs.unwrap_or(self.curve),
+        self.interval.0,
+      )
+      let square = unit_of(normal.cross(along))
+      let square = if square.dot(way) < 0.0 { -square } else { square }
+      Some(q => (q - p).dot(square))
+    }
+    _ => None
+  }
 }

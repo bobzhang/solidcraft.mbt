@@ -3,7 +3,7 @@
 
 ///|
 priv struct Session {
-  model : @build.Model
+  mut model : @build.Model
   name : String
   /// The unit of its lengths, such as `mm` or `in`.
   units : String
@@ -16,6 +16,8 @@ priv struct Session {
   mut measured : Map[(String, Int32), String]
   /// The design as it is, while a feature is only being tried.
   mut tried : @design.Design?
+  /// The component that is worked on, and where.
+  mut active : @components.Active
 }
 
 ///|
@@ -39,6 +41,7 @@ fn reason(error : Error) -> String {
     @sketch.Duplicate(what) => "\{what} is there twice."
     @sketch.TooLarge => "The sketch is too large."
     @sketchedit.Refused(why) => sentence(why)
+    @timeline.Refused(why) => sentence(why)
     e => sentence(e.to_string())
   }
 }
@@ -81,6 +84,7 @@ pub fn open(length : Int32, name : String) -> String {
     shown: [],
     measured: Map([]),
     tried: None,
+    active: @components.Active::design(),
   })
   ""
 }
@@ -328,6 +332,11 @@ pub fn state() -> String {
   guard session.val is Some(s) else { return "null" }
   let model = s.model
   s.shown = model.bodies()
+  if s.active.component != 0 {
+    s.active = @components.still(model, s.active) catch {
+      _ => @components.Active::design()
+    }
+  }
   let places : Map[Int32, Int32] = Map([])
   for b in s.shown {
     places[b.own_revision] = places.get(b.own_revision).unwrap_or(0) + 1
@@ -417,6 +426,7 @@ pub fn state() -> String {
     "edited": Json::boolean(!s.undo.is_empty()),
     "canUndo": Json::boolean(!s.undo.is_empty()),
     "canRedo": Json::boolean(!s.redo.is_empty()),
+    "active": Json::number(s.active.component.to_double()),
     "components": Json::array(
       model
       .components()

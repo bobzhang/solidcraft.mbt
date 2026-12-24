@@ -9,20 +9,20 @@
 priv struct Bent {
   /// Where the tangents at a round's two contacts meet, from the edge.
   mid : @values.Vec3
-  /// The axis of each side's cylinder, from the edge; `None` for a flat face.
-  axes : (@values.Vec3?, @values.Vec3?)
+  /// What each side's face is; `None` for a flat one.
+  axes : (RunsAlong?, RunsAlong?)
 }
 
 ///|
-/// A face beside a straight edge along `d` at `p`: its outward normal there, and its axis from
-/// the edge where it is a cylinder.
+/// A face beside a straight edge along `d` at `p`: its outward normal there, and what it is
+/// where it isn't flat.
 fn Draft::beside(
   self : Draft,
   face : Int32,
   edge : Int32,
   p : @values.Vec3,
   d : @values.Vec3,
-) -> (@values.Vec3, @values.Vec3?) raise DressError {
+) -> (@values.Vec3, RunsAlong?) raise DressError {
   match at(self.faces, face).surface {
     Cylinder(frame~, radius~) => {
       guard frame.x_axis.cross(frame.y_axis).cross(d).len() < 1.0e-9 else {
@@ -35,8 +35,10 @@ fn Draft::beside(
       }
       let n = unit_of(to)
       let n = if self.normal_of(face, edge).dot(n) > 0.0 { n } else { -n }
-      (n, Some(to))
+      (n, Some(Axis(to)))
     }
+    Spline(..) | RationalSpline(..) =>
+      (self.normal_of(face, edge), Some(Wave(self.wave(face, edge, p, d))))
     _ => (self.flat_face(face).1, None)
   }
 }
@@ -47,8 +49,8 @@ fn bent_section(
   d : @values.Vec3,
   na : @values.Vec3,
   nb : @values.Vec3,
-  axis_a : @values.Vec3?,
-  axis_b : @values.Vec3?,
+  axis_a : RunsAlong?,
+  axis_b : RunsAlong?,
   cut : Cut,
 ) -> (Slice, Bent) raise DressError {
   let s = section_of(d, na, nb, cut)
@@ -58,37 +60,62 @@ fn bent_section(
   match cut {
     Round(r) => {
       let out = if s.concave { 1.0 } else { -1.0 }
-      let plan = (n : @values.Vec3, into : @values.Vec3, axis : @values.Vec3?) => {
+      let plan = (n : @values.Vec3, into : @values.Vec3, axis : RunsAlong?) => {
         match axis {
           None => Plan::Along(p=origin, d=into, rate=n.scale(out))
           // the material inside: it grows outward
-          Some(c) =>
+          Some(Axis(c)) =>
             Round(
               center=c,
               radius=c.len(),
               rate=if n.dot(c) < 0.0 { out } else { -out },
             )
+          Some(Wave(_)) => raise Broken("a plan of a free-form wall")
         }
       }
-      let center = plan(s.normals.0, s.into.0, axes.0).crossing(
-        plan(s.normals.1, s.into.1, axes.1),
-        d,
-        origin,
-      )(r)
-      let contact = (n : @values.Vec3, axis : @values.Vec3?) => {
-        match axis {
-          None => (center - n.scale(out * r), n)
-          Some(c) => {
-            let away = center - c
-            // a ball about the cylinder's own axis rests on it everywhere
-            guard away.len() > 1.0e-6 else { raise too_large() }
-            let m = away.scale(1.0 / away.len())
-            (c + m.scale(c.len()), if n.dot(c) < 0.0 { m } else { -m })
+      let waves = axes.0 is Some(Wave(_)) || axes.1 is Some(Wave(_))
+      let ((center, feet, outs), axes) = if waves {
+        let (c, feet, outs, sides) = between_waves(
+          axes,
+          s.normals,
+          s.into,
+          (r, r),
+          out,
+        )
+        // the ball goes through neither wall
+        for side in [sides.0, sides.1] {
+          if side is Some(Wave(w)) {
+            guard w.nearest(c).1 > r - 1.0e-7 * (1.0 + r) else {
+              raise too_large()
+            }
           }
         }
+        ((c, feet, outs), sides)
+      } else {
+        let center = plan(s.normals.0, s.into.0, axes.0).crossing(
+          plan(s.normals.1, s.into.1, axes.1),
+          d,
+          origin,
+        )(r)
+        let contact = (n : @values.Vec3, axis : RunsAlong?) => {
+          match axis {
+            None => (center - n.scale(out * r), n)
+            Some(Wave(_)) => raise Broken("a contact of a free-form wall")
+            Some(Axis(c)) => {
+              let away = center - c
+              // a ball about the cylinder's own axis rests on it everywhere
+              guard away.len() > 1.0e-6 else { raise too_large() }
+              let m = away.scale(1.0 / away.len())
+              (c + m.scale(c.len()), if n.dot(c) < 0.0 { m } else { -m })
+            }
+          }
+        }
+        let (p, n0) = contact(s.normals.0, axes.0)
+        let (q, n1) = contact(s.normals.1, axes.1)
+        ((center, (p, q), (n0, n1)), axes)
       }
-      let (p, n0) = contact(s.normals.0, axes.0)
-      let (q, n1) = contact(s.normals.1, axes.1)
+      let (p, q) = feet
+      let (n0, n1) = outs
       guard p.dot(s.into.0) > 0.0 &&
         q.dot(s.into.1) > 0.0 &&
         ((p - center).len() - r).abs() < 1.0e-9 * (1.0 + r) &&
@@ -114,10 +141,29 @@ fn bent_section(
       )
     }
     Flat(a, b) => {
-      let foot = (into : @values.Vec3, axis : @values.Vec3?, far : Double) => {
+      if axes.0 is Some(Wave(_)) || axes.1 is Some(Wave(_)) {
+        let out = if s.concave { 1.0 } else { -1.0 }
+        let ((p, q), axes) = chamfered_between(
+          axes,
+          s.normals,
+          s.into,
+          (a, b),
+          out,
+        )
+        guard unit_of(p).cross(unit_of(q)).dot(s.into.0.cross(s.into.1)) >
+          1.0e-6 else {
+          raise too_large()
+        }
+        return (
+          { ..s, into: (unit_of(p), unit_of(q)), back: (p.len(), q.len()), },
+          { mid: origin, axes, },
+        )
+      }
+      let foot = (into : @values.Vec3, axis : RunsAlong?, far : Double) => {
         match axis {
           None => into
-          Some(c) => {
+          Some(Wave(_)) => raise Broken("a foot on a free-form wall")
+          Some(Axis(c)) => {
             // the place of the circle so far from the edge, on `into`'s side
             let rise = far / (2.0 * c.len())
             guard rise < 0.7 else { raise too_large() }
@@ -166,11 +212,26 @@ fn Strip::bent_volume(self : Strip, bent : Bent) -> Double raise DressError {
       fan(c + x.scale(co) + y.scale(si), y.scale(co) - x.scale(si), sign * w)
     })
   }
+  let along = (w : Wave, sign : Double) => {
+    for piece in w.pieces(0.0, w.foot) {
+      let (a, b) = piece
+      for i in 0..<4 {
+        let part = (b - a) / 4.0
+        let from = a + part * i.to_double()
+        gauss(from, from + part, (t, weight) => {
+          let (p, slope) = (w.at_)(t)
+          fan(p, slope, sign * weight)
+        })
+      }
+    }
+  }
   let origin = v3(0.0, 0.0, 0.0)
   let p = self.into.0.scale(self.back.0)
   let q = self.into.1.scale(self.back.1)
-  if bent.axes.0 is Some(c) {
-    arc(c, origin, p, 1.0)
+  match bent.axes.0 {
+    Some(Axis(c)) => arc(c, origin, p, 1.0)
+    Some(Wave(w)) => along(w, 1.0)
+    None => ()
   }
   if self.cut is Round(_) {
     arc(self.center, p, q, 1.0)
@@ -180,8 +241,10 @@ fn Strip::bent_volume(self : Strip, bent : Bent) -> Double raise DressError {
     area += k
     moment = moment + (p + q).scale(k / 3.0)
   }
-  if bent.axes.1 is Some(c) {
-    arc(c, origin, q, -1.0)
+  match bent.axes.1 {
+    Some(Axis(c)) => arc(c, origin, q, -1.0)
+    Some(Wave(w)) => along(w, -1.0)
+    None => ()
   }
   guard area.abs() > 1.0e-12 else { raise Broken("a blend of no section") }
   let x = self.start + moment.scale(1.0 / area)

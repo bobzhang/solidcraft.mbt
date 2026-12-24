@@ -231,7 +231,7 @@ pub fn Exprs::value(self : Exprs, i : Int32) -> String? {
 
 ///|
 /// With value `i` following `e`, or nothing.
-fn Exprs::with_value(self : Exprs, i : Int32, e : String?) -> Exprs {
+pub fn Exprs::with_value(self : Exprs, i : Int32, e : String?) -> Exprs {
   let values = self.values.copy()
   if e is Some(_) {
     while values.length() <= i {

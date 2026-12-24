@@ -1,4 +1,4 @@
-// Rounded seams: `FeatureKind::SurfaceFillet` of crates/doc/src/eval_surface.rs.
+// Rounded and bevelled seams: `FeatureKind::SurfaceFillet` and `SurfaceChamfer` of crates/doc/src/eval_surface.rs.
 
 ///|
 /// One of the two surfaces a rounded seam is between: its body and the point on it.
@@ -16,19 +16,93 @@ fn Run::seam_side(
 }
 
 ///|
+/// A seam blended: the two surfaces sewn, and over that the two cut back and sewn to the
+/// blends, the first alone so, and the blends of each seam.
+priv struct SeamBlend {
+  sewn : @surfaces.Made
+  both : @surfaces.Made
+  first : @surfaces.Made
+  blends : Array[@surfaces.Made]
+  /// Why the app's may differ a little.
+  note : String?
+}
+
+///|
+const BEVEL_END_IN_DOUBT : String = "SolidCraft may end this chamfer along a slightly different curve."
+
+///|
 fn Run::surface_fillet_step(self : Run, f : Feature) -> Unit raise Failure {
   let radius = self.length_of(f, "radius")
   if !(radius.is_finite() && radius > 0.0) {
     raise Failure::Invalid("Surface Fillet: the radius must be positive")
   }
+  let run_on = is_on(f.fields, "extend")
+  self.seam_step(f, "rounding", (one, two, at_a, at_b, on_solid) => {
+    let made = if on_solid {
+      @surfaces.round_seam_on_solid(one, two, at_a, at_b, radius, run_on)
+    } else {
+      @surfaces.round_seam(one, two, at_a, at_b, radius, run_on)
+    }
+    {
+      sewn: made.sewn,
+      both: made.both,
+      first: made.first,
+      blends: [made.round],
+      note: None,
+    }
+  })
+}
+
+///|
+fn Run::surface_chamfer_step(self : Run, f : Feature) -> Unit raise Failure {
+  let distance = self.length_of(f, "distance")
+  if !(distance.is_finite() && distance > 0.0) {
+    raise Failure::Invalid("Surface Chamfer: the distance must be positive")
+  }
+  let side : @surfaces.BevelSide = if field(f.fields, "distance2") is Some(_) {
+    Distance(self.length_of(f, "distance2"))
+  } else if field(f.fields, "angle") is Some(_) {
+    Angle(self.value_of(f.fields, "angle", Angle))
+  } else {
+    Equal
+  }
+  let flip = is_on(f.fields, "flip")
+  let run_on = is_on(f.fields, "extend")
+  self.seam_step(f, "bevelling", (one, two, at_a, at_b, on_solid) => {
+    let made = if on_solid {
+      @surfaces.bevel_seams_on_solid(
+        one, two, at_a, at_b, distance, side, flip, run_on,
+      )
+    } else {
+      @surfaces.bevel_seams(one, two, at_a, at_b, distance, side, flip, run_on)
+    }
+    {
+      sewn: made.sewn,
+      both: made.both,
+      first: made.first,
+      blends: made.bevels,
+      note: if made.rough {
+        Some(BEVEL_END_IN_DOUBT)
+      } else {
+        None
+      },
+    }
+  })
+}
+
+///|
+/// Two surfaces, or a surface and a face of a solid, blended where they meet: `round_seam` and
+/// `round_to_solid_face`.
+fn Run::seam_step(
+  self : Run,
+  f : Feature,
+  doing : String,
+  blend : (@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Bool) -> SeamBlend raise @surfaces.SurfacesError,
+) -> Unit raise Failure {
   self.no_offsets()
   let (i, at_a) = self.seam_side(f, "a")
   let (j, at_b) = self.seam_side(f, "b")
-  if i == j {
-    raise Failure::NotCovered("rounding a surface where it meets itself")
-  }
   let trim = f.text("trim", "both")
-  let run_on = is_on(f.fields, "extend")
   let solid = (k : Int32) => {
     self.bodies[k].shape.brep is Some(b) && @surfaces.boundary_edges(b) == 0
   }
@@ -41,31 +115,30 @@ fn Run::surface_fillet_step(self : Run, f : Feature) -> Unit raise Failure {
     (true, false) => (j, at_b, i, at_a, true)
     (false, on_solid) => (i, at_a, j, at_b, on_solid)
   }
+  if i == j {
+    raise Failure::Invalid("a surface can't trim itself: pick another surface")
+  }
   let a = self.bodies[i]
   let b = self.bodies[j]
   // the points are each in its own body's frame, the work in the first's
   let placed = self.seen_beside(a, b)
   if !placed.is_identity() {
-    raise Failure::NotCovered("rounding between surfaces placed apart")
+    raise Failure::NotCovered("\{doing} between surfaces placed apart")
   }
   guard a.shape.brep is Some(one) && b.shape.brep is Some(two) else {
     raise Failure::NotCovered("surfaces not rebuilt")
   }
-  let made = try {
-    if on_solid {
-      @surfaces.round_seam_on_solid(one, two, at_a, at_b, radius, run_on)
-    } else {
-      @surfaces.round_seam(one, two, at_a, at_b, radius, run_on)
-    }
-  } catch {
-    e => raise sheet_failure(e, "rounding a seam")
+  let made = blend(one, two, at_a, at_b, on_solid) catch {
+    e => raise sheet_failure(e, "\{doing} a seam")
   }
   let sewn = self.remade(f, a.name, made.sewn, [a.shape, b.shape])
-  let missing = [..a.missing(), ..b.missing()]
+  let missing = [..a.missing(), ..b.missing(), ..made.note.iter()]
   if trim == "none" {
-    let name = self.new_name(f, 0)
-    let shape = self.remade(f, name, made.round, [sewn])
-    self.add(f, name, shape, not_final=missing, sheet=true)
+    let names = made.blends.mapi((k, _) => self.new_name(f, k))
+    for k, blend in made.blends {
+      let shape = self.remade(f, names[k], blend, [sewn])
+      self.add(f, names[k], shape, not_final=missing, sheet=true)
+    }
     return
   }
   let whole = !on_solid && trim == "both"
