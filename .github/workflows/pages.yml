@@ -1,0 +1,60 @@
+name: Demo
+
+# Builds the browser demo, checks it against SolidCraft's own numbers, and
+# publishes it to GitHub Pages on every push to main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "1.0.0-rc3+59b6157b9"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+
+      - run: moon version --all
+
+      - name: Build the demo
+        run: sh demo/build.sh
+
+      - name: Check its samples against SolidCraft's numbers
+        run: node demo/check.mjs
+
+      - name: Add the licences
+        run: cp LICENSE-MIT LICENSE-APACHE NOTICE demo/web/
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: demo/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
