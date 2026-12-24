@@ -519,6 +519,66 @@ fn new_feature(
       take(["count", "tab_width", "clearance"])
       inputs = 3
     }
+    "cell_grid" => {
+      let sketch = sketch_in(s, typed(given, "sketch"))
+      fields["sketch"] = Json::number(sketch.id.to_double())
+      fields["profiles"] = match given.get("points") {
+        Some(Array([_, ..]) as points) => { "type": "points", "points": points }
+        _ => { "type": "drawn_material" }
+      }
+      take(["mode", "shape", "size", "web", "angle", "clip", "direction"])
+      inputs = 3
+      let own = match typed(given, "shape") {
+        "polygon" => ["sides"]
+        "voronoi" => ["seed", "irregularity", "corner_radius"]
+        _ => []
+      }
+      take(own)
+      inputs += own.length()
+      fields["dot_grid"] = match typed(given, "dot_grid") {
+        "square" => "square"
+        _ => "hexagonal"
+      }
+      if typed(given, "clip") == "whole" {
+        take(["margin"])
+        inputs += 1
+      }
+      if typed(given, "extent") == "through_all" &&
+        typed(given, "mode") != "raised" {
+        fields["through_all"] = true
+      } else {
+        take(["depth"])
+        inputs += 1
+      }
+    }
+    "finger_joint" => {
+      guard picked_bodies(s, asked) is ([_, _, ..] as plates) else {
+        raise Unfit("Pick the first plate, then those to join to it.")
+      }
+      fields["bodies"] = Json::array(plates.map(n => Json::string(n)))
+      // The count is a plain number, not an expression.
+      let mut count = 0
+      for c in typed(given, "count") {
+        count = if c is ('0'..<='9') && count is (0..<100) {
+          count * 10 + (c.to_int() - '0')
+        } else {
+          -1
+        }
+      }
+      guard count is (1..<=64) else {
+        raise Unfit("The number of fingers is a whole number from 1 to 64.")
+      }
+      fields["count"] = Json::number(count.to_double())
+      take(["clearance"])
+      inputs = 1
+      if typed(given, "edge_offset") != "" {
+        take(["edge_offset"])
+        inputs = 2
+      }
+      if typed(given, "starts") == "second" {
+        fields["inverted"] = true
+      }
+    }
     "offset_face" | "delete_face" | "draft" => {
       let (b, _) = body_of(s, asked.get("face"))
       let (at, name) = if kind == "draft" {

@@ -26,6 +26,10 @@ pub fn midsurface(@brep.Brep, Array[(Int32, Int32)], MidSpec) -> Array[Made] rai
 
 pub fn mutual_trim(@brep.Brep, @brep.Brep, Keep, Keep, Bool) -> (Made, Made) raise SurfacesError
 
+pub fn net_side(@brep.Surface, ((Double, Double), (Double, Double)), @values.Vec2, @values.Vec2, (Double, Double)) -> @brep.Curve raise SurfacesError
+
+pub fn offset_net(@brep.Surface, ((Double, Double), (Double, Double)), Double, tolerance? : Double) -> @brep.Surface raise SurfacesError
+
 pub fn offset_surface(@brep.Brep, Array[Int32], Double, tolerance? : Double, corners? : OffsetCorners) -> Made raise SurfacesError
 
 pub fn open_sheet(@brep.Brep, (Int32) -> @brep.FaceHistory?) -> Made raise SurfacesError

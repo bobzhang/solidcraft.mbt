@@ -162,71 +162,13 @@ fn Draft::hollowed_less_pockets(
     (a - area).abs() <= 1.0e-9 * area else {
     return None
   }
-  // Walls of twice the thickness exactly meet: the app refuses that at a pocket's side that runs
-  // up to a face of the shape itself, and not at a floor that ends on the pocket's own sides.
   let own = outer.map(s => (s.0, s.1, false))
   for pocket in pockets {
     for s in pocket {
       own.push((s.0.turned(), s.1, true))
     }
   }
-  let runs_up = (side : (Within, Array[Int32], Bool)) => {
-    let mut some = false
-    for i in side.1 {
-      for l in at(self.faces, i).loops {
-        for q in l {
-          let (a, b) = self.sides_of(q.edge)
-          let other = if a == i { b } else { a }
-          if outer.iter().any(s => s.1.contains(other)) {
-            some = true
-          }
-        }
-      }
-    }
-    some
-  }
-  let comes_out = (
-    side : (Within, Array[Int32], Bool),
-    but : (Within, Array[Int32], Bool),
-  ) => {
-    let mut some = false
-    for i in side.1 {
-      for l in at(self.faces, i).loops {
-        for q in l {
-          let (a, b) = self.sides_of(q.edge)
-          let other = if a == i { b } else { a }
-          if opened.contains(other) && !but.1.contains(other) {
-            some = true
-          }
-        }
-      }
-    }
-    some
-  }
-  for i, a in own {
-    for b in own[i + 1:] {
-      // nor is there a wall to cut back to behind an opened face as thick as that before a
-      // pocket, or thinner where the pocket comes out at another opened face
-      if a.0.wall_to(b.0) is Some(d) && d > -1.0e-6 {
-        let shown = a.1.iter().any(f => opened.contains(f)) ||
-          b.1.iter().any(f => opened.contains(f))
-        if shown &&
-          (
-            (d - into).abs() <= 1.0e-6 ||
-            (d < into && ((a.2 && comes_out(a, b)) || (b.2 && comes_out(b, a))))
-          ) {
-          raise NotCovered("an opening without room for a wall behind it")
-        }
-      }
-      if a.0.wall_to(b.0) is Some(d) &&
-        (d - 2.0 * into).abs() <= 1.0e-6 &&
-        !a.1.iter().any(f => opened.contains(f)) &&
-        !b.1.iter().any(f => opened.contains(f)) &&
-        ((a.2 && runs_up(a)) || (b.2 && runs_up(b))) {
-        raise NotCovered("walls that would meet along a line")
-      }
-    }
-  }
+  self.walls_have_room(own, opened, into)
   // an opened side of a pocket stays where it is, so that the walls beside it end on its plane
   let (tool, tool_from) = build(s => if is_open(s) { up } else { -into }, s => {
     if is_open(s) {
@@ -264,10 +206,7 @@ fn Draft::hollowed_less_pockets(
     }
   }
   // walls round a space the body had already are a body of their own
-  let hollow = opened.is_empty() && body.shells.length() == 2
-  guard @boolean.material_regions(made).length() == (if hollow { 2 } else { 1 }) else {
-    raise NotCovered("a shell that comes apart")
-  }
+  let made = in_pieces(made, from)
   let faces = from.map(o => {
     match o {
       [(0, i), ..] => Operand(i)
@@ -321,5 +260,76 @@ fn Within::wall_to(self : Within, other : Within) -> Double? {
       }
     }
     _ => None
+  }
+}
+
+///|
+/// Refuses walls that would only touch. The sides are the shape's own and those of its pockets,
+/// which are marked.
+fn Draft::walls_have_room(
+  self : Draft,
+  own : Array[(Within, Array[Int32], Bool)],
+  opened : Array[Int32],
+  into : Double,
+  meet_only~ : Bool = false,
+) -> Unit raise DressError {
+  // Walls of twice the thickness exactly meet: the app refuses that at a pocket's side that runs
+  // up to a face of the shape itself, and not at a floor that ends on the pocket's own sides.
+  let runs_up = (side : (Within, Array[Int32], Bool)) => {
+    let mut some = false
+    for i in side.1 {
+      for l in at(self.faces, i).loops {
+        for q in l {
+          let (a, b) = self.sides_of(q.edge)
+          let other = if a == i { b } else { a }
+          if own.iter().any(s => !s.2 && s.1.contains(other)) {
+            some = true
+          }
+        }
+      }
+    }
+    some
+  }
+  let comes_out = (
+    side : (Within, Array[Int32], Bool),
+    but : (Within, Array[Int32], Bool),
+  ) => {
+    let mut some = false
+    for i in side.1 {
+      for l in at(self.faces, i).loops {
+        for q in l {
+          let (a, b) = self.sides_of(q.edge)
+          let other = if a == i { b } else { a }
+          if opened.contains(other) && !but.1.contains(other) {
+            some = true
+          }
+        }
+      }
+    }
+    some
+  }
+  for i, a in own {
+    for b in own[i + 1:] {
+      // nor is there a wall to cut back to behind an opened face as thick as that before a
+      // pocket, or thinner where the pocket comes out at another opened face
+      if !meet_only && a.0.wall_to(b.0) is Some(d) && d > -1.0e-6 {
+        let shown = a.1.iter().any(f => opened.contains(f)) ||
+          b.1.iter().any(f => opened.contains(f))
+        if shown &&
+          (
+            (d - into).abs() <= 1.0e-6 ||
+            (d < into && ((a.2 && comes_out(a, b)) || (b.2 && comes_out(b, a))))
+          ) {
+          raise NotCovered("an opening without room for a wall behind it")
+        }
+      }
+      if a.0.wall_to(b.0) is Some(d) &&
+        (d - 2.0 * into).abs() <= 1.0e-6 &&
+        !a.1.iter().any(f => opened.contains(f)) &&
+        !b.1.iter().any(f => opened.contains(f)) &&
+        ((a.2 && runs_up(a)) || (b.2 && runs_up(b))) {
+        raise NotCovered("walls that would meet along a line")
+      }
+    }
   }
 }

@@ -112,9 +112,9 @@ async function handle(data) {
     const error = data.set ? engine.try_set(...data.set) : engine.try_step(JSON.stringify(data.feature));
     if (error) return postMessage({ type: "tried", id: data.id, error });
     try {
-      const bodies = JSON.parse(engine.state()).bodies;
+      const { bodies, features } = JSON.parse(engine.state());
       const changed = collect(bodies, b => revisions.get(b.key) === b.revision, new Map(drawn));
-      postMessage({ type: "tried", id: data.id, bodies, meshes: changed }, buffers(changed));
+      postMessage({ type: "tried", id: data.id, bodies, meshes: changed, note: data.feature ? features.at(-1)?.note : "" }, buffers(changed));
     } finally { engine.untry(); }
   } else if (data.type === "sketch") {
     let error = "";

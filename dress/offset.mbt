@@ -145,9 +145,42 @@ fn Draft::moved(
   let out = Draft::new(self.tolerance)
   let round_vertex = self.normals_at()
   let place = 2.0e-5
+  // the corners of a mitre between two like rounds go straight to where their axes meet
+  let mitred : Array[@values.Vec3?] = self.vertices.map(_ => None)
+  let users : Array[Array[Int32]] = self.edges.map(_ => [])
+  for i, f in self.faces {
+    for l in f.loops {
+      for q in l {
+        at(users, q.edge).push(i)
+      }
+    }
+  }
+  for e, edge in self.edges {
+    guard edge.nurbs.unwrap_or(edge.curve) is RationalSpline(..) &&
+      at(users, e) is [f, g] else {
+      continue
+    }
+    guard self.mitre((f, g)) is Some(center) &&
+      at(delta, f) == at(delta, g) &&
+      at(self.faces, f).surface is Cylinder(radius~, ..) else {
+      continue
+    }
+    let by = if self.bulges(f) { at(delta, f) } else { -at(delta, f) }
+    for v in [edge.ends.0, edge.ends.1] {
+      let p = at(self.vertices, v).point
+      mitred[v] = Some(center + (p - center).scale((radius + by) / radius))
+    }
+  }
   for i, v in self.vertices {
     if at(round_vertex, i).is_empty() {
       ignore(out.vertex(v.point, v.tolerance))
+      continue
+    }
+    if at(mitred, i) is Some(p) &&
+      at(round_vertex, i)
+      .iter()
+      .all(f => at(self.faces, f.0).surface is Cylinder(..)) {
+      ignore(out.vertex(p, fmin(v.tolerance, place)))
       continue
     }
     ignore(
@@ -156,14 +189,6 @@ fn Draft::moved(
         fmin(v.tolerance, place),
       ),
     )
-  }
-  let faces_of : Array[Array[Int32]] = self.edges.map(_ => [])
-  for i, f in self.faces {
-    for l in f.loops {
-      for q in l {
-        at(faces_of, q.edge).push(i)
-      }
-    }
   }
   // each cylinder's radius after, over its radius before
   let scale : Array[Double] = []
@@ -198,13 +223,13 @@ fn Draft::moved(
     }
   }
   for i, e in self.edges {
-    if at(faces_of, i).is_empty() {
+    if at(users, i).is_empty() {
       ignore(out.edge(e))
       continue
     }
     let a = at(out.vertices, e.ends.0).point
     let b = at(out.vertices, e.ends.1).point
-    guard at(faces_of, i) is [f, g] else {
+    guard at(users, i) is [f, g] else {
       raise NotCovered("an edge with other than two faces")
     }
     let seam = f == g
@@ -577,6 +602,32 @@ fn Draft::moved_cylinder(
       q
     })
   })
+  // a wall ruled from a slanted end, as a sweep's leg to its mitre: each end goes as its own
+  // edges do, and the walls' parameters stay
+  let aslant = homogeneous
+    .iter()
+    .any(row => {
+      let up = (h : @geom.HPoint) => {
+        (h.x / h.w - frame.origin.x) * z.x +
+        (h.y / h.w - frame.origin.y) * z.y +
+        (h.z / h.w - frame.origin.z) * z.z
+      }
+      row.length() == 2 &&
+      homogeneous
+      .iter()
+      .any(other => {
+        other.length() == 2 &&
+        (
+          (up(row[0]) - up(other[0])).abs() > 1.0e-7 ||
+          (up(row[1]) - up(other[1])).abs() > 1.0e-7
+        )
+      })
+    })
+  let net = if aslant {
+    self.ruled_net(out, f, frame, homogeneous, v_knots, scale)
+  } else {
+    net
+  }
   let whole = @brep.Surface::RationalSpline(u_knots~, v_knots~, homogeneous=net)
   // where a height along the axis is in v
   let (v0, v1) = f.domain.1
@@ -598,6 +649,7 @@ fn Draft::moved_cylinder(
   for q in at(f.loops, 0) {
     let old = at(self.edges, q.edge)
     if !(old.nurbs.unwrap_or(old.curve) is (Line(..) | Spline(_))) &&
+      !aslant &&
       self.mitre(self.sides_of(q.edge)) is Some(center) {
       // the same angles, the heights grown from where the axes meet
       let mid = (center - frame.origin).dot(z)
@@ -627,8 +679,8 @@ fn Draft::moved_cylinder(
     let e = at(out.edges, q.edge)
     let (p, _) = pcurve_at(q.pcurve, old.interval.0)
     let (r, _) = pcurve_at(q.pcurve, old.interval.1)
-    let a = v_of(at(out.vertices, e.ends.0).point)
-    let b = v_of(at(out.vertices, e.ends.1).point)
+    let a = if aslant { p.y } else { v_of(at(out.vertices, e.ends.0).point) }
+    let b = if aslant { r.y } else { v_of(at(out.vertices, e.ends.1).point) }
     lo = fmin(lo, fmin(a, b))
     hi = fmax(hi, fmax(a, b))
     let interval = if at(f.loops, 0)
@@ -664,6 +716,87 @@ fn Draft::moved_cylinder(
   } else {
     made
   }
+}
+
+///|
+/// The net of a wall ruled between two ends, moved: an end that is a mitre grows from where the
+/// axes meet, a square one goes along the axis with the face there.
+fn Draft::ruled_net(
+  self : Draft,
+  out : Draft,
+  f : DFace,
+  frame : @brep.Frame,
+  homogeneous : Array[Array[@geom.HPoint]],
+  v_knots : Array[Double],
+  scale : Double,
+) -> Array[Array[@geom.HPoint]] raise DressError {
+  let cannot = NotCovered("a wall aslant at an end of another kind")
+  guard v_knots is [v0, _, v1, _] && f.domain.1 == (v0, v1) else {
+    raise cannot
+  }
+  let z = frame.x_axis.cross(frame.y_axis)
+  // how each end moves: about a place, or by a height
+  let ends : Array[(@values.Vec3?, Double)?] = [None, None]
+  for q in at(f.loops, 0) {
+    let old = at(self.edges, q.edge)
+    if old.nurbs.unwrap_or(old.curve) is (Line(..) | Spline(_)) {
+      continue
+    }
+    let (a, _) = pcurve_at(q.pcurve, old.interval.0)
+    let (b, _) = pcurve_at(q.pcurve, old.interval.1)
+    let end = if a.y == v0 && b.y == v0 {
+      0
+    } else if a.y == v1 && b.y == v1 {
+      1
+    } else {
+      raise cannot
+    }
+    let go = match self.mitre(self.sides_of(q.edge)) {
+      Some(center) => (Some(center), 0.0)
+      None => {
+        let (g, h) = self.sides_of(q.edge)
+        let flat = if at(self.faces, g).surface is Plane(..) { g } else { h }
+        guard at(self.faces, flat).surface is Plane(..) &&
+          self.flat_face(flat).1.cross(z).len() < 1.0e-9 else {
+          raise cannot
+        }
+        let v = old.ends.0
+        (None, (at(out.vertices, v).point - at(self.vertices, v).point).dot(z))
+      }
+    }
+    match at(ends, end) {
+      None => ends[end] = Some(go)
+      Some(had) => {
+        let same = match (had.0, go.0) {
+          (Some(p), Some(q)) => (p - q).len() < 1.0e-9
+          (None, None) => (had.1 - go.1).abs() < 1.0e-9
+          _ => false
+        }
+        guard same else { raise cannot }
+      }
+    }
+  }
+  guard ends is [Some(low), Some(high)] else { raise cannot }
+  homogeneous.map(row => {
+    row.mapi((k, h) => {
+      let p = v3(h.x / h.w, h.y / h.w, h.z / h.w)
+      let to = match (if k == 0 { low } else { high }) {
+        (Some(center), _) => center + (p - center).scale(scale)
+        (None, by) => {
+          let r = p - frame.origin
+          let up = r.dot(z)
+          frame.origin + z.scale(up + by) + (r - z.scale(up)).scale(scale)
+        }
+      }
+      let q : @geom.HPoint = {
+        x: to.x * h.w,
+        y: to.y * h.w,
+        z: to.z * h.w,
+        w: h.w,
+      }
+      q
+    })
+  })
 }
 
 ///|

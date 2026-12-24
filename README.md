@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 291,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 299,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -38,7 +38,8 @@ garbage collection and built-in strings.
   trim, extend, break, fillet, chamfer, offset and mirror what is drawn.
 - **Tools.** Extrude (to both sides, tapered, or as a thin wall), revolve, sweep (with a
   twist), pipe and loft; box, cylinder, cone, sphere, torus and coil; hole, thread, fillet, chamfer,
-  shell, rib, emboss, lip and groove, tab and slot; move, slope or delete a face; surfaces
+  shell, rib, emboss, lip and groove, tab and slot,
+  finger joint, cell grid; move, slope or delete a face; surfaces
   from lines, offset, stitched or thickened into solids; sheet metal plates, flanges and hems, laid flat and folded up
   again; move, mirror, pattern, combine, split, scale and remove. Each shows its result
   before you accept it.
@@ -241,8 +242,8 @@ it would have changed are marked, and the rest of the design is built.
 
 **Steps it knows**, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
 cylinder, cone, sphere, torus and wedge; hole, thread, fillet, chamfer, shell, lip and groove, rest, snap fit, tab and slot,
-dogbone; move, offset, turn, draft, split and delete faces; combine, split, mirror, pattern, scale, move and remove
-bodies, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, offset, trimmed, extended,
+finger joint, dogbone, cell grid, vertex chamfer; move, offset, turn, draft, split, replace and delete faces; combine, split, mirror, pattern, scale, move, align and remove
+bodies, bounding solids, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, offset, trimmed, extended,
 matched, stitched and thickened; sheet metal bases, flanges, contours, hems, unfolding, perforation and conversion;
 construction planes, axes and points; and imported STEP files.
 
@@ -253,18 +254,18 @@ vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 203 | 68 | 0 |
-| 52 example parts and assemblies | 40 | 12 | 0 |
+| 288 test designs, most made to try one hard case each | 204 | 67 | 0 |
+| 52 example parts and assemblies | 41 | 11 | 0 |
 
 15 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 11,962 of them. 10,952 came out the same. The others:
+feature each, were built here and in the app: 12,600 of them. 11,405 came out the same. The others:
 
-- 854 where this port refuses a step
-- 107 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 36 differ in the number of edges or corners
+- 998 where this port refuses a step
+- 108 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 76 differ in the number of edges or corners
 - 7 where the app refuses a step and this port builds it
 - 5 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 1 where a step fails here and not in the app
@@ -275,7 +276,8 @@ of their parameters each: `node demo/check.mjs`.
 **Limits to know of.**
 
 - Most small designs take well under a second. A few with patches or lofts across
-  several bodies take five to fifteen.
+  several bodies take five to fifteen, and a large irregular cell grid beside an
+  ellipse can take two minutes.
 - Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.
 - The order of a body's faces is not the app's; their names are.
 - Threads are cut as real grooves, or kept as a note. A body that touches a cut thread in
@@ -283,8 +285,6 @@ of their parameters each: `node demo/check.mjs`.
 - Joints, imported meshes, forms and frames are not covered.
 - Where a ring only just touches an edge, the app leaves a sliver of an edge and this port
   refuses.
-- A known fault: a round or chamfer on a round rim, with a post or pin standing where it
-  cuts, can come out slightly wrong without a message.
 - When a cut leaves a body in pieces, which piece keeps the name can differ from the app.
   This port says so where it can't tell.
 

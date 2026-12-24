@@ -79,7 +79,7 @@ pub fn wedge(
 ///|
 /// The closed solid of flat faces, each the polygon of its corners in order, counter-clockwise
 /// seen from outside.
-fn polyhedron(faces : Array[Array[Vec3]]) -> @brep.Brep raise ExtrudeError {
+pub fn polyhedron(faces : Array[Array[Vec3]]) -> @brep.Brep raise ExtrudeError {
   let work = Work::new()
   for k, polygon in faces {
     let row : Array[EdgeCurve] = []

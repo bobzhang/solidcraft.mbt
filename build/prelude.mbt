@@ -253,6 +253,15 @@ fn show_mm(x : Double) -> String {
   if x.is_nan() || x.is_inf() {
     return shown(x)
   }
+  show_fixed(x, 6).trim_end(chars="0").trim_end(chars=".").to_owned()
+}
+
+///|
+/// Rust's `{x:.places$}`, for one place or more.
+fn show_fixed(x : Double, places : Int32) -> String {
+  if x.is_nan() || x.is_inf() {
+    return shown(x)
+  }
   let bits = x.abs().reinterpret_as_uint64()
   let exponent = (bits >> 52).to_int()
   let fraction = bits & 0xFFFFFFFFFFFFFUL
@@ -262,7 +271,8 @@ fn show_mm(x : Double) -> String {
   } else {
     (fraction | 0x10000000000000UL, exponent - 1075)
   }
-  let scaled = @bigint.BigInt::from_uint64(mantissa) * 1000000N
+  let scaled = @bigint.BigInt::from_uint64(mantissa) *
+    10N.pow(@bigint.BigInt::from_int(places))
   let whole = if power >= 0 {
     scaled << power
   } else {
@@ -276,10 +286,9 @@ fn show_mm(x : Double) -> String {
     }
   }
   let digits = whole.to_string()
-  let missing = 7 - digits.length()
+  let missing = places + 1 - digits.length()
   let digits = if missing > 0 { "0".repeat(missing) + digits } else { digits }
-  let point = digits.length() - 6
+  let point = digits.length() - places
   let sign = if x.reinterpret_as_int64() < 0L { "-" } else { "" }
-  let text = "\{sign}\{digits[:point]}.\{digits[point:]}"
-  text.trim_end(chars="0").trim_end(chars=".").to_owned()
+  "\{sign}\{digits[:point]}.\{digits[point:]}"
 }

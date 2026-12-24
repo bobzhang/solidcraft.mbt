@@ -353,8 +353,8 @@ fn Draft::stays_apart(
 
 ///|
 /// Whether the point of the hollow, `d` from the wall, has none of its material between: it
-/// is on the outer side of a flat wall's plane, or just behind an opening in whose edge the wall
-/// ends, that edge the nearest of the wall.
+/// is on the outer side of a flat wall's plane, or just behind an opening in whose edge or corner
+/// the wall ends, that edge or corner the nearest of the wall.
 fn Draft::is_beside_opening(
   self : Draft,
   wall : Int32,
@@ -382,6 +382,25 @@ fn Draft::is_beside_opening(
       if (p - c).dot(m) <= 1.0e-9 &&
         at(self.edges, q.edge).nearest(p) <= d + 1.0e-9 {
         return true
+      }
+    }
+  }
+  for l in f.loops {
+    for q in l {
+      let v = q.start(self)
+      let corner = at(self.vertices, v).point
+      if (p - corner).len() > d + 1.0e-9 {
+        continue
+      }
+      for k, g in self.faces {
+        if at(walls, k) || !(g.surface is Plane(..)) {
+          continue
+        }
+        let (c, m) = self.flat_face(k)
+        if (p - c).dot(m) <= 1.0e-9 &&
+          g.loops.iter().any(l => l.iter().any(q => q.start(self) == v)) {
+          return true
+        }
       }
     }
   }
@@ -439,22 +458,29 @@ pub fn shell(
     Outside => (thickness, 0.0)
     Both => (thickness / 2.0, thickness / 2.0)
   }
+  if side == Inside {
+    draft.holes_have_room(opened, thickness)
+  }
   shell_of(body, draft, opened, side, thickness) catch {
-    NotCovered(why) => {
+    Refused(why) => raise Refused(why)
+    why => {
       let made = draft.hollowed_between(body, opened, out, into) catch {
         _ => None
       }
       if made is Some(made) {
         return made
       }
-      guard out == 0.0 else { raise NotCovered(why) }
+      guard out == 0.0 else { raise why }
       let made = draft.hollowed_less_pockets(body, opened, into) catch {
         _ => None
       }
-      guard made is Some(made) else { raise NotCovered(why) }
+      if made is Some(made) {
+        return made
+      }
+      let made = draft.hollowed_filled(body, opened, into) catch { _ => None }
+      guard made is Some(made) else { raise why }
       made
     }
-    e => raise e
   }
 }
 

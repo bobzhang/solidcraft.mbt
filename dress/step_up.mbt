@@ -72,8 +72,8 @@ fn Draft::bulges(self : Draft, face : Int32) -> Bool raise DressError {
 }
 
 ///|
-/// The body with flat face `i` moved out by `h`: the flat faces that meet it at an edge run on
-/// with it, and from each edge it shares smoothly with a face a step goes up, square to it.
+/// The body with flat face `i` moved out by `h`: the flat faces that meet it at an edge, and the
+/// round ones square to it, run on with it, and from each edge it shares smoothly with a face a step goes up, square to it.
 /// The steps come after the other faces, named after the face they stand on.
 fn Draft::raised(self : Draft, i : Int32, h : Double) -> Draft raise DressError {
   let f = at(self.faces, i)
@@ -90,6 +90,7 @@ fn Draft::raised(self : Draft, i : Int32, h : Double) -> Draft raise DressError 
   let place = 2.0e-5
   let top = @brep.Surface::Plane(origin=origin + n.scale(h), u_axis~, v_axis~)
   let changed : Array[Int32] = []
+  let arcs : Array[Int32] = []
   let steps : Array[DFace] = []
   // by a wall's use of an edge of the cap: the edges before and after it in the wall's loop
   let added : Map[(Int32, Int32), (DUse?, DUse?)] = Map([])
@@ -106,7 +107,9 @@ fn Draft::raised(self : Draft, i : Int32, h : Double) -> Draft raise DressError 
       others.push(other)
       let s = self.is_smooth(i, other, q.edge)
       smooth.push(s)
-      if s {
+      let upright = at(self.faces, other).surface is Cylinder(frame~, ..) &&
+        frame.x_axis.cross(frame.y_axis).cross(n).len() < 1.0e-9
+      if s || upright {
         away.push(self.outward(q, n))
       } else {
         let (_, m) = self.flat_face(other)
@@ -189,7 +192,12 @@ fn Draft::raised(self : Draft, i : Int32, h : Double) -> Draft raise DressError 
           ),
         )
       } else {
-        out.edges[q.edge] = { ..e, ends, }
+        if e.nurbs.unwrap_or(e.curve) is Line(..) {
+          out.edges[q.edge] = { ..e, ends, }
+        } else {
+          out.edges[q.edge] = lifted(e, n.scale(h), ends, out)
+          arcs.push(q.edge)
+        }
         if !changed.contains(q.edge) {
           changed.push(q.edge)
         }
@@ -207,6 +215,9 @@ fn Draft::raised(self : Draft, i : Int32, h : Double) -> Draft raise DressError 
     cap.push(ring)
   }
   for e in changed {
+    if arcs.contains(e) {
+      continue
+    }
     let edge = at(out.edges, e)
     guard edge.curve is Line(..) && edge.nurbs is None else {
       raise NotCovered("an opened face that a curved edge runs up to")
@@ -246,6 +257,57 @@ fn Draft::raised(self : Draft, i : Int32, h : Double) -> Draft raise DressError 
       }
       list
     })
+    if touched && g.surface is Cylinder(frame~, radius~) {
+      let made = self.moved_cylinder(out, j, frame, radius, 1.0, g.from)
+      let loops = made.loops.map(l => {
+        let list : Array[DUse] = []
+        for k, q in l {
+          let (before, after) = added.get((j, q.edge)).unwrap_or((None, None))
+          let e = at(out.edges, q.edge)
+          let (from, to) = if q.forward {
+            e.interval
+          } else {
+            (e.interval.1, e.interval.0)
+          }
+          if before is Some(b) {
+            let last = at(l, (k + l.length() - 1) % l.length())
+            let i = at(out.edges, last.edge).interval
+            let low = pcurve_at(
+                last.pcurve,
+                if last.forward {
+                  i.1
+                } else {
+                  i.0
+                },
+              ).0
+            list.push({
+              ..b,
+              pcurve: straight2((0.0, h), low, pcurve_at(q.pcurve, from).0),
+            })
+          }
+          list.push(q)
+          if after is Some(a) {
+            let next = at(l, (k + 1) % l.length())
+            let i = at(out.edges, next.edge).interval
+            let low = pcurve_at(
+                next.pcurve,
+                if next.forward {
+                  i.0
+                } else {
+                  i.1
+                },
+              ).0
+            list.push({
+              ..a,
+              pcurve: straight2((0.0, h), low, pcurve_at(q.pcurve, to).0),
+            })
+          }
+        }
+        list
+      })
+      out.faces[j] = { ..made, loops, }
+      continue
+    }
     if touched {
       guard g.surface is Plane(..) else {
         raise NotCovered("an opened face that a round wall meets at an edge")
@@ -400,6 +462,14 @@ fn Draft::step(
         forward,
         pcurve: straight2((0.0, h), v2(u, 0.0), v2(u, h)),
       }
+      let ring = [
+        along(q.edge, q.forward, 0.0),
+        up(sides.1, true, last),
+        along(top, !q.forward, h),
+        up(sides.0, false, first),
+      ]
+      // a face that looks against its surface has its outline the other way round
+      let turned = ring.rev().map(q => { ..q, forward: !q.forward, })
       let face : DFace = {
         surface: Cylinder(frame~, radius~),
         nurbs: Some(
@@ -410,14 +480,7 @@ fn Draft::step(
           ),
         ),
         domain: ((t0, t1), (0.0, h)),
-        loops: [
-          [
-            along(q.edge, q.forward, 0.0),
-            up(sides.1, true, last),
-            along(top, !q.forward, h),
-            up(sides.0, false, first),
-          ],
-        ],
+        loops: [if q.forward { ring } else { turned }],
         forward: q.forward,
         from,
       }

@@ -681,7 +681,12 @@ fn loose_shells(brep : @brep.Brep, doing : String) -> @brep.Brep raise Failure {
   // Each has material inside it, and none is a hollow in another.
   for i in ids {
     let piece = @boolean.part(made, [i + 1]) catch { _ => raise cannot }
-    guard volume_of(piece.brep) is Some(v) && v > 0.0 else { raise cannot }
+    // the boolean's measure knows no ring whose tube is wider than its middle; dress/ does
+    let volume = match volume_of(piece.brep) {
+      Some(v) => v
+      None => @dress.measure(piece.brep).0 catch { _ => raise cannot }
+    }
+    guard volume > 0.0 else { raise cannot }
   }
   made
 }

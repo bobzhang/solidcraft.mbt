@@ -12,6 +12,51 @@ priv enum Within {
 }
 
 ///|
+/// The side of space that a face bounds, a hole's reaching `margin` past its ends.
+fn Draft::side_at(
+  self : Draft,
+  i : Int32,
+  margin : Double,
+) -> Within? raise DressError {
+  let f = at(self.faces, i)
+  let side = match f.surface {
+    Plane(..) => {
+      let (o, n) = self.flat_face(i)
+      Below(o, n)
+    }
+    Sphere(frame~, radius~) =>
+      Ball(frame, radius, inside=self.bulges_from(i, frame.origin, None))
+    Cylinder(frame~, radius~) => {
+      let axis = unit_of(frame.x_axis.cross(frame.y_axis))
+      let inside = self.bulges_from(i, frame.origin, Some(axis))
+      let span = if inside {
+        None
+      } else {
+        let mut lo = @double.infinity
+        let mut hi = @double.neg_infinity
+        for l in f.loops {
+          for q in l {
+            let e = at(self.edges, q.edge)
+            for k in 0..<9 {
+              let t = e.interval.0 +
+                (e.interval.1 - e.interval.0) * (k.to_double() / 8.0)
+              let p = curve_at(e.nurbs.unwrap_or(e.curve), t).0
+              let h = (p - frame.origin).dot(axis)
+              lo = fmin(lo, h)
+              hi = fmax(hi, h)
+            }
+          }
+        }
+        Some((lo - margin, hi + margin))
+      }
+      Tube(frame, radius, inside~, span~)
+    }
+    _ => return None
+  }
+  Some(side)
+}
+
+///|
 /// The sides of which the body is what they have in common, each with the faces on it, or None
 /// where it has a face of another kind.
 fn Draft::sides_met(
@@ -19,41 +64,8 @@ fn Draft::sides_met(
   margin : Double,
 ) -> Array[(Within, Array[Int32])]? raise DressError {
   let sides : Array[(Within, Array[Int32])] = []
-  for i, f in self.faces {
-    let side = match f.surface {
-      Plane(..) => {
-        let (o, n) = self.flat_face(i)
-        Below(o, n)
-      }
-      Sphere(frame~, radius~) =>
-        Ball(frame, radius, inside=self.bulges_from(i, frame.origin, None))
-      Cylinder(frame~, radius~) => {
-        let axis = unit_of(frame.x_axis.cross(frame.y_axis))
-        let inside = self.bulges_from(i, frame.origin, Some(axis))
-        let span = if inside {
-          None
-        } else {
-          let mut lo = @double.infinity
-          let mut hi = @double.neg_infinity
-          for l in f.loops {
-            for q in l {
-              let e = at(self.edges, q.edge)
-              for k in 0..<9 {
-                let t = e.interval.0 +
-                  (e.interval.1 - e.interval.0) * (k.to_double() / 8.0)
-                let p = curve_at(e.nurbs.unwrap_or(e.curve), t).0
-                let h = (p - frame.origin).dot(axis)
-                lo = fmin(lo, h)
-                hi = fmax(hi, h)
-              }
-            }
-          }
-          Some((lo - margin, hi + margin))
-        }
-        Tube(frame, radius, inside~, span~)
-      }
-      _ => return None
-    }
+  for i in 0..<self.faces.length() {
+    guard self.side_at(i, margin) is Some(side) else { return None }
     match place_of(sides, s => s.0.same(side)) {
       Some(k) => {
         sides[k].1.push(i)
@@ -234,6 +246,7 @@ fn Draft::hollowed_between(
 ) -> Dressed? raise DressError {
   let up = 2.0 * (out + into) + 1.0
   guard self.sides_met(2.0 * up) is Some(sides) else { return None }
+  let plain = sides.iter().all(s => s.0 is Below(_, _))
   // an opening that a wall runs into smoothly ends in a step
   guard self.smooth_openings(opened).is_empty() else { return None }
   let about = at(self.vertices, 0).point
@@ -255,7 +268,13 @@ fn Draft::hollowed_between(
     n > 0
   })
   let (volume, area) = self.measure()
-  let (same, _) = common_to(sides, sides.map(_ => 0.0), about, far)
+  let (same, same_from) = common_to(
+    sides,
+    sides.map(_ => 0.0),
+    about,
+    far,
+    flat=plain,
+  )
   let (v, a) = measure(same)
   guard (v - volume).abs() <= 1.0e-9 * volume &&
     (a - area).abs() <= 1.0e-9 * area else {
@@ -308,7 +327,11 @@ fn Draft::hollowed_between(
       open.map(o => if o { 0.0 } else { out }),
       about,
       far,
+      flat=plain,
     )
+    if plain {
+      pairs_kept((same, same_from), (b, from))
+    }
     (
       b,
       from.map(k => {
@@ -327,6 +350,7 @@ fn Draft::hollowed_between(
     open.map(o => if o { up } else { -into }),
     about,
     far,
+    flat=plain,
   )
   // rounds that end outside the cavity of a closed shell leave flat walls alone
   let flat = opened.is_empty() &&
@@ -342,19 +366,24 @@ fn Draft::hollowed_between(
   }
   // where an edge or a seam comes to cross another once moved, the app's bodies are not what
   // the sides have in common, or have their seams elsewhere
-  let (within, _) = common_to(
+  let (within, within_from) = common_to(
     sides,
     open.map(o => if o { 0.0 } else { -into }),
     about,
     far,
+    flat=plain,
   )
+  if plain {
+    pairs_kept((same, same_from), (within, within_from))
+  }
   let count = (b : @brep.Brep) => {
     @counts.merged(b) catch {
       e => raise NotCovered(e.message())
     }
   }
   let kept = count(body)
-  guard flat || (count(outer) == kept && count(within) == kept) else {
+  // (flat sides alone come apart at a corner as they may)
+  guard flat || plain || (count(outer) == kept && count(within) == kept) else {
     raise NotCovered("walls whose edges meet otherwise once moved")
   }
   let (made, from) = combined(outer, tool, Difference)
@@ -485,4 +514,33 @@ fn Within::whole(
     }
   }
   made.brep
+}
+
+///|
+/// Refuses, as the app does, flat sides moved so that two of them that met at an edge no longer
+/// do. (New edges, where a corner comes apart, are no trouble.)
+fn pairs_kept(
+  before : (@brep.Brep, Array[Int32]),
+  after : (@brep.Brep, Array[Int32]),
+) -> Unit raise DressError {
+  let pairs = (made : (@brep.Brep, Array[Int32])) => {
+    let out : Map[(Int32, Int32), Bool] = Map([])
+    guard made.1.iter().all(k => k >= 0) else {
+      raise NotCovered("walls between faces that don't close")
+    }
+    for e in made.0.edges {
+      if e.uses is [a, b] {
+        let i = at(made.1, a.face)
+        let j = at(made.1, b.face)
+        out[if i < j { (i, j) } else { (j, i) }] = true
+      }
+    }
+    out
+  }
+  let now = pairs(after)
+  for pair, _ in pairs(before) {
+    guard now.contains(pair) else {
+      raise NotCovered("walls that leave no room for an edge between them")
+    }
+  }
 }

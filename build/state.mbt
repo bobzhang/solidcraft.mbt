@@ -643,6 +643,10 @@ fn Run::note_unchanged(self : Run, f : Feature, kind : BooleanKind) -> Unit {
   if f.kind is ("boss" | "snap_fit" | "lip" | "rest") {
     return
   }
+  // Raised cells inside a body say nothing.
+  if f.kind is "cell_grid" && !(kind is Cut) {
+    return
+  }
   let by_numbers = f.kind
     is ("box" | "cylinder" | "sphere" | "torus" | "cone" | "wedge")
   self.notes.push(
@@ -650,7 +654,7 @@ fn Run::note_unchanged(self : Run, f : Feature, kind : BooleanKind) -> Unit {
       if by_numbers {
         "the cut removes no material; check that the \{f.kind} overlaps a body"
       } else {
-        "the cut removes no material; check where its profile lies, the direction and the distance"
+        "the cut removes no material; check where its profile lies, the direction and the \{if f.kind is ("cell_grid" | "living_hinge") { "depth" } else { "distance" }}"
       }
     } else {
       let inside = match self.bodies {

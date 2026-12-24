@@ -212,6 +212,8 @@ priv struct Beside {
   reach : Reach
   /// How deep the blend goes under the rim's face, or how high over it.
   depth : Double
+  /// How far along the rim's face it reaches.
+  width : Double
 }
 
 ///|
@@ -329,30 +331,60 @@ fn blend_past_islands(
     guard crossing || !(it.reach is Over) else { raise NotCovered(CROSSED) }
     islands.push(it)
   }
+  if convex &&
+    draft.refused_within(body, cuts, islands, style, crossing, blend)
+    is Some(why) {
+    raise why
+  }
+  let straight = cuts.iter().all(c => at(draft.edges, c.1).curve is Line(..))
+  let mut ended : Int32 = 0
+  let mut stopped = false
+  let mut hung = false
   let mut solid = made.body
   for i in islands {
     let island = i.island
     let boss = draft.island_body(island, true)
     let (v, _) = boss.measure()
     let is_boss = v > 0.0
-    // under a boss with flat sides the original cuts a chamfer's plane straight through and leaves
-    // the rest of the boss hanging over it; under a round one it stops at the wall, as here
-    if is_boss &&
-      convex &&
-      i.reach is Over &&
-      cuts.iter().any(c => c.2 is Flat(_, _)) {
-      let (face, rim) = at(island.rims, 0)
-      guard at(at(draft.faces, face).loops, rim)
-        .iter()
-        .all(q => draft.edges.get(q.edge) is Some(e) && e.curve is Circle(..)) else {
-        raise NotCovered("a chamfer that ends within a boss with flat sides")
+    // under a boss with flat sides, and under any along a curved edge, the original cuts a chamfer
+    // straight through and leaves the rest of the boss hanging over it; under a round one along a
+    // straight edge it stops at the wall
+    let mut hangs = false
+    if is_boss && convex && i.reach is Over {
+      if cuts.iter().any(c => c.2 is Flat(_, _)) {
+        let (face, rim) = at(island.rims, 0)
+        let mut flat = false
+        let mut bent = false
+        for q in at(at(draft.faces, face).loops, rim) {
+          match at(draft.edges, q.edge).curve {
+            Line(..) => flat = true
+            _ => bent = true
+          }
+        }
+        guard !(flat && bent) && island.rims.length() == 1 else {
+          raise NotCovered("a chamfer that ends within a boss of several walls")
+        }
+        hangs = flat || !straight
+        hung = hung || hangs
+        stopped = stopped || !hangs
+        guard !(hung && stopped) else {
+          raise NotCovered("a chamfer that ends within bosses of two kinds")
+        }
+      } else if !straight {
+        // past several the original's round isn't always the one that passes each alone
+        ended += 1
+        guard ended < 2 else {
+          raise NotCovered(
+            "a round of a curved edge that ends within two bosses",
+          )
+        }
       }
     }
     let sole = draft
       .island_body(island, is_boss)
       .checked(x => (x - v.abs()).abs() <= 1.0e-12 * v.abs())
     // carried on to where the blend has left material, or through what it has put there
-    let tool = if is_boss == convex && !(i.reach is Clear) {
+    let tool = if is_boss == convex && !(i.reach is Clear) && !hangs {
       guard !is_boss || island.rims.length() == 1 else {
         raise NotCovered("a boss between two faces")
       }
@@ -396,7 +428,9 @@ fn blend_past_islands(
         [(0, k), ..] => after.push(at(names, k))
         [(1, k), ..] => {
           let name = at(tool.faces, k)
-          guard name is Operand(f) && island.faces.contains(f) else {
+          // (what hangs over the cut shows the face it stood on, from below)
+          guard name is Operand(f) &&
+            (island.faces.contains(f) || (hangs && f == at(island.rims, 0).0)) else {
             raise NotCovered("a hole's mouth left over")
           }
           after.push(name)
@@ -556,7 +590,7 @@ fn Draft::lies_beside(
     }
     guard round else { raise NotCovered("a hole or a boss a chamfer covers") }
   }
-  { island, reach, depth, }
+  { island, reach, depth, width, }
 }
 
 ///|
@@ -606,7 +640,8 @@ fn past_or(
 ) -> Dressed raise DressError {
   for i, p in past {
     return blend_past_islands(body, cuts, style, p.0, p.1) catch {
-      Refused(why) if why.contains("inside its band at") => raise Refused(why)
+      Refused(why) if why.contains("inside its band at") || ends_within(why) =>
+        raise Refused(why)
       NotCovered(why) if why.contains(CROSSED) => continue
       _ => if i == 0 { continue } else { raise e }
     }

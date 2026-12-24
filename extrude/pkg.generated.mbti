@@ -17,6 +17,8 @@ pub fn extrude_regions(@values.Plane, ArrayView[@values.Region2], Double, Double
 
 pub fn extrude_tapered(@values.Plane, @values.Region2, Double, Double, Double, corners? : CornerRule, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Extruded? raise ExtrudeError
 
+pub fn polyhedron(Array[Array[@values.Vec3]]) -> @brep.Brep raise ExtrudeError
+
 pub fn profile_curves(@values.Plane, Array[@values.Seg2], (Int32) -> Bool) -> Array[(Array[Int32], ProfileCurve?)] raise ExtrudeError
 
 pub fn wedge(@values.Vec3, @values.Vec3, (Double, Double), (Double, Double)) -> @brep.Brep raise ExtrudeError
