@@ -1,0 +1,43 @@
+name: Tests
+
+# The whole test suite on the four backends, each in three parts side by side.
+on:
+  push:
+    branches: [main, next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wasm-gc, js, wasm, native]
+        part: [build, solids, rest]
+    name: ${{ matrix.target }} ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "1.0.0-rc3+59b6157b9"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+
+      - name: Check
+        if: matrix.part == 'rest'
+        run: moon check --deny-warn --target ${{ matrix.target }}
+
+      - name: Test
+        run: sh .github/test-part.sh ${{ matrix.target }} ${{ matrix.part }}

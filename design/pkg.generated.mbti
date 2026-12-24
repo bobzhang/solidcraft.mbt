@@ -53,6 +53,8 @@ pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
 pub fn Design::sketch(Self, Int32) -> @sketch.Opened raise DesignError
 pub fn Design::solved(Self, Int32) -> @sketch.Sketch raise DesignError
 pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError
+pub fn Design::take_steps(Self, Map[String, @json.Json]) -> Unit raise DesignError
+pub fn Design::units(Self) -> String raise DesignError
 pub fn Design::write_sketch(Self, Int32, @sketch.Sketch, Map[String, String]) -> Followed raise DesignError
 
 #derive(Eq, @debug.Debug)

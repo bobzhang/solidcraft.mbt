@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 308,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 312,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -39,7 +39,7 @@ garbage collection and built-in strings.
 - **Tools.** Extrude (to both sides, tapered, or as a thin wall), revolve, sweep (with a
   twist), pipe and loft; box, cylinder, cone, sphere, torus, coil and a box round other
   bodies; hole, thread, fillet, chamfer of edges or corners, shell, rib, emboss, lip and
-  groove, tab and slot, finger joint, cell grid, living hinge; move, slope, replace or delete
+  groove, tab and slot, finger joint, cell grid, living hinge, dome; move, slope, replace or delete
   a face; surfaces from lines, offset, stitched or thickened into solids; sheet metal plates,
   flanges and hems, laid flat and folded up again; move, align, mirror, pattern, combine,
   split, scale and remove. Each shows its result before you accept it.
@@ -258,31 +258,37 @@ vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 209 | 61 | 0 |
+| 288 test designs, most made to try one hard case each | 210 | 60 | 0 |
 | 52 example parts and assemblies | 41 | 11 | 0 |
 
 16 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 13,737 of them. 12,075 came out the same. The others:
+feature each, were built here and in the app: 15,364 of them. 13,289 came out the same. The others:
 
-- 1,457 where this port refuses a step
+- 1,707 where this port refuses a step
 - 108 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 75 differ in the number of edges or corners
-- 11 where the app refuses a step and this port builds it
-- 10 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
-- 1 where a step fails here and not in the app
+- 81 differ in the number of edges or corners
+- 26 where the app refuses a step and this port builds it
+- 129 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 9 where a step fails here and not in the app
+- 15 where the bodies are not the same ones
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
 
-**Known faults of this version.**
+**Known fault of this version: old files.** Some steps meant something else in older versions of
+SolidCraft, which converts them when it opens the file. This version does only a part of that, so a design
+saved long ago can come out different without a word. Known so far, by the format number in the file:
 
-- Designs saved by older versions of SolidCraft: a few steps meant something else then, and
-  SolidCraft converts them when it opens the file. This version doesn't convert all of them.
-  A fillet with automatic corners saved before file format 80 can come out with other corners
-  than in SolidCraft; other steps are being checked.
+- before 80, fillets with automatic corners: done, or refused
+- before about 70, which piece keeps the body's name after a cut
+- before about 49, a join to a piece that doesn't touch the body
+- before about 90, sheet metal rules, hems and thicknesses
+- some holes, threads and cuts through everything, and steps limited to certain bodies
+
+About 120 of the small designs above that differ are of this kind, made on purpose to find such cases.
 
 **Limits to know of.**
 

@@ -52,6 +52,7 @@ fn change(
     if text == "" {
       raise Unfit(says)
     }
+    let text = in_units(s, text)
     let value = typed_value(s, text, false)
     if value <= 0.0 {
       raise Unfit("A size must be more than nothing.")

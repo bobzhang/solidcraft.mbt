@@ -12,6 +12,8 @@ priv struct Taken {
   size : Double
   /// The faces that bound it.
   beside : Array[Int32]
+  /// Whether a wall's seam may lie there: the blend was cut wherever it crosses one.
+  seams : Bool
 }
 
 ///|
@@ -63,6 +65,7 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
       let far = fmax(arc.radius, (p - arc.center).len())
       let far = (far * far + size * size).sqrt()
       return {
+        seams: false,
         depth: q => {
           let r = q - arc.center
           let h = r.dot(n)
@@ -86,6 +89,7 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
     let (t0, t1) = (ahead(low), ahead(high))
     let angle = high - low
     return {
+      seams: false,
       depth: q => {
         let r = q - arc.center
         let h = r.dot(arc.axis)
@@ -123,6 +127,7 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
     }
   }
   {
+    seams: false,
     depth: q => {
       let r = q - self.start
       let s = r.dot(self.d)
@@ -161,6 +166,7 @@ fn rim_taken(
       section_depth(p, a, b, middle, round, 0.0)
     },
     size: fmax(a.len(), b.len()),
+    seams: false,
     beside,
   }
 }
@@ -184,6 +190,7 @@ fn ball_taken(
       d
     },
     size: radius,
+    seams: false,
     beside,
   }
 }
@@ -225,7 +232,10 @@ fn Draft::check_clear(
         // a hole in a face beside the blend is no part of the blend's own border
         let mine = mine && l.iter().any(q => at(touched, q.edge))
         for q in l {
-          if mine {
+          let seam = t.seams &&
+            t.beside.contains(i) &&
+            l.iter().filter(o => o.edge == q.edge).count() == 2
+          if mine || seam {
             own[q.edge] = true
           } else {
             near[q.edge] = true

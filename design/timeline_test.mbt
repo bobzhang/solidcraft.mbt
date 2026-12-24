@@ -151,3 +151,31 @@ test "what takes more with it is not deleted" {
   )
   assert_true(refused(steps, 12).contains("unknown feature 12"))
 }
+
+///|
+/// `pin_body_names_pass` of the original: a number a body had is not used again while a body is
+/// named, and the count starts again after the last.
+test "the number of a deleted body is not used again" {
+  let design = opened(steps)
+  let cube : @design.NewFeature = {
+    kind: "box",
+    title: "Box",
+    fields: { "length": "1" },
+    inputs: 1,
+    bodies: 1,
+  }
+  design.delete_feature(4) |> ignore
+  json_inspect(json_of(design)["reserved_body_names"], content=["Body2"])
+  let id = design.add_feature(cube)
+  guard json_of(design)["features"] is Array([.., Object(made)]) else {
+    fail("no features")
+  }
+  json_inspect(made["body_names"], content=["Body3"])
+  design.delete_feature(id) |> ignore
+  json_inspect(json_of(design)["reserved_body_names"], content=[
+    "Body2", "Body3",
+  ])
+  // Without a named body the list goes.
+  design.delete_feature(2) |> ignore
+  assert_true(json_of(design).get("reserved_body_names") is None)
+}

@@ -139,10 +139,15 @@ pub fn Design::sheet_rule(
     _ => Map([])
   }
   let rules = list_at(sheet, "rules").copy()
-  let taken = Map([("Steel", true)])
+  let taken = Map([("Steel (mm)", true)])
+  // The unit of a bare number beside a parameter (`Document::rule_units`): none for mm.
+  let design = self.units()
+  let units = if doc_len(design) == 1.0 { "" } else { design }
   for rule in rules {
     guard rule is Object({ "name": String(name), .. } as rule) else { continue }
-    if rule.get("thickness") is Some(String(t)) &&
+    let own = if rule.get("units") is Some(String(own)) { own } else { "" }
+    if own == units &&
+      rule.get("thickness") is Some(String(t)) &&
       t == thickness &&
       rule.get("bend_radius") is Some(String(r)) &&
       r == bend_radius {
@@ -156,12 +161,16 @@ pub fn Design::sheet_rule(
   }
   let name = "Sheet\{n}"
   // What is left out is as in the rule SolidCraft starts with.
-  rules.push({
+  let made : Map[String, Json] = {
     "name": Json::string(name),
     "thickness": Json::string(thickness),
     "k_factor": "0.44",
     "bend_radius": Json::string(bend_radius),
-  })
+  }
+  if units != "" {
+    made["units"] = Json::string(units)
+  }
+  rules.push(Json::object(made))
   sheet["rules"] = Json::array(rules)
   if !(sheet.get("active") is Some(String(_))) {
     sheet["active"] = Json::string(name)

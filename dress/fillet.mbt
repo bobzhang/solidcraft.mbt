@@ -92,7 +92,13 @@ pub fn fillet(
   let draft = Draft::hollow(body)
   let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
   let edges = if tangent_chain {
-    chain_of(draft, edges, past_creases=style == Constant)
+    chain_of(draft, edges, past_creases=style == Constant) catch {
+      NotCovered(why) as e if why == CURVED_CHAIN && style == Constant =>
+        return blend_rolling(body, edges, radius, warning, true) catch {
+          _ => raise e
+        }
+      e => raise e
+    }
   } else {
     edges
   }
@@ -145,7 +151,13 @@ pub fn fillet(
     keep_edges,
     rounds~,
     chained=tangent_chain,
-  )
+  ) catch {
+    NotCovered(_) as e if edges.iter().any(e => draft.between_walls(e.1)) =>
+      blend_rolling(body, edges, radius, warning, tangent_chain) catch {
+        _ => raise e
+      }
+    e => raise e
+  }
 }
 
 ///|

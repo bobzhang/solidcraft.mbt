@@ -305,6 +305,7 @@ pub fn Design::delete_feature(
     names_read(f, read)
   }
   edits.set_field([], "deleted_feature_names", by_number(names))
+  keep_body_numbers(edits, root, bodies, others)
   if root.get("marker") is Some(Number(marker, ..)) {
     let before = places.filter(i => i.to_double() < marker).length()
     edits.set_field(
@@ -382,6 +383,46 @@ pub fn Design::delete_feature(
   }
   self.become(next)
   gone
+}
+
+///|
+/// Keeps the counted names of the bodies that go, `Body1`, so that no later body takes one of
+/// them, as `Session::pin_body_names_pass` of `crates/engine/src/lib.rs` does; without a named
+/// body left the count starts again.
+fn keep_body_numbers(
+  edits : Edits,
+  root : Map[String, Json],
+  gone : Set[String],
+  left : Set[String],
+) -> Unit raise DesignError {
+  if left.iter().all(name => name.trim().is_empty()) {
+    edits.thin_object([], name => name == "reserved_body_names")
+    return
+  }
+  let kept : Set[String] = Set([])
+  for item in list_at(root, "reserved_body_names") {
+    if item is String(name) {
+      kept.insert(name)
+    }
+  }
+  let had = kept.length()
+  for name in gone {
+    if name.strip_prefix("Body") is Some(digits) &&
+      !digits.is_empty() &&
+      digits.iter().all(c => c is ('0'..<='9')) {
+      kept.insert(name)
+    }
+  }
+  if kept.length() == had {
+    return
+  }
+  let kept = kept.to_array()
+  kept.sort_by((a, b) => a.lexical_compare(b))
+  edits.set_field(
+    [],
+    "reserved_body_names",
+    Json::array(kept.map(name => Json::string(name))),
+  )
 }
 
 ///|

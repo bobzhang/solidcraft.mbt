@@ -16,7 +16,49 @@ impl Show for Unfit with fn output(self, logger) {
 /// `edges` or the `face` picked, by the key of their body and their index there.
 #export_name("add")
 pub fn add(text : String) -> String {
-  changed(s => add_step(s, text))
+  changed(s => {
+    let before = s.model.design.copy()
+    let known = s.shown.map(b => b.name)
+    let step = add_step(s, text)
+    // The design keeps the names of all the bodies a step makes, so that they stay as they are
+    // when an earlier step changes. How many there are shows only once it is built.
+    s.model.set_marker(s.model.features().length())
+    let made = s.model
+      .bodies()
+      .filter(b => b.component == 0 && !known.contains(b.name))
+      .map(b => b.name)
+    if made.length() > 1 &&
+      names_made(step) is Some(kept) &&
+      kept < made.length() {
+      s.model.design.restore(before)
+      add_step(s, text, names=made) |> ignore
+    }
+  })
+}
+
+///|
+/// How many bodies the last step names, when it is one that lists its new bodies in the order
+/// it makes them.
+fn names_made(step : @design.NewFeature) -> Int32? {
+  guard step.kind
+    is ("extrude"
+    | "revolve"
+    | "sweep"
+    | "loft"
+    | "pipe"
+    | "cell_grid"
+    | "thicken"
+    | "split"
+    | "sheet_base"
+    | "boundary_fill") else {
+    return None
+  }
+  Some(
+    match step.fields.get("body_names") {
+      Some(Array(names)) => names.length()
+      _ => step.bodies
+    },
+  )
 }
 
 ///|
@@ -24,7 +66,7 @@ pub fn add(text : String) -> String {
 /// page to show it: `untry` takes it out again.
 #export_name("try_step")
 pub fn try_step(text : String) -> String {
-  tried(s => add_step(s, text))
+  tried(s => add_step(s, text) |> ignore)
 }
 
 ///|
@@ -70,7 +112,11 @@ pub fn untry() -> Unit {
 }
 
 ///|
-fn add_step(s : Session, text : String) -> Unit raise {
+fn add_step(
+  s : Session,
+  text : String,
+  names~ : Array[String] = [],
+) -> @design.NewFeature raise {
   guard @json.parse(text)
     is Object(
       {
@@ -83,17 +129,30 @@ fn add_step(s : Session, text : String) -> Unit raise {
     raise Unfit("The tool gave no feature.")
   }
   let feature = new_feature(s, kind, title, given, asked)
+  step_in_units(s, feature)
+  placed_step(s, kind, asked, feature.fields)
+  if !names.is_empty() {
+    feature.fields["body_names"] = Json::array(names.map(n => Json::string(n)))
+  }
   let before = s.model.features().length()
   s.model.design.add_feature(feature) |> ignore
   s.model.update()
   // A feature that does not work is not kept: the tool says why.
   if s.model.features().get(before) is Some(made) {
     match made.outcome {
-      Failed(why) => raise Unfit(why)
+      Failed(why) =>
+        if kind == "combine" && why.to_lower().contains("unknown body") {
+          raise Unfit(
+            "This port can't combine with a further place of the same part yet.",
+          )
+        } else {
+          raise Unfit(why)
+        }
       NotCovered(what) => raise Unfit("This port can't do that yet: \{what}.")
       _ => ()
     }
   }
+  feature
 }
 
 ///|
@@ -458,6 +517,22 @@ fn new_feature(
       fields["thickness"] = Json::string(typed(given, "thickness"))
       inputs = 1
     }
+    "dome" => {
+      let (at, _, name) = picked_face(s, asked)
+      fields["face"] = point(at)
+      fields["face_names"] = Json::array([Json::string(name)])
+      if s.shown.length() > 1 {
+        fields["body"] = Json::string(body_of(s, asked.get("face")).0.name)
+      }
+      take(["height"])
+      inputs = 1
+      if typed(given, "shape") == "spherical" {
+        fields["shape"] = "spherical"
+      }
+      if typed(given, "way") == "in" {
+        fields["reverse"] = true
+      }
+    }
     "lip" => {
       let (b, _) = body_of(s, asked.get("face"))
       let (at, _, name) = picked_face(s, asked)
@@ -551,7 +626,7 @@ fn new_feature(
         inputs += 1
       }
       // With nothing to stand on, the cells are a body of their own.
-      if typed(given, "mode") == "raised" && s.shown.is_empty() {
+      if typed(given, "mode") == "raised" && !s.shown.any(b => b.component == 0) {
         bodies = 1
       }
     }
@@ -676,6 +751,30 @@ fn new_feature(
       }
     }
     "align" => inputs = align_step(s, given, asked, fields)
+    "boundary_fill" => {
+      let tools = fill_tools(s, asked)
+      guard given.get("cells") is Some(Array([_, ..] as cells)) else {
+        raise Unfit("Tick the cells to fill.")
+      }
+      fields["tools"] = Json::array(tools.map(b => Json::string(b.name)))
+      let planes = named_planes(given)
+      if !planes.is_empty() {
+        fields["planes"] = Json::array(
+          planes.map(plane => {
+            "type": "origin",
+            "name": Json::string(plane.0),
+          }),
+        )
+      }
+      // The points are kept where the first tool is.
+      fields["cells"] = match Inward::of(tools[0]) {
+        Some(inward) => Json::array(cells.map(p => inward.json(p, 1.0)))
+        None => Json::array(cells)
+      }
+      if typed(given, "tools") == "remove" {
+        fields["remove_tools"] = true
+      }
+    }
     "offset_face" | "delete_face" | "draft" => {
       let (b, _) = body_of(s, asked.get("face"))
       let (at, name) = if kind == "draft" {
@@ -722,7 +821,7 @@ fn new_feature(
     }
     "move" | "mirror" | "pattern" | "scale" | "remove" | "combine" | "split" => {
       let picked = picked_bodies(s, asked)
-      inputs = body_step(s, kind, given, picked, fields)
+      inputs = body_step(s, kind, given, picked, picked_shown(s, asked), fields)
     }
     _ => raise Unfit("There is no tool \{kind}.")
   }
@@ -745,9 +844,16 @@ fn new_feature(
 }
 
 ///|
+/// Nothing typed, or nought, bare or in the design's unit.
+fn no_length(s : Session, text : String) -> Bool {
+  let text = text.trim().to_owned()
+  text is ("" | "0") || text == "0 \{s.units}"
+}
+
+///|
 fn sheet_rule(s : Session, given : Map[String, Json]) -> String raise Unfit {
-  let thickness = typed(given, "thickness")
-  s.model.design.sheet_rule(thickness, typed(given, "bend_radius")) catch {
+  let thickness = in_units(s, typed(given, "thickness"))
+  s.model.design.sheet_rule(thickness, in_units(s, typed(given, "bend_radius"))) catch {
     e => raise Unfit(reason(e))
   }
 }
@@ -822,8 +928,11 @@ fn plate_under(
   let points = area.map(r => @profile.Region2Geom::interior_point(r))
   let under = []
   let flush = []
+  // The design's own bodies come first: those of its components count when it has none.
+  let own = s.shown.any(b => b.component == 0)
   for b in s.shown {
-    guard b.brep is Some(brep) &&
+    guard (!own || b.component == 0) &&
+      b.brep is Some(brep) &&
       (Some(@tess.tessellate(brep, quality)) catch { _ => None }) is Some(mesh) &&
       @geom.points_bounds(mesh.positions) is Some((least, most)) else {
       continue
@@ -1391,12 +1500,20 @@ fn picked_bodies(
   s : Session,
   asked : Map[String, Json],
 ) -> Array[String] raise Unfit {
+  picked_shown(s, asked).map(b => b.name)
+}
+
+///|
+fn picked_shown(
+  s : Session,
+  asked : Map[String, Json],
+) -> Array[@build.Shown] raise Unfit {
   guard asked.get("bodies") is Some(Array([_, ..] as keys)) else {
     raise Unfit("Pick a body.")
   }
   keys.map(key => {
     match s.shown.iter().find_first(b => Json::string(b.key) == key) {
-      Some(b) => b.name
+      Some(b) => b
       None => raise Unfit("The picked body is not there any more.")
     }
   })
@@ -1429,8 +1546,10 @@ fn body_step(
   kind : String,
   given : Map[String, Json],
   picked : Array[String],
+  bodies : Array[@build.Shown],
   fields : Map[String, Json],
 ) -> Int32 raise Unfit {
+  let frames = bodies.map(b => b.place)
   let text = name => Json::string(typed(given, name))
   let axis = name => {
     match typed(given, name) {
@@ -1440,12 +1559,34 @@ fn body_step(
     }
   }
   if kind == "combine" {
-    guard picked is [target, _, ..] else {
+    guard bodies is [target, _, ..] else {
       raise Unfit("Pick the body to keep, then those to combine with it.")
     }
-    fields["target"] = Json::string(target)
+    let shared = (b : @build.Shown) => {
+      b.component != 0 &&
+      s.shown
+      .iter()
+      .filter(o => o.component == b.component && o.name == b.name)
+      .count() >
+      1
+    }
+    for i, b in bodies {
+      let stays = i > 0 &&
+        (
+          typed(given, "keep") == "yes" ||
+          b.component == target.component ||
+          (typed(given, "operation") != "join" && b.title != b.name)
+        )
+      if shared(b) && !stays {
+        raise Unfit(
+          "\{b.title} is one of several places of the same part. SolidCraft makes that place a part of its own first, which can't be done here yet.",
+        )
+      }
+    }
+    // A further place of a body is called as the page lists it: `Drill (Hinge:2)`.
+    fields["target"] = Json::string(target.title)
     fields["tools"] = Json::array(
-      picked[1:].iter().map(n => Json::string(n)).to_array(),
+      bodies[1:].iter().map(b => Json::string(b.title)).to_array(),
     )
     fields["keep_tools"] = Json::boolean(typed(given, "keep") == "yes")
     return 0
@@ -1460,12 +1601,12 @@ fn body_step(
     fields["body_names"] = [Json::string("\{body} (\{n})")]
     let plane : Json = { "type": "origin", "name": text("plane") }
     let offset = typed(given, "offset").trim().to_owned()
-    fields["plane"] = if offset is ("" | "0") {
+    fields["plane"] = if no_length(s, offset) {
       plane
     } else {
       { "type": "offset", "base": plane, "distance": Json::string(offset) }
     }
-    return if offset is ("" | "0") { 0 } else { 1 }
+    return if no_length(s, offset) { 0 } else { 1 }
   }
   fields["bodies"] = Json::array(picked.map(n => Json::string(n)))
   match kind {
@@ -1487,13 +1628,13 @@ fn body_step(
       fields["angle"] = text("angle")
       if typed(given, "copy") == "yes" {
         fields["copy"] = true
-        let still : Json = [
-          [1, 0, 0, 0],
-          [0, 1, 0, 0],
-          [0, 0, 1, 0],
-          [0, 0, 0, 1],
-        ]
-        fields["copy_frames"] = Json::array(picked.map(_ => still))
+        fields["copy_frames"] = Json::array(
+          frames.map(m => {
+            Json::array(
+              m.columns.map(c => Json::array(c.map(x => Json::number(x)))),
+            )
+          }),
+        )
         fields["body_names"] = copy_names(s, picked)
       }
       4

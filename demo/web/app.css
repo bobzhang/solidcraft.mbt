@@ -90,6 +90,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);c
 dialog::backdrop{background:#0008}dialog h2{margin:0 0 10px;font-size:18px}dialog .end{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}.cards button{border:1px solid var(--line);padding:11px 12px;text-align:left}.cards button:hover{border-color:var(--accent);background:var(--hover)}.cards b{display:block}
 @media(max-width:820px){#side{width:min(306px,calc(100% - 16px));top:auto;bottom:58px;max-height:42%}#browser{width:200px;bottom:auto;max-height:40%}#axes{width:84px;height:84px}#bar h1 small,#history>b{display:none}}
+@media(max-width:1400px){.tool{min-width:54px;padding:6px 5px 5px}.group{gap:1px;padding:0 4px}.more{right:2px}}
 @media(max-width:1180px){.tool{min-width:52px;padding:6px 5px 5px}}
 @media(max-width:560px){#browser{width:160px}.tool{min-width:52px}#busy{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -97,6 +98,7 @@ dialog::backdrop{background:#0008}dialog h2{margin:0 0 10px;font-size:18px}dialo
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 input.title{width:100%;margin:0 0 2px -7px;padding:3px 6px;border:1px solid transparent;border-radius:5px;background:none;color:inherit;font:600 14px/1.4 inherit;font-family:inherit}
 input.title:hover{border-color:var(--line)}input.title:focus{background:var(--field,var(--item));border-color:var(--accent);outline:none}
+.field .tick{display:flex;color:var(--text);margin:0;padding:4px 0}.field .tick input{width:16px;height:16px;flex:none;padding:0}.field .keyrow{margin:0}
 li.keyrow{grid-template-columns:1fr auto;align-items:center;margin:0}li.keyrow button{border:0;padding:4px}
 @media(max-width:1080px){#cut input[type=range]{width:84px}#cut input[type=text]{width:56px}#cut .quiet{width:26px}}
 .tick{display:flex;align-items:center;gap:8px;margin:0 0 9px}.tick input{width:16px;height:16px;margin:0;accent-color:var(--accent)}

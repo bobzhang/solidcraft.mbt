@@ -239,6 +239,13 @@ fn Design::table(self : Design) -> Table raise DesignError {
 }
 
 ///|
+/// The unit of the design's lengths, as its file has it: `mm` when it names none, or none that
+/// is known.
+pub fn Design::units(self : Design) -> String raise DesignError {
+  @expr.length_unit_or_mm(self.table().units)
+}
+
+///|
 /// The unit of a named length that is not a bare number: the design's length unit when
 /// that is not mm.
 fn Table::input_unit(self : Table) -> String? {

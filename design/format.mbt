@@ -4,10 +4,11 @@
 // The original brings an older design up to date in steps, one for each change of the
 // format, before anything else reads it, and saves it in its own format. Here a design
 // keeps the format it has, so the original still takes all those steps when it opens
-// the file. Of the steps, two change what a sketch says by itself, and both are taken
-// here too: `wire_spaces` below, and `format/v69/equation-curve-degrees.rs`, by
-// `@sketch.Sketch::open`. The others change how links name faces, edges and features
-// of the design, which nothing here looks up.
+// the file. What a sketch says by itself is brought up to date where it is read:
+// `wire_spaces` below, and `format/v69/equation-curve-degrees.rs` by
+// `@sketch.Sketch::open`. The steps that change what features make, or what their
+// references name, are in `steps.mbt`: whoever builds the design's bodies takes them on
+// what it read of the file (`Design::take_steps`).
 
 ///|
 /// The format of the version this was ported from. No release had this number yet, so

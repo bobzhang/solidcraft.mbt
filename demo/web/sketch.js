@@ -55,10 +55,18 @@ function natural(p) {
 }
 
 export class Sketcher {
+  /** The unit of the design, and how many millimetres it is: bare numbers are typed and shown in it. */
+  measuredIn(unit, size) {
+    if (unit === this.unit) return;
+    Object.assign(this, { unit, unitSize: size });
+    const two = unit === "mm" ? "2" : `${+(2 / size).toFixed(6)} ${unit}`;
+    Object.assign(this.sizes, { radius: two, cut: two, second: "", distance: two });
+  }
   /** `call(message)` asks the engine; `changed()` is told when the toolbar or the panel should be drawn again. */
   constructor(view, canvas, call, changed) {
     Object.assign(this, { view, canvas, call, changed, state: null, on: false, shape: null });
     this.sizes = { sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false };
+    this.unit = "mm"; this.unitSize = 1;
     this.input = document.createElement("input");
     Object.assign(this.input, { type: "text", id: "size", spellcheck: false, hidden: true, ariaLabel: "Size" });
     canvas.parentElement.append(this.input);
@@ -571,7 +579,7 @@ export class Sketcher {
     g.strokeStyle = ink.pick; g.lineWidth = 1.6; g.beginPath();
     const a = [last.x, last.y], b = [at.x, at.y], poly = pts => pts.forEach((q, i) => (i ? g.lineTo(...to(q)) : g.moveTo(...to(q))));
     let size = "";
-    const f = v => String(+v.toFixed(2));
+    const f = v => String(+(v / this.unitSize).toFixed(this.unit === "mm" ? 2 : 3));
     if (this.tool === "polygon") size = (this.sizes.outside ? "⌀" + f(2 * Math.hypot(b[0] - a[0], b[1] - a[1])) : "R" + f(Math.hypot(b[0] - a[0], b[1] - a[1])));
     else if (this.tool === "slot" || this.tool === "ellipse") {
       const q = [p[0].x, p[0].y], e = p[1] ? [p[1].x, p[1].y] : b, l = Math.hypot(e[0] - q[0], e[1] - q[1]) || 1;

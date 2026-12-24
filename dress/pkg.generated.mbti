@@ -37,6 +37,8 @@ pub fn shell(@brep.Brep, FacePicks, Double, side? : ShellSide, face_names? : Arr
 
 pub fn sweep(@values.Plane, @values.Region2, Array[PathPiece], parted? : (@values.Seg2, @values.Seg2) -> Bool, folding? : Bool) -> Dressed raise DressError
 
+pub fn turns_to_sweep(@brep.Brep, EdgePicks, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Bool raise DressError
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub(all) suberror DressError {

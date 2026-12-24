@@ -9,6 +9,7 @@ import {
   "bobzhang/solidcraft/regions",
   "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/build",

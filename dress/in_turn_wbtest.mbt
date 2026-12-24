@@ -217,3 +217,24 @@ test "an upright edge that ends at one earlier round" {
     outcome(() => fillet(body, edge, 2.0, rounds~)).has_prefix("not covered"),
   )
 }
+
+///|
+test "two chamfers at the ends of an edge between them" {
+  // the app: "the largest distance that fits is 0.5856 mm"
+  let b = beveled(v3(52.0, 43.0, 29.0), [(1.0, [(0.0, 0.0, 14.5)])])
+  let at_both = at_points([(1.0, 0.0, 14.5), (0.0, 21.5, 0.0)])
+  let made = chamfer(b, at_both, 0.5)
+  measures("half", made.body, 64821.6659046, 9949.07640787, 1.0e-9)
+  let made = chamfer(b, at_both, 0.55)
+  measures("near the limit", made.body, 64820.0182237, 9947.53588389, 1.0e-9)
+  for size in [0.62, 1.0] {
+    ignore(chamfer(b, at_both, size)) catch {
+      NotCovered(why) => {
+        assert_eq(why, "a blend larger than the faces beside its edges")
+        continue
+      }
+      e => fail("\{size}: \{e}")
+    }
+    fail("\{size}: made a body")
+  }
+}

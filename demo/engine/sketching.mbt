@@ -81,11 +81,11 @@ pub fn sketch_begin(text : String) -> String {
       _ => raise Unfit("No plane was given.")
     }
     let (plane, plane_json) = match asked.get("offset") {
-      Some(String(offset)) if index is None && !(offset.trim() is ("" | "0")) => {
+      Some(String(offset)) if index is None && !no_length(s, offset) => {
         let beside : Json = {
           "type": "offset",
           "base": plane_json,
-          "distance": Json::string(offset.trim().to_owned()),
+          "distance": Json::string(in_units(s, offset.trim().to_owned())),
         }
         (plane_of(s, beside), beside)
       }
@@ -297,7 +297,9 @@ fn typed_value(s : Session, text : String, angle : Bool) -> Double raise {
     }
   }
   let kind : @expr.Kind = if angle { Angle } else { Length }
-  let value = @expr.eval_with(text, name => {
+  // A bare number is in the design's unit.
+  let defaults = { ..@expr.Defaults::default(), len: unit_size(s), }
+  let value = @expr.eval_with(text, defaults~, name => {
     guard table.get(name) is Some((value, unit)) else {
       raise @expr.ExprError("unknown parameter `\{name}`")
     }
@@ -306,7 +308,7 @@ fn typed_value(s : Session, text : String, angle : Bool) -> Double raise {
       "deg" | "rad" => @expr.Value::angle(value)
       _ => @expr.Value::length(value)
     }
-  }).to_kind(kind)
+  }).to_kind(kind, defaults~)
   if value.is_nan() || value.is_inf() {
     raise Unfit("That is not a size.")
   }
@@ -563,6 +565,7 @@ fn give(
     c.kind.value() is Some(_) else {
     raise Unfit("The dimension is not there any more.")
   }
+  let typed = if c.kind.is_angle() { typed } else { in_units(s, typed) }
   let value = typed_value(s, typed, c.kind.is_angle())
   let positive = !(c.kind
     is (DistanceX(..) | DistanceY(..) | PointLineDistance(..)))
@@ -881,8 +884,22 @@ pub fn sketch_end(keep : Bool) -> String {
 fn label(k : Sketching, c : @sketch.Constraint) -> String {
   let size = match c.kind.value() {
     Some(v) => {
-      let shown = if c.kind.is_angle() { v * 180.0 / @math.PI } else { v }
-      let shown = (shown * 1000.0).round() / 1000.0
+      let shown = if c.kind.is_angle() {
+        v * 180.0 / @math.PI
+      } else if session.val is Some(s) {
+        v / unit_size(s)
+      } else {
+        v
+      }
+      // An inch is large: its label has one place more.
+      let places = if session.val is Some(s) &&
+        unit_size(s) > 1.0 &&
+        !c.kind.is_angle() {
+        10000.0
+      } else {
+        1000.0
+      }
+      let shown = (shown * places).round() / places
       let number = if shown == shown.round() && shown.abs() < 1.0e9 {
         shown.to_int().to_string()
       } else {

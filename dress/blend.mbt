@@ -669,7 +669,7 @@ fn loops_apart(
   let counts : Array[Int32] = []
   for i, l in loops {
     let points : Array[@values.Vec2] = []
-    for q in l {
+    for n, q in l {
       let knots = pcurve_breaks(q.pcurve)
       let a = at(knots, 0)
       let b = at(knots, knots.length() - 1)
@@ -683,6 +683,15 @@ fn loops_apart(
         let t = if q.forward { a + (b - a) * s } else { b + (a - b) * s }
         let (p, _) = pcurve_at(q.pcurve, t)
         points.push(p)
+      }
+      // over a pole the next one starts at another place of the parameters
+      let next = at(l, (n + 1) % l.length())
+      let its = pcurve_breaks(next.pcurve)
+      let from = if next.forward { 0 } else { its.length() - 1 }
+      let (end, _) = pcurve_at(q.pcurve, if q.forward { b } else { a })
+      let (start, _) = pcurve_at(next.pcurve, at(its, from))
+      if fmax((end.x - start.x).abs(), (end.y - start.y).abs()) > 1.0e-3 {
+        points.push(end)
       }
     }
     guard points.length() >= 3 && points.length() <= 12000 else {

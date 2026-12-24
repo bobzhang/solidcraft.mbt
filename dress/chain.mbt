@@ -179,7 +179,7 @@ fn chain_of(
           continue
         } else {
           // the original stops where such a crease closes, which this port doesn't decide
-          raise NotCovered("a chain of edges between curved faces")
+          raise NotCovered(CURVED_CHAIN)
         }
       }
     }

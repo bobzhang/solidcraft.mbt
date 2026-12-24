@@ -195,6 +195,42 @@ fn Draft::held_offsets(
 }
 
 ///|
+/// An edge cut back to the vertex `to`, or on to it, at its end `old`.
+fn Draft::cut_back(
+  self : Draft,
+  edge : Int32,
+  old : Int32,
+  to : Int32,
+) -> Unit raise DressError {
+  let e = at(self.edges, edge)
+  let place = at(self.vertices, to).point
+  // (a straight edge goes on past its end, where the blend covers a corner of its face)
+  let (t, whole) = match (e.nurbs, e.on_line(place)) {
+    (None, Some(t)) => (t, e.curve)
+    _ => e.parameter_of(place)
+  }
+  let (t0, t1) = e.interval
+  let (interval, ends) = if e.ends.0 == old {
+    ((t, t1), (to, e.ends.1))
+  } else {
+    ((t0, t), (e.ends.0, to))
+  }
+  guard interval.1 - interval.0 > 1.0e-9 else { raise too_large() }
+  self.edges[edge] = if e.curve is Line(..) && e.nurbs is None {
+    { ..e, interval, ends, }
+  } else if e.nurbs is None {
+    { ..e, curve: clipped(whole, interval.0, interval.1), interval, ends, }
+  } else {
+    {
+      ..e,
+      nurbs: Some(clipped(whole, interval.0, interval.1)),
+      interval,
+      ends,
+    }
+  }
+}
+
+///|
 /// The parameter of a place on a line, or on the line past the edge's ends.
 fn DEdge::on_line(self : DEdge, p : @values.Vec3) -> Double? raise DressError {
   guard self.curve is Line(..) else { return None }
@@ -500,32 +536,7 @@ fn blend_canals_on(
   // the sections at the ends, and what they cut back
   let trimmed : Map[Int32, Bool] = Map([])
   let cut_back = (edge : Int32, old : Int32, to : Int32) => {
-    let e = at(draft.edges, edge)
-    let place = at(draft.vertices, to).point
-    // (a straight edge goes on past its end, where the blend covers a corner of its face)
-    let (t, whole) = match (e.nurbs, e.on_line(place)) {
-      (None, Some(t)) => (t, e.curve)
-      _ => e.parameter_of(place)
-    }
-    let (t0, t1) = e.interval
-    let (interval, ends) = if e.ends.0 == old {
-      ((t, t1), (to, e.ends.1))
-    } else {
-      ((t0, t), (e.ends.0, to))
-    }
-    guard interval.1 - interval.0 > 1.0e-9 else { raise too_large() }
-    draft.edges[edge] = if e.curve is Line(..) && e.nurbs is None {
-      { ..e, interval, ends, }
-    } else if e.nurbs is None {
-      { ..e, curve: clipped(whole, interval.0, interval.1), interval, ends, }
-    } else {
-      {
-        ..e,
-        nurbs: Some(clipped(whole, interval.0, interval.1)),
-        interval,
-        ends,
-      }
-    }
+    draft.cut_back(edge, old, to)
     trimmed[edge] = true
   }
   let ends_at : Map[Int32, CanalEnd] = Map([])
@@ -889,6 +900,7 @@ fn canal_taken(
       fmax(slab, near - reach)
     },
     size: far,
+    seams: false,
     beside,
   }
 }

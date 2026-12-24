@@ -321,6 +321,19 @@ fn Run::edges_of_faces(
 }
 
 ///|
+/// Whether a fillet sweeps its rounds about the sharp side edges where they turn. Before format
+/// 80 `auto` meant that; the original saves `swept` in its place when it opens such a design
+/// (`crates/doc/src/format/v80/fillet-auto-mitres-first.rs`).
+fn Run::sweeps(self : Run, f : Feature) -> Bool {
+  guard f.kind == "fillet" else { return false }
+  match f.text("turn", "mitre") {
+    "swept" => true
+    "auto" => self.design.format < 80
+    _ => false
+  }
+}
+
+///|
 fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
   let round = f.kind == "fillet"
   for name in ["style", "corner", "setbacks", "edge_radii"] {
@@ -338,10 +351,6 @@ fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
   let by_face = if round { self.edges_of_faces(f) } else { [] }
   if points.is_empty() && by_face.is_empty() {
     raise Invalid("no edges selected")
-  }
-  let count = by_face.fold(init=points.length(), (n, m) => n + m.1.length())
-  if round && f.text("turn", "mitre") == "swept" && count > 1 {
-    raise NotCovered("a fillet that sweeps its turns")
   }
   let size = self.length_of(f, if round { "radius" } else { "distance" })
   let side = if round {
@@ -488,7 +497,7 @@ fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
       raise NotCovered("`\{target.name}`, which this step works on,")
     }
     let shape = self.one(
-      "blend|\{f.id}|\{style_name(f)}|\{f.text("fit", "exact")}|\{f.text("overflow", "roll_past")}|\{i}|\{target.shape.revision}|\{bits(size)}|\{debug_side(side)}|\{flip}|\{chain}|\{allow_nearest}\{alone}|\{of.points.map(vec_key).join(",")}|\{more.map(vec_key).join(",")}\{self.naming_key(target.name)}\{if saved is Some(_) { "|saved" } else { "" }}",
+      "blend|\{f.id}|\{style_name(f)}|\{f.text("fit", "exact")}|\{f.text("overflow", "roll_past")}|\{i}|\{target.shape.revision}|\{bits(size)}|\{debug_side(side)}|\{flip}|\{chain}|\{self.sweeps(f)}|\{allow_nearest}\{alone}|\{of.points.map(vec_key).join(",")}|\{more.map(vec_key).join(",")}\{self.naming_key(target.name)}\{if saved is Some(_) { "|saved" } else { "" }}",
       () => {
         self.blended(
           f,
@@ -673,6 +682,18 @@ fn Run::blended(
   let notes = []
   let picks = self.picks_on(f, target, brep, picks, more, alone, notes)
   let face_names = target.shape.faces.map(n => n.name)
+  if self.sweeps(f) &&
+    (@dress.turns_to_sweep(
+      brep,
+      picks,
+      face_names~,
+      allow_nearest~,
+      tangent_chain=chain,
+    ) catch {
+      e => raise dress_failure(e, "rounding")
+    }) {
+    raise NotCovered("a fillet that sweeps its turns")
+  }
   // the radii it was saved with, while it rounds the same
   let kept = match saved {
     None => None

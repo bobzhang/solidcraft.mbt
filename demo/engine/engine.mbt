@@ -5,6 +5,8 @@
 priv struct Session {
   model : @build.Model
   name : String
+  /// The unit of its lengths, such as `mm` or `in`.
+  units : String
   /// Copies of the design from before each change, and after those undone.
   undo : Array[@design.Design]
   redo : Array[@design.Design]
@@ -71,6 +73,7 @@ pub fn open(length : Int32, name : String) -> String {
   session.val = Some({
     model,
     name,
+    units: units_of(model.design),
     undo: [],
     redo: [],
     shown: [],
@@ -340,6 +343,8 @@ pub fn state() -> String {
   })
   Json::object({
     "name": Json::string(s.name),
+    "units": Json::string(s.units),
+    "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
     "edited": Json::boolean(!s.undo.is_empty()),
     "canUndo": Json::boolean(!s.undo.is_empty()),

@@ -4,6 +4,7 @@ import {
   "bobzhang/solidcraft/jsontext",
   "bobzhang/solidcraft/paramtext",
   "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/uses",
   "bobzhang/solidcraft/zip",
   "moonbitlang/core/encoding/utf8",

@@ -149,6 +149,8 @@ async function handle(data) {
     postMessage({ type: "info", body: data.body, revision: data.revision, value: JSON.parse(engine.faces(data.body)) });
   } else if (data.type === "between") {
     postMessage({ type: "between", id: data.id, value: JSON.parse(engine.between(JSON.stringify(data.items))) });
+  } else if (data.type === "cells") {
+    postMessage({ type: "cells", key: data.key, value: JSON.parse(engine.cells(JSON.stringify(data.feature))) });
   } else if (data.type === "measure") {
     postMessage({ type: "info", body: data.body, revision: data.revision, own: JSON.parse(engine.measure(data.body)) });
   } else if (data.type === "inputs") {
