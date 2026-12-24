@@ -12,8 +12,12 @@ can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bo
 
 ## The demo
 
+**Try it: <https://bobzhang.github.io/solidcraft.mbt/>** (in a recent Chrome).
+
 A page with the modelling engine in WebAssembly: open a design, change a parameter and
 see the bodies follow, draw sketches, and add features.
+
+To run it from the source:
 
 ```bash
 sh demo/build.sh
