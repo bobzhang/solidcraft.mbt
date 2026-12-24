@@ -134,3 +134,12 @@ test "clockwise coils" {
   measures("t", made(Triangle, 0.9), 100.772599057, 353.324751266, 1.0e-6)
   measures("t", made(Triangle, 2.0), 223.939109015, 780.932204489, 1.0e-6)
 }
+
+///|
+test "a length below nought is written with its sign and all its decimals" {
+  assert_eq(decimals(-4.25, 3), "-4.250")
+  assert_eq(decimals(-0.0625, 3), "-0.063")
+  assert_eq(decimals(-0.004, 3), "-0.004")
+  assert_eq(decimals(4.25, 3), "4.250")
+  assert_eq(decimals(0.0, 3), "0.000")
+}

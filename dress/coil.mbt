@@ -523,10 +523,11 @@ fn decimals(x : Double, places : Int32) -> String {
     scale *= 10.0
   }
   guard (x * scale).abs() < 9.0e15 else { return x.to_string() }
-  let n = (x * scale).round().to_int64()
+  let n = (x * scale).abs().round().to_int64()
   let one = scale.to_int64()
   let part = (n % one).to_string()
-  "\{n / one}.\{"0".repeat(places - part.length())}\{part}"
+  let sign = if x < 0.0 { "-" } else { "" }
+  "\{sign}\{n / one}.\{"0".repeat(places - part.length())}\{part}"
 }
 
 ///|
