@@ -861,7 +861,11 @@ fn DFace::over_domain(
 
 ///|
 /// An edge in a face's parameters: exact on a flat face, fitted on a curved one.
-fn DFace::laid(self : DFace, edge : DEdge) -> @brep.Curve2 raise DressError {
+fn DFace::laid(
+  self : DFace,
+  edge : DEdge,
+  breaks~ : Array[Double] = [],
+) -> @brep.Curve2 raise DressError {
   if self.surface is Plane(..) {
     return plane_pcurve(self.surface, edge)
   }
@@ -899,8 +903,6 @@ fn DFace::laid(self : DFace, edge : DEdge) -> @brep.Curve2 raise DressError {
     }
   }
   let surface = face.nurbs.unwrap_or(face.surface)
-  let n = LEVEL_PIECES
-  let step = 1.0 / n.to_double()
   let place = (t : Double) => {
     let (p, d) = curve_at(curve, t)
     let (uv, far) = face.foot(p)
@@ -928,14 +930,29 @@ fn DFace::laid(self : DFace, edge : DEdge) -> @brep.Curve2 raise DressError {
   let shift = (p : @values.Vec2, d : @values.Vec2, k : Double) => {
     v2(p.x + d.x * k, p.y + d.y * k)
   }
+  // even pieces, parted where the edge or the wall bends anew
+  let stops : Array[Double] = []
+  for i in 1..<LEVEL_PIECES {
+    let t = i.to_double() / LEVEL_PIECES.to_double()
+    if breaks.iter().all(x => (x - t).abs() > 1.0e-4) {
+      stops.push(t)
+    }
+  }
+  for x in breaks {
+    if x > 1.0e-4 && x < 1.0 - 1.0e-4 {
+      stops.push(x)
+    }
+  }
+  stops.sort()
+  stops.push(1.0)
+  let mut from = 0.0
   let mut last = place(0.0)
   points.push(last.0)
-  for i in 0..<n {
-    let b = if i + 1 == n { 1.0 } else { (i + 1).to_double() * step }
+  for b in stops {
     let next = place(b)
-    points.push(shift(last.0, last.1, step / 3.0))
-    points.push(shift(next.0, next.1, -step / 3.0))
-    if i + 1 == n {
+    points.push(shift(last.0, last.1, (b - from) / 3.0))
+    points.push(shift(next.0, next.1, -(b - from) / 3.0))
+    if b == 1.0 {
       points.push(next.0)
       for _ in 0..<4 {
         knots.push(1.0)
@@ -944,6 +961,7 @@ fn DFace::laid(self : DFace, edge : DEdge) -> @brep.Curve2 raise DressError {
       knots.push(b)
       knots.push(b)
     }
+    from = b
     last = next
   }
   Spline(knots~, points~)

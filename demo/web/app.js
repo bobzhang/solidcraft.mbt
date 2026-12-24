@@ -294,7 +294,7 @@ function renderTools() {
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
-const MENUS = [["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil"]], ["Shape", "fillet", ["hole", "thread", "fillet", "chamfer", "shell", "rib", "emboss", "lip", "tab_slot", "finger_joint", "cell_grid", "offset_face", "draft", "delete_face"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_offset", "thicken", "stitch"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_hem", "sheet_unfold", "sheet_convert"]], ["Bodies", "move", ["move", "mirror", "pattern", "combine", "split", "scale", "remove"]]];
+const MENUS = [["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Shape", "fillet", ["hole", "thread", "fillet", "chamfer", "vertex_chamfer", "shell", "rib", "emboss", "lip", "tab_slot", "finger_joint", "cell_grid", "living_hinge", "offset_face", "replace_face", "draft", "delete_face"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_offset", "thicken", "stitch"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_hem", "sheet_unfold", "sheet_convert"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "remove"]]];
 /** The tools behind a button of the toolbar, under it. */
 const menuList = (from, kinds) => menuOf(from, kinds.map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]));
 /** A list to choose from under a button: picture, name, what it does, and doing it. */
@@ -307,6 +307,7 @@ function menuOf(from, items) {
   const at = from.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.style.top = at.bottom + 6 + "px";
+  m.style.maxHeight = innerHeight - at.bottom - 14 + "px";
   m.firstChild.focus();
 }
 function samples() {
@@ -324,8 +325,10 @@ const tool_ = () => tool;
 const point = (key, label) => ({ key, label, point: true, value: ["0", "0", "0"] });
 const OPERATION = { key: "operation", label: "Result", options: [["new_body", "New body"], ["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]], value: "new_body" };
 const AXIS = { key: "axis", label: "Along", options: [["Z", "Z"], ["X", "X"], ["Y", "Y"]], value: "Z" };
+const ONTO = { key: "onto", label: "Onto", options: [["pick", "The place I click"], ["XY", "XY plane"], ["XZ", "XZ plane"], ["YZ", "YZ plane"]], value: "pick", again: true };
 const TOOLS = {
   box: { title: "Box", tip: "A box from its corner and sizes", fields: [{ key: "length", label: "Length (X)", value: "40" }, { key: "width", label: "Width (Y)", value: "30" }, { key: "height", label: "Height (Z)", value: "20" }, point("corner", "Corner"), OPERATION] },
+  bounding_solid: { title: "Bounding Solid", name: "BoundingSolid", tip: "A box round bodies, such as the stock they are cut from", pick: "bodies", least: 0, ask: "Click the bodies to box in, or none for all of them.", fields: [{ key: "margin", label: "Larger on each side by", value: "2 mm" }] },
   cylinder: { title: "Cylinder", tip: "A cylinder from the middle of its base", fields: [{ key: "radius", label: "Radius", value: "10" }, { key: "height", label: "Height", value: "20" }, AXIS, point("base", "Base"), OPERATION] },
   cone: { title: "Cone", tip: "A cone, or a part of one", fields: [{ key: "radius", label: "Base radius", value: "10" }, { key: "top_radius", label: "Top radius", value: "0" }, { key: "height", label: "Height", value: "20" }, AXIS, point("base", "Base"), OPERATION] },
   sphere: { title: "Sphere", tip: "A ball from its middle", fields: [{ key: "radius", label: "Radius", value: "12" }, point("center", "Middle"), OPERATION] },
@@ -344,32 +347,39 @@ const TOOLS = {
   thread: { title: "Thread", tip: "A screw thread on a shaft or in a hole", pick: "face", ask: "Click the round wall of a shaft or a hole.", fields: [{ key: "designation", label: "Size, such as M8 or 1/2-13 UNC (empty: what fits)", value: "", free: true }, { key: "groove", label: "Make", options: [["cut", "The groove itself"], ["noted", "Only a note of it"]], value: "cut" }, { key: "hand", label: "Turns", options: [["right", "Right"], ["left", "Left"]], value: "right", half: true }, { key: "tip", label: "Chamfered", options: [["none", "No end"], ["start", "The start"], ["end", "The far end"], ["both", "Both ends"]], value: "none", half: true }] },
   fillet: { title: "Fillet", tip: "Round edges", pick: "edges", ask: "Click the edges to round.", fields: [{ key: "radius", label: "Radius", value: "2" }] },
   chamfer: { title: "Chamfer", tip: "Cut edges off at an angle", pick: "edges", ask: "Click the edges to cut off.", fields: [{ key: "distance", label: "Distance", value: "2" }] },
-  offset_face: { title: "Move Face", tip: "Push a face out or in, and its neighbours with it", pick: "face", ask: "Click the face to move.", fields: [{ key: "distance", label: "Out by", value: "2" }] },
+  vertex_chamfer: { title: "Vertex Chamfer", name: "VertexChamfer", tip: "Cut corners off", pick: "spots", takes: ["corner"], many: true, ask: "Click the corners to cut off, where three straight edges meet.", fields: [{ key: "distance", label: "Distance along the edges", value: "1 mm" }, { key: "distance2", label: "Second (or empty)", value: "", half: true, free: true }, { key: "distance3", label: "Third (or empty)", value: "", half: true, free: true }] },
+  replace_face: { title: "Replace Face", name: "ReplaceFace", tip: "Bring a flat face onto the plane of another", pick: "spots", takes: ["face"], asks: ["Click the flat face to move.", "Now click the flat face to bring it to."], fields: [ONTO] },
+  offset_face: { title: "Move Face", name: "OffsetFace", tip: "Push a face out or in, and its neighbours with it", pick: "face", ask: "Click the face to move.", fields: [{ key: "distance", label: "Out by", value: "2" }] },
   draft: { title: "Draft", tip: "Slope a side, as moulds need", pick: "face", ask: "Click the side to slope.", fields: [{ key: "angle", label: "Slope", value: "3 deg" }, { key: "plane", label: "Unchanged at", options: [["XY", "XY plane"], ["XZ", "XZ plane"], ["YZ", "YZ plane"]], value: "XY" }] },
-  delete_face: { title: "Delete Face", tip: "Take a round, a hole or a boss away and close the gap", pick: "face", ask: "Click the face to take away.", fields: [] },
+  delete_face: { title: "Delete Face", name: "DeleteFace", tip: "Take a round, a hole or a boss away and close the gap", pick: "face", ask: "Click the face to take away.", fields: [] },
   measure: { title: "Measure", tip: "Lengths, areas, radii, and how far two faces or edges are apart", pick: "either", fields: [] },
   emboss: { title: "Emboss", tip: "Raise the regions of a sketch from a face, or sink them into it", regions: true, get pick() { return tool?.values?.onto === "face" ? "face" : undefined; }, ask: "Click the face to lay the sketch on; a round one takes it wrapped.", fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "way", label: "Way", options: [["raised", "Raised"], ["sunk", "Sunk"]], value: "raised", half: true }, { key: "depth", label: "Depth", value: "1", half: true }, { key: "onto", label: "Onto", options: [["plane", "What it is drawn on"], ["face", "A face I click"]], value: "plane", again: true }, { key: "angle", label: "Turn", value: "0 deg" }] },
   rib: { title: "Rib", tip: "A wall from sketch lines to the body beside them; without a depth it goes all the way", fields: [{ key: "path_sketch", label: "Lines of", sketch: true, again: true }, { key: "thickness", label: "Thickness", value: "2", half: true }, { key: "depth", label: "Depth (or empty)", value: "", half: true, free: true }, { key: "stands", label: "The wall", options: [["plane", "Lies in the sketch's plane"], ["normal", "Stands on the sketch"]], value: "plane" }, { key: "way", label: "Grows", options: [["one", "One way"], ["other", "The other way"]], value: "one", half: true }, { key: "ends", label: "Open ends", options: [["stop", "Stop there"], ["extend", "Run on"]], value: "extend", half: true }] },
   lip: { title: "Lip", tip: "A step along the rim of an open box, or the groove it fits into", pick: "face", ask: "Click the flat rim of a hollow body.", fields: [{ key: "what", label: "Make", options: [["lip", "A lip"], ["groove", "The groove for one"]], value: "lip", again: true }, { key: "width", label: "Width", value: "1", half: true }, { key: "height", label: "Height", value: "2", half: true }, { key: "side", label: "Along the rim's", options: [["inside", "Inner edge"], ["outside", "Outer edge"]], value: "inside" }, { key: "gap", label: "Play", value: "0.1", when: v => v.what === "groove" }] },
-  tab_slot: { title: "Tab and Slot", tip: "Tabs on one plate and slots for them in others", pick: "bodies", ask: "Click the plate that gets the tabs, then the plates that get the slots.", fields: [{ key: "count", label: "Tabs", value: "3", half: true }, { key: "tab_width", label: "Tab width", value: "10", half: true }, { key: "clearance", label: "Play", value: "0.1" }] },
+  tab_slot: { title: "Tab and Slot", name: "TabSlot", tip: "Tabs on one plate and slots for them in others", pick: "bodies", ask: "Click the plate that gets the tabs, then the plates that get the slots.", fields: [{ key: "count", label: "Tabs", value: "3", half: true }, { key: "tab_width", label: "Tab width", value: "10", half: true }, { key: "clearance", label: "Play", value: "0.1" }] },
   finger_joint: { title: "Finger Joint", name: "FingerJoint", tip: "Fingers that lock crossing plates together", pick: "bodies", least: 2, ask: "Click the first plate, then the plates that cross it.", fields: [{ key: "count", label: "Fingers", value: "3", half: true }, { key: "clearance", label: "Play", value: "0 mm", half: true }, { key: "edge_offset", label: "Longer at the ends by", value: "0 mm", free: true }, { key: "starts", label: "Fingers at the ends", options: [["first", "Of the first plate"], ["second", "Of the others"]], value: "first" }] },
+  living_hinge: { title: "Living Hinge", name: "LivingHinge", tip: "Rows of slots that let a flat plate bend", regions: true, fields: [{ key: "sketch", label: "Area", sketch: true }, { key: "plate", label: "Plate", options: [["", "The one under the area"]], bodies: true, value: "" },
+    { key: "axis", label: "Slots run", options: [["", "Along the longer side"], ["x", "Along X"], ["y", "Along Y"], ["angle", "At an angle"]], value: "", again: true }, { key: "angle", label: "Angle", value: "0 deg", when: v => v.axis === "angle" },
+    { key: "slot_length", label: "Slot length", value: "20 mm", half: true }, { key: "bridge", label: "Bridge between", value: "3 mm", half: true }, { key: "row_spacing", label: "Between rows", value: "1.5 mm", half: true }, { key: "slot_width", label: "Slot width", value: "0.2 mm", half: true },
+    { key: "clip", label: "At the edges", options: [["run_out", "Run out"], ["shorten", "Shorten"], ["whole", "Whole slots only"]], value: "run_out", half: true }, { key: "margin", label: "Margin", value: "0 mm", half: true }] },
   cell_grid: { title: "Cell Grid", name: "CellGrid", tip: "Fill the regions of a sketch with holes, or with raised cells", regions: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "mode", label: "Cells", options: [["cut", "Cut out"], ["raised", "Raised"]], value: "cut", half: true, again: true }, { key: "shape", label: "Shape", options: [["hexagon", "Hexagons"], ["square", "Squares"], ["triangle", "Triangles"], ["circle", "Circles"], ["polygon", "Polygons"], ["voronoi", "Irregular"]], value: "hexagon", half: true, again: true },
     { key: "sides", label: "Sides", value: "8", half: true, when: v => v.shape === "polygon" }, { key: "dot_grid", label: "In", options: [["hexagonal", "Staggered rows"], ["square", "Straight rows"]], value: "hexagonal", half: true, when: v => v.shape === "polygon" || v.shape === "circle" },
     { key: "seed", label: "Pattern number", value: "0", half: true, when: v => v.shape === "voronoi" }, { key: "irregularity", label: "Disorder, 0 to 1", value: "0.7", half: true, when: v => v.shape === "voronoi" }, { key: "corner_radius", label: "Rounded corners", value: "0 mm", when: v => v.shape === "voronoi" },
     { key: "size", label: "Cell size", value: "6 mm", half: true }, { key: "web", label: "Wall between", value: "1.5 mm", half: true },
     { key: "extent", label: "How far", options: [["distance", "A depth"], ["through_all", "Through everything"]], value: "distance", again: true, when: v => v.mode !== "raised" }, { key: "depth", label: "Depth", value: "2 mm", half: true, when: v => v.mode === "raised" || v.extent !== "through_all" }, { key: "angle", label: "Turn", value: "0 deg", half: true },
     { key: "direction", label: "Direction", options: [["positive", "Along the sketch's normal"], ["negative", "The other way"], ["symmetric", "Both ways, half each"]], value: "positive" }, { key: "clip", label: "At the edge", options: [["whole", "Only whole cells"], ["snap", "Cells cut along the grid"], ["free", "Cells cut off at the edge"]], value: "snap", again: true }, { key: "margin", label: "Free edge", value: "0 mm", when: v => v.clip === "whole" }] },
-  surface_extrude: { title: "Surface Extrude", tip: "A skin along the lines of a sketch, open ones too", regions: true, lines: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "distance", label: "Distance", value: "10" }, { key: "direction", label: "Direction", options: [["positive", "One side"], ["negative", "The other side"], ["symmetric", "Both sides, half each"]], value: "positive" }] },
-  surface_revolve: { title: "Surface Revolve", tip: "A skin from lines turned about an axis", regions: true, lines: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "axis", label: "About", options: [["X", "X axis"], ["Y", "Y axis"], ["Z", "Z axis"]], value: "Z" }, { key: "angle", label: "Angle", value: "360 deg" }] },
-  surface_offset: { title: "Offset Surface", tip: "A skin at a distance from a face", pick: "face", ask: "Click the face to follow.", fields: [{ key: "distance", label: "Distance", value: "2" }] },
+  surface_extrude: { title: "Surface Extrude", name: "SurfaceExtrude", tip: "A skin along the lines of a sketch, open ones too", regions: true, lines: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "distance", label: "Distance", value: "10" }, { key: "direction", label: "Direction", options: [["positive", "One side"], ["negative", "The other side"], ["symmetric", "Both sides, half each"]], value: "positive" }] },
+  surface_revolve: { title: "Surface Revolve", name: "SurfaceRevolve", tip: "A skin from lines turned about an axis", regions: true, lines: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "axis", label: "About", options: [["X", "X axis"], ["Y", "Y axis"], ["Z", "Z axis"]], value: "Z" }, { key: "angle", label: "Angle", value: "360 deg" }] },
+  surface_offset: { title: "Offset Surface", name: "OffsetSurface", tip: "A skin at a distance from a face", pick: "face", ask: "Click the face to follow.", fields: [{ key: "distance", label: "Distance", value: "2" }] },
   thicken: { title: "Thicken", tip: "Make a solid of a surface", pick: "bodies", ask: "Click the surfaces to thicken.", fields: [{ key: "thickness", label: "Thickness", value: "1", half: true }, { key: "sides", label: "To", options: [["one", "One side"], ["both", "Both sides, half each"]], value: "one", half: true }] },
   stitch: { title: "Stitch", tip: "Join surfaces along their edges; a closed skin becomes a solid", pick: "bodies", ask: "Click the surfaces to join.", fields: [{ key: "tolerance", label: "Gap allowed", value: "0.01" }] },
-  sheet_base: { title: "Base Plate", tip: "A flat sheet from the regions of a sketch", regions: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "thickness", label: "Thickness", value: "2 mm", half: true }, { key: "bend_radius", label: "Bend radius", value: "Thickness", half: true }] },
-  sheet_flange: { title: "Flange", tip: "Bend a wall up along edges of a sheet", pick: "edges", ask: "Click the edges of the sheet to bend walls from.", fields: [{ key: "height", label: "Height", value: "20", half: true }, { key: "angle", label: "Angle", value: "90 deg", half: true }, { key: "position", label: "At the edge", options: [["inside", "The wall's outer face"], ["material_outside", "The wall's inner face"], ["outside", "The start of the bend"]], value: "inside" }, { key: "side", label: "Towards", options: [["one", "The side clicked"], ["other", "The other side"]], value: "one" }] },
+  sheet_base: { title: "Base Plate", name: "BaseFlange", tip: "A flat sheet from the regions of a sketch", regions: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }, { key: "thickness", label: "Thickness", value: "2 mm", half: true }, { key: "bend_radius", label: "Bend radius", value: "Thickness", half: true }] },
+  sheet_flange: { title: "Flange", name: "EdgeFlange", tip: "Bend a wall up along edges of a sheet", pick: "edges", ask: "Click the edges of the sheet to bend walls from.", fields: [{ key: "height", label: "Height", value: "20", half: true }, { key: "angle", label: "Angle", value: "90 deg", half: true }, { key: "position", label: "At the edge", options: [["inside", "The wall's outer face"], ["material_outside", "The wall's inner face"], ["outside", "The start of the bend"]], value: "inside" }, { key: "side", label: "Towards", options: [["one", "The side clicked"], ["other", "The other side"]], value: "one" }] },
   sheet_hem: { title: "Hem", tip: "Fold edges of a sheet back on themselves", pick: "edges", ask: "Click the edges of the sheet to fold back.", fields: [{ key: "length", label: "Length", value: "8" }, { key: "side", label: "Towards", options: [["one", "The side clicked"], ["other", "The other side"]], value: "one" }] },
   sheet_unfold: { title: "Unfold", tip: "Lay a sheet flat, or fold it up again", pick: "bodies", ask: "Click the sheet.", fields: [{ key: "way", label: "Do", options: [["flat", "Lay it flat"], ["fold", "Fold it up again"]], value: "flat" }] },
-  sheet_convert: { title: "Convert", tip: "Make a sheet of a plate-like body", pick: "face", ask: "Click the flat face the sheet starts from.", fields: [{ key: "thickness", label: "Thickness", value: "2 mm", half: true }, { key: "bend_radius", label: "Bend radius", value: "Thickness", half: true }] },
+  sheet_convert: { title: "Convert", name: "ConvertToSheetMetal", tip: "Make a sheet of a plate-like body", pick: "face", ask: "Click the flat face the sheet starts from.", fields: [{ key: "thickness", label: "Thickness", value: "2 mm", half: true }, { key: "bend_radius", label: "Bend radius", value: "Thickness", half: true }] },
   move: { title: "Move", tip: "Move or turn bodies, or copy them there", pick: "bodies", ask: "Click the bodies to move.", fields: [{ key: "by", label: "Move by", three: true, value: ["0", "0", "0"] }, { ...AXIS, label: "Turn about" }, { key: "angle", label: "Angle", value: "0 deg" }, { key: "copy", label: "Keep the original", options: [["no", "No, move it"], ["yes", "Yes, make a copy"]], value: "no" }] },
+  align: { title: "Align", tip: "Bring a face, edge or corner of a body to one of another", pick: "spots", takes: ["corner", "edge", "face"], asks: ["Click the place on the body that moves: a flat face, an edge, a corner or a hole.", "Now click the place on another body to bring it to."], fields: [{ ...ONTO }, { key: "way", label: "The two", options: [["meet", "Face each other"], ["same", "Face the same way"]], value: "meet", half: true }, { key: "angle", label: "Turn", value: "0 deg", half: true }] },
   mirror: { title: "Mirror", tip: "A mirror image of bodies", pick: "bodies", ask: "Click the bodies to mirror.", fields: [{ key: "plane", label: "Across", options: [["YZ", "YZ plane"], ["XZ", "XZ plane"], ["XY", "XY plane"]], value: "YZ" }] },
   pattern: { title: "Pattern", tip: "Copies of bodies in rows or round an axis", pick: "bodies", ask: "Click the bodies to repeat.", fields: [
     { key: "shape", label: "Copies", options: [["rectangular", "In rows"], ["circular", "Round an axis"]], value: "rectangular", again: true },
@@ -387,7 +397,7 @@ function startTool(kind) {
   if (state.marker < state.features.length && kind !== "measure") return note("Roll the history to its end first: new features go there.");
   stop();
   const t = TOOLS[kind];
-  tool = { kind, values: Object.fromEntries(t.fields.map(f => [f.key, f.point || f.three || f.sections ? [...f.value] : f.value])), edges: [], bodies: [], face: null, items: [], found: null, error: "" };
+  tool = { kind, values: Object.fromEntries(t.fields.map(f => [f.key, f.point || f.three || f.sections ? [...f.value] : f.value])), edges: [], bodies: [], spots: [], face: null, items: [], found: null, error: "" };
   if (t.regions) { const all = state.features.filter(f => f.type === "sketch"); tool.values.sketch = String(all.at(-1)?.id ?? ""); if (kind === "sweep") tool.values.path_sketch = String(all.at(-2)?.id ?? ""); }
   const drawn = state.features.filter(f => f.type === "sketch").map(f => String(f.id));
   if (kind === "pipe" || kind === "rib") tool.values.path_sketch = drawn.at(-1) ?? "";
@@ -397,7 +407,8 @@ function startTool(kind) {
   if (t.fields.includes(OPERATION) && !state.bodies.length) tool.values.operation = "new_body";
   if (kind === "sketch" && tool.face) return startSketch({ face: tool.face });
   if (kind === "measure" && selected?.face != null) tool.items = [{ body: selected.body, face: selected.face }];
-  if (t.pick === "bodies" && !tool.bodies.length && state.bodies.length === 1) tool.bodies = [state.bodies[0].key];
+  if (t.pick === "spots" && t.takes.includes("face") && selected?.face != null) tool.spots = [{ body: selected.body, face: selected.face, point: selected.point }];
+  if (t.pick === "bodies" && t.least !== 0 && !tool.bodies.length && state.bodies.length === 1) tool.bodies = [state.bodies[0].key];
   trialFitted = false;
   endTrial();
   selected = null; selectedFeature = null;
@@ -405,7 +416,7 @@ function startTool(kind) {
   if (kind === "measure") measureItems();
   if (matchMedia("(pointer: fine)").matches) $("#pane input")?.focus();
 }
-function endTool() { tool = null; if (sketcher) sketcher.measured = null; endTrial(); showShape(); view?.setLooks(looks()); view?.mark([]); syncPicked(); tab ||= "about"; renderTools(); renderPane(); }
+function endTool() { tool = null; if (sketcher) { sketcher.measured = null; sketcher.spots = []; } endTrial(); showShape(); view?.setLooks(looks()); view?.mark([]); syncPicked(); tab ||= "about"; renderTools(); renderPane(); }
 function showPicks() {
   if (!view || !tool) return;
   if (tool.kind === "measure") {
@@ -413,6 +424,13 @@ function showPicks() {
     view.mark((tool.found?.items || []).flatMap((it, i) => (tool.items[i] ? it.edges.map(e => [indexOf(tool.items[i].body), e]) : [])));
     last?.face != null ? view.setPicked(indexOf(last.body), last.face) : view.setPicked(null);
     return;
+  }
+  if (TOOLS[tool.kind].pick === "spots") {
+    const many = TOOLS[tool.kind].many, last = tool.spots.findLast(s => s.face != null);
+    sketcher.spots = tool.spots.map((s, i) => ({ at: s.corner || s.point, text: many ? "" : String(i + 1) }));
+    sketcher.redraw();
+    view.mark(tool.spots.filter(s => s.edge != null).map(s => [indexOf(s.body), s.edge]));
+    return last ? view.setPicked(indexOf(last.body), last.face) : view.setPicked(null);
   }
   view.mark(tool.edges.map(e => [indexOf(e.body), e.edge]));
   tool.face ? view.setPicked(indexOf(tool.face.body), tool.face.face) : view.setPicked(null);
@@ -431,7 +449,7 @@ function measuredItems({ id, value }) {
   sketcher.redraw(); showPicks(); renderPane();
 }
 function pickToMeasure(x, y) {
-  const e = view.pickEdge(x, y, 6), p = !e && view.pick(x, y);
+  const e = view.pickEdge(x, y, 6, true), p = !e && view.pick(x, y);
   if (!e && !p) return;
   const one = { body: state.bodies[(e || p).body].key, ...(e ? { edge: e.edge } : { face: p.face }) };
   const i = tool.items.findIndex(o => o.body === one.body && o.edge === one.edge && o.face === one.face);
@@ -462,7 +480,40 @@ function takeBody(key) {
   i >= 0 ? tool.bodies.splice(i, 1) : tool.bodies.push(key);
   view.setLooks(looks()); renderTree();
 }
+/** What is clicked for a tool that takes places: a corner before an edge before the face behind. */
+function spotAt(x, y, takes) {
+  const box = $("#view").getBoundingClientRect(), from = p => { const [a, b] = view.cam.toScreen(p, box.width, box.height); return Math.hypot(a - x + box.left, b - y + box.top); };
+  if (takes.includes("corner")) {
+    let best = null;
+    // Round the pointer too: just beside a corner there may be another body, or none.
+    for (let k = 0; k < 9; k++) {
+      const [px, py] = k ? [x + 6 * Math.cos((k * Math.PI) / 4), y + 6 * Math.sin((k * Math.PI) / 4)] : [x, y], e = view.pickEdge(px, py, 9, true);
+      if (!e) continue;
+      const body = state.bodies[e.body].key, m = meshes.get(body), ks = [];
+      m.edgeOf.forEach((n, i) => { if (n === e.edge) ks.push(i * 6); });
+      const [a, b] = [ks[0], ks.at(-1) + 3].map(i => placed(m, [...m.edges.subarray(i, i + 3)]));
+      if (Math.hypot(...V.sub(a, b)) < 1e-6) continue; // a whole circle has no corner
+      for (const corner of [a, b]) { const far = from(corner); if (far < 12 && (!best || far < best.far - 0.01)) best = { far, body, corner }; }
+    }
+    if (best) return { body: best.body, corner: best.corner };
+  }
+  const e = takes.includes("edge") && view.pickEdge(x, y, 8, true);
+  if (e) { const body = state.bodies[e.body].key; return { body, edge: e.edge, point: onEdge({ body, edge: e.edge }) }; }
+  const p = takes.includes("face") && view.pick(x, y);
+  return p && p.face != null ? { body: state.bodies[p.body].key, face: p.face, point: view.hit(x, y, p.body) } : null;
+}
+function takeSpot(x, y) {
+  const t = TOOLS[tool.kind], s = spotAt(x, y, t.takes), full = tool.values.onto === "pick" ? 2 : 1;
+  if (!s) return;
+  if (!t.many) tool.spots = tool.spots.length >= full ? [s] : [...tool.spots, s];
+  else {
+    const i = tool.spots.findIndex(o => o.body === s.body && String(o.corner) === String(s.corner));
+    if (i >= 0) tool.spots.splice(i, 1); else tool.spots = [...tool.spots.filter(o => o.body === s.body), s];
+  }
+  showPicks(); renderPane();
+}
 function pickForTool(x, y) {
+  if (TOOLS[tool.kind].pick === "spots") return takeSpot(x, y);
   if (tool.kind === "measure") return pickToMeasure(x, y);
   if (TOOLS[tool.kind].regions && !TOOLS[tool.kind].pick) return pickRegion(x, y);
   const want = TOOLS[tool.kind].pick, p = view.pick(x, y), b = p && state.bodies[p.body];
@@ -470,7 +521,7 @@ function pickForTool(x, y) {
     if (!b) return;
     takeBody(b.key);
   } else if (want === "edges") {
-    const e = view.pickEdge(x, y), body = e && state.bodies[e.body].key;
+    const e = view.pickEdge(x, y, 9, true), body = e && state.bodies[e.body].key;
     if (!e) return;
     const i = tool.edges.findIndex(o => o.body === body && o.edge === e.edge);
     i >= 0 ? tool.edges.splice(i, 1) : (tool.edges.length && tool.edges[0].body !== body && (tool.edges = []), tool.edges.push({ body, edge: e.edge }));
@@ -514,13 +565,15 @@ function toolFeature() {
   }
   if (t.pick === "edges" && !tool.edges.length) return bad(t.ask);
   if (t.pick === "face" && !tool.face) return bad(t.ask);
-  if (t.pick === "bodies" && tool.bodies.length < (kind === "combine" || kind === "tab_slot" ? 2 : t.least || 1)) return bad(t.ask);
+  if (t.pick === "bodies" && tool.bodies.length < (kind === "combine" || kind === "tab_slot" ? 2 : t.least ?? 1)) return bad(t.ask);
+  if (t.pick === "spots" && !tool.spots.length) return bad(t.ask || t.asks[0]);
+  if (t.asks && tool.spots.length < 2 && fields.onto === "pick") return bad(t.asks[1]);
   if (t.regions && !fields.sketch) return bad("This design has no sketch yet. Draw one first.");
   if (kind === "sweep" && !fields.path_sketch) return bad("Draw the path in a sketch of its own, then the section in another.");
   if ((kind === "pipe" || kind === "rib") && !fields.path_sketch) return bad("This design has no sketch yet. Draw the path first.");
   if (t.regions && sketcher?.regions.size) fields.points = [...sketcher.regions.values()];
   if (kind === "revolve" && fields.axis === "line") { if (!sketcher?.line) return bad("Click the line to turn about."); fields.line = sketcher.line; }
-  return { feature: { kind, title: kind !== "pattern" ? t.name || t.title : fields.shape === "circular" ? "CircularPattern" : "RectangularPattern", fields, edges: tool.edges.map(e => ({ ...e, point: onEdge(e) })), bodies: tool.bodies, face: tool.face } };
+  return { feature: { kind, title: kind !== "pattern" ? t.name || t.title : fields.shape === "circular" ? "CircularPattern" : "RectangularPattern", fields, edges: tool.edges.map(e => ({ ...e, point: onEdge(e) })), bodies: tool.bodies, spots: tool.spots, face: tool.face } };
 }
 function applyTool() {
   const { feature, bad } = toolFeature();
@@ -620,7 +673,11 @@ function paneTool() {
     return out;
   }
   if (t.regions) { const n = sketcher?.regions.size; out.push(el("p", { className: "dim", textContent: n ? `${n} ${n === 1 ? "region" : "regions"} picked. Click one again to leave it out.` : t.lines ? "Follows every line drawn. Click regions to follow only their outline." : "Takes everything drawn, with holes left open. Click regions to take only those." })); }
-  if (t.pick) out.push(el("p", { className: "dim", textContent: t.pick === "edges" && tool.edges.length ? `${tool.edges.length} ${tool.edges.length === 1 ? "edge" : "edges"} picked. Click one again to leave it out.` : t.pick === "face" && tool.face ? `On ${state.bodies[indexOf(tool.face.body)]?.name || "a face"}.` : t.ask }));
+  if (t.pick === "spots") {
+    const n = tool.spots.length, what = s => `${s.corner ? "A corner" : s.edge != null ? "An edge" : "A face"} of ${state.bodies[indexOf(s.body)]?.name || "a body"}`;
+    out.push(el("p", { className: "dim", textContent: t.many ? (n ? `${n} ${n === 1 ? "corner" : "corners"} picked. Click one again to leave it out.` : t.ask) : t.asks[n] && (!n || tool.values.onto === "pick") ? t.asks[n] : "Click again to start over." }));
+    if (n && !t.many) out.push(facts(tool.spots.slice(0, tool.values.onto === "pick" ? 2 : 1).map((s, i) => [i ? "2. To" : "1. Bring", what(s)])));
+  } else if (t.pick) out.push(el("p", { className: "dim", textContent: t.pick === "edges" && tool.edges.length ? `${tool.edges.length} ${tool.edges.length === 1 ? "edge" : "edges"} picked. Click one again to leave it out.` : t.pick === "face" && tool.face ? `On ${state.bodies[indexOf(tool.face.body)]?.name || "a face"}.` : t.ask }));
   if (tool.bodies.length) { const names = tool.bodies.map(k => state.bodies[indexOf(k)]?.name); out.push(facts(tool.kind === "combine" ? [["Keep", names[0]], ...names.slice(1).map(n => ["With", n])] : tool.kind === "finger_joint" ? names.map((n, i) => [i ? "Joined to it" : "First plate", n]) : names.length > 6 ? [["Bodies", String(names.length)]] : names.map(n => ["Body", n]))); }
   else if (state.bodies.length && t.fields.some(f => f.point)) out.push(el("p", { className: "dim", textContent: "Click a body to take a point from it." }));
   const form = el("form", { onsubmit: e => { e.preventDefault(); applyTool(); } });
@@ -639,7 +696,7 @@ function paneTool() {
       for (let i = 0; i < 3; i++) { const x = el("input", { type: "text", id: id + i, value: tool.values[f.key][i], oninput: () => { tool.values[f.key][i] = x.value; } }); x.setAttribute("aria-label", `${f.label} ${"XYZ"[i]}`); r.append(x); }
       box.append(r);
     } else if (f.options || f.sketch) {
-      const list = f.sketch ? state.features.filter(x => x.type === "sketch").map(x => [String(x.id), x.name]) : f.options;
+      const list = f.sketch ? state.features.filter(x => x.type === "sketch").map(x => [String(x.id), x.name]) : f.bodies ? [...f.options, ...state.bodies.map(b => [b.key, b.name])] : f.options;
       const x = el("select", { id, onchange: () => { tool.values[f.key] = x.value; if (f.sketch) showShape(); if (f.sketch || f.again) renderPane(); } }, ...list.map(([value, textContent]) => el("option", { value, textContent })));
       x.value = tool.values[f.key];
       box.append(x);

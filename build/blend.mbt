@@ -421,11 +421,14 @@ fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
     self.bodies.length() == 1
   let alone = Set::from_array([..on, ..by_face.map(m => m.0)]).length() == 1
   // All the bodies as they were before this step.
-  let made : Array[(Int32, Shape)] = []
-  for i in [..on, ..by_face.map(m => m.0)] {
-    if made.any(m => m.0 == i) {
-      continue
+  let saved = self.saved_round(f, size)
+  for key in self.used_radii.keys().collect() {
+    if key.0 == f.id && (saved is None || !on.contains(key.1)) {
+      self.used_radii.remove(key)
     }
+  }
+  // the picks on body `i`, and the edges of its picked faces
+  let part = (i : Int32) => {
     let more = by_face
       .filter(m => m.0 == i)
       .fold(init=[], (all, m) => [..all, ..m.1])
@@ -448,15 +451,59 @@ fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
       }
       picks
     }
+    (of, more)
+  }
+  // how many edges it rounds in all, where they are of several bodies
+  let count = if saved is Some(_) && !alone {
+    let mut n = 0
+    for i in Set::from_array([..on, ..by_face.map(m => m.0)]) {
+      let target = self.bodies[i]
+      guard target.shape.brep is Some(brep) else {
+        raise NotCovered("`\{target.name}`, which this step works on,")
+      }
+      let (of, more) = part(i)
+      let of = self.picks_on(f, target, brep, of, more, alone, [])
+      n += @dress.count_edges(
+        brep,
+        of,
+        face_names=target.shape.faces.map(n => n.name),
+        allow_nearest~,
+        tangent_chain=chain,
+      ) catch {
+        e => raise dress_failure(e, "rounding")
+      }
+    }
+    Some(n)
+  } else {
+    None
+  }
+  let made : Array[(Int32, Shape)] = []
+  for i in [..on, ..by_face.map(m => m.0)] {
+    if made.any(m => m.0 == i) {
+      continue
+    }
+    let (of, more) = part(i)
     let target = self.bodies[i]
     guard target.shape.brep is Some(brep) else {
       raise NotCovered("`\{target.name}`, which this step works on,")
     }
     let shape = self.one(
-      "blend|\{f.id}|\{style_name(f)}|\{f.text("fit", "exact")}|\{f.text("overflow", "roll_past")}|\{i}|\{target.shape.revision}|\{bits(size)}|\{debug_side(side)}|\{flip}|\{chain}|\{allow_nearest}\{alone}|\{of.points.map(vec_key).join(",")}|\{more.map(vec_key).join(",")}\{self.naming_key(target.name)}",
+      "blend|\{f.id}|\{style_name(f)}|\{f.text("fit", "exact")}|\{f.text("overflow", "roll_past")}|\{i}|\{target.shape.revision}|\{bits(size)}|\{debug_side(side)}|\{flip}|\{chain}|\{allow_nearest}\{alone}|\{of.points.map(vec_key).join(",")}|\{more.map(vec_key).join(",")}\{self.naming_key(target.name)}\{if saved is Some(_) { "|saved" } else { "" }}",
       () => {
         self.blended(
-          f, target, brep, of, more, size, side, flip, chain, allow_nearest, alone,
+          f,
+          target,
+          brep,
+          of,
+          more,
+          size,
+          side,
+          flip,
+          chain,
+          allow_nearest,
+          alone,
+          saved.map(s => (s, i)),
+          count?,
         )
       },
     )
@@ -499,26 +546,66 @@ fn fits_exactly(f : Feature) -> Bool {
 }
 
 ///|
-/// Body `target` with the picked edges rounded or chamfered.
-fn Run::blended(
+/// The radii fillet `f`, which asks for `size`, was saved with: those the design has for it, and
+/// those of its file's cache, taken when it is opened for the bodies it has then.
+fn Run::saved_round(
+  self : Run,
+  f : Feature,
+  size : Double,
+) -> SavedRound? raise Failure {
+  guard f.kind == "fillet" &&
+    f.text("fit", "exact") is "reduce" &&
+    style_of(f) == Constant else {
+    return None
+  }
+  if self.saved_radii.get(f.id) is Some(saved) {
+    return Some(saved)
+  }
+  let told = match field(f.fields, "saved_radii") {
+    None | Some(Array([])) => None
+    Some(value) => {
+      guard @dress.SavedRadii::from_json(value) is Some(radii) else {
+        raise NotCovered("a fillet whose saved sizes can't be read")
+      }
+      Some(radii)
+    }
+  }
+  if self.rounds_in_file.get(f.id) is Some(round) {
+    let current = round.by == "0.70.0"
+    // (what the design has goes before what this version found)
+    let before = if current { None } else { told }
+    if !(current && told is Some(_)) &&
+      @dress.SavedRadii::recorded(
+        self.bodies.filter_map(b => b.shape.brep),
+        round.edges.map(e => {
+          let at : @values.Vec3 = { x: e.0.0, y: e.0.1, z: e.0.2, }
+          (at, e.1)
+        }),
+        size,
+        before?,
+      )
+      is Some(radii) {
+      let saved = { radii, current, }
+      self.saved_radii[f.id] = saved
+      return Some(saved)
+    }
+  }
+  told.map(radii => { radii, current: false, })
+}
+
+///|
+/// The edges of `target` a blend is for: its picks there and `more`, those of picked faces, without
+/// the smooth ones. What there is to say of them goes to `notes`.
+fn Run::picks_on(
   self : Run,
   f : Feature,
   target : Body,
   brep : @brep.Brep,
   picks : @dress.EdgePicks,
   more : Array[@values.Vec3],
-  size : Double,
-  side : @dress.ChamferSide,
-  flip : Bool,
-  chain : Bool,
-  allow_nearest : Bool,
   alone : Bool,
-) -> Shape raise Failure {
-  // A lone blend wider than a face beside its edge ends on that face's far edge, unless its
-  // size may be changed to fit.
-  let keep_edges = f.text("overflow", "roll_past") is "keep_edges" &&
-    fits_exactly(f)
-  let notes = []
+  notes : Array[String],
+) -> @dress.EdgePicks raise Failure {
   let picks = if picks.names.is_empty() {
     picks
   } else {
@@ -543,7 +630,7 @@ fn Run::blended(
     }
     @dress.EdgePicks::at(points)
   }
-  let picks = if picks.names.is_empty() {
+  if picks.names.is_empty() {
     let (points, said) = without_smooth(brep, picks.points, alone)
     if said is Some(said) {
       notes.push(said)
@@ -557,7 +644,57 @@ fn Run::blended(
   } else {
     picks
   }
+}
+
+///|
+/// Body `target` with the picked edges rounded or chamfered. `as_kept`: `size` is one another round
+/// was saved with, of which this is a copy.
+fn Run::blended(
+  self : Run,
+  f : Feature,
+  target : Body,
+  brep : @brep.Brep,
+  picks : @dress.EdgePicks,
+  more : Array[@values.Vec3],
+  size : Double,
+  side : @dress.ChamferSide,
+  flip : Bool,
+  chain : Bool,
+  allow_nearest : Bool,
+  alone : Bool,
+  saved : (SavedRound, Int32)?,
+  count? : Int32,
+  as_kept~ : Bool = false,
+) -> Shape raise Failure {
+  // A lone blend wider than a face beside its edge ends on that face's far edge, unless its
+  // size may be changed to fit.
+  let keep_edges = f.text("overflow", "roll_past") is "keep_edges" &&
+    fits_exactly(f)
+  let notes = []
+  let picks = self.picks_on(f, target, brep, picks, more, alone, notes)
   let face_names = target.shape.faces.map(n => n.name)
+  // the radii it was saved with, while it rounds the same
+  let kept = match saved {
+    None => None
+    Some((saved, i)) => {
+      let kept = saved.radii.radii_for(
+        brep,
+        picks,
+        size,
+        count?,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+      ) catch {
+        e => raise dress_failure(e, "rounding")
+      }
+      match kept {
+        Some(radii) => self.used_radii[(f.id, i)] = radii
+        None => self.used_radii.remove((f.id, i))
+      }
+      kept
+    }
+  }
   let made = try {
     let style = style_of(f)
     if f.kind == "fillet" && style != Constant {
@@ -570,6 +707,29 @@ fn Run::blended(
         allow_nearest~,
         tangent_chain=chain,
         style~,
+      )
+    } else if f.kind == "fillet" &&
+      f.text("fit", "exact") is "reduce" &&
+      saved is Some((saved, _)) &&
+      kept is Some(radii) {
+      @dress.fillet_at(
+        brep,
+        picks,
+        radii,
+        size,
+        current=saved.current,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+      )
+    } else if saved is Some((saved, _)) && !saved.current {
+      saved.radii.fit_again(
+        brep,
+        picks,
+        size,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
       )
     } else if f.kind == "fillet" && f.text("fit", "exact") is "reduce" {
       @dress.fillet_to_fit(
@@ -598,6 +758,7 @@ fn Run::blended(
         allow_nearest~,
         tangent_chain=chain,
         keep_edges~,
+        rounds=target.shape.rounds,
       )
     } else {
       @dress.chamfer(
@@ -631,12 +792,21 @@ fn Run::blended(
   let made = { ..made, body: loose_shells(made.body, "a \{f.kind}"), }
   // A strip no wider than the tolerances of two vertices: the original takes the blend at its
   // limit there, where the strip is gone.
-  let narrow = made.body.edges.any(e => {
-    e.vertices.0 != e.vertices.1 &&
-    made.body.vertices.get(e.vertices.0) is Some(a) &&
-    made.body.vertices.get(e.vertices.1) is Some(b) &&
-    (a.point - b.point).len() <= 5.0e-5
-  })
+  // At a size it was saved with it is there, and one there before is no matter of this blend.
+  let strips = (b : @brep.Brep) => {
+    b.edges
+    .filter(e => {
+      e.vertices.0 != e.vertices.1 &&
+      b.vertices.get(e.vertices.0) is Some(p) &&
+      b.vertices.get(e.vertices.1) is Some(q) &&
+      (p.point - q.point).len() <= 5.0e-5
+    })
+    .length()
+  }
+  let narrow = kept is None &&
+    !as_kept &&
+    strips(made.body) > 0 &&
+    strips(made.body) > strips(brep)
   if narrow {
     raise NotCovered("a \{f.kind} that leaves a strip next to nothing wide")
   }
@@ -647,13 +817,6 @@ fn Run::blended(
     raise NotCovered("a fillet whose radius doesn't fit and is to be made to")
   }
   if made.warning != "" {
-    // Another version may have found another radius; the design holds the one it is to keep.
-    if made.warning.contains("reduced") &&
-      !(field(f.fields, "saved_radii") is (None | Some(Array([])))) {
-      raise NotCovered(
-        "a fillet that keeps the reduced radius it was saved with",
-      )
-    }
     notes.push(made.warning)
   }
   let names = dressed_names(
@@ -667,6 +830,11 @@ fn Run::blended(
     Some(made.body),
     self.names_in(target.name, names),
     said=notes.join("; "),
+    rounds=if f.kind == "fillet" && style_of(f) == Constant && fits_exactly(f) {
+      made.rounds_on_record(target.shape.rounds)
+    } else {
+      []
+    },
   )
 }
 

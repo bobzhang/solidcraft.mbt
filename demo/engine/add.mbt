@@ -550,6 +550,51 @@ fn new_feature(
         take(["depth"])
         inputs += 1
       }
+      // With nothing to stand on, the cells are a body of their own.
+      if typed(given, "mode") == "raised" && s.shown.is_empty() {
+        bodies = 1
+      }
+    }
+    "living_hinge" => {
+      let sketch = sketch_in(s, typed(given, "sketch"))
+      fields["sketch"] = Json::number(sketch.id.to_double())
+      let points = match given.get("points") {
+        Some(Array([_, ..] as points)) => {
+          fields["profiles"] = { "type": "points", "points": points }
+          points
+        }
+        _ => {
+          fields["profiles"] = { "type": "drawn_material" }
+          []
+        }
+      }
+      let (plane, area) = hinge_area(s, sketch, points)
+      take([
+        "slot_length", "bridge", "row_spacing", "slot_width", "clip", "margin",
+      ])
+      fields["angle"] = match typed(given, "axis") {
+        "x" => "0 deg"
+        "y" => "90 deg"
+        "angle" => Json::string(typed(given, "angle"))
+        // Along the longer side, so that the plate bends across it.
+        _ => {
+          let boxes = area.map(r => @profile.Region2Geom::bounds(r))
+          let whole = @geom.Aabb2::from_iter(
+            [..boxes.map(b => b.min), ..boxes.map(b => b.max)].iter(),
+          )
+          if whole.max.y - whole.min.y > whole.max.x - whole.min.x {
+            "90 deg"
+          } else {
+            "0 deg"
+          }
+        }
+      }
+      let plate = match typed(given, "plate") {
+        "" => plate_under(s, plane, area)
+        key => body_of(s, Some({ "body": Json::string(key) })).0.name
+      }
+      fields["targets"] = Json::array([Json::string(plate)])
+      inputs = 6
     }
     "finger_joint" => {
       guard picked_bodies(s, asked) is ([_, _, ..] as plates) else {
@@ -579,6 +624,58 @@ fn new_feature(
         fields["inverted"] = true
       }
     }
+    "vertex_chamfer" => {
+      let spots = picked_spots(asked)
+      guard spots is [first, ..] else { raise Unfit("Click the corners.") }
+      let (b, brep) = body_of(s, Some(first))
+      fields["vertices"] = Json::array(
+        spots.map(spot => point(corner_at(brep, spot))),
+      )
+      fields["body"] = Json::string(b.name)
+      for name in ["distance", "distance2", "distance3"] {
+        if typed(given, name) != "" {
+          take([name])
+          inputs += 1
+        }
+      }
+    }
+    "bounding_solid" => {
+      fields["bodies"] = Json::array(
+        match asked.get("bodies") {
+          Some(Array([_, ..])) =>
+            picked_bodies(s, asked).map(n => Json::string(n))
+          _ => []
+        },
+      )
+      take(["margin"])
+      inputs = 1
+      let mut name = "Bounding"
+      let mut n = 2
+      while s.shown.any(b => b.name == name) {
+        name = "Bounding (\{n})"
+        n += 1
+      }
+      fields["body_names"] = [Json::string(name)]
+    }
+    "replace_face" => {
+      let spots = picked_spots(asked)
+      guard spots is [first, ..] else { raise Unfit("Click the face to move.") }
+      let (b, _) = body_of(s, Some(first))
+      let (at, _, name) = picked_face(s, { "face": first })
+      fields["body"] = Json::string(b.name)
+      fields["faces"] = Json::array([point(at)])
+      fields["face_names"] = Json::array([Json::string(name)])
+      fields["target"] = match (typed(given, "onto"), spots) {
+        ("XY" | "XZ" | "YZ" as plane, _) =>
+          { "type": "origin", "name": Json::string(plane) }
+        (_, [_, onto, ..]) => {
+          let (at, normal, _) = picked_face(s, { "face": onto })
+          facing_plane(at, normal)
+        }
+        _ => raise Unfit("Click the face to move it onto.")
+      }
+    }
+    "align" => inputs = align_step(s, given, asked, fields)
     "offset_face" | "delete_face" | "draft" => {
       let (b, _) = body_of(s, asked.get("face"))
       let (at, name) = if kind == "draft" {
@@ -680,6 +777,112 @@ fn path_in(s : Session, along : @design.SavedSketch) -> Json raise Unfit {
 }
 
 ///|
+/// The plane of a sketch, and its regions: those that hold the points, or all.
+fn hinge_area(
+  s : Session,
+  sketch : @design.SavedSketch,
+  points : ArrayView[Json],
+) -> (@values.Plane, Array[@values.Region2]) raise Unfit {
+  guard s.model.features().iter().find_first(f => f.id == sketch.id)
+    is Some({ outcome: Sketch(plane~, ..), .. }) else {
+    raise Unfit("The sketch is not built.")
+  }
+  let index = s.model.design.sketches.search_by(k => k.id == sketch.id)
+  let drawn = s.model.design.sketch(index.unwrap_or(0)).sketch catch {
+      e => raise Unfit(reason(e))
+    }
+  let profiles = @regions.find_profiles(drawn)
+  let area = if points.is_empty() {
+    profiles.map(p => p.region)
+  } else {
+    let area = []
+    for p in points {
+      guard p is Array([Number(x, ..), Number(y, ..)]) &&
+        @regions.profile_at_point(profiles, { x, y, }) is Some(i) else {
+        raise Unfit("A picked region is no longer there. Pick it again.")
+      }
+      area.push(profiles[i].region)
+    }
+    area
+  }
+  if area.is_empty() {
+    raise Unfit("The sketch has no closed region.")
+  }
+  (plane, area)
+}
+
+///|
+/// The one body under an area of a sketch: the only one whose box, seen along the sketch's
+/// normal, holds every region, or the only one of those with a flat face in the sketch's plane.
+fn plate_under(
+  s : Session,
+  plane : @values.Plane,
+  area : Array[@values.Region2],
+) -> String raise Unfit {
+  let points = area.map(r => @profile.Region2Geom::interior_point(r))
+  let under = []
+  let flush = []
+  for b in s.shown {
+    guard b.brep is Some(brep) &&
+      (Some(@tess.tessellate(brep, quality)) catch { _ => None }) is Some(mesh) &&
+      @geom.points_bounds(mesh.positions) is Some((least, most)) else {
+      continue
+    }
+    let seen = @geom.Aabb2::from_iter(
+      Array::makei(8, k => {
+        let corner : @values.Vec3 = {
+          x: if (k & 1) == 0 {
+            least.x
+          } else {
+            most.x
+          },
+          y: if (k & 2) == 0 {
+            least.y
+          } else {
+            most.y
+          },
+          z: if (k & 4) == 0 {
+            least.z
+          } else {
+            most.z
+          },
+        }
+        @geom.PlaneGeom::to_local(plane, corner)
+      }).iter(),
+    )
+    if points.any(p => {
+        p.x < seen.min.x - 1.0e-6 ||
+        p.x > seen.max.x + 1.0e-6 ||
+        p.y < seen.min.y - 1.0e-6 ||
+        p.y > seen.max.y + 1.0e-6
+      }) {
+      continue
+    }
+    under.push(b.name)
+    let level = (k : Int32) => {
+      @geom.PlaneGeom::height(plane, mesh.positions[k]).abs() < 1.0e-6
+    }
+    if mesh.triangles.any(t => level(t.0) && level(t.1) && level(t.2)) {
+      flush.push(b.name)
+    }
+  }
+  if under is [one] {
+    return one
+  }
+  match flush {
+    [one] => one
+    [] =>
+      raise Unfit(
+        "No plate has a flat face in the sketch's plane under the area. Draw the area on the plate's face, or choose the plate.",
+      )
+    several =>
+      raise Unfit(
+        "The area lies over \{several.join(" and ")}. Choose the plate.",
+      )
+  }
+}
+
+///|
 /// The curves round the regions of a sketch that hold the points.
 fn outline_of(
   s : Session,
@@ -730,11 +933,311 @@ fn dot(a : @values.Vec3, b : @values.Vec3) -> Double {
 }
 
 ///|
+fn cross(a : @values.Vec3, b : @values.Vec3) -> @values.Vec3 {
+  {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  }
+}
+
+///|
 fn vec(value : Json?) -> @values.Vec3? {
   guard value is Some(Array([Number(x, ..), Number(y, ..), Number(z, ..)])) else {
     return None
   }
   Some({ x, y, z, })
+}
+
+///|
+/// The places a tool was clicked at, in order: each a `face`, an `edge` or a `corner` of a body.
+fn picked_spots(asked : Map[String, Json]) -> Array[Json] {
+  match asked.get("spots") {
+    Some(Array(spots)) => spots
+    _ => []
+  }
+}
+
+///|
+/// The corner of a body nearest the one clicked, exactly.
+fn corner_at(brep : @brep.Brep, spot : Json) -> @values.Vec3 raise Unfit {
+  guard spot is Object({ "corner": at, .. }) && vec(Some(at)) is Some(at) else {
+    raise Unfit("Click a corner.")
+  }
+  let mut best : (Double, @values.Vec3)? = None
+  for v in brep.vertices {
+    let away = v.point - at
+    let far = dot(away, away)
+    if best is None || (best is Some((least, _)) && far < least) {
+      best = Some((far, v.point))
+    }
+  }
+  guard best is Some((_, corner)) else {
+    raise Unfit("The picked corner is not there any more.")
+  }
+  corner
+}
+
+///|
+/// The plane of a flat face as a step stores it, its origin at the point picked.
+fn facing_plane(at : @values.Vec3, normal : @values.Vec3) -> Json raise Unfit {
+  guard @geom.plane_from_normal(at, normal) is Some(plane) else {
+    raise Unfit("Pick a flat face.")
+  }
+  {
+    "type": "custom",
+    "plane": {
+      "origin": point(plane.origin),
+      "x_dir": point(plane.x),
+      "y_dir": point(plane.y),
+    },
+  }
+}
+
+///|
+/// The middle of a flat face: the centre of gravity of its area.
+fn middle_of(
+  brep : @brep.Brep,
+  face : Int32,
+  at : @values.Vec3,
+) -> @values.Vec3 {
+  let mesh = @tess.tessellate(brep, quality) catch { _ => return at }
+  let mut area = 0.0
+  let mut sum : @values.Vec3 = { x: 0, y: 0, z: 0, }
+  for i, corners in mesh.triangles {
+    if mesh.face_of_triangle[i] == face {
+      let a = mesh.positions[corners.0]
+      let b = mesh.positions[corners.1]
+      let c = mesh.positions[corners.2]
+      let n = cross(b - a, c - a)
+      let size = dot(n, n).sqrt()
+      area += size
+      sum = sum + (a + b + c).scale(size / 3.0)
+    }
+  }
+  if area > 0 {
+    sum.scale(1.0 / area)
+  } else {
+    at
+  }
+}
+
+///|
+/// A round pick of an Align: the centre of a circle and the way its rim faces out of the body,
+/// and whether it was the wall that was picked. A flat end is round when all its edges are
+/// circles about one centre.
+fn round_spot(
+  s : Session,
+  spot : Json,
+) -> (@values.Vec3, @values.Vec3, Bool)? raise Unfit {
+  let (_, brep) = body_of(s, Some(spot))
+  let circle = (edge : @brep.Edge) => {
+    match edge.curve {
+      Circle(frame~, ..) => Some(frame.origin)
+      _ => None
+    }
+  }
+  let rim = (edge : @brep.Edge, wall : Bool) => {
+    guard circle(edge) is Some(centre) else { return None }
+    // Out of the body is the way of the flat face at the rim.
+    for used in edge.uses {
+      if brep.faces.get(used.face) is Some({ surface: Plane(..), .. }) ||
+        brep.faces.get(used.face) is Some({ surface: PlaneThrough(..), .. }) {
+        let flat : Json = {
+          "body": match spot {
+            Object({ "body": key, .. }) => key
+            _ => Json::null()
+          },
+          "face": Json::number(used.face.to_double()),
+          "point": point(centre),
+        }
+        let (_, normal, _) = picked_face(s, { "face": flat })
+        return Some((centre, normal, wall))
+      }
+    }
+    raise Unfit(
+      "That circle lies between two round faces: click one at a flat end.",
+    )
+  }
+  if spot is Object({ "edge": Number(index, ..), .. }) {
+    guard brep.edges.get(index.to_int()) is Some(edge) else { return None }
+    return rim(edge, false)
+  }
+  guard spot is Object({ "face": Number(index, ..), "point": at, .. }) &&
+    vec(Some(at)) is Some(at) &&
+    brep.faces.get(index.to_int()) is Some(face) else {
+    return None
+  }
+  let edges = brep.edges
+    .iter()
+    .filter(edge => edge.uses.iter().any(u => u.face == index.to_int()))
+    .to_array()
+  match face.surface {
+    Cylinder(frame~, ..) => {
+      // The rim nearest the click, along the axis.
+      let axis = cross(frame.x_axis, frame.y_axis)
+      let mut best : (Double, @brep.Edge)? = None
+      for edge in edges {
+        if circle(edge) is Some(centre) {
+          let far = dot(centre - at, axis).abs()
+          if best is None || (best is Some((least, _)) && far < least) {
+            best = Some((far, edge))
+          }
+        }
+      }
+      guard best is Some((_, edge)) else { return None }
+      rim(edge, true)
+    }
+    Plane(..) | PlaneThrough(..) => {
+      let centres = edges.filter_map(circle)
+      guard centres is [first, ..] &&
+        centres.length() == edges.length() &&
+        centres.all(c => dot(c - first, c - first) < 1.0e-10) else {
+        return None
+      }
+      rim(edges[0], false)
+    }
+    _ => None
+  }
+}
+
+///|
+/// The fields of an Align from its two picks, as SolidCraft's `solid.align` saves them, and how
+/// many inputs it has.
+fn align_step(
+  s : Session,
+  given : Map[String, Json],
+  asked : Map[String, Json],
+  fields : Map[String, Json],
+) -> Int32 raise Unfit {
+  let spots = picked_spots(asked)
+  let ground = typed(given, "onto")
+  guard spots is [start, .. rest] else {
+    raise Unfit("Click the place on the body that moves.")
+  }
+  let (moved, brep) = body_of(s, Some(start))
+  fields["bodies"] = [Json::string(moved.name)]
+  // A place: its point, and the way it faces when it faces one.
+  let place = (spot : Json, brep : @brep.Brep) => {
+    match spot {
+      Object({ "corner": _, .. }) => (corner_at(brep, spot), None)
+      Object({ "edge": Number(index, ..), .. }) => {
+        guard brep.edges.get(index.to_int()) is Some(edge) else {
+          raise Unfit("The picked edge is not there any more.")
+        }
+        guard edge.curve is Line(..) else {
+          raise Unfit(
+            "Click a straight edge, a round one, a corner or a flat face.",
+          )
+        }
+        let (from, to) = edge.vertices
+        ((brep.vertices[from].point + brep.vertices[to].point).scale(0.5), None)
+      }
+      Object({ "face": Number(index, ..), .. }) => {
+        let (at, normal, _) = picked_face(s, { "face": spot })
+        (middle_of(brep, index.to_int(), at), Some(normal))
+      }
+      _ => raise Unfit("Click a face, an edge or a corner.")
+    }
+  }
+  let is_round = (spot : Json) => {
+    match spot {
+      Object({ "corner": _, .. }) => None
+      _ => round_spot(s, spot)
+    }
+  }
+  let first = is_round(start)
+  let mut plane : Json? = None
+  let mut to : @values.Vec3 = { x: 0, y: 0, z: 0, }
+  let mut to_way : @values.Vec3? = None
+  let mut second = None
+  if ground is ("XY" | "XZ" | "YZ") {
+    plane = Some({ "type": "origin", "name": Json::string(ground) })
+  } else {
+    guard rest is [onto, ..] else {
+      raise Unfit("Click the place on another body to bring it to.")
+    }
+    let (still, still_brep) = body_of(s, Some(onto))
+    guard still.key != moved.key else {
+      raise Unfit(
+        "Both places are on \{moved.name}. Click the second one on another body.",
+      )
+    }
+    second = is_round(onto)
+    let flat = onto is Object({ "face": Number(index, ..), .. }) &&
+      still_brep.faces.get(index.to_int())
+      is Some({ surface: Plane(..) | PlaneThrough(..), .. })
+    match second {
+      Some((centre, way, _)) if first is Some(_) || !flat => {
+        to = centre
+        to_way = Some(way)
+      }
+      _ =>
+        if flat {
+          let (at, normal, _) = picked_face(s, { "face": onto })
+          to = at
+          plane = Some(facing_plane(at, normal))
+        } else {
+          let (at, _) = place(onto, still_brep)
+          to = at
+        }
+    }
+  }
+  let (from, from_way) = match first {
+    Some((centre, way, _)) => (centre, Some(way))
+    None => place(start, brep)
+  }
+  fields["from"] = point(from)
+  fields["to"] = point(to)
+  // A place that faces no way takes the opposite of the other's, so the body keeps its turn.
+  let other = (own : @values.Vec3?, way : @values.Vec3?) => {
+    match (own, way) {
+      (None, Some(way)) => Some(way.scale(-1.0))
+      _ => own
+    }
+  }
+  if other(from_way, to_way) is Some(way) {
+    fields["from_normal"] = point(tidy(way))
+  }
+  match plane {
+    Some(plane) => fields["to_plane"] = plane
+    None =>
+      if other(to_way, from_way) is Some(way) {
+        fields["to_normal"] = point(tidy(way))
+      }
+  }
+  if (first, second) is (Some((_, _, a)), Some((_, _, b))) && (a || b) {
+    fields["coaxial"] = true
+  }
+  let faces_a_way = from_way is Some(_) || to_way is Some(_) || plane is Some(_)
+  if typed(given, "way") == "same" && faces_a_way {
+    fields["flip"] = true
+  }
+  let turn = typed(given, "angle")
+  if turn is ("" | "0" | "0 deg") {
+    return 0
+  }
+  guard to_way is Some(_) || plane is Some(_) else {
+    raise Unfit(
+      "A turn needs a flat face, a round edge or a plane as the second place.",
+    )
+  }
+  fields["angle"] = Json::string(turn)
+  1
+}
+
+///|
+/// A direction without the noise of its last digits, nor the minus of a zero.
+fn tidy(v : @values.Vec3) -> @values.Vec3 {
+  let near = (x : Double) => {
+    let whole = x.round()
+    if (x - whole).abs() < 1.0e-12 {
+      whole + 0.0
+    } else {
+      x
+    }
+  }
+  { x: near(v.x), y: near(v.y), z: near(v.z), }
 }
 
 ///|

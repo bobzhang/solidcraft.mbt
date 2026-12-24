@@ -26,6 +26,9 @@ pub struct Shape {
   priv origins : Array[Array[(Int32, Int32)]]
   /// The sheet it is, where it is sheet metal (`sheet_steps.mbt`).
   priv metal : Metal?
+  /// The faces that constant-radius rounds made, where they were the last to change it
+  /// (`Body::rounds` of crates/kernel-solidcore/src/body.rs).
+  priv rounds : Array[Int32]
 }
 
 ///|
@@ -44,6 +47,7 @@ let nothing : Shape = {
   same: false,
   origins: [],
   metal: None,
+  rounds: [],
 }
 
 ///|
@@ -63,6 +67,7 @@ fn Shape::new(
   same~ : Bool = false,
   origins~ : Array[Array[(Int32, Int32)]] = [],
   metal? : Metal,
+  rounds~ : Array[Int32] = [],
 ) -> Shape {
   revisions.val += 1
   {
@@ -75,6 +80,7 @@ fn Shape::new(
     same,
     origins,
     metal,
+    rounds,
   }
 }
 

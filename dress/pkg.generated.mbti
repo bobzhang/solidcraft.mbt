@@ -5,6 +5,7 @@ import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -14,9 +15,13 @@ pub fn chamfer(@brep.Brep, EdgePicks, Double, side? : ChamferSide, flip? : Bool,
 
 pub fn coil(CoilSpec) -> Dressed raise DressError
 
+pub fn count_edges(@brep.Brep, EdgePicks, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Int32 raise DressError
+
 pub fn cut_groove(@brep.Brep, Int32, GrooveSpec) -> Dressed raise DressError
 
-pub fn fillet(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool, keep_edges? : Bool, style? : FilletStyle) -> Dressed raise DressError
+pub fn fillet(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool, keep_edges? : Bool, style? : FilletStyle, rounds? : Array[Int32]) -> Dressed raise DressError
+
+pub fn fillet_at(@brep.Brep, EdgePicks, Array[Double], Double, current? : Bool, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
 
 pub fn fillet_tapered(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
 
@@ -79,6 +84,7 @@ pub(all) struct Dressed {
   faces : Array[FaceFrom]
   warning : String
 }
+pub fn Dressed::rounds_on_record(Self, Array[Int32]) -> Array[Int32]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct EdgePicks {
@@ -167,6 +173,13 @@ pub(all) struct PathPiece {
   plane : @values.Plane
   seg : @values.Seg2
 }
+
+type SavedRadii
+pub fn SavedRadii::fit_again(Self, @brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
+pub fn SavedRadii::from_json(@json.Json) -> Self?
+pub fn SavedRadii::radii_for(Self, @brep.Brep, EdgePicks, Double, count? : Int32, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Array[Double]? raise DressError
+pub fn SavedRadii::recorded(Array[@brep.Brep], Array[(@values.Vec3, Double)], Double, before? : Self) -> Self?
+pub fn SavedRadii::to_json(Self) -> @json.Json?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ShellSide {

@@ -63,6 +63,15 @@ priv enum Kept {
 }
 
 ///|
+/// The radii a fillet was saved with.
+priv struct SavedRound {
+  radii : @dress.SavedRadii
+  /// The version this package follows saved them: it finds them again, so they aren't put into
+  /// the design, and nothing is said of them once they are no longer the round's.
+  current : Bool
+}
+
+///|
 /// The design being worked out.
 priv struct Run {
   document : Document
@@ -90,6 +99,12 @@ priv struct Run {
   /// What each sketch on a face, or with outlines of bodies in it, was saved over: the
   /// bodies and sketches it leans on and their revisions when the design was opened.
   saved_over : Map[UInt64, Array[(String, Int32)]]
+  /// The radii each fillet that may reduce its own was saved with, on the bodies it had when the
+  /// design was opened, and how many picks it had; and, while it is being opened, those of the file.
+  saved_radii : Map[UInt64, SavedRound]
+  rounds_in_file : Map[UInt64, @design.KeptRound]
+  /// The radii a fillet kept of those, by its id and the place of the body.
+  used_radii : Map[(UInt64, Int32), Array[Double]]
   /// The sketches whose saved outlines may not be the design's any more, and why.
   stale : Map[UInt64, String]
   /// Why what the step makes is not final, though the step was done.

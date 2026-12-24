@@ -1,5 +1,6 @@
 // New in this port, not ported: rounds and chamfers of curved edges between a flat face and one
-// curved wall (a slanted rim of a cylinder, the rim of a wall over a spline). The blend is a
+// curved wall (a slanted rim of a cylinder, the rim of a wall over a spline), and of the straight
+// ones that run on from them. The blend is a
 // spline surface through sections, each at one parameter of the wall. What a section is comes
 // from the original: a round's ball touches both faces; a chamfer keeps its two setbacks at
 // every section, by the angle its faces make there (solidcore-kernel/src/surface/
@@ -36,6 +37,8 @@ priv struct Canal {
   to : Double
   /// The edge's `across`, by its own way from start to end.
   guess : (Double) -> Double raise DressError
+  /// The two offsets a chamfer keeps all along its chain, else none: it keeps its setbacks.
+  held : (Double, Double)?
   found : Map[Int64, Station_]
 }
 
@@ -252,8 +255,144 @@ fn Draft::canal(
         p.y
       }
     },
+    held: None,
     found: Map([]),
   }
+}
+
+///|
+/// Whether an edge is straight, whatever kind of curve it is.
+fn DEdge::is_straight(self : DEdge) -> Bool raise DressError {
+  if self.curve is Line(..) && self.nurbs is None {
+    return true
+  }
+  let curve = self.nurbs.unwrap_or(self.curve)
+  let (t0, t1) = self.interval
+  let place = (x : Double) => curve_at(curve, t0 + (t1 - t0) * x).0
+  let a = place(0.0)
+  let run = place(1.0) - a
+  let long = run.len()
+  guard long > 1.0e-9 else { return false }
+  for k in 1..<16 {
+    let p = place(k.to_double() / 16.0) - a
+    if p.cross(run).len() > 1.0e-9 * long * (1.0 + long) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// The straight edge that runs on smoothly from others of this file: its flat wall as a surface
+/// whose lines across are those of the walls beside it, so that the sections at the ends are
+/// theirs. `lines`: at the edge's start and end, none where nothing runs on.
+fn Draft::straight_canal(
+  self : Draft,
+  edge : Int32,
+  cut : Cut,
+  flat : Int32,
+  lines : (@values.Vec3?, @values.Vec3?),
+) -> Canal raise DressError {
+  let e = at(self.edges, edge)
+  guard e.is_straight() else { raise NotCovered(BETWEEN_CURVED) }
+  let (one, two) = self.edge_faces(edge)
+  let (wall, cut) = if one == flat {
+    (two, cut)
+  } else {
+    (
+      one,
+      match cut {
+        Flat(a, b) => Cut::Flat(b, a)
+        Round(r) => Cut::Round(r)
+      },
+    )
+  }
+  let (origin, normal) = self.flat_face(flat)
+  let (_, out) = self.flat_face(wall)
+  let a = at(self.vertices, e.ends.0).point
+  let b = at(self.vertices, e.ends.1).point
+  let run = b - a
+  let long = run.len()
+  guard long > 1.0e-9 else { raise Broken("an edge of no length") }
+  // into the wall: from a ridge down, from a valley up
+  guard self.convex(edge) is Some(convex) else {
+    raise NotCovered("a blend between faces that run on smoothly")
+  }
+  let into = {
+    let q = out.cross(run)
+    if (q.dot(normal) < 0.0) == convex {
+      q
+    } else {
+      -q
+    }
+  }
+  let lean = into.dot(normal)
+  guard lean.abs() > 1.0e-3 * into.len() else {
+    raise NotCovered("a blend between faces that run on smoothly")
+  }
+  // each line as long as it is deep off the flat face
+  let deep = (line : @values.Vec3) => {
+    let fall = line.dot(normal)
+    guard line.dot(out).abs() < 1.0e-9 * line.len() &&
+      fall.abs() > 1.0e-3 * line.len() else {
+      raise NotCovered("a curved edge whose wall turns a corner")
+    }
+    line.scale((if lean > 0.0 { 1.0 } else { -1.0 }) / fall)
+  }
+  let size = match cut {
+    Round(r) => r
+    Flat(a, b) => fmax(a, b)
+  }
+  let more = 1.0 + 4.0 * size / long
+  let (p, q, low, high) = match lines {
+    (Some(p), Some(q)) => (deep(p), deep(q), 0.0, 1.0)
+    (Some(p), None) => (deep(p), deep(p), 0.0, more)
+    (None, Some(q)) => (deep(q), deep(q), 1.0 - more, 1.0)
+    (None, None) => raise NotCovered(BETWEEN_CURVED)
+  }
+  let from = a + run.scale(low)
+  let to = a + run.scale(high)
+  let one = (p : @values.Vec3) => weighted(p, 1.0)
+  let surface : @brep.Surface = RationalSpline(
+    u_knots=[low, low, high, high],
+    v_knots=[0.0, 0.0, size, size],
+    homogeneous=[
+      [one(from), one(from + p.scale(size))],
+      [one(to), one(to + q.scale(size))],
+    ],
+  )
+  {
+    edge,
+    cut,
+    flat,
+    wall,
+    surface,
+    swapped: false,
+    forward: run.cross(p).dot(out) > 0.0,
+    ruled: true,
+    origin,
+    normal,
+    convex: lean < 0.0,
+    inward: 1.0,
+    start: 0.0,
+    end: 1.0,
+    from: 0.0,
+    to: 1.0,
+    guess: _ => 0.0,
+    held: None,
+    found: Map([]),
+  }
+}
+
+///|
+/// The wall's line across at one end of the edge.
+fn Canal::line_across(
+  self : Canal,
+  at_end : Bool,
+) -> @values.Vec3 raise DressError {
+  let s = if at_end { 1.0 } else { 0.0 }
+  let along = if at_end { self.end } else { self.start }
+  self.wall_at(along, (self.guess)(s)).2
 }
 
 ///|
@@ -263,7 +402,17 @@ fn Canal::offsets(
   self : Canal,
   q : Double,
 ) -> (Double, Double) raise DressError {
-  match self.cut {
+  match (self.held, self.cut) {
+    (Some(kept), _) => kept
+    (None, cut) => cut.offsets(q)
+  }
+}
+
+///|
+/// How far off its two faces the point is that a cut's section comes from, where their outward
+/// normals lean on each other by `q`.
+fn Cut::offsets(self : Cut, q : Double) -> (Double, Double) raise DressError {
+  match self {
     Round(r) => (r, r)
     Flat(a, b) => {
       let sin = (1.0 - q * q).sqrt()

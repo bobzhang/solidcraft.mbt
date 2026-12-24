@@ -154,9 +154,16 @@ pub fn Model::set_parameter(
 }
 
 ///|
-/// The design's file.
+/// The design's file. A changed one has the sizes its reduced fillets were saved with by another
+/// version, as the original puts them into the design when it opens such a file.
 pub fn Model::save(self : Model) -> Bytes raise @design.DesignError {
-  self.design.save()
+  let saved = Map([])
+  for id, round in self.run.saved_radii {
+    if !round.current && round.radii.to_json() is Some(value) {
+      saved[id] = value
+    }
+  }
+  self.design.save(saved_radii=saved)
 }
 
 ///|
@@ -284,6 +291,21 @@ fn Run::new(
     saved_over: match last {
       Some(last) => last.saved_over
       None => Map([])
+    },
+    // (copied, as an older run may be the last of another)
+    saved_radii: match last {
+      Some(last) => last.saved_radii.copy()
+      None => Map([])
+    },
+    used_radii: match last {
+      Some(last) => last.used_radii.copy()
+      None => Map([])
+    },
+    // (a step past the marker may be worked out later, while the design is as it was)
+    rounds_in_file: match last {
+      None => design.kept_rounds()
+      Some(last) if !design.is_edited() => last.rounds_in_file
+      _ => Map([])
     },
     stale: Map([]),
     constructs: Map([]),

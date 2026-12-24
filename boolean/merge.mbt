@@ -134,7 +134,12 @@ fn Work::merge_faces(
         continue
       }
     }
-    if a.src is Cut(_, m, n) && m == n {
+    if (a.src is Cut(_, m, n) && m == n) ||
+      (
+        f.op != g.op &&
+        f.srf.turns() &&
+        (self.on_seam(f, p) || self.on_seam(g, p))
+      ) {
       seams.push(id)
     } else {
       gone[id] = true

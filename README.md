@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 299,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 308,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -37,12 +37,12 @@ garbage collection and built-in strings.
   circles, arcs, splines, polygons, slots and ellipses, with dimensions and constraints;
   trim, extend, break, fillet, chamfer, offset and mirror what is drawn.
 - **Tools.** Extrude (to both sides, tapered, or as a thin wall), revolve, sweep (with a
-  twist), pipe and loft; box, cylinder, cone, sphere, torus and coil; hole, thread, fillet, chamfer,
-  shell, rib, emboss, lip and groove, tab and slot,
-  finger joint, cell grid; move, slope or delete a face; surfaces
-  from lines, offset, stitched or thickened into solids; sheet metal plates, flanges and hems, laid flat and folded up
-  again; move, mirror, pattern, combine, split, scale and remove. Each shows its result
-  before you accept it.
+  twist), pipe and loft; box, cylinder, cone, sphere, torus, coil and a box round other
+  bodies; hole, thread, fillet, chamfer of edges or corners, shell, rib, emboss, lip and
+  groove, tab and slot, finger joint, cell grid, living hinge; move, slope, replace or delete
+  a face; surfaces from lines, offset, stitched or thickened into solids; sheet metal plates,
+  flanges and hems, laid flat and folded up again; move, align, mirror, pattern, combine,
+  split, scale and remove. Each shows its result before you accept it.
 - **Section.** Cut the picture open along X, Y or Z and slide the cut through; cut faces are
   hatched. The design stays as it is.
 - **Looks.** A colour and an opacity for each body, saved in the design.
@@ -240,63 +240,61 @@ for body in model.bodies() {
 A step it can't do is never guessed at. It stays in the list with the reason, the bodies
 it would have changed are marked, and the rest of the design is built.
 
-**Steps it knows**, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
+**Steps it knows**, 76 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
 cylinder, cone, sphere, torus and wedge; hole, thread, fillet, chamfer, shell, lip and groove, rest, snap fit, tab and slot,
-finger joint, dogbone, cell grid, vertex chamfer; move, offset, turn, draft, split, replace and delete faces; combine, split, mirror, pattern, scale, move, align and remove
+finger joint, dogbone, cell grid, living hinge, dome, vertex chamfer; move, offset, turn, draft, split, replace and delete faces; combine, split, mirror, pattern, scale, move, align and remove
 bodies, bounding solids, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, offset, trimmed, extended,
 matched, stitched and thickened; sheet metal bases, flanges, contours, hems, unfolding, perforation and conversion;
 construction planes, axes and points; and imported STEP files.
 
+**Kinds it has no code for yet** are left out of the list above and seldom occur in the designs
+compared below, so those numbers don't show them: frames, imported meshes and free forms, folds, jogs, tabs and
+beads in sheet metal, surfaces through a network of curves, and some rarer ones.
+
 **How it was checked.** In three ways. First, every design file in SolidCraft's repository was opened in the
-released app (0.70.0) and its bodies measured there. A body counts as right when its volume
+released app (0.70.0), with the data saved in it, rebuilt and its bodies measured there. A body counts as right when its volume
 and area agree within one part in a million and it has the same number of faces, edges and
 vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 190 | 67 | 14 |
+| 288 test designs, most made to try one hard case each | 209 | 61 | 0 |
 | 52 example parts and assemblies | 41 | 11 | 0 |
 
-15 more test designs come out as the source this port was made from has them, by its own
+16 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 12,600 of them. 11,405 came out the same. The others:
+feature each, were built here and in the app: 13,737 of them. 12,075 came out the same. The others:
 
-- 998 where this port refuses a step
+- 1,457 where this port refuses a step
 - 108 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 76 differ in the number of edges or corners
-- 7 where the app refuses a step and this port builds it
-- 5 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 75 differ in the number of edges or corners
+- 11 where the app refuses a step and this port builds it
+- 10 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 1 where a step fails here and not in the app
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
 
-**Known faults of this version**, to be fixed in the next one.
+**Known faults of this version.**
 
-- A fillet that SolidCraft made smaller to fit keeps, in the design's file, the size it was
-  saved with. This version doesn't read that size and works out a new one, so the round can
-  come out another size than in SolidCraft. The 14 test designs that differ are all of this
-  kind.
-- A draft can come out wrong without a word in three cases: where a sloped hole or post closes
-  to a point too soon, where it slopes walls below a smooth run of chamfers (SolidCraft refuses
-  both), and where a sloped wall runs through the pole of a sphere.
 - Designs saved by older versions of SolidCraft: a few steps meant something else then, and
   SolidCraft converts them when it opens the file. This version doesn't convert all of them.
-  A fillet with automatic corners saved before file format 80 can come out with other
-  corners than in SolidCraft; other steps are being checked.
+  A fillet with automatic corners saved before file format 80 can come out with other corners
+  than in SolidCraft; other steps are being checked.
 
 **Limits to know of.**
 
 - Most small designs take well under a second. A few with patches or lofts across
-  several bodies take five to fifteen, and a large irregular cell grid beside an
-  ellipse can take two minutes.
+  several bodies take five to fifteen.
 - Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.
 - The order of a body's faces is not the app's; their names are.
 - Threads are cut as real grooves, or kept as a note. A body that touches a cut thread in
   passing may be refused.
 - Joints, imported meshes, forms and frames are not covered.
+- A chamfer along the slanted rim of a cone keeps its distance all the way here. The app
+  sometimes lets it drift from the distance asked, so the two can differ a little there.
 - Where a ring only just touches an edge, the app leaves a sliver of an edge and this port
   refuses.
 - When a cut leaves a body in pieces, which piece keeps the name can differ from the app.

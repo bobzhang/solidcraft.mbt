@@ -63,7 +63,7 @@ main{position:relative;overflow:hidden}
 .param input[type=text].mid{width:96px;flex:none}
 .param input[type=text].wide{width:100%;text-align:left}
 .bad{color:var(--bad)}.warn{color:var(--warn)}.good{color:var(--good)}
-.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}#pane .facts+form{margin-top:10px}.facts dt{color:var(--dim)}.facts dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #pane h3{margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}#pane h4{margin:14px 0 6px;font-size:12.5px}
 .list{list-style:none;margin:0;padding:0}.list li{padding:5px 0;border-top:1px solid var(--line)}
 .link{color:var(--accent);text-align:left}.link:hover{text-decoration:underline}

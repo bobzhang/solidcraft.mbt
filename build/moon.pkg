@@ -12,6 +12,7 @@ import {
   "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/loft",
+  "bobzhang/solidcraft/nurbs",
   "bobzhang/solidcraft/primitives",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/regions",
@@ -35,6 +36,7 @@ import {
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/zip",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
 } for "test"

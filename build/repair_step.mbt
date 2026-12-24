@@ -323,6 +323,7 @@ fn FlatHole::region_loop(
   self : FlatHole,
   brep : @brep.Brep,
   plane : @values.Plane,
+  curved~ : Bool = false,
 ) -> @values.Loop2 raise Failure {
   let flat = (p : @values.Vec3) => {
     let d = p - plane.origin
@@ -366,6 +367,7 @@ fn FlatHole::region_loop(
         }
         segs.push(Arc(center~, radius~, start~, sweep~))
       }
+      _ if curved => segs.append(flat_pieces(edge, a, b, flat))
       _ => raise NotCovered("patching a hole with an edge like this")
     }
   }

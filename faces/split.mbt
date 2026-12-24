@@ -1180,6 +1180,7 @@ fn Model::carve(
       points: [],
       shell: f.shell,
       from: base.copy(),
+      was: f.was,
     }
     if j == 0 {
       m.faces[i] = Some(made)

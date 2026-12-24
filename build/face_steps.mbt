@@ -1047,17 +1047,16 @@ fn Run::draft_step(self : Run, f : Feature) -> Unit raise Failure {
       guard by.plane(seat.plane) is Some(neutral) else {
         raise NotCovered("a copy of a draft placed so")
       }
-      @faces.draft_faces(
+      drafted_walls(
         brep,
         faces,
-        neutral.origin,
-        neutral.normal(),
+        neutral,
         by.vector(pull),
         angle,
-        apart~,
-      ) catch {
-        e => raise faces_failure(e, "drafting faces:")
-      }
+        apart,
+        "drafting faces:",
+        e => faces_failure(e, "drafting faces:"),
+      )
     },
     key: "draft|\{plane_key(seat.plane)}|\{vec_key(pull)}|\{bits(angle)}",
   }

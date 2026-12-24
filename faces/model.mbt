@@ -39,6 +39,8 @@ priv struct MFace {
   shell : Int32
   /// The input's faces it holds a part of.
   from : Array[Int32]
+  /// How the record held it, which a net written for it anew reaches as far as.
+  was : @brep.Face?
 }
 
 ///|
@@ -129,6 +131,7 @@ fn Model::of(b : @brep.Brep) -> Model raise FacesError {
           points,
           shell,
           from: [i],
+          was: Some(f),
         } : MFace),
     )
   })

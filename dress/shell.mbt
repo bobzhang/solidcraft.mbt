@@ -180,6 +180,12 @@ fn Draft::face_distance(
         }
       }
     }
+    Spline(..) | RationalSpline(..) => {
+      let (uv, far) = face.foot(p)
+      if inside_loops(face.outlines(), uv) {
+        return far
+      }
+    }
     _ =>
       if face.round_shape() is Some(shape) &&
         shape.foot(p) is Some(foot) &&
@@ -465,6 +471,13 @@ pub fn shell(
     Refused(why) => raise Refused(why)
     why => {
       let made = draft.hollowed_between(body, opened, out, into) catch {
+        _ => None
+      }
+      if made is Some(made) {
+        return made
+      }
+      let made = draft.hollowed_outline(body, opened, out, into) catch {
+        NotCovered(m) => raise NotCovered(m)
         _ => None
       }
       if made is Some(made) {

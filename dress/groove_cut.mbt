@@ -617,7 +617,8 @@ fn Groover::build(self : Groover, wall : Int32) -> Dressed raise DressError {
           if b == 0.0 || b == self.total {
             continue
           }
-          let on = []
+          // where the flank's edges cross it: two of them, or one corner that touches it
+          let on : Array[(Double, Int32)] = []
           for i in edges {
             let s = at(self.strands, i)
             if s.way is Straight(..) {
@@ -625,25 +626,29 @@ fn Groover::build(self : Groover, wall : Int32) -> Dressed raise DressError {
             }
             let (t0, _) = at(s.cuts, 0)
             let (t1, _) = at(s.cuts, s.cuts.length() - 1)
-            guard (b - t0).abs() > 1.0e-6 && (b - t1).abs() > 1.0e-6 else {
-              raise NotCovered("a thread that ends at a half turn")
+            // a corner on it is taken as it is, one beside it would leave a sliver
+            let near = fmin((b - t0).abs(), (b - t1).abs())
+            guard near > 1.0e-6 || near <= 1.0e-7 else {
+              raise NotCovered("a thread that ends beside a half turn")
             }
-            if t0 < b && b < t1 {
+            if near <= 1.0e-7 || (t0 < b && b < t1) {
               let v = match s.way {
                 Along(v~, ..) => v
                 Skewed(c0~, c1~, ..) => c0 + c1 * self.lift_at(b)
                 _ => 0.0
               }
-              on.push((v, i))
+              let corner = self.cut(i, b)
+              if !on.any(p => p.1 == corner) {
+                on.push((v, corner))
+              }
             }
           }
           match on {
-            [] => ()
+            [] | [_] => ()
             [p, q] => {
               let (p, q) = if p.0 < q.0 { (p, q) } else { (q, p) }
-              let (a, c) = (self.cut(p.1, b), self.cut(q.1, b))
               crossings.push(
-                (start, up, b, self.line(a, c, turn=b, depths=(p.0, q.0))),
+                (start, up, b, self.line(p.1, q.1, turn=b, depths=(p.0, q.0))),
               )
             }
             _ => raise NotCovered("a thread that ends in a chamfer like this")

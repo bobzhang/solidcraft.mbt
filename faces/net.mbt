@@ -39,6 +39,55 @@ fn Chart::of(sup : Sup, like : @brep.Surface) -> Chart {
 }
 
 ///|
+/// What the net of a cylinder or cone reached before its face was written anew.
+priv struct OldNet {
+  /// The angle it began at, where it ran all the way round.
+  start : Double?
+  /// Its two ends along the axis.
+  along : (Double, Double)
+}
+
+///|
+/// The net `was` had, on this chart's axis; `None` where the face lay on another.
+fn Chart::old_net(self : Chart, was : @brep.Face?, size : Double) -> OldNet? {
+  guard self.sup is (Cyl(_, _, _) | Cone(_, _, _)) &&
+    was is Some(was) &&
+    was.surface is (Cylinder(frame~, ..) | Cone(frame~, ..)) &&
+    was.nurbs is Some(RationalSpline(homogeneous=net, ..)) &&
+    net is [[p00, .., p01], .., [p10, ..]] else {
+    return None
+  }
+  let off = frame.origin - self.o
+  let z = frame.x_axis.cross(frame.y_axis)
+  if across(off, self.z).len() > 1.0e-9 * size ||
+    z.dot(self.z).abs() < (1.0 - 1.0e-12) * z.len() {
+    return None
+  }
+  let flat = (h : @geom.HPoint) => {
+    self.at(v3(h.x / h.w, h.y / h.w, h.z / h.w), v2(0.0, 0.0)).0
+  }
+  let (a, b, c) = (flat(p00), flat(p01), flat(p10))
+  // which way runs round: the other's ends lie at two heights
+  let (u, v, end) = if (a.y - b.y).abs() > (a.y - c.y).abs() {
+    (a, b, c)
+  } else {
+    (a, c, b)
+  }
+  if !(u.y.is_finite() && v.y.is_finite() && end.x.is_finite()) {
+    return None
+  }
+  let closed = near_angle(end.x, u.x) - u.x
+  Some({
+    start: if closed.abs() < 1.0e-9 {
+      Some(u.x)
+    } else {
+      None
+    },
+    along: (fmin(u.y, v.y), fmax(u.y, v.y)),
+  })
+}
+
+///|
 /// Whether the second parameter is an angle too.
 fn Chart::curls(self : Chart) -> Bool {
   self.sup is (Ball(_, _) | Ring(_, _, _, _))
@@ -502,6 +551,20 @@ fn Model::settle_turned(self : Model, f : MFace) -> Unit raise FacesError {
   }
   let hi = fmin(hi, lo + @values.TAU)
   guard hi - lo > 1.0e-9 else { raise Unsupported("a face shrunk to nothing") }
+  // As the original keeps each surface's net: one that ran all the way round still does, from
+  // where it did, so the face still joins with its other part.
+  let kept = c.old_net(f.was, self.size)
+  let (from, till) = match kept {
+    Some({ start: Some(a), .. }) => {
+      let a = a + @values.TAU * ((lo - a + eps) / @values.TAU).floor()
+      if hi <= a + @values.TAU + eps {
+        (a, a + @values.TAU)
+      } else {
+        (lo, hi)
+      }
+    }
+    _ => (lo, hi)
+  }
   for i, l in loops {
     if i == 0 {
       continue
@@ -539,6 +602,14 @@ fn Model::settle_turned(self : Model, f : MFace) -> Unit raise FacesError {
     w1 = fmin(w1, w0 + most)
   }
   guard w1 - w0 > 1.0e-9 else { raise Unsupported("a face shrunk to nothing") }
+  let around_face = (fmax(lo, from), fmin(hi, till))
+  let along_face = (w0, w1)
+  if kept is Some({ along: (a, b), .. }) &&
+    (f.sup is Cyl(_, _, _) || (f.sup is Cone(_, _, _) && a > 0.0)) {
+    w0 = fmin(w0, a)
+    w1 = fmax(w1, b)
+  }
+  let (lo, hi) = (from, till)
   let turns = Turns::over(lo, hi)
   let first = f.sign > 0.0
   // the profile's control points as (radius, height, weight), and its knots
@@ -579,7 +650,12 @@ fn Model::settle_turned(self : Model, f : MFace) -> Unit raise FacesError {
     None => (w0, w1)
     Some(_) => (0.0, 1.0)
   }
-  f.domain = if first { ((0.0, 1.0), range) } else { (range, (0.0, 1.0)) }
+  let part = if tube is None && kept is Some(_) {
+    ((turns.param(around_face.0).0, turns.param(around_face.1).0), along_face)
+  } else {
+    ((0.0, 1.0), range)
+  }
+  f.domain = if first { part } else { (part.1, part.0) }
   let frame : @brep.Frame = { origin: c.o, x_axis: c.x, y_axis: c.y, }
   f.surface = match f.sup {
     Cyl(_, _, r) => Cylinder(frame~, radius=r)

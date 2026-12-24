@@ -186,6 +186,8 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "import" => self.import_step(f)
     "align" => self.align_step(f)
     "cell_grid" => self.cell_grid_step(f)
+    "living_hinge" => self.living_hinge_step(f)
+    "dome" => self.dome_step(f)
     "finger_joint" => self.finger_joint_step(f)
     "vertex_chamfer" => self.vertex_chamfer_step(f)
     "replace_face" => self.replace_face_step(f)

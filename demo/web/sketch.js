@@ -437,6 +437,7 @@ export class Sketcher {
     g.setTransform(k, 0, 0, k, 0, 0);
     g.clearRect(0, 0, w, h);
     if (this.measured) this.#measured(g, w, h);
+    if (this.spots?.length) this.#spots(g, w, h);
     const s = this.state || this.shape;
     if (!s) return;
     const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim(), light = document.documentElement.dataset.theme === "light";
@@ -477,6 +478,15 @@ export class Sketcher {
       if (hit) Object.assign(this.input.style, { left: hit.x + "px", top: hit.y + "px" });
     }
     this.canvas.style.cursor = this.tool === "select" ? (this.snap?.p > 0 ? "grab" : this.snap?.c != null ? "pointer" : "default") : "crosshair";
+  }
+  /** The places a tool was clicked at, numbered when their order matters. */
+  #spots(g, w, h) {
+    const color = document.documentElement.dataset.theme === "light" ? "#b25c00" : "#ffb45c";
+    for (const { at, text } of this.spots) {
+      const [x, y] = this.view.cam.toScreen(at, w, h);
+      g.fillStyle = color; g.beginPath(); g.arc(x, y, text ? 9 : 3.5, 0, 7); g.fill();
+      if (text) { g.fillStyle = "#1b1f27"; g.font = "700 12px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y + 0.5); }
+    }
   }
   /** The line between the nearest points of what is measured, with its length. */
   #measured(g, w, h) {

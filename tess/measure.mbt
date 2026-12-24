@@ -256,14 +256,7 @@ fn flat_moments(
       guard curve.derivs(t) is Some((p, d)) else {
         raise edge_failed(oe.edge, "its curve does not evaluate at t = \{t}")
       }
-      let r = p - about
-      let x = r.dot(e1)
-      let y = r.dot(e2)
-      let dx = d.dot(e1)
-      let dy = d.dot(e2)
-      out.sum[0] += w * 0.5 * (x * dy - y * dx)
-      out.sum[1] += w * 0.5 * x * x * dy
-      out.sum[2] -= w * 0.5 * y * y * dx
+      flat_term(p - about, d, e1, e2, w, out)
     }
     let part = Moments::new()
     if curve is Line(_, _) {
@@ -274,11 +267,7 @@ fn flat_moments(
       }
     } else {
       let spans = smooth_spans(curve, t0, t1)
-      let scale = Moments::new()
-      let size = edge_span(curve, spans).fmax(1.0e-300)
-      scale.sum[0] = size * size
-      scale.sum[1] = size * size * size
-      scale.sum[2] = size * size * size
+      let scale = edge_scale(curve, spans, about)
       for i in 1..<spans.length() {
         integrate(f, spans[i - 1], spans[i], scale, AGREE, part, 0) |> ignore
       }
@@ -399,6 +388,51 @@ fn edge_span(curve : CurveEval, spans : Array[Double]) -> Double {
   }
   bounds.diagonal()
 }
+
+///|
+/// One place `r` of a flat face's edge, run along `d`, in the integrals round it.
+fn flat_term(
+  r : @values.Vec3,
+  d : @values.Vec3,
+  e1 : @values.Vec3,
+  e2 : @values.Vec3,
+  w : Double,
+  out : Moments,
+) -> Unit {
+  let x = r.dot(e1)
+  let y = r.dot(e2)
+  let dx = d.dot(e1)
+  let dy = d.dot(e2)
+  out.sum[0] += w * 0.5 * (x * dy - y * dx)
+  out.sum[1] += w * 0.5 * x * x * dy
+  out.sum[2] -= w * 0.5 * y * y * dx
+}
+
+///|
+/// What the two rules' difference over a curved edge of a flat face is measured against: the
+/// edge's own size, and for one far shorter than it is far from `about` what rounding leaves of
+/// the integrals there. (Without that a short arc never agrees, and is halved to the end.)
+fn edge_scale(
+  curve : CurveEval,
+  spans : Array[Double],
+  about : @values.Vec3,
+) -> Moments {
+  let size = edge_span(curve, spans).fmax(1.0e-300)
+  let far = match curve.point(spans[0]) {
+    Some(p) => p.dist(about) + size
+    None => size
+  }
+  let out = Moments::new()
+  // (the derivative of a short rational arc is a difference of terms as large as `far`)
+  out.sum[0] = size * size + ROUNDING * far * far
+  out.sum[1] = size * size * size + ROUNDING * far * far * far
+  out.sum[2] = out.sum[1]
+  out
+}
+
+///|
+/// A few of the last digit's worth, over `AGREE`.
+const ROUNDING : Double = 1.0e-4
 
 ///|
 /// The part of a curved surface's parameters a face covers.

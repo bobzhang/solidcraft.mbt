@@ -60,7 +60,10 @@ fn Draft::chord_radius(
 ///|
 /// The body with the picked edges rounded at one radius. Covered: straight edges between flat
 /// faces, ridges and valleys, any number of them, ending at flat faces, in mitres of two and
-/// in balls of three; and the circular rims in `rim.mbt`.
+/// in balls of three; and the circular rims in `rim.mbt`. `rounds` are the body's faces that
+/// constant-radius rounds made, where nothing else was done to it since
+/// (`Dressed::rounds_on_record`): only then is a corner where they meet blended anew with a round
+/// that reaches it (crates/kernel-solidcore/src/blend_corner.rs). Without them it is not covered.
 pub fn fillet(
   body : @brep.Brep,
   picks : EdgePicks,
@@ -70,6 +73,7 @@ pub fn fillet(
   tangent_chain~ : Bool = false,
   keep_edges~ : Bool = false,
   style~ : FilletStyle = Constant,
+  rounds~ : Array[Int32] = [],
 ) -> Dressed raise DressError {
   match style {
     Constant =>
@@ -87,7 +91,11 @@ pub fn fillet(
   }
   let draft = Draft::hollow(body)
   let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
-  let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
+  let edges = if tangent_chain {
+    chain_of(draft, edges, past_creases=style == Constant)
+  } else {
+    edges
+  }
   if style != Constant {
     let cuts : Array[(Int32, Int32, Cut)] = []
     for e in edges {
@@ -135,7 +143,26 @@ pub fn fillet(
     edges.map(e => (e.0, e.1, Round(radius))),
     warning,
     keep_edges,
+    rounds~,
+    chained=tangent_chain,
   )
+}
+
+///|
+/// The faces that constant-radius rounds made, after a `fillet` of that style on a body whose own
+/// were `before` (`Body::rounds` of crates/kernel-solidcore/src/body.rs). Any other step on the
+/// body, a chamfer or a hole as much as a move, leaves none.
+pub fn Dressed::rounds_on_record(
+  self : Dressed,
+  before : Array[Int32],
+) -> Array[Int32] {
+  let out : Array[Int32] = []
+  for i, f in self.faces {
+    if f is (Blend(..) | Corner(_)) || (f is Operand(j) && before.contains(j)) {
+      out.push(i)
+    }
+  }
+  out
 }
 
 ///|
@@ -185,6 +212,7 @@ fn blend_apart(
     strips.push(strip_of(draft, c.0, c.1, c.2, None))
   }
   guard draft.ends_fit(strips) else { raise too_large() }
+  draft.check_shared_edges(cuts)
   let (whole, _) = draft.measure()
   // what is left where each group is taken off the body as it was
   let mut apart = whole
@@ -343,6 +371,7 @@ fn blend_these(
       straight.push(c)
     }
   }
+  with_what_runs_on(draft, curved, straight)
   let mut done : Dressed = {
     body,
     faces: Array::makei(body.faces.length(), i => Operand(i)),
@@ -441,8 +470,9 @@ fn blend_these(
     let here = run.map(c => {
       let middle = at(draft.edges, c.1).middle()
       let mut found : Int32? = None
+      let straight = draft.flat_beside(c.1) is None
       for i, e in now.edges {
-        if !(e.curve is Line(..)) && e.distance(middle) < 1.0e-9 {
+        if (e.curve is Line(..)) == straight && e.distance(middle) < 1.0e-9 {
           found = Some(i)
         }
       }
@@ -467,7 +497,7 @@ fn blend_these(
       }) else {
       raise NotCovered("a curved chamfer beside another of the same feature")
     }
-    let next = blend_canals(done.body, here)
+    let next = blend_run(done.body, here)
     let faces : Array[FaceFrom] = []
     for f in next.faces {
       faces.push(

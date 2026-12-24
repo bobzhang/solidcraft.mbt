@@ -155,10 +155,23 @@ pub fn fillet_to_fit(
   allow_nearest~ : Bool = true,
   tangent_chain~ : Bool = false,
 ) -> Dressed raise DressError {
+  fitted_round(body, picks, radius, face_names~, allow_nearest~, tangent_chain~).0
+}
+
+///|
+/// `fillet_to_fit`, with the radius it took.
+fn fitted_round(
+  body : @brep.Brep,
+  picks : EdgePicks,
+  radius : Double,
+  face_names~ : Array[String] = [],
+  allow_nearest~ : Bool = true,
+  tangent_chain~ : Bool = false,
+) -> (Dressed, Double) raise DressError {
   // None: no room
   let made = (r : Double) => {
     Some(fillet(body, picks, r, face_names~, allow_nearest~, tangent_chain~)) catch {
-      NotCovered(why) if why == HIDDEN => None
+      NotCovered(why) if why.contains(HIDDEN) => None
       e => raise e
     }
   }
@@ -188,12 +201,21 @@ pub fn fillet_to_fit(
   }
   let whole = made(limit)
   let noted = (d : Dressed, size : Double) => {
-    let note = "the radius is reduced to \{trimmed_mm(size)} mm, the largest that fits these edges"
+    let note = "the radius is reduced to \{shown_mm(size)} mm, the largest that fits these edges"
     let warning = if d.warning == "" { note } else { d.warning + "; " + note }
-    { ..d, warning, }
+    ({ ..d, warning, }, size)
   }
   if whole is Some(whole) {
-    return if limit < radius { noted(whole, limit) } else { whole }
+    // Over a sliver earlier versions of the original found only a much smaller round, and a design
+    // saved with that keeps it.
+    let run = edges.map(e => (e.0, e.1, Cut::Round(radius)))
+    let sliver = draft.sliver(run) catch { _ => None }
+    if sliver is Some(s) && !whole.faces.contains(Operand(s.face)) {
+      raise NotCovered(
+        "a round that was made smaller to fit, whose kept size isn't read yet",
+      )
+    }
+    return if limit < radius { noted(whole, limit) } else { (whole, radius) }
   }
   let mut high = (limit / step).ceil().to_int()
   let mut low : Int32 = 0

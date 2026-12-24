@@ -831,11 +831,13 @@ fn TurnedSolid::slid(
 }
 
 ///|
-/// A flat face of lines and arcs as a region of the plane, which is its own.
+/// A flat face of lines and arcs as a region of the plane, which is its own or beside it. Its other
+/// edges are read too where `curved` allows them.
 fn flat_region(
   brep : @brep.Brep,
   face : Int32,
   plane : @values.Plane,
+  curved~ : Bool = false,
 ) -> @values.Region2 raise Failure {
   let loops = []
   for l in brep.faces[face].loops {
@@ -843,7 +845,7 @@ fn flat_region(
       FlatHole::of(brep, uses.map(u => u.edge)) is Some(ring) else {
       raise NotCovered("a flat face with an edge like this")
     }
-    loops.push(ring.region_loop(brep, plane))
+    loops.push(ring.region_loop(brep, plane, curved~))
   }
   loops.sort_by((a, b) => b.signed_area().abs().compare(a.signed_area().abs()))
   guard loops is [outer, .. holes] else {

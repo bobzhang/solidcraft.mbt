@@ -723,8 +723,9 @@ export class View {
     }
     this.redraw();
   }
-  /** The edge within a few pixels of a point of the page, of the body there: {body, edge}, or null. */
-  pickEdge(x, y, reach = 9) {
+  /** The edge within a few pixels of a point of the page, of the body there: {body, edge}, or null.
+   *  With `seen`, none that runs behind the face there. */
+  pickEdge(x, y, reach = 9, seen = false) {
     const r = this.canvas.getBoundingClientRect();
     let under = this.pick(x, y);
     for (let k = 0; !under && k < 8; k++) under = this.pick(x + Math.cos((k * Math.PI) / 4) * reach * 0.6, y + Math.sin((k * Math.PI) / 4) * reach * 0.6);
@@ -735,13 +736,15 @@ export class View {
       const q = placed(m, [E[i], E[i + 1], E[i + 2]]), p = V.sub(q, o), c = k => vp[k] * p[0] + vp[k + 4] * p[1] + vp[k + 8] * p[2] + vp[k + 12], w = c(3);
       return [(c(0) / w * 0.5 + 0.5) * r.width, (0.5 - c(1) / w * 0.5) * r.height, c(2) / w];
     };
-    const near = [];
+    const near = [], back = this.cam.back(), face = seen && this.hit(x, y, under.body);
+    const least = face ? V.dot(face, back) - (reach * 2.5 * 2 * this.cam.halfHeight()) / r.height : -Infinity;
+    const deep = (i, t) => { const p = k => V.dot(placed(m, [...m.edges.subarray(i + k, i + k + 3)]), back); return p(0) + (p(3) - p(0)) * t; };
     for (let k = 0; k < m.edgeOf.length; k++) {
       if (this.cut) { const E = m.edges, past = i => V.dot(this.cut.normal, placed(m, [E[i], E[i + 1], E[i + 2]])) > this.cut.at + 1e-6; if (past(k * 6) && past(k * 6 + 3)) continue; }
       const a = at(m.edges, k * 6), b = at(m.edges, k * 6 + 3), dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
       const t = l > 0 ? Math.min(Math.max(((sx - a[0]) * dx + (sy - a[1]) * dy) / l, 0), 1) : 0;
       const d = Math.hypot(a[0] + dx * t - sx, a[1] + dy * t - sy);
-      if (d <= reach) near.push([d, a[2] + (b[2] - a[2]) * t, m.edgeOf[k]]);
+      if (d <= reach && (!face || deep(k * 6, t) >= least)) near.push([d, a[2] + (b[2] - a[2]) * t, m.edgeOf[k]]);
     }
     if (!near.length) return null;
     // Of the edges in reach the nearest to the eye, and of those the nearest to the pointer.

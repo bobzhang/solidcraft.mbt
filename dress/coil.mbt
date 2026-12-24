@@ -925,8 +925,7 @@ fn Screw::build(
     ring.rev().map(j => (last * count + j, true))
   }
   // a cap's uses run head to tail
-  let end_uses = if swapped { chained(end_uses) } else { end_uses }
-  let start_uses = if swapped { start_uses } else { chained(start_uses) }
+  let end_uses = chained(end_uses)
   let end_cap = cap_face(
     out.edges,
     end_uses,
@@ -943,24 +942,56 @@ fn Screw::build(
     false,
     Cap(end=false),
   )
+  let kinds = self.kinds(sides, radii)
   if pieces.length() == 1 {
-    out.faces.append(at(walls, 0))
-    out.faces.push(end_cap)
-    out.faces.push(start_cap)
-  } else {
-    // (the order read off the one body of this kind at hand, of four sides and six pieces)
-    out.faces.push(end_cap)
-    for back in 0..<pieces.length() {
-      if back == pieces.length() - 2 {
+    let row = at(walls, 0)
+    match kinds {
+      None => {
+        out.faces.append(row)
+        out.faces.push(end_cap)
         out.faces.push(start_cap)
       }
-      let row = at(walls, pieces.length() - 1 - back)
-      let order = if count != 4 {
-        Array::makei(count, j => j)
-      } else if back % 2 == 0 {
-        [2, 3, 1, 0]
-      } else {
-        [1, 0, 3, 2]
+      Some((outer, upper, inner, lower)) => {
+        // (-1 and -2 for the caps at the start and the end)
+        let order = if !swapped {
+          [-1, -2, outer, lower, inner, upper]
+        } else if inner >= 0 {
+          [upper, -1, outer, -2, lower, inner]
+        } else {
+          [outer, -1, lower, -2, upper]
+        }
+        for j in order {
+          match j {
+            -1 => out.faces.push(start_cap)
+            -2 => out.faces.push(end_cap)
+            -3 => ()
+            _ => out.faces.push(at(row, j))
+          }
+        }
+      }
+    }
+  } else {
+    // (as the app has them for most lengths of such coils: from the end back, the start cap before
+    // the second row)
+    out.faces.push(end_cap)
+    for back in 0..<pieces.length() {
+      let i = pieces.length() - 1 - back
+      if i == 1 {
+        out.faces.push(start_cap)
+      }
+      let row = at(walls, i)
+      let order = match kinds {
+        None => Array::makei(count, j => j)
+        Some((outer, upper, inner, lower)) => {
+          let late = i > 1 && !swapped
+          let turned = match (i % 2 == 0, late) {
+            (true, false) => [outer, lower, inner, upper]
+            (false, false) => [upper, inner, outer, lower]
+            (true, true) => [outer, lower, upper, inner]
+            (false, true) => [inner, upper, outer, lower]
+          }
+          turned.filter(j => j >= 0)
+        }
       }
       for j in order {
         out.faces.push(at(row, j))
@@ -968,6 +999,51 @@ fn Screw::build(
     }
   }
   out
+}
+
+///|
+/// The outer, upper, inner and lower side of a section of three or four sides, up being the way
+/// the coil goes (-3 for one it
+/// hasn't); `None` for any other section.
+fn Screw::kinds(
+  self : Screw,
+  sides : Array[Side],
+  radii : Array[Double],
+) -> (Int32, Int32, Int32, Int32)? raise DressError {
+  let up = if self.lift(self.total) < 0.0 { -1.0 } else { 1.0 }
+  let height = (s : Side) => {
+    let middle = s.first().scale(0.5) + s.last().scale(0.5)
+    up * (middle - self.o).dot(self.k)
+  }
+  let mut most = 0.0
+  for r in radii {
+    most = fmax(most, r)
+  }
+  let axial : Array[Int32] = []
+  let slant : Array[Int32] = []
+  for j in 0..<sides.length() {
+    if at(radii, j) > 0.0 {
+      axial.push(j)
+    } else {
+      slant.push(j)
+    }
+  }
+  guard slant is [a, b] else { return None }
+  let (upper, lower) = if height(at(sides, a)) > height(at(sides, b)) {
+    (a, b)
+  } else {
+    (b, a)
+  }
+  match axial {
+    [only] => Some((only, upper, -3, lower))
+    [c, d] =>
+      if at(radii, c) == most {
+        Some((c, upper, d, lower))
+      } else {
+        Some((d, upper, c, lower))
+      }
+    _ => None
+  }
 }
 
 ///|

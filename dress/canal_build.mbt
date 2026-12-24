@@ -15,25 +15,62 @@ priv struct CanalEnd {
 }
 
 ///|
+/// Takes the edges that run on smoothly from curved ones out of `others`: they are blended with
+/// them, along one flat face.
+fn with_what_runs_on(
+  draft : Draft,
+  curved : Array[(Int32, Int32, Cut)],
+  others : Array[(Int32, Int32, Cut)],
+) -> Unit raise DressError {
+  let mut i = 0
+  while curved.get(i) is Some(c) {
+    i += 1
+    let ends = at(draft.edges, c.1).ends
+    let rest = others.copy()
+    others.clear()
+    for o in rest {
+      let to = at(draft.edges, o.1).ends
+      let mut on = false
+      for v in [ends.0, ends.1] {
+        on = on ||
+          (
+            (to.0 == v || to.1 == v) &&
+            to.0 != to.1 &&
+            draft.turn_at(c.1, o.1, v) < CHAIN_ANGLE
+          )
+      }
+      if on {
+        curved.push(o)
+      } else {
+        others.push(o)
+      }
+    }
+  }
+}
+
+///|
 /// The runs of the edges `cuts` this file blends: edges of one flat face, one size and one
-/// pick's kind that follow each other.
+/// pick's kind that follow each other, each run from a curved one.
 fn canal_runs(
   draft : Draft,
   cuts : Array[(Int32, Int32, Cut)],
 ) -> Array[Array[(Int32, Int32, Cut)]] raise DressError {
   let runs : Array[Array[(Int32, Int32, Cut)]] = []
-  let left = cuts.copy()
-  let flat_of = (edge : Int32) => {
-    let (a, b) = draft.edge_faces(edge)
-    if at(draft.faces, a).surface is Plane(..) {
-      a
+  let left : Array[(Int32, Int32, Cut)] = []
+  let curved : Array[(Int32, Int32, Cut)] = []
+  for c in cuts {
+    if draft.flat_beside(c.1) is None {
+      left.push(c)
     } else {
-      b
+      curved.push(c)
     }
   }
+  left.append(curved)
   while left.pop() is Some(first) {
     let run = [first]
-    let flat = flat_of(first.1)
+    guard draft.flat_beside(first.1) is Some(flat) else {
+      raise NotCovered(BETWEEN_CURVED)
+    }
     let mut i = 0
     while run.get(i) is Some(c) {
       let ends = at(draft.edges, c.1).ends
@@ -42,7 +79,8 @@ fn canal_runs(
       for o in rest {
         let to = at(draft.edges, o.1).ends
         let meets = [to.0, to.1].iter().any(v => v == ends.0 || v == ends.1)
-        if meets && flat_of(o.1) == flat {
+        let (a, b) = draft.edge_faces(o.1)
+        if meets && (a == flat || b == flat) {
           run.push(o)
         } else {
           left.push(o)
@@ -53,6 +91,122 @@ fn canal_runs(
     runs.push(run)
   }
   runs
+}
+
+///|
+/// The flat face beside an edge, none where both are.
+fn Draft::flat_beside(self : Draft, edge : Int32) -> Int32? raise DressError {
+  let (a, b) = self.edge_faces(edge)
+  match (at(self.faces, a).surface, at(self.faces, b).surface) {
+    (Plane(..), Plane(..)) => None
+    (Plane(..), _) => Some(a)
+    (_, Plane(..)) => Some(b)
+    _ => None
+  }
+}
+
+///|
+/// The canals of a run, those of its straight edges by the walls beside them.
+fn Draft::canals(
+  self : Draft,
+  run : Array[(Int32, Int32, Cut)],
+) -> Array[Canal] raise DressError {
+  let made : Array[Canal?] = []
+  let mut flat : Int32? = None
+  for c in run {
+    if self.flat_beside(c.1) is None {
+      made.push(None)
+    } else {
+      let canal = self.canal(c.1, c.2)
+      flat = Some(canal.flat)
+      made.push(Some(canal))
+    }
+  }
+  guard flat is Some(flat) else { raise NotCovered(BETWEEN_CURVED) }
+  let out : Array[Canal] = []
+  for k, c in run {
+    if at(made, k) is Some(canal) {
+      guard canal.flat == flat else { raise NotCovered(BETWEEN_CURVED) }
+      out.push(canal)
+      continue
+    }
+    let ends = at(self.edges, c.1).ends
+    let line = (v : Int32) => {
+      let mut found : @values.Vec3? = None
+      for j, o in made {
+        guard o is Some(o) && j != k else { continue }
+        let (a, b) = at(self.edges, o.edge).ends
+        if a == v || b == v {
+          guard self.turn_at(c.1, o.edge, v) < CHAIN_ANGLE else {
+            raise NotCovered("a curved edge whose wall turns a corner")
+          }
+          found = Some(o.line_across(b == v))
+        }
+      }
+      found
+    }
+    out.push(self.straight_canal(c.1, c.2, flat, (line(ends.0), line(ends.1))))
+  }
+  self.held_offsets(out)
+}
+
+///|
+/// The chamfers of a chain with what they keep along it (`chain_wedge` and
+/// `prepare_chamfers_along` of solidcore-blend's two_offsets.rs): where its edges between flat
+/// faces ask for the same two offsets the whole chain keeps those, where they don't each edge
+/// keeps its setbacks. A closed chain without such an edge keeps its setbacks too.
+fn Draft::held_offsets(
+  self : Draft,
+  canals : Array[Canal],
+) -> Array[Canal] raise DressError {
+  if canals.length() < 2 || at(canals, 0).cut is Round(_) {
+    return canals
+  }
+  let mut held : (Double, Double)? = None
+  let mut apart = false
+  for c in canals {
+    guard at(self.faces, c.wall).surface is Plane(..) else { continue }
+    let (_, out) = self.flat_face(c.wall)
+    let own = c.cut.offsets(out.dot(c.normal))
+    match held {
+      None => held = Some(own)
+      Some(first) =>
+        apart = apart ||
+          (first.0 - own.0).abs() > 0.5 * self.tolerance ||
+          (first.1 - own.1).abs() > 0.5 * self.tolerance
+    }
+  }
+  if held is None {
+    // each end of a closed chain is another edge's too
+    let ends : Array[Int32] = []
+    for c in canals {
+      let (a, b) = at(self.edges, c.edge).ends
+      ends.push(a)
+      ends.push(b)
+    }
+    guard ends.iter().all(v => ends.iter().filter(w => w == v).count() == 2) else {
+      raise NotCovered("a chamfer of several curved edges that isn't closed")
+    }
+  }
+  if apart || held is None {
+    return canals
+  }
+  canals.map(c => { ..c, held, })
+}
+
+///|
+/// The parameter of a place on a line, or on the line past the edge's ends.
+fn DEdge::on_line(self : DEdge, p : @values.Vec3) -> Double? raise DressError {
+  guard self.curve is Line(..) else { return None }
+  let (a, d) = curve_at(self.curve, 0.0)
+  let l = d.dot(d)
+  guard l > 0.0 else { return None }
+  let t = (p - a).dot(d) / l
+  if (a + d.scale(t) - p).len() < 1.0e-6 {
+    Some(t)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -76,13 +230,14 @@ fn blend_canals(
   let (before, _) = draft.measure()
   if draft.cut_by_seam(run) {
     return blend_unseamed(draft, before, run) catch {
-      _ => blend_canals_on(draft, before, run)
+      _ => blend_canals_on(Draft::hollow(body), before, run)
     }
   }
   blend_canals_on(draft, before, run) catch {
     // (a chamfer in two pieces has other offsets on each than the one along both)
     NotCovered(_) as first if run.length() == 1 || first_cut(run) is Round(_) =>
-      blend_unseamed(draft, before, run) catch {
+      // (what failed left its draft half changed)
+      blend_unseamed(Draft::hollow(body), before, run) catch {
         _ => raise first
       }
     e => raise e
@@ -237,7 +392,7 @@ fn blend_canals_on(
   run : Array[(Int32, Int32, Cut)],
 ) -> Dressed raise DressError {
   let tolerance = BLEND_TOLERANCE * draft.tolerance
-  let canals = run.map(c => draft.canal(c.1, c.2))
+  let canals = draft.canals(run)
   let first = at(canals, 0)
   let flat = first.flat
   for c in canals {
@@ -275,12 +430,6 @@ fn blend_canals_on(
       }
     }
     out
-  }
-  // the original keeps one pair of offsets along an open chain of several edges, not the setbacks
-  guard first.cut is Round(_) ||
-    run.length() == 1 ||
-    meets.values().all(n => n == 2) else {
-    raise NotCovered("a chamfer of several curved edges that isn't closed")
   }
   // each edge's own ends: the plane of the face it ends on
   let planes : Array[Array[(Int32, @values.Vec3, @values.Vec3)?]] = canals.map(c => {
@@ -352,7 +501,12 @@ fn blend_canals_on(
   let trimmed : Map[Int32, Bool] = Map([])
   let cut_back = (edge : Int32, old : Int32, to : Int32) => {
     let e = at(draft.edges, edge)
-    let (t, whole) = e.parameter_of(at(draft.vertices, to).point)
+    let place = at(draft.vertices, to).point
+    // (a straight edge goes on past its end, where the blend covers a corner of its face)
+    let (t, whole) = match (e.nurbs, e.on_line(place)) {
+      (None, Some(t)) => (t, e.curve)
+      _ => e.parameter_of(place)
+    }
     let (t0, t1) = e.interval
     let (interval, ends) = if e.ends.0 == old {
       ((t, t1), (to, e.ends.1))
@@ -522,6 +676,7 @@ fn blend_canals_on(
             })
           } else {
             let rib = at(ribs, k)
+            let on_plane = f.surface is Plane(..)
             let pcurve : @brep.Curve2 = Spline(
               knots=rib.knots,
               points=rib.wall.map(p => {
@@ -538,7 +693,11 @@ fn blend_canals_on(
             out.push({
               edge: on_wall,
               forward: q.forward,
-              pcurve: recut(pcurve, rq),
+              pcurve: if on_plane {
+                plane_pcurve(f.surface, at(draft.edges, on_wall))
+              } else {
+                recut(pcurve, rq)
+              },
             })
           }
         } else if trimmed.contains(q.edge) {
@@ -688,44 +847,46 @@ fn canal_taken(
   beside : Array[Int32],
 ) -> Taken raise DressError {
   let c = at(canals, 0)
-  let edge : Array[@values.Vec3] = []
+  let edge : Array[(@values.Vec3, @values.Vec3)] = []
   let mut far = 0.0
   let mut deep = 0.0
-  let mut step = 0.0
+  let mut sag = 0.0
   for k, c in canals {
     let rib = at(ribs, k)
-    let mut last : @values.Vec3? = None
+    let place = (points : Array[@values.Vec3], s : Double) => {
+      curve_at(Spline(knots=rib.knots, points~), s).0
+    }
+    let mut last = place(rib.e, 0.0)
     for i in 0..<=128 {
       let s = i.to_double() / 128.0
-      let place = (points : Array[@values.Vec3]) => {
-        curve_at(Spline(knots=rib.knots, points~), s).0
-      }
-      let e = place(rib.e)
-      let q = place(rib.q)
-      far = fmax(far, fmax((place(rib.p) - e).len(), (q - e).len()))
+      let e = place(rib.e, s)
+      let q = place(rib.q, s)
+      far = fmax(far, fmax((place(rib.p, s) - e).len(), (q - e).len()))
       deep = fmax(deep, (q - c.origin).dot(c.normal).abs())
-      if last is Some(p) {
-        step = fmax(step, (e - p).len())
+      if i > 0 {
+        let middle = place(rib.e, s - 1.0 / 256.0)
+        sag = fmax(sag, to_segment(middle, last, e))
+        edge.push((last, e))
       }
-      last = Some(e)
-      edge.push(e)
+      last = e
     }
   }
   let side = if c.convex { -1.0 } else { 1.0 }
-  let reach = far + 0.6 * step
+  let reach = far + 2.0 * sag
   {
     depth: q => {
       let h = side * (q - c.origin).dot(c.normal)
       let slab = fmax(-h, h - deep)
-      if slab > 0.0 {
+      // (a place in the flat face's own plane is as far as it is from the edge, whatever the
+      // last digits of `h`)
+      if slab > reach {
         return slab
       }
       let mut near = @double.infinity
       for e in edge {
-        let r = q - e
-        near = fmin(near, r.dot(r))
+        near = fmin(near, to_segment(q, e.0, e.1))
       }
-      fmax(slab, near.sqrt() - reach)
+      fmax(slab, near - reach)
     },
     size: far,
     beside,

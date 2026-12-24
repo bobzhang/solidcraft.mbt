@@ -82,6 +82,27 @@ fn DEdge::distance(self : DEdge, p : @values.Vec3) -> Double raise DressError {
 }
 
 ///|
+/// A ball about the edge and all chords of it, where one is at hand.
+fn DEdge::ball(self : DEdge) -> (@values.Vec3, Double)? {
+  let points = match self.nurbs.unwrap_or(self.curve) {
+    Circle(frame~, radius~) => return Some((frame.origin, radius))
+    Spline(points~, ..) => points
+    RationalSpline(homogeneous~, ..) if homogeneous.all(h => h.w > 0.0) =>
+      homogeneous.map(h => v3(h.x / h.w, h.y / h.w, h.z / h.w))
+    _ => return None
+  }
+  guard points.get(0) is Some(first) else { return None }
+  let mut lo = first
+  let mut hi = first
+  for p in points {
+    lo = v3(fmin(lo.x, p.x), fmin(lo.y, p.y), fmin(lo.z, p.z))
+    hi = v3(fmax(hi.x, p.x), fmax(hi.y, p.y), fmax(hi.z, p.z))
+  }
+  let c = (lo + hi).scale(0.5)
+  Some((c, points.fold(init=0.0, (r, p) => fmax(r, (p - c).len()))))
+}
+
+///|
 fn DEdge::middle(self : DEdge) -> @values.Vec3 raise DressError {
   let (t0, t1) = self.interval
   let (p, _) = curve_at(self.nurbs.unwrap_or(self.curve), t0 + (t1 - t0) * 0.5)
@@ -225,12 +246,19 @@ fn resolve_edges(
   let tight = fmax(size * 2.0e-3, 1.0e-3)
   let reach = size * 0.05 + 1.0e-3
   let hidden = draft.hidden_edges()
+  let balls = draft.edges.map(e => e.ball())
   let nearest = (p : @values.Vec3) => {
     // a pick as near to a seam as to a sharp edge takes the sharp one
     let mut any : (Double, Int32)? = None
     let mut sharp : (Double, Int32)? = None
     let mut second = @double.infinity
     for i, e in draft.edges {
+      // one too far off to be the nearest or the second nearest isn't measured
+      if any is Some((b, _)) &&
+        balls[i] is Some((c, r)) &&
+        (p - c).len() - r > fmax(b, second) + 1.0e-9 * (1.0 + p.len()) {
+        continue
+      }
       let d = e.distance(p)
       if any is None || (any is Some((b, _)) && d < b) {
         any = Some((d, i))

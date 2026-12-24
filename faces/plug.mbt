@@ -82,6 +82,7 @@ fn MFace::made(
     points: [],
     shell: 0,
     from,
+    was: None,
   }
 }
 

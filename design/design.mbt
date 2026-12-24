@@ -333,12 +333,24 @@ fn sorted(value : Json) -> Json {
 /// The bytes of the file with the replaced sketches; without any, the file as it was.
 /// Everything else is kept as it is written there, but for what a package has of the
 /// old design: its caches, which SolidCraft makes again, and its log of signatures.
-pub fn Design::save(self : Design) -> Bytes raise DesignError {
+///
+/// `saved_radii`: what fillets that may reduce their radius are to keep, by their ids, as a
+/// design holds it (`with_saved_radii`). It goes into a changed design only, whose cache, where
+/// the file had it, is gone.
+pub fn Design::save(
+  self : Design,
+  saved_radii~ : Map[UInt64, Json] = Map([]),
+) -> Bytes raise DesignError {
   let changes = self.pending()
   if changes.is_empty() && !self.edited {
     return self.bytes
   }
   let text = spliced(self.text, changes)
+  let text = if saved_radii.is_empty() {
+    text
+  } else {
+    self.with_text(text).with_saved_radii(saved_radii).text
+  }
   let document = @utf8.encode(text, bom=self.marked)
   if document.length() > MAX_DESIGN {
     raise Invalid("document too large")

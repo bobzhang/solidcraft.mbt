@@ -268,6 +268,7 @@ fn Model::copy(self : Model) -> Model {
             points: f.points.copy(),
             shell: f.shell,
             from: f.from.copy(),
+            was: f.was,
           } : MFace)
       })
     }),

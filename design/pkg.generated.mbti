@@ -33,6 +33,8 @@ pub fn Design::copy(Self) -> Self raise DesignError
 pub fn Design::delete_feature(Self, UInt64) -> Array[UInt64] raise DesignError
 pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
 pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
+pub fn Design::is_edited(Self) -> Bool
+pub fn Design::kept_rounds(Self) -> Map[UInt64, KeptRound]
 pub fn Design::open(Bytes) -> Self raise DesignError
 pub fn Design::parameter_users(Self, String) -> Array[String] raise DesignError
 pub fn Design::parameters(Self) -> Array[Parameter] raise DesignError
@@ -42,7 +44,7 @@ pub fn Design::rename_feature(Self, UInt64, String) -> Unit raise DesignError
 pub fn Design::rename_parameter(Self, String, String) -> Int32 raise DesignError
 pub fn Design::replace(Self, Int32, @sketch.Sketch) -> Followed raise DesignError
 pub fn Design::restore(Self, Self) -> Unit raise DesignError
-pub fn Design::save(Self) -> Bytes raise DesignError
+pub fn Design::save(Self, saved_radii? : Map[UInt64, @json.Json]) -> Bytes raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
@@ -58,6 +60,12 @@ pub(all) struct Followed {
   changed : Array[Int32]
   placed : Array[Int32]
   left : Array[(Int32, String)]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct KeptRound {
+  by : String
+  edges : Array[((Double, Double, Double), Double)]
 }
 
 #derive(@debug.Debug)

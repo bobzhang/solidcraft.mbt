@@ -115,6 +115,65 @@ fn Draft::runs_past_side(self : Draft, s : Strip) -> Bool raise DressError {
 }
 
 ///|
+/// Whether the edge ends at `v` under two flat faces that meet in a ridge and cut the corner off
+/// between them, as chamfers made before do. There the app has its round run on through both,
+/// however large.
+fn Draft::under_bevels(
+  self : Draft,
+  s : Strip,
+  v : Int32,
+) -> Bool raise DressError {
+  let own = [s.faces.0, s.faces.1]
+  let others : Array[Int32] = []
+  let mut edges = 0
+  for i, e in self.edges {
+    if i == s.edge || (e.ends.0 != v && e.ends.1 != v) {
+      continue
+    }
+    edges += 1
+    guard e.curve is Line(..) && self.convex(i) == Some(true) else {
+      return false
+    }
+    let (a, b) = self.edge_faces(i)
+    for f in [a, b] {
+      if !own.contains(f) && !others.contains(f) {
+        guard at(self.faces, f).surface is Plane(..) else { return false }
+        others.push(f)
+      }
+    }
+  }
+  edges == 3 && others.length() == 2
+}
+
+///|
+/// Whether a chamfer's edge ends at flat faces and between two rounds, each the end of one of
+/// the chamfer's own faces.
+fn Draft::under_rounds(self : Draft, s : Strip) -> Bool raise DressError {
+  guard s.cut is Flat(_, _) else { return false }
+  let corners = self.corners()
+  let ends = at(self.edges, s.edge).ends
+  for v in [ends.0, ends.1] {
+    let mut rounds = 0
+    for c in at(corners, v) {
+      let f = c.0
+      match at(self.faces, f).surface {
+        Plane(..) => ()
+        Cylinder(..) => {
+          let (_, convex) = self.earlier(f)
+          guard convex else { return false }
+          rounds += 1
+        }
+        _ => return false
+      }
+    }
+    guard rounds == 0 || (rounds == 2 && at(corners, v).length() == 4) else {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// Whether the blend leaves some of every edge at an end of its own where more than three faces
 /// meet. (There the original refuses what would use one up.)
 fn Draft::keeps_edges(self : Draft, s : Strip) -> Bool raise DressError {
@@ -126,7 +185,7 @@ fn Draft::keeps_edges(self : Draft, s : Strip) -> Bool raise DressError {
   let out = unit_of((b - a).cross(s.d))
   let out = if out.dot(a) > 0.0 { out } else { -out }
   for v in [ends.0, ends.1] {
-    if at(corners, v).length() <= 3 {
+    if at(corners, v).length() <= 3 || self.under_bevels(s, v) {
       continue
     }
     for i, e in self.edges {
@@ -514,6 +573,10 @@ fn swallowing_prisms(
   let picked = strips.map(s => s.edge)
   let plain = (s : Strip) => {
     let ends = draft.end_faces(s)
+    guard ends.iter().all(f => at(draft.faces, f).surface is Plane(..)) ||
+      draft.under_rounds(s) else {
+      raise too_large()
+    }
     let outline = slice_of(s).outline(s.cut)
     (
       {
@@ -1091,12 +1154,77 @@ fn Prism::piece(
   }
   let part = Draft::of(piece)
   for f in self.ends {
+    // (a round made before that a chamfer's plane cuts has no plane to stay behind)
+    guard at(draft.faces, f).surface is Plane(..) else { continue }
     let (o, n) = draft.flat_face(f)
     for v in part.vertices {
       guard (v.point - o).dot(n) <= 1.0e-6 else { raise too_large() }
     }
   }
   part
+}
+
+///|
+/// Of an edge between two chamfers, each with another of the edge's faces, both leave some, as
+/// the app asks. (Where both have the same face there they meet in a mitre.)
+fn Draft::check_shared_edges(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+) -> Unit raise DressError {
+  guard cuts.iter().all(c => c.2 is Flat(_, _)) else { return }
+  // how much of an edge that leaves its vertex along `u` the chamfer takes
+  let taken = (c : (Int32, Int32, Cut), u : @values.Vec3) => {
+    let s = strip_of(self, c.0, c.1, c.2, None)
+    let a = s.into.0.scale(s.back.0)
+    let b = s.into.1.scale(s.back.1)
+    let out = (b - a).cross(s.d)
+    let out = if out.dot(a) > 0.0 { out } else { -out }
+    let speed = u.dot(out)
+    if speed > 1.0e-9 * out.len() {
+      a.dot(out) / speed
+    } else {
+      0.0
+    }
+  }
+  let ends_at = (c : (Int32, Int32, Cut), v : Int32) => {
+    let ends = at(self.edges, c.1).ends
+    ends.0 == v || ends.1 == v
+  }
+  for i, e in self.edges {
+    if cuts.iter().any(c => c.1 == i) || !(e.curve is Line(..)) {
+      continue
+    }
+    let from = at(self.vertices, e.ends.0).point
+    let to = at(self.vertices, e.ends.1).point
+    for p in cuts {
+      guard ends_at(p, e.ends.0) else { continue }
+      for q in cuts {
+        guard ends_at(q, e.ends.1) && p.1 != q.1 else { continue }
+        let beside = self.edge_faces(i)
+        let one = self.edge_faces(p.1)
+        let two = self.edge_faces(q.1)
+        let has = (o : (Int32, Int32), f : Int32) => o.0 == f || o.1 == f
+        let crosswise = (
+            has(one, beside.0) &&
+            has(two, beside.1) &&
+            !has(one, beside.1) &&
+            !has(two, beside.0)
+          ) ||
+          (
+            has(one, beside.1) &&
+            has(two, beside.0) &&
+            !has(one, beside.0) &&
+            !has(two, beside.1)
+          )
+        guard crosswise else { continue }
+        let a = taken(p, unit_of(to - from))
+        let b = taken(q, unit_of(from - to))
+        guard a <= 0.0 || b <= 0.0 || a + b <= (to - from).len() + 1.0e-7 else {
+          raise too_large()
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -1108,8 +1236,10 @@ fn blend_swallowing(
   warning : String,
   keep_edges : Bool,
   past~ : Bool = false,
+  kept~ : Bool = false,
 ) -> Dressed raise DressError {
   let draft = Draft::of(body)
+  draft.check_shared_edges(cuts)
   let prisms = swallowing_prisms(draft, cuts, keep_edges, past)
   let (lo, hi) = bounds(draft)
   let size = (hi - lo).len()
@@ -1132,8 +1262,8 @@ fn blend_swallowing(
       kinds = next.1
     }
     // the bevel's plane carried on stays within the narrower end: past that the original's
-    // size is another
-    if !stops.is_empty() {
+    // size is another, unless it is known to be one it builds (`kept`)
+    if !stops.is_empty() && !kept {
       ignore(p.piece(draft, body, tool, kinds))
     }
     for stop in stops {

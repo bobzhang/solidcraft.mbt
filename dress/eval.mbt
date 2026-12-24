@@ -68,25 +68,39 @@ fn basis(
     a = a - 1
   }
   let s = a
-  let mut values = [1.0]
-  let mut slopes = [0.0]
+  // in place, from one degree to the next
+  let values = Array::make(degree + 1, 0.0)
+  let slopes = Array::make(degree + 1, 0.0)
+  values[0] = 1.0
   for p in 1..<=degree {
-    let next = Array::make(p + 1, 0.0)
-    let rise = Array::make(p + 1, 0.0)
+    let top = p == degree
+    let mut left = 0.0
+    let mut fall = 0.0
     for r in 0..<p {
       let k0 = at(knots, s - p + 1 + r)
       let k1 = at(knots, s + 1 + r)
       let width = k1 - k0
       if width > 0.0 {
-        let v = at(values, r) / width
-        next[r] = next[r] + (k1 - t) * v
-        next[r + 1] = next[r + 1] + (t - k0) * v
-        rise[r] = rise[r] - p.to_double() * v
-        rise[r + 1] = rise[r + 1] + p.to_double() * v
+        let v = values[r] / width
+        values[r] = left + (k1 - t) * v
+        left = 0.0 + (t - k0) * v
+        if top {
+          slopes[r] = fall - p.to_double() * v
+          fall = 0.0 + p.to_double() * v
+        }
+      } else {
+        values[r] = left
+        left = 0.0
+        if top {
+          slopes[r] = fall
+          fall = 0.0
+        }
       }
     }
-    values = next
-    slopes = rise
+    values[p] = left
+    if top {
+      slopes[p] = fall
+    }
   }
   (s - degree, values, slopes)
 }
@@ -239,22 +253,58 @@ fn[P] net_at(
 ) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError {
   let (fu, nu, du) = basis(u_knots, net.length(), u)
   let (fv, nv, dv) = basis(v_knots, at(net, 0).length(), v)
-  let mut p = h4_zero
-  let mut pu = h4_zero
-  let mut pv = h4_zero
+  // (in plain numbers: a body's measure asks for points by the million)
+  let mut px = 0.0
+  let mut py = 0.0
+  let mut pz = 0.0
+  let mut pw = 0.0
+  let mut ux = 0.0
+  let mut uy = 0.0
+  let mut uz = 0.0
+  let mut uw = 0.0
+  let mut vx = 0.0
+  let mut vy = 0.0
+  let mut vz = 0.0
+  let mut vw = 0.0
   for i, a in nu {
     let row = at(net, fu + i)
-    let mut q = h4_zero
-    let mut qv = h4_zero
+    let da = at(du, i)
+    let mut qx = 0.0
+    let mut qy = 0.0
+    let mut qz = 0.0
+    let mut qw = 0.0
+    let mut rx = 0.0
+    let mut ry = 0.0
+    let mut rz = 0.0
+    let mut rw = 0.0
     for j, b in nv {
       let c = read(at(row, fv + j))
-      q = q.plus(c, b)
-      qv = qv.plus(c, at(dv, j))
+      let db = at(dv, j)
+      qx = qx + c.x * b
+      qy = qy + c.y * b
+      qz = qz + c.z * b
+      qw = qw + c.w * b
+      rx = rx + c.x * db
+      ry = ry + c.y * db
+      rz = rz + c.z * db
+      rw = rw + c.w * db
     }
-    p = p.plus(q, a)
-    pu = pu.plus(q, at(du, i))
-    pv = pv.plus(qv, a)
+    px = px + qx * a
+    py = py + qy * a
+    pz = pz + qz * a
+    pw = pw + qw * a
+    ux = ux + qx * da
+    uy = uy + qy * da
+    uz = uz + qz * da
+    uw = uw + qw * da
+    vx = vx + rx * a
+    vy = vy + ry * a
+    vz = vz + rz * a
+    vw = vw + rw * a
   }
+  let p : H4 = { x: px, y: py, z: pz, w: pw, }
+  let pu : H4 = { x: ux, y: uy, z: uz, w: uw, }
+  let pv : H4 = { x: vx, y: vy, z: vz, w: vw, }
   let (point, su) = p.project(pu)
   let (_, sv) = p.project(pv)
   (point, su, sv)

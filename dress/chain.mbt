@@ -124,10 +124,12 @@ fn Draft::convex(self : Draft, edge : Int32) -> Bool? raise DressError {
 }
 
 ///|
-/// The picked edges, then every other that continues one of them smoothly, with its pick.
+/// The picked edges, then every other that continues one of them smoothly, with its pick;
+/// without the creases between two rounds if `past_creases`.
 fn chain_of(
   draft : Draft,
   picked : Array[(Int32, Int32)],
+  past_creases~ : Bool = false,
 ) -> Array[(Int32, Int32)] raise DressError {
   let hidden = draft.hidden_edges()
   let on_vertex : Array[Array[Int32]] = draft.vertices.map(_ => [])
@@ -166,6 +168,15 @@ fn chain_of(
           }
           taken[f] = true
           out.push((pick, f))
+        } else if past_creases &&
+          at(draft.edges, e).curve is Line(..) &&
+          draft.edge_faces(e) is (a, b) &&
+          at(draft.faces, a).surface is Plane(..) &&
+          at(draft.faces, b).surface is Plane(..) &&
+          at(draft.faces, faces.0).surface is Cylinder(..) &&
+          at(draft.faces, faces.1).surface is Cylinder(..) {
+          // between two earlier rounds: `blend_in_turn` rounds it with the edge, or nothing does
+          continue
         } else {
           // the original stops where such a crease closes, which this port doesn't decide
           raise NotCovered("a chain of edges between curved faces")

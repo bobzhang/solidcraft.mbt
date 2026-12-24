@@ -658,6 +658,8 @@ fn blend_all(
   keep_edges : Bool,
   styled~ : Bool = false,
   curvature~ : Bool = false,
+  rounds~ : Array[Int32] = [],
+  chained~ : Bool = false,
 ) -> Dressed raise DressError {
   let style = if curvature {
     "G2 fillet"
@@ -686,7 +688,35 @@ fn blend_all(
     }
   }
   let blend = (b, c) => {
-    blend_these(b, c, warning, keep_edges, styled~, curvature~)
+    blend_these(b, c, warning, keep_edges, styled~, curvature~) catch {
+      // (a chamfer's plane cuts the rounds made before as it does the flat faces)
+      NotCovered(why) as e if !styled &&
+        why.contains(FOUR_FACES) &&
+        c.iter().all(c => c.2 is Flat(_, _)) =>
+        blend_swallowing(b, c, warning, keep_edges, past=c.length() > 1) catch {
+          _ => raise e
+        }
+      NotCovered(why) as e if !styled && why.contains(FOUR_FACES) =>
+        blend_in_turn(b, c, warning, rounds, (b, c) => {
+          blend_these(b, c, warning, keep_edges)
+        }) catch {
+          _ =>
+            blend_swallowing(b, c, warning, keep_edges, past=c.length() > 1) catch {
+              _ =>
+                blend_running_on(b, c, warning, rounds, chained) catch {
+                  _ => raise e
+                }
+            }
+        }
+      e => raise e
+    }
   }
-  blend_or_past(body, cuts, style, blend, past)
+  let made = blend_or_past(body, cuts, style, blend, past)
+  if styled || curvature {
+    return made
+  }
+  let made = by_each_edge(body, cuts, made) catch { _ => made }
+  without_strips(made) catch {
+    _ => made
+  }
 }

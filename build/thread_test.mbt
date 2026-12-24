@@ -238,3 +238,23 @@ test "other steps beside modelled threads, and a second one" {
     both - (9.0 - @values.TAU / 8.0 * 9.0) * 10.0,
   )
 }
+
+///|
+test "a modelled thread whose corner lies on a half turn" {
+  // One face for each half turn; the web app 0.70.0 gives 137.743224288 at 6 mm,
+  // 31 faces at 6.125 mm and 32 at 6.375 mm.
+  for
+    each in [
+      ("6", 137.743224288, 30),
+      ("6.125", 140.612874794, 31),
+      ("6.375", 146.352175807, 32),
+    ] {
+    let (tall, volume, count) = each
+    let (faces, v) = cut_body([
+      cylinder(1, "0,0,0", "3", tall, "new_body"),
+      modeled("3,0,3", ",\"designation\":\"M6\""),
+    ])
+    assert_eq(faces, count)
+    assert_true((v - volume).abs() <= 1.0e-9 * volume, msg="\{v}")
+  }
+}

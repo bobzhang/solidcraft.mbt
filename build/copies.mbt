@@ -901,7 +901,26 @@ fn Run::copy_blend(
   }
   // An older pattern names the rounds by their places, which isn't done here.
   let named = is_on(f.fields, "blend_copies_together")
-  let as_copy = { ..source, id: f.id, component: f.component, }
+  // A copy has the radius its original kept, whatever is near it.
+  let kept : Array[Double] = []
+  for key, radii in self.used_radii {
+    if key.0 == source.id {
+      kept.append(radii)
+    }
+  }
+  if kept.any(r => r != kept[0]) {
+    raise NotCovered("copies of a round saved with several radii")
+  }
+  let fields = source.fields.copy()
+  let size = match kept.get(0) {
+    Some(r) => {
+      fields["fit"] = "exact"
+      fields["overflow"] = "roll_past"
+      r
+    }
+    None => blend.size
+  }
+  let as_copy = { ..source, id: f.id, component: f.component, fields, }
   for copy in copies {
     let moved = points.map(p => copy.place.point(p))
     let own = match preferred {
@@ -950,7 +969,7 @@ fn Run::copy_blend(
         }
       }
       let shape = self.one(
-        "blend|\{f.id}|\{source.id}.\{copy.instance}|\{i}|\{target.shape.revision}|\{mine.map(vec_key).join(";")}|\{bits(blend.size)}|\{debug_side(blend.side)}|\{blend.flip}|\{blend.chain}\{self.naming_key(target.name)}",
+        "blend|\{f.id}|\{source.id}.\{copy.instance}|\{i}|\{target.shape.revision}|\{mine.map(vec_key).join(";")}|\{bits(size)}|\{debug_side(blend.side)}|\{blend.flip}|\{blend.chain}\{self.naming_key(target.name)}",
         () => {
           let shape = self.blended(
             as_copy,
@@ -958,12 +977,14 @@ fn Run::copy_blend(
             brep,
             @dress.EdgePicks::at(mine),
             [],
-            blend.size,
+            size,
             blend.side,
             blend.flip,
             blend.chain,
             false,
             mine.length() == moved.length(),
+            None,
+            as_kept=!kept.is_empty(),
           )
           if named {
             shape
