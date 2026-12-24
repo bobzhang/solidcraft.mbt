@@ -322,7 +322,7 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - The order of a body's faces is not the app's; their names are.
 - Two pieces that touch only along a line can become two bodies here where the app keeps one.
 - A fillet asked for on a smooth edge of some turned shapes rounds the nearest sharp edge,
-  where the app refuses. The body's note says that the edge was found again.
+  where the app refuses. A note on the step says so; the body has none.
 - Threads are cut as real grooves, or kept as a note. A body that touches a cut thread in
   passing may be refused.
 - Imported meshes, forms and frames are not covered.
