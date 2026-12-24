@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 339,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 359,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -44,6 +44,10 @@ garbage collection and built-in strings.
   a face; surfaces from lines, offset, stitched or thickened into solids; sheet metal plates,
   flanges and hems, laid flat and folded up again; move, align, mirror, pattern, combine,
   split, scale and remove. Each shows its result before you accept it.
+- **Construction.** Planes, axes and points in 22 ways, picked in the view; sketch on a
+  plane of yours, or mirror, split and draft with it.
+- **Parameters.** Add, rename, delete and comment them, see where each is used, and take
+  the list out or in as a table.
 - **Section.** Cut the picture open along X, Y or Z and slide the cut through; cut faces are
   hatched. The design stays as it is.
 - **Looks.** A colour and an opacity for each body, saved in the design.
@@ -84,6 +88,8 @@ Assemblies' joints, drawings, simulation and rendering, among others, are not in
 | `sheetmetal` | Sheet metal: base, edge and contour flanges, hems, cuts, unfolding, conversion and flat patterns | `crates/doc` (`sheet_surface`, `sheet_surface_convert`, `eval_more`) | flat and bent plates with straight bends; the rest is refused |
 | `joints` | The joints of an assembly: read, solved, limited, driven and edited | `crates/doc` (`joints`) and `crates/engine` (`cmd/joints`) | not used by `build` and the page yet; origins on faces, edges and sketches are refused |
 | `hlr` | Which edges of a body are seen from a side, and which are hidden | `solidcore-hlr` | a beginning, for drawings; not used by the page yet |
+| `drawing` | Technical drawings: sheets with views of a body, a border, a title block, labels and texts, saved in the design and written as SVG and DXF | `crates/doc`, `crates/engine`, `crates/geom` and `crates/io` (`drawing`, `paper`) | no dimensions yet; not used by the page yet |
+| `fonts` | The outlines of letters, from TrueType files | new, in place of the crate ttf-parser | what drawings need |
 | `tess` | Bodies to triangles, and their volume and area | `solidcore-tess` and `crates/kernel-solidcore` | see its refusals |
 | `between` | One face or edge measured, and the nearest points of two | what it says from `crates/engine` (`measure_sel`, `measure_shape`); the search is new | exact for flat and round shapes, from a mesh for free ones |
 | `counts` | Faces, edges and vertices as SolidCraft counts them | `crates/kernel-solidcore` | those counts |
@@ -244,11 +250,11 @@ for body in model.bodies() {
 A step it can't do is never guessed at. It stays in the list with the reason, the bodies
 it would have changed are marked, and the rest of the design is built.
 
-**Steps it knows**, 77 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
+**Steps it knows**, 78 of SolidCraft's 113 kinds, each in its common cases: extrude, revolve, sweep, pipe, loft, coil, rib, emboss and boss; box,
 cylinder, cone, sphere, torus and wedge; hole, thread, fillet, chamfer, shell, lip and groove, rest, snap fit, tab and slot,
 finger joint, dogbone, cell grid, living hinge, dome, vertex chamfer; move, offset, turn, draft, split, replace and delete faces; combine, split, mirror, pattern, scale, move, align and remove
 bodies, bounding solids, and the volume a body sweeps; surfaces extruded, revolved, swept, lofted, patched, drawn through a network of curves, offset, trimmed, extended,
-matched, stitched and thickened; sheet metal bases, flanges, contours, hems, unfolding, perforation and conversion;
+matched, stitched, turned over and thickened; sheet metal bases, flanges, contours, hems, unfolding, perforation and conversion;
 construction planes, axes and points; and imported STEP files.
 
 **Kinds it has no code for yet** are left out of the list above and seldom occur in the designs
@@ -262,38 +268,33 @@ vertices.
 
 | Designs | All bodies right | Some steps not covered | Different from the app |
 |---|---|---|---|
-| 288 test designs, most made to try one hard case each | 210 | 60 | 0 |
-| 52 example parts and assemblies | 42 | 10 | 0 |
+| 288 test designs, most made to try one hard case each | 220 | 49 | 0 |
+| 52 example parts and assemblies | 43 | 9 | 0 |
 
-16 more test designs come out as the source this port was made from has them, by its own
+17 more test designs come out as the source this port was made from has them, by its own
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 16,728 of them. 13,846 came out the same. The others:
+feature each, were built here and in the app: 18,057 of them. 15,542 came out the same. The others:
 
-- 2,532 where this port refuses a step
-- 134 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 138 differ in the number of edges or corners
-- 15 where the app refuses a step and this port builds it
-- 13 name in doubt
-- 35 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 2,151 where this port refuses a step
+- 154 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 161 differ in the number of edges or corners
+- 27 where the app refuses a step and this port builds it
+- 3 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 15 where which piece of a cut body has which name is in doubt, and the body says so
 - 3 where a step fails here and not in the app
-- 12 where the bodies are not the same ones
+- 1 where the bodies are not the same ones
+
+Volumes and areas can't show a shape that is mirrored or in the wrong place. So where the volumes agree, the
+centre of mass and the outer box were compared too, so far for 11,706 bodies of the small designs and
+2,115 of the example parts: they agree, but for one body whose step the app refuses.
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
-
-**Known faults of this version.** They are repaired in the working copy and come with the next versions.
-
-- In files of formats before about 70, where one step combines several bodies or extrudes several profiles, the
-  pieces of the result can get each other's names, and nothing says so.
-- A design with a component that was never placed in the assembly doesn't show that component's bodies, and
-  nothing says so.
-- Split Body, where one side of the split is left in several pieces: the pieces can get each other's names. The
-  body's details then say that its name can't be told yet.
 
 **Limits to know of.**
 
@@ -305,7 +306,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   passing may be refused.
 - Joints, imported meshes, forms and frames are not covered.
 - A chamfer along the slanted rim of a cone keeps its distance all the way here. The app
-  sometimes lets it drift from the distance asked, so the two can differ a little there.
+  sometimes lets it drift from the distance asked, so the two can differ there, by up to
+  0.04% of the volume in the designs compared. The body's note says so.
 - Where a ring only just touches an edge, the app leaves a sliver of an edge and this port
   refuses.
 - When a cut leaves a body in pieces, which piece keeps the name can differ from the app.
