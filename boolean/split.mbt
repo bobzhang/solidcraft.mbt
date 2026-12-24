@@ -270,6 +270,19 @@ fn Work::loop_chart(self : Work, f : Fac, l : Array[Half]) -> Array[Seg] {
   if !f.srf.turns() || path.is_empty() || l.iter().any(h => !h.angle.x.is_nan()) {
     return path
   }
+  if f.winds() {
+    // into the turn its first stretch lies in
+    let s = path[0]
+    let m = 0.5 * (s.ta + s.tb)
+    let q = f.srf.angles_of(self.chart_in(f, s.crv.at(m)))
+    let at = f.srf.angles_of((s.a + s.b).scale(0.5))
+    let by : @values.Vec2 = { x: TAU * ((q.x - at.x) / TAU).round(), y: 0.0, }
+    return path.map(s => {
+      ..s,
+      a: f.srf.turned(s.a, by),
+      b: f.srf.turned(s.b, by),
+    })
+  }
   let mut sum = @values.vec2_zero
   for s in path {
     sum = sum + s.a

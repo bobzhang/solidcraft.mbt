@@ -434,6 +434,48 @@ fn Work::path(self : Work, f : Fac) -> Array[Array[Seg]] {
 }
 
 ///|
+/// Whether the face's surface goes round its axis more than once, as the crest of a thread
+/// does: a face like that lies in one turn of the chart after another. (No thread has a
+/// thousand turns: only a damaged record would.)
+fn Fac::winds(self : Fac) -> Bool {
+  let ((lo, hi), _) = self.map.angles()
+  hi - lo > TAU + 1.0e-6 && hi - lo < 1000.0 * TAU
+}
+
+///|
+/// The chart point of `p` on the face's surface, in the turn in which the face has it, or
+/// comes nearest to it.
+fn Work::chart_in(self : Work, f : Fac, p : @values.Vec3) -> @values.Vec2 {
+  let q = f.srf.chart(p, f.middle)
+  if !f.winds() {
+    return q
+  }
+  let ((lo, hi), _) = f.map.angles()
+  let paths = self.path(f)
+  let th = f.srf.angle_of(q.x)
+  let mut best = q
+  let mut least = inf
+  let from = ((lo - th) / TAU).floor()
+  for i in 0..<(((hi - lo) / TAU).to_int() + 3) {
+    let k = from + i.to_double()
+    let q = f.srf.turned(q, { x: k * TAU, y: 0.0, })
+    if inside_path(f.srf, paths, q) {
+      return q
+    }
+    for path in paths {
+      for x in path {
+        let d = to_segment(q, x.a, x.b)
+        if d < least {
+          least = d
+          best = q
+        }
+      }
+    }
+  }
+  best
+}
+
+///|
 /// Where the point `p`, on the surface of `f`, lies on the face.
 fn Work::place(self : Work, f : Fac, p : @values.Vec3) -> Place {
   if !f.box.holds(p, self.eps) {
@@ -459,7 +501,7 @@ fn Work::place(self : Work, f : Fac, p : @values.Vec3) -> Place {
       return On([])
     }
   }
-  let q = f.srf.chart(p, f.middle)
+  let q = self.chart_in(f, p)
   if inside_path(f.srf, self.path(f), q) {
     In
   } else {

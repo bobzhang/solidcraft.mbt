@@ -5,10 +5,141 @@
 // `part_touching` is `separate_touching` of crates/doc/src/eval.rs.
 
 ///|
+/// The triangles `from` up to `to` of a mesh, in a box, or two such.
+priv struct Branch {
+  box : Box
+  from : Int32
+  to : Int32
+  parts : (Int32, Int32)?
+}
+
+///|
+/// A tree over a face's triangles; `work` counts the points looked at and the boxes and
+/// triangles they are held against.
+priv struct Tree {
+  corners : Array[(@values.Vec3, @values.Vec3, @values.Vec3)]
+  branches : Array[Branch]
+  work : Ref[Int32]
+}
+
+///|
+fn Tree::of(
+  corners : Array[(@values.Vec3, @values.Vec3, @values.Vec3)],
+  work : Ref[Int32],
+) -> Tree {
+  let branches : Array[Branch] = []
+  let corners = corners.copy()
+  let middle = (t : (@values.Vec3, @values.Vec3, @values.Vec3)) => {
+    t.0 + t.1 + t.2
+  }
+  letrec grow = (from : Int32, to : Int32) => {
+    let points = []
+    for k in from..<to {
+      let (a, b, c) = corners[k]
+      points.append([a, b, c])
+    }
+    let box = box_of(points.iter())
+    let at = branches.length()
+    branches.push({ box, from, to, parts: None, })
+    if to - from > 4 {
+      let size = box.hi - box.lo
+      let along = if size.x >= size.y && size.x >= size.z {
+        (p : @values.Vec3) => p.x
+      } else if size.y >= size.z {
+        (p : @values.Vec3) => p.y
+      } else {
+        (p : @values.Vec3) => p.z
+      }
+      let row = corners[from:to].to_owned()
+      row.sort_by((a, b) => along(middle(a)).compare(along(middle(b))))
+      for k, t in row {
+        corners[from + k] = t
+      }
+      let half = (from + to) / 2
+      let left = grow(from, half)
+      let right = grow(half, to)
+      branches[at] = { ..branches[at], parts: Some((left, right)), }
+    }
+    at
+  }
+  if !corners.is_empty() {
+    ignore(grow(0, corners.length()))
+  }
+  { corners, branches, work, }
+}
+
+///|
+/// Whether the point lies within `reach` of a triangle.
+fn Tree::holds(self : Tree, p : @values.Vec3, reach : Double) -> Bool {
+  let stack = if self.branches.is_empty() { [] } else { [0] }
+  let point : Box = { lo: p, hi: p, }
+  while stack.pop() is Some(at) {
+    let branch = self.branches[at]
+    self.work.val += 1
+    if branch.box.grown(reach).apart(point) {
+      continue
+    }
+    if branch.parts is Some((a, b)) {
+      stack.push(b)
+      stack.push(a)
+      continue
+    }
+    for k in branch.from..<branch.to {
+      let (a, b, c) = self.corners[k]
+      self.work.val += 1
+      if from_triangle(p, a, b, c) <= reach {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Whether a corner or the middle of one of its triangles lies within `reach` of the other's.
+fn Tree::comes_to(self : Tree, other : Tree, reach : Double) -> Bool {
+  if self.branches.is_empty() || other.branches.is_empty() {
+    return false
+  }
+  let stack = [(0, 0)]
+  while stack.pop() is Some((i, j)) {
+    let (one, two) = (self.branches[i], other.branches[j])
+    self.work.val += 1
+    if one.box.grown(reach).apart(two.box) {
+      continue
+    }
+    match (one.parts, two.parts) {
+      (Some((a, b)), _) if two.parts is None || one.box.size() >= two.box.size() => {
+        stack.push((b, j))
+        stack.push((a, j))
+      }
+      (_, Some((a, b))) => {
+        stack.push((i, b))
+        stack.push((i, a))
+      }
+      _ =>
+        for k in one.from..<one.to {
+          let t = self.corners[k]
+          for p in [t.0, t.1, t.2, (t.0 + t.1 + t.2).scale(1.0 / 3.0)] {
+            for m in two.from..<two.to {
+              let (a, b, c) = other.corners[m]
+              self.work.val += 1
+              if from_triangle(p, a, b, c) <= reach {
+                return true
+              }
+            }
+          }
+        }
+    }
+  }
+  false
+}
+
+///|
 /// A face as `come_within` looks at it.
 priv struct NearFace {
   surface : Analytic?
-  corners : Array[(@values.Vec3, @values.Vec3, @values.Vec3)]
+  mesh : Tree
   box : Box
   edges : Array[Int32]
 }
@@ -34,7 +165,7 @@ fn box_of(points : Iter[@values.Vec3]) -> Box {
 }
 
 ///|
-fn NearBody::of(brep : @brep.Brep) -> NearBody raise Failure {
+fn NearBody::of(brep : @brep.Brep, work : Ref[Int32]) -> NearBody raise Failure {
   let mesh = @tess.tessellate(brep, Display(Fine)) catch {
     e => raise NotCovered("telling whether bodies touch (\{e.message()})")
   }
@@ -70,7 +201,7 @@ fn NearBody::of(brep : @brep.Brep) -> NearBody raise Failure {
     }
     {
       surface: analytic_of(face.surface),
-      corners: corners[i],
+      mesh: Tree::of(corners[i], work),
       box: box_of(points.iter()).grown(slack),
       edges: edges[i],
     }
@@ -106,7 +237,7 @@ fn from_triangle(
 ///|
 /// Whether the point is on the face, as well as its mesh tells.
 fn NearFace::holds(self : NearFace, p : @values.Vec3, slack : Double) -> Bool {
-  self.corners.any(t => from_triangle(p, t.0, t.1, t.2) <= slack)
+  self.mesh.holds(p, slack)
 }
 
 ///|
@@ -216,7 +347,7 @@ fn bulge_reaches(
     }
   }
   let ranked = []
-  for t in round.corners {
+  for t in round.mesh.corners {
     for p in [t.0, t.1, t.2, (t.0 + t.1 + t.2).scale(1.0 / 3.0)] {
       ranked.push((gap(p), p))
     }
@@ -297,12 +428,13 @@ fn come_within(
   a : @brep.Brep,
   b : @brep.Brep,
   reach : Double,
+  work~ : Ref[Int32] = Ref(0),
 ) -> Bool raise Failure {
   if outer_box(a).grown(reach).apart(outer_box(b)) {
     return false
   }
-  let a = NearBody::of(a)
-  let b = NearBody::of(b)
+  let a = NearBody::of(a, work)
+  let b = NearBody::of(b, work)
   let slack = fmax(a.slack, b.slack)
   let mut unsure = false
   let corners_reach = (of : NearBody, face : NearFace, surface : Analytic) => {
@@ -324,11 +456,7 @@ fn come_within(
     })
   }
   let close = (f : NearFace, g : NearFace) => {
-    f.corners.any(t => {
-      [t.0, t.1, t.2, (t.0 + t.1 + t.2).scale(1.0 / 3.0)].any(p => {
-        g.holds(p, 3.0 * slack + reach)
-      })
-    })
+    f.mesh.comes_to(g.mesh, 3.0 * slack + reach)
   }
   for f in a.faces {
     for g in b.faces {

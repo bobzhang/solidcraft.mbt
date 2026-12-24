@@ -73,15 +73,20 @@ fn Fac::seams_at(self : Fac, angle : @values.Vec2) -> (Bool, Bool) {
   let (a, b) = self.map.angles()
   let on = (range : (Double, Double), th : Double) => {
     let (lo, hi) = range
-    hi - lo > TAU - 1.0e-9 && (near_angle(th, lo) - lo).abs() < 1.0e-7
+    if self.winds() {
+      // (its ends lie apart)
+      (th - lo).abs() < 1.0e-7 || (th - hi).abs() < 1.0e-7
+    } else {
+      hi - lo > TAU - 1.0e-9 && (near_angle(th, lo) - lo).abs() < 1.0e-7
+    }
   }
   (on(a, angle.x), on(b, angle.y))
 }
 
 ///|
 /// Whether the point of the face's surface lies on a seam of it.
-fn Fac::on_seam(self : Fac, p : @values.Vec3) -> Bool {
-  let (a, b) = self.seams_at(self.srf.angles_of(self.srf.chart(p, self.middle)))
+fn Work::on_seam(self : Work, f : Fac, p : @values.Vec3) -> Bool {
+  let (a, b) = f.seams_at(f.srf.angles_of(self.chart_in(f, p)))
   a || b
 }
 
@@ -115,7 +120,7 @@ fn Work::merge_faces(
     }
     let p = a.middle()
     if s.face != t.face {
-      let on = (f : Fac) => f.srf.turns() && f.on_seam(p)
+      let on = (f : Fac) => f.srf.turns() && self.on_seam(f, p)
       if f.op == g.op && on(f) && on(g) {
         // two faces of one body with their surface's seam between them
         continue
@@ -151,7 +156,7 @@ fn Work::merge_faces(
     let a = self.arcs[id]
     guard uses.get(id) is Some(u) else { continue }
     let f = self.faces[sheets[root(up, u[0].0)].face]
-    if f.op != 0 || !f.on_seam(a.middle()) {
+    if f.op != 0 || !self.on_seam(f, a.middle()) {
       gone[id] = true
     }
   }
@@ -193,10 +198,10 @@ fn Work::merge_faces(
     let a = self.arcs[id]
     if f.srf.turns() && h.bound && k.bound && sheets[i].face == sheets[j].face {
       // a seam: the written face's own stays
-      if f.on_seam(a.middle()) {
+      if self.on_seam(f, a.middle()) {
         continue
       }
-    } else if f.srf.turns() && f.on_seam(a.middle()) {
+    } else if f.srf.turns() && self.on_seam(f, a.middle()) {
       // the first's, run on over the second
       continue
     } else if i == j && f.srf.turns() {
@@ -331,7 +336,8 @@ fn Work::members_of(
         [[h, ..], ..] if !h.angle.x.is_nan() => h.angle
         _ => f.middle
       }
-      inside_path(f.srf, within, f.srf.chart(p, near))
+      let q = if f.winds() { self.chart_in(f, p) } else { f.srf.chart(p, near) }
+      inside_path(f.srf, within, q)
     }
     if mine && !out.contains(t.face) {
       out.push(t.face)
@@ -381,7 +387,7 @@ fn Work::angle_on(self : Work, f : Fac, h : Half) -> @values.Vec2 {
   let a = self.arcs[h.arc]
   let t = 0.5 * (a.t0 + a.t1)
   let (p, d, _) = a.crv.ders(t)
-  let th = f.srf.angles_of(f.srf.chart(p, f.middle))
+  let th = f.srf.angles_of(self.chart_in(f, p))
   let (first, second) = f.seams_at(th)
   if !first && !second {
     return th
@@ -460,7 +466,7 @@ fn Work::merge_edges(
         // nor on the end of an axis, where the seam and every angle meet
         let pole = f.srf is (Sphere(x, ..) | Cone(x, ..) | Spun({ a: x, .. })) &&
           !(x.turn(self.verts[v]) is Some((rho, _)) && rho > self.eps)
-        pole || (f.srf.turns() && f.on_seam(self.verts[v]))
+        pole || (f.srf.turns() && self.on_seam(f, self.verts[v]))
       }) {
       continue
     }

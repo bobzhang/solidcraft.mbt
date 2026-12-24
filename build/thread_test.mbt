@@ -1,4 +1,4 @@
-// Threads that are only noted and their chamfered ends. The volumes are worked out by hand; the
+// Threads: only noted, with their chamfered ends, and modelled. The volumes are worked out by hand; the
 // web app 0.70.0 gave the same, but at an end that already opens into a cone, where the
 // original's newer source and its tests are followed (#33713).
 
@@ -125,5 +125,116 @@ test "threads that do not fit" {
       ),
     ]),
     "the far end of the thread is not a free end: the thread stops inside the face or meets material beyond it",
+  )
+}
+
+///|
+fn modeled(face : String, more : String) -> String {
+  thread(face, ",\"start_on_face\":true,\"cone_tip\":true\{more}").replace(
+    old="\"modeled\":false",
+    new="\"modeled\":true",
+  )
+}
+
+///|
+/// The faces, edges and corners of `Body1` after `steps`, and its volume.
+fn cut_body(steps : Array[String]) -> (Int32, Double) raise {
+  let model = opened(steps)
+  for i in 0..<steps.length() {
+    made(model, i)
+  }
+  guard! body(model, "Body1").shape.brep is Some(brep)
+  (brep.faces.length(), @tess.measure(brep).volume)
+}
+
+///|
+/// A cross-section of an ISO thread is the same all along, only turned: its area is pi times
+/// the mean of the squared radius over a pitch, crest `a` and root `b`, the groove's half
+/// widths there `wide` and `narrow` (ISO 68-1: 7/16 and 1/8 of the pitch on a shaft, 3/8 and
+/// 1/16 in a hole).
+fn thread_section(
+  pitch : Double,
+  a : Double,
+  b : Double,
+  wide : Double,
+  narrow : Double,
+) -> Double {
+  @values.TAU /
+  2.0 *
+  (
+    (1.0 - 2.0 * wide / pitch) * a * a +
+    2.0 * narrow / pitch * b * b +
+    2.0 * (wide - narrow) / pitch * (a * a + a * b + b * b) / 3.0
+  )
+}
+
+///|
+test "modelled threads right through" {
+  let h = (pitch : Double) => pitch * 3.0.sqrt() / 2.0
+  let shaft = thread_section(
+    1.5,
+    5.0,
+    5.0 - 5.0 / 8.0 * h(1.5),
+    1.5 * 7.0 / 16.0,
+    1.5 / 8.0,
+  )
+  let flanks = ",\"continuous_flanks\":true"
+  let named = ",\"designation\":\"M10\""
+  let close = (got : Double, want : Double) => {
+    assert_true(
+      (got - want).abs() <= 1.0e-6 * want,
+      msg="\{got} is not \{want}",
+    )
+  }
+  for more in ["", ",\"hand\":\"left\"", ",\"starts\":2"] {
+    let (_, v) = cut_body([bar, modeled("5,0,10", named + flanks + more)])
+    close(v, shaft * 20.0)
+  }
+  // One face for each flank, or one for every half turn.
+  let (faces, v) = cut_body([bar, modeled("5,0,10", named + flanks)])
+  assert_eq(faces, 6)
+  let (many, w) = cut_body([bar, modeled("5,0,10", named)])
+  assert_true(many > 40)
+  close(v, w)
+  // In a hole: the web app 0.70.0 gives 17166.2479602 with both ends chamfered.
+  let steps = [
+    box(1, "-15,-15,0", "30 30 20", "new_body"),
+    cylinder(2, "0,0,-1", "3.4", "30", "cut"),
+  ]
+  let hole = modeled(
+    "3.4,0,10",
+    ",\"designation\":\"M8\",\"tip\":\"both\"" + flanks,
+  )
+  let (_, v) = cut_body([..steps, hole])
+  close(v, 17166.2479602)
+}
+
+///|
+test "other steps beside modelled threads, and a second one" {
+  let volume = (steps : Array[String]) => cut_body(steps).1
+  let close = (got : Double, want : Double) => {
+    assert_true(
+      (got - want).abs() <= 1.0e-9 * want,
+      msg="\{got} is not \{want}",
+    )
+  }
+  let named = ",\"designation\":\"M6\",\"continuous_flanks\":true"
+  let steps = [
+    box(1, "0,0,0", "50 30 10", "new_body"),
+    cylinder(2, "12,15,-1", "2.5", "20", "cut"),
+    cylinder(3, "38,15,-1", "2.5", "20", "cut"),
+  ]
+  let first = modeled("14.5,15,5", named)
+  let second = first
+    .replace(old="14.5,15,5", new="40.5,15,5")
+    .replace(old="\"id\":9", new="\"id\":10")
+  let round = "{\"id\":11,\"name\":\"Round\",\"type\":\"fillet\",\"edges\":[[0,0,5]],\"radius\":\"3\",\"overflow\":\"keep_edges\",\"turn\":\"auto\"}"
+  let solid = 15000.0
+  let one = solid - volume([steps[0], steps[1], first])
+  let both = volume([..steps, first, second])
+  close(both, solid - 2.0 * one)
+  close(
+    volume([..steps, first, second, round]),
+    both - (9.0 - @values.TAU / 8.0 * 9.0) * 10.0,
   )
 }

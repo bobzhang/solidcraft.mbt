@@ -268,7 +268,7 @@ fn Work::shell_holds(
         }
       }
     }
-    if inside_path(f.srf, paths[i], f.srf.chart(p, f.middle)) {
+    if inside_path(f.srf, paths[i], self.chart_in(f, p)) {
       return None
     }
   }
@@ -298,7 +298,7 @@ fn Work::shell_holds(
             }
           }
         }
-        if inside_path(f.srf, paths[i], f.srf.chart(q, f.middle)) {
+        if inside_path(f.srf, paths[i], self.chart_in(f, q)) {
           if t < 1.0e-4 {
             return None
           }

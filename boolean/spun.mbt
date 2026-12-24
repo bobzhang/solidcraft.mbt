@@ -518,27 +518,18 @@ fn Spun::curve(
   if along_field(c, t0, t1, p => self.foot(p).far, eps) {
     return Along
   }
-  let small = clamp(0.05 * self.round, 0.01, 2.0)
-  let at = [t0]
-  letrec visit = (p : Coords, a : Double, b : Double, to : (Double) -> Double) => {
-    let m = p.on_side(true, false, 0.5)
-    let mut r = 0.0
-    for i in 0..<p.w.c.length() {
-      r = dmax(p.point(i).dist(m), r)
-    }
-    if r > small && self.foot(m).far <= r + eps {
-      let (l, h) = p.halves(false)
-      let m = 0.5 * (a + b)
-      visit(l, a, m, to)
-      visit(h, m, b, to)
-    } else {
-      at.push(to(b))
-    }
-  }
-  for piece in c.pieces(t0, t1) {
-    visit(piece.0, 0.0, 1.0, piece.1)
-  }
-  at[at.length() - 1] = t1
+  let at = near_stations(
+    c,
+    t0,
+    t1,
+    clamp(0.05 * self.round, 0.01, 2.0),
+    p => {
+      let f = self.foot(p)
+      let q = self.prof.at(f.v)
+      (along(along(self.a.o, q.x, f.out), q.z, self.a.z), f.far)
+    },
+    eps,
+  )
   match
     curve_field(
       c,

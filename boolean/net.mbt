@@ -47,6 +47,9 @@ priv struct NetCell {
   t1 : Double
   c : @values.Vec3
   r : Double
+  /// Its own net, and smaller balls that hold it together, made when first asked for.
+  at : Coords
+  mut balls : Array[(@values.Vec3, Double)]?
 }
 
 ///|
@@ -210,6 +213,12 @@ fn distinct(k : Array[Double], p : Int32, n : Int32) -> Array[Double] {
 }
 
 ///|
+/// How far the normals on two sides of a line between patches may part, in radians: a thread's
+/// flank is made of pieces that part by 1e-4 to 5e-4. A curve over such a line leaves a smooth one by
+/// no more than this times a step's length, which its trace sees and shortens the step for.
+const CREASE : Double = 1.0e-3
+
+///|
 /// `None` when the net has a crease or a pole, or a form that isn't handled.
 fn Net::new(
   uk : Array[Double],
@@ -306,7 +315,7 @@ fn Net::new(
       } else {
         (a.jet(t, 1.0), b.jet(t, 0.0))
       }
-      if x.normal().dist(y.normal()) > 1.0e-6 {
+      if x.normal().dist(y.normal()) > CREASE {
         return None
       }
       let (d, e) = if first { (x.u, y.u) } else { (x.v, y.v) }
@@ -427,7 +436,7 @@ fn NetPatch::cut(self : NetPatch, id : Int32, out : Array[NetCell]) -> Unit {
     for i in 0..<at.w.c.length() {
       r = dmax(at.point(i).dist(c), r)
     }
-    out.push({ patch: id, s0, s1, t0, t1, c, r, })
+    out.push({ patch: id, s0, s1, t0, t1, c, r, at, balls: None, })
   }
   visit(self.at, 0.0, 1.0, 0.0, 1.0, 0)
 }
@@ -499,6 +508,65 @@ fn cone_of(d : Array[@values.Vec3]) -> (@values.Vec3, Double) {
 }
 
 ///|
+/// Smaller balls that hold the cell together: a part of a rational net lies among its points.
+fn NetCell::parts(self : NetCell) -> Array[(@values.Vec3, Double)] {
+  if self.balls is Some(balls) {
+    return balls
+  }
+  let balls : Array[(@values.Vec3, Double)] = []
+  let enough = self.r / 6.0
+  letrec visit = (at : Coords, depth : Int32) => {
+    let (n, m) = (at.x.du, at.x.dv)
+    let mut lo = at.point(0)
+    let mut hi = lo
+    for i in 1..<at.w.c.length() {
+      let p = at.point(i)
+      lo = @values.vec3(dmin(lo.x, p.x), dmin(lo.y, p.y), dmin(lo.z, p.z))
+      hi = @values.vec3(dmax(hi.x, p.x), dmax(hi.y, p.y), dmax(hi.z, p.z))
+    }
+    let c = (lo + hi).scale(0.5)
+    let mut r = 0.0
+    for i in 0..<at.w.c.length() {
+      r = dmax(at.point(i).dist(c), r)
+    }
+    if r <= enough || depth >= 5 {
+      balls.push((c, r))
+      return
+    }
+    let mut u = 0.0
+    let mut v = 0.0
+    for j in 0..<(m + 1) {
+      u = dmax(u, at.point(j).dist(at.point(n * (m + 1) + j)))
+    }
+    for i in 0..<(n + 1) {
+      v = dmax(v, at.point(i * (m + 1)).dist(at.point(i * (m + 1) + m)))
+    }
+    let (l, h) = at.halves(v > u)
+    visit(l, depth + 1)
+    visit(h, depth + 1)
+  }
+  visit(self.at, 0)
+  self.balls = Some(balls)
+  balls
+}
+
+///|
+/// Whether a point of the cell may be nearer to `p` than `best`.
+fn NetCell::may_beat(self : NetCell, p : @values.Vec3, best : Double) -> Bool {
+  if !(self.c.dist(p) - self.r < best) {
+    return false
+  }
+  // (a hair more, for rounding)
+  let best = best + 1.0e-12 * (1.0 + p.len())
+  for b in self.parts() {
+    if b.0.dist(p) - b.1 < best {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// The point of a cell nearest `p`, as the patch's own parameters, looked for from the
 /// cell's middle.
 fn Net::nearest_in(
@@ -533,6 +601,8 @@ fn Net::here(
     t1: 1.0,
     c: p,
     r: 0.0,
+    at: q.at,
+    balls: None,
   }
   let (s, t, d) = self.nearest_from(
     cell,
@@ -646,7 +716,7 @@ fn Net::foot(self : Net, p : @values.Vec3) -> NetFoot {
   }
   see(first)
   for i, c in self.cells {
-    if i != first && c.c.dist(p) - c.r < best {
+    if i != first && c.may_beat(p, best) {
       see(i)
     }
   }
@@ -865,27 +935,17 @@ fn Net::curve(
   if along_field(c, t0, t1, p => self.foot(p).far, eps) {
     return Along
   }
-  let small = clamp(0.05 * self.round, 0.01, 2.0)
-  let at = [t0]
-  letrec visit = (p : Coords, a : Double, b : Double, to : (Double) -> Double) => {
-    let m = p.on_side(true, false, 0.5)
-    let mut r = 0.0
-    for i in 0..<p.w.c.length() {
-      r = dmax(p.point(i).dist(m), r)
-    }
-    if r > small && self.foot(m).far <= r + eps {
-      let (l, h) = p.halves(false)
-      let m = 0.5 * (a + b)
-      visit(l, a, m, to)
-      visit(h, m, b, to)
-    } else {
-      at.push(to(b))
-    }
-  }
-  for piece in c.pieces(t0, t1) {
-    visit(piece.0, 0.0, 1.0, piece.1)
-  }
-  at[at.length() - 1] = t1
+  let at = near_stations(
+    c,
+    t0,
+    t1,
+    clamp(0.05 * self.round, 0.01, 2.0),
+    p => {
+      let f = self.foot(p)
+      (f.j.p, f.far)
+    },
+    eps,
+  )
   match
     curve_field(
       c,

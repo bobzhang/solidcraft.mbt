@@ -662,3 +662,99 @@ test "a plane that only touches an egg at its end takes nothing" {
     assert_true(@boolean.boolean(e.brep, wall.brep, Intersection).body is None)
   }
 }
+
+///|
+/// An M10 shaft 8 long about the z axis, its thread modelled right through: crest and root
+/// wind round it in one face each, between two flanks.
+fn screw() -> Body raise {
+  let shaft = @primitives.make_cylinder(at(0.0, 0.0, 0.0), still.z, 5.0, 8.0).brep
+  guard shaft.faces.search_by(f => f.surface is Cylinder(..)) is Some(wall) else {
+    fail("no round wall")
+  }
+  let h = 1.5 * 3.0.sqrt() / 2.0
+  as_body(
+    @dress.cut_groove(shaft, wall, {
+      origin: at(0.0, 0.0, 0.0),
+      axis: still.z,
+      across: at(0.0, 1.0, 0.0),
+      left: false,
+      lead: 1.5,
+      starts: 1,
+      from: -1.5,
+      to: 9.5,
+      crest: 5.0,
+      crest_half: 0.5 * 1.5 * 7.0 / 8.0,
+      root: 5.0 - 5.0 * h / 8.0,
+      root_half: 0.5 * 1.5 / 4.0,
+      internal: false,
+      ends: (Through(2.25), Through(2.25)),
+      joined: true,
+    }).body,
+  )
+}
+
+///|
+test "a modelled thread cut, bored and joined, as the app has it" {
+  let screw = screw()
+  let cases : Array[(Body, @boolean.Op, Double, Double, (Int32, Int32, Int32))] = [
+    // its top off, and its half
+    (
+      block(at(-10.0, -10.0, 5.1), at(20.0, 20.0, 20.0)),
+      Difference,
+      332.221806105,
+      368.06465184,
+      (6, 12, 8),
+    ),
+    (
+      block(at(-10.0, 0.3, -1.0), at(20.0, 20.0, 20.0)),
+      Difference,
+      283.171210685,
+      340.022967018,
+      (27, 75, 50),
+    ),
+    // a hole across it
+    (
+      rod(at(-10.0, 0.2, 4.1), at(1.0, 0.0, 0.0), 1.2, 20.0),
+      Difference,
+      480.428649335,
+      555.536782892,
+      (17, 51, 34),
+    ),
+    // a collar round it
+    (
+      rod(at(0.0, 0.0, 3.0), still.z, 7.0, 2.0),
+      Union,
+      698.725263502,
+      675.583774364,
+      (13, 27, 18),
+    ),
+    // a cone that its flanks wind round more than once
+    (
+      as_body(
+        @primitives.make_cone(at(0.0, 0.0, 4.75), still.z, 3.5, 5.25, 2.5).brep,
+      ),
+      Difference,
+      332.281680636 + 48.8561479313,
+      443.521545381 + 165.250877028,
+      (13, 27, 18),
+    ),
+  ]
+  for i, c in cases {
+    let body = run(screw, c.0, c.1)
+    let (v, a) = @boolean.measure(body)
+    assert_near(v / c.2, 1.0, 1.0e-8)
+    // (the app's shaft has 1e-7 less area to begin with)
+    assert_near(a / c.3, 1.0, 3.0e-7)
+    let mut faces = 0
+    let mut edges = 0
+    let mut vertices = 0
+    for lump in @boolean.lumps(body) {
+      let n = @counts.merged(lump.brep)
+      faces += n.faces
+      edges += n.edges
+      vertices += n.vertices
+    }
+    assert_eq((i, faces, edges, vertices), (i, c.4.0, c.4.1, c.4.2))
+    assert_true(agree(body))
+  }
+}

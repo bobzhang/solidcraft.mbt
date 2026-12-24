@@ -61,7 +61,7 @@ fn Work::run_seams_on(self : Work) -> Unit {
       let p = on(z0)
       let q = on(z1)
       let m = on(dmin(dmax(at, z0), z1))
-      if g.on_seam(m) {
+      if self.on_seam(g, m) {
         continue
       }
       let mut runs = false

@@ -20,7 +20,7 @@ fn Work::sheet_holds(self : Work, s : Sheet, p : @values.Vec3) -> Bool {
   inside_path(
     f.srf,
     s.loops.map(l => self.loop_chart(f, l)),
-    f.srf.chart(p, f.middle),
+    self.chart_in(f, p),
   )
 }
 

@@ -147,6 +147,57 @@ fn curve_field(
 }
 
 ///|
+/// Stations on the piece `[t0, t1]` of a curve for telling where it meets a surface by the
+/// sign of its distance: near the surface no more than about `small` apart, and so close
+/// that the point of the surface nearest the curve moves on without a jump. Over a jump, as
+/// from one turn of a thread's flank to the next, the sign turns over without a meeting, and
+/// would hide a real one beside it. `foot` gives the nearest point and its distance.
+fn near_stations(
+  c : Crv,
+  t0 : Double,
+  t1 : Double,
+  small : Double,
+  foot : (@values.Vec3) -> (@values.Vec3, Double),
+  eps : Double,
+) -> Array[Double] raise BooleanError {
+  let at = [t0]
+  letrec visit = (p : Coords, a : Double, b : Double, to : (Double) -> Double) => {
+    let m = p.on_side(true, false, 0.5)
+    let mut r = 0.0
+    for i in 0..<p.w.c.length() {
+      r = dmax(p.point(i).dist(m), r)
+    }
+    let (q, far) = foot(m)
+    let split = far <= r + eps &&
+      (
+        r > small ||
+        (
+          r > 1.0e-4 &&
+          [0.0, 1.0]
+          .iter()
+          .any(k => {
+            let e = p.on_side(true, false, k)
+            foot(e).0.dist(q) > 2.0 * e.dist(m) + 10.0 * eps
+          })
+        )
+      )
+    if split {
+      let (l, h) = p.halves(false)
+      let m = 0.5 * (a + b)
+      visit(l, a, m, to)
+      visit(h, m, b, to)
+    } else {
+      at.push(to(b))
+    }
+  }
+  for piece in c.pieces(t0, t1) {
+    visit(piece.0, 0.0, 1.0, piece.1)
+  }
+  at[at.length() - 1] = t1
+  at
+}
+
+///|
 /// Whether every probe of a piece lies within the tolerance.
 fn along_field(
   c : Crv,

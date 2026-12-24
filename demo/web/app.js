@@ -294,7 +294,7 @@ function renderTools() {
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
-const MENUS = [["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil"]], ["Shape", "fillet", ["hole", "fillet", "chamfer", "shell", "rib", "emboss", "lip", "tab_slot", "offset_face", "draft", "delete_face"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_offset", "thicken", "stitch"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_hem", "sheet_unfold", "sheet_convert"]], ["Bodies", "move", ["move", "mirror", "pattern", "combine", "split", "scale", "remove"]]];
+const MENUS = [["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil"]], ["Shape", "fillet", ["hole", "thread", "fillet", "chamfer", "shell", "rib", "emboss", "lip", "tab_slot", "offset_face", "draft", "delete_face"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_offset", "thicken", "stitch"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_hem", "sheet_unfold", "sheet_convert"]], ["Bodies", "move", ["move", "mirror", "pattern", "combine", "split", "scale", "remove"]]];
 /** The tools behind a button of the toolbar, under it. */
 const menuList = (from, kinds) => menuOf(from, kinds.map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]));
 /** A list to choose from under a button: picture, name, what it does, and doing it. */

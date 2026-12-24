@@ -461,10 +461,32 @@ fn Wall::curve(
   t0 : Double,
   t1 : Double,
   eps : Double,
-) -> Meets {
+) -> Meets raise BooleanError {
   let s = Srf::Wall(self)
   guard c is Line(p, d) else {
-    return match curve_field(c, t0, t1, p => (s.dist(p), s.grad(p)), 1, eps) {
+    let mut small = inf
+    for i in 1..<self.ps.length() {
+      small = dmin(small, 0.5 * self.ps[i].dist(self.ps[i - 1]))
+    }
+    let at = near_stations(
+      c,
+      t0,
+      t1,
+      clamp(small, 0.01, 2.0),
+      p => {
+        let f = self.foot(p)
+        let q = along(self.flat.at(f.u).0, self.height(p), self.z)
+        (q, q.dist(p))
+      },
+      eps,
+    )
+    for t in c.stations(t0, t1, 64, per_span=8) {
+      at.push(t)
+    }
+    at.sort()
+    at.dedup()
+    return match
+      curve_field(c, t0, t1, p => (s.dist(p), s.grad(p)), 1, eps, at~) {
       Along => Along
       At(ts) => At(ts.filter(t => s.dist(c.at(t)).abs() <= eps))
     }

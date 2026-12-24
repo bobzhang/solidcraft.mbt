@@ -211,6 +211,31 @@ fn turning_points(
 }
 
 ///|
+/// The control points of an edge that is a spline: it lies within their hull.
+fn edge_hull(e : @brep.Edge) -> Array[@values.Vec3]? {
+  match e.nurbs.unwrap_or(e.curve) {
+    Spline(points~, ..) => Some(points)
+    RationalSpline(homogeneous~, ..) if homogeneous.all(h => h.w > 0.0) =>
+      Some(homogeneous.map(h => @values.vec3(h.x / h.w, h.y / h.w, h.z / h.w)))
+    _ => None
+  }
+}
+
+///|
+/// A face with straight lines from side to side of its surface, as the flanks of a thread: each
+/// ends on the face's edges, so the face reaches no farther than they do.
+fn is_straight_across(f : @brep.Face) -> Bool {
+  match f.nurbs.unwrap_or(f.surface) {
+    Spline(points~, ..) =>
+      points.length() == 2 || points.all(row => row.length() == 2)
+    RationalSpline(homogeneous~, ..) =>
+      (homogeneous.length() == 2 || homogeneous.all(row => row.length() == 2)) &&
+      homogeneous.all(row => row.all(h => h.w > 0.0))
+    _ => false
+  }
+}
+
+///|
 /// The box of a body, as tight as it is.
 fn exact_box(brep : @brep.Brep) -> Box raise Failure {
   let inf = @double.infinity
@@ -228,9 +253,24 @@ fn exact_box(brep : @brep.Brep) -> Box raise Failure {
   for v in brep.vertices {
     add(v.point)
   }
+  // The splines last: one whose points lie within the box along an axis is no search along it.
+  let splines = []
   for e in brep.edges {
+    match edge_hull(e) {
+      Some(hull) => splines.push((e, hull))
+      None =>
+        for d in axes {
+          turning_points(e, d, add)
+        }
+    }
+  }
+  for pair in splines {
+    let (e, hull) = pair
     for d in axes {
-      turning_points(e, d, add)
+      let (from, to) = (lo.dot(d), hi.dot(d))
+      if !hull.all(p => p.dot(d) >= from && p.dot(d) <= to) {
+        turning_points(e, d, add)
+      }
     }
   }
   // Flat, round and pointed faces reach no farther than their edges. Where the others face
@@ -255,7 +295,7 @@ fn exact_box(brep : @brep.Brep) -> Box raise Failure {
   for i in order {
     let f = brep.faces[i]
     let spots = []
-    if flat_side(f.surface) is Some(_) {
+    if flat_side(f.surface) is Some(_) || is_straight_across(f) {
       continue
     }
     match f.surface {
