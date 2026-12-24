@@ -79,6 +79,9 @@ priv struct ThreadOn {
   side : Int32
   /// How far a clearance moves it from the material.
   shift : Double
+  /// The radius of the wall the groove is cut from: the thread's own crest, or in an older
+  /// design the wall as it was drawn (`ThreadAsk::face_as_drawn`).
+  cut_r : Double
 }
 
 ///|
@@ -884,13 +887,17 @@ fn Run::thread_on(
   if !fits {
     raise ask.misfit(wall, thread, groove)
   }
-  if ask.as_drawn && (groove.crest_r - wall.radius).abs() > 1.0e-5 {
-    raise NotCovered(
-      "a modelled thread of an older design on a wall not of the thread's size",
-    )
+  // A hole with no wall left to cut the groove into is first narrowed to the thread's size
+  // (`narrowed_bore`).
+  let cut_r = if ask.modeled &&
+    ask.as_drawn &&
+    !(internal && !(groove.root_r - wall.radius >= groove.basic_depth / 4.0)) {
+    wall.radius
+  } else {
+    groove.crest_r
   }
   let pitch = thread.pitch
-  let sized = if ask.modeled { groove.crest_r } else { wall.radius }
+  let sized = if ask.modeled { cut_r } else { wall.radius }
   let r = wall.radius
   let (r_lo, r_hi) = if internal {
     (groove.crest_r, groove.root_r)
@@ -1033,5 +1040,6 @@ fn Run::thread_on(
     ends: kinds,
     side,
     shift,
+    cut_r,
   }
 }

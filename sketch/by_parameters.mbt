@@ -819,12 +819,15 @@ pub fn Sketch::parameters_read(self : Sketch) -> Array[String] {
 /// saved too; how many places changed. A driven dimension's own parameter is renamed
 /// without being counted. An equation curve whose variable is called `old` is left
 /// alone. Raises, with nothing changed, when an expression would get longer than 4096
-/// bytes.
+/// bytes. With `word`, `old` is a unit now, and is renamed where a design of before that read it
+/// as the parameter: `2 g` was twice `g`.
 pub fn Sketch::rename_parameter(
   self : Sketch,
   old : String,
   new : String,
+  word~ : Bool = false,
 ) -> Int32 raise SketchError {
+  let renamed = if word { @expr.rename_word } else { @expr.rename_reference }
   let mut n = 0
   let name = (param : String?) => {
     if param == Some(old) {
@@ -845,7 +848,7 @@ pub fn Sketch::rename_parameter(
     after
   }
   let rename = (e : String, what : String) => {
-    changed(e, @expr.rename_reference(e, old, new), what)
+    changed(e, renamed(e, old, new), what)
   }
   let next = self.copy()
   for c in next.constraints {

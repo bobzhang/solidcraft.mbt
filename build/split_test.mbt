@@ -204,7 +204,7 @@ test "the pieces of one side come in the order they were made" {
 }
 
 ///|
-test "pieces made over the same time say that their names may be each other's" {
+test "pieces made over the same time go by their faces, or say that their names are unsure" {
   // The posts are square pegs; the first gets a hole after the second is there.
   let base = [
     box(1, "0,0,0", "30 10 5", "new_body"),
@@ -217,9 +217,19 @@ test "pieces made over the same time say that their names may be each other's" {
   }
   let plain = open("")
   made(plain, 4)
-  assert_eq(volumes(plain).map(v => v.1), [300.0, 2000.0, 200.0])
-  assert_eq(unsure_names(plain), ["Body1", "Body1 (2)"])
-  let shown = plain.bodies()[0]
+  // SolidCraft's app has the same bodies by the same names.
+  assert_eq(volumes(plain), [
+    ("Body1", 300.0),
+    ("Body1 (1)", 2000.0),
+    ("Body1 (2)", 200.0),
+  ])
+  assert_eq(unsure_names(plain), [])
+  // The point says which piece keeps the name; whether the rest or the other peg is second
+  // hangs on the order of the pegs.
+  let peg = open(",\"keep_name_at\":[27,5,12]")
+  assert_eq(volumes(peg)[0], ("Body1", 200.0))
+  assert_eq(unsure_names(peg), ["Body1 (1)", "Body1 (2)"])
+  let shown = peg.bodies()[1]
   assert_true(shown.not_final is None)
   assert_eq(
     shown.name_note,
@@ -227,11 +237,6 @@ test "pieces made over the same time say that their names may be each other's" {
       "Split5 left a side of `Body1` in pieces, and which of them SolidCraft gives this name can't be told yet.",
     ),
   )
-  // The point says which piece keeps the name; whether the rest or the other peg is second
-  // hangs on the order of the pegs.
-  let peg = open(",\"keep_name_at\":[27,5,12]")
-  assert_eq(volumes(peg)[0], ("Body1", 200.0))
-  assert_eq(unsure_names(peg), ["Body1 (1)", "Body1 (2)"])
   let bar = open(",\"keep_name_at\":[15,5,2]")
   assert_eq(volumes(bar)[0], ("Body1", 2000.0))
   assert_eq(unsure_names(bar), ["Body1 (1)", "Body1 (2)"])
@@ -240,12 +245,14 @@ test "pieces made over the same time say that their names may be each other's" {
     design(
       [
         ..base,
-        split(5, raised("10")),
-        "{\"id\":6,\"name\":\"Box6\",\"type\":\"box\",\"corner\":[8,8,10],\"length\":\"30\",\"width\":\"1\",\"height\":\"9\",\"operation\":\"cut\",\"participants\":[\"Body1\"]}",
+        split(5, "\{raised("10")},\"keep_name_at\":[27,5,12]"),
+        "{\"id\":6,\"name\":\"Box6\",\"type\":\"box\",\"corner\":[8,8,10],\"length\":\"30\",\"width\":\"1\",\"height\":\"9\",\"operation\":\"cut\",\"participants\":[\"Body1 (1)\"]}",
       ],
     ),
   )
-  assert_true(on.bodies().any(b => b.name == "Body1" && b.not_final is Some(_)))
+  assert_true(
+    on.bodies().any(b => b.name == "Body1 (1)" && b.not_final is Some(_)),
+  )
 }
 
 ///|

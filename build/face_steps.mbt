@@ -511,7 +511,7 @@ fn Run::picked_faces(
     }
   }
   let body = match (owner, hits) {
-    (Some(b), _) => b
+    (Some(b), _) => self.split_since(finder, b, hits.map(h => h.0), loose)
     (None, [(b, _, p), ..]) => {
       // Of bodies that touch there the original takes the first.
       if self.first_box(f, p) is Some(first) && first != b {
@@ -591,6 +591,41 @@ fn Run::first_box(
     }
   }
   Some(best.1)
+}
+
+///|
+/// The body a pick that names body `b` is on (`body_at`): `b`, or where the picks aren't on it
+/// the first piece a cut has split off it since that has them all. `found` are the bodies of the
+/// picks found by name, `loose` the places of the others.
+fn Run::split_since(
+  self : Run,
+  finder : FaceFinder,
+  b : Int32,
+  found : Array[Int32],
+  loose : Array[@values.Vec3],
+) -> Int32 raise Failure {
+  let holds = (i : Int32) => {
+    if found.any(other => other != i) {
+      return false
+    }
+    for p in loose {
+      let all = Array::makei(finder.table(i).faces.length(), k => k)
+      if finder.on(i, all, p, on_reach).is_empty() {
+        return false
+      }
+    }
+    true
+  }
+  let name = Some(self.bodies[b].name)
+  if !self.bodies.any(other => other.split_from == name) || holds(b) {
+    return b
+  }
+  for i, other in self.bodies {
+    if other.split_from == name && holds(i) {
+      return i
+    }
+  }
+  b
 }
 
 ///|

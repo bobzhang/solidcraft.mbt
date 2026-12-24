@@ -23,6 +23,8 @@ pub fn fillet(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_
 
 pub fn fillet_at(@brep.Brep, EdgePicks, Array[Double], Double, current? : Bool, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
 
+pub fn fillet_swept(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
+
 pub fn fillet_tapered(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError
 
 pub fn fillet_to_fit(@brep.Brep, EdgePicks, Double, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Dressed raise DressError

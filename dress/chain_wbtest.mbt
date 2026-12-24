@@ -1192,8 +1192,11 @@ test "rims of cones" {
 }
 
 ///|
-/// The app's numbers for the test designs `reduced-bar-round`, `top-round-ridge-reduce` and
-/// `top-round-just-under-ridge-reduce`.
+/// The app's numbers for the test design `reduced-bar-round`, and for `top-round-ridge-reduce`
+/// and `top-round-just-under-ridge-reduce`, which SolidCraft 0.69.0 reduced to 9.99 and 9.999.
+/// The version ported here reduces neither (its test
+/// `a_reduced_top_round_at_half_the_width_saved_by_0_69_0_keeps_its_size`; see
+/// `pressed_wbtest.mbt`), so the two sizes are asked for.
 test "rounds reduced to the room between them" {
   let bar = @primitives.make_box(v3(0.0, 0.0, 0.0), v3(10.0, 25.0, 9.9)).brep
   let long = [
@@ -1209,18 +1212,18 @@ test "rounds reduced to the room between them" {
     v3(0.0, 10.0, 15.0),
     v3(30.0, 10.0, 15.0),
   ]
+  let less = (size : String) => {
+    "the radius is reduced to \{size} mm, the largest that fits these edges"
+  }
   for
     c in [
-      (bar, long, 6.0, "4.95", 1949.17184986, 938.477929753),
-      (block, top, 10.0, "9.99", 7240.60359016, 2214.7016865),
-      (block, top, 9.999999, "9.999", 7237.77714277, 2214.21331674),
+      (bar, long, 6.0, less("4.95"), 1949.17184986, 938.477929753),
+      (block, top, 9.99, "", 7240.60359016, 2214.7016865),
+      (block, top, 9.999, "", 7237.77714277, 2214.21331674),
     ] {
-    let (b, points, asked, size, volume, area) = c
-    let made = fillet_to_fit(b, EdgePicks::at(points), asked)
-    assert_eq(
-      made.warning,
-      "the radius is reduced to \{size} mm, the largest that fits these edges",
-    )
+    let (b, points, size, said, volume, area) = c
+    let made = fillet_to_fit(b, EdgePicks::at(points), size)
+    assert_eq(made.warning, said)
     let (v, a) = measure(made.body)
     guard close(v, volume, 1.0e-11) && close(a, area, 1.0e-7) else {
       fail("\{size}: \{v} \{a}")
@@ -1363,16 +1366,26 @@ test "blends past a narrow bevelled end" {
   )
   // past the narrow end's own end the original has another size
   refused_too_large(() => fillet(tab(65.0), edges, 8.0))
-  // and none at a groove across the edge's end
+  // at a groove across the edge both end on its wall, as the app's do
   let bar = @primitives.make_box(v3(0.0, 0.0, 0.0), v3(30.0, 10.0, 10.0)).brep
   let slot = @primitives.make_box(v3(20.0, -1.0, 9.5), v3(3.0, 12.0, 2.0)).brep
   let slotted = less(bar, slot)
-  refused_too_large(() => {
-    chamfer(slotted, EdgePicks::at([v3(10.0, 0.0, 10.0)]), 2.0)
-  })
-  refused_too_large(() => {
-    fillet(slotted, EdgePicks::at([v3(10.0, 0.0, 10.0)]), 2.0)
-  })
+  let edge = EdgePicks::at([v3(10.0, 0.0, 10.0)])
+  // the triangle of the chamfer's section, 0.875 of it above the groove's floor and 1.125 below
+  measures(
+    "chamfer",
+    chamfer(slotted, edge, 2.0).body,
+    2985.0 - 20.0 * 2.0,
+    1407.0 - 80.0 + 40.0 * 2.0.sqrt() - 2.0 - 0.875 + 1.125,
+    1.0e-9,
+  )
+  measures(
+    "round",
+    fillet(slotted, edge, 2.0).body,
+    2985.0 - 20.0 * (4.0 - 3.141592653589793),
+    1388.738476579751,
+    1.0e-9,
+  )
 }
 
 ///|

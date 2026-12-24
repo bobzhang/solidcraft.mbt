@@ -166,7 +166,11 @@ fn Run::divide(
         }
         faces.push(name)
       }
-      Shape::new(Some(lump.brep), faces)
+      let trace = shape.trace.map(t => {
+        ..t,
+        paths: lump.faces.map(at => t.paths.get(at).unwrap_or([])),
+      })
+      Shape::new(Some(lump.brep), faces, trace?)
     })
     members.push((name, piece.revision))
     self.touch(name)
@@ -301,7 +305,15 @@ fn Run::order_pieces(
     return
   }
   if is_on(f.fields, "shell_piece_order") {
-    raise NotCovered("pieces of a body named the older way")
+    if field(f.fields, "keep_name_at") is None {
+      for family in self.families {
+        self.order_older_pieces(f, family)
+      }
+    }
+    if f.kind != "shell" && self.families.any(m => m.cut) {
+      self.note_split(before)
+    }
+    return
   }
   let by_least = is_on(f.fields, "least_face_piece_order")
   let families = self.families.filter_map(m => {
@@ -373,6 +385,120 @@ fn Run::order_pieces(
   if f.kind != "shell" && self.families.any(m => m.cut) {
     self.note_split(before)
   }
+}
+
+///|
+/// Hands out the names of a split body's pieces as designs of before format 14 have them
+/// (`order_legacy_family`): each to the piece the later features that name it were picked on.
+/// The other pieces keep the kernel's order, which isn't known here for what a cut left.
+fn Run::order_older_pieces(
+  self : Run,
+  f : Feature,
+  family : Family,
+) -> Unit raise Failure {
+  let places = family.members.filter_map(m => {
+    match self.find(m.0) {
+      Some(i) if self.bodies[i].shape.revision == m.1 => Some(i)
+      _ => None
+    }
+  })
+  places.sort()
+  guard places.length() > 1 else { return }
+  let was = places.map(i => self.bodies[i])
+  let names = was.map(b => b.name)
+  // The piece of each name, where one is picked.
+  let mut order : Array[Int32?] = Array::make(names.length(), None)
+  let mut free = Array::makei(names.length(), i => i)
+  if names.length() <= 64 {
+    let picks = self.later_picks(f, names)
+    for k, points in picks {
+      if points.is_empty() {
+        continue
+      }
+      let mut best : (Double, Int32)? = None
+      for i in free {
+        guard was[i].shape.brep is Some(brep) else {
+          raise NotCovered("pieces of a body named the older way")
+        }
+        let far = points
+          .map(p => face_distances(brep, p).fold(init=@double.infinity, fmin))
+          .fold(init=0.0, fmax)
+        if best is None || (best is Some((d, _)) && far < d) {
+          best = Some((far, i))
+        }
+      }
+      // A pick off every piece tells nothing, and then none does.
+      guard best is Some((far, i)) &&
+        was[i].shape.brep is Some(brep) &&
+        far <= fmax(exact_size(brep), 1.0) * 1.0e-3 else {
+        order = Array::make(names.length(), None)
+        free = Array::makei(names.length(), i => i)
+        break
+      }
+      order[k] = Some(i)
+      free = free.filter(j => j != i)
+    }
+  }
+  let why = if free.length() > 1 &&
+    (family.cut || free.any(i => was[i].name_note is Some(_))) {
+    Some(
+      "\{f.name} left `\{names[0]}` in pieces, and which of them SolidCraft gives this name can't be told yet.",
+    )
+  } else {
+    None
+  }
+  let rest = free.iter()
+  for k, name in names {
+    let (piece, name_note) = match order[k] {
+      Some(i) => (i, None)
+      None => (rest.next().unwrap_or(k), why)
+    }
+    self.bodies[places[piece]] = {
+      ..was[piece],
+      name,
+      split_from: was[k].split_from,
+      separated_from: was[k].separated_from,
+      name_note,
+    }
+  }
+}
+
+///|
+/// For each of the names, the points the features after `f` that name that body have on it.
+fn Run::later_picks(
+  self : Run,
+  f : Feature,
+  names : Array[String],
+) -> Array[Array[@values.Vec3]] {
+  let picks : Array[Array[@values.Vec3]] = names.map(_ => [])
+  let mut later = false
+  for g in self.document.features {
+    if !later {
+      later = g.id == f.id
+      continue
+    }
+    guard g.fields.get("body") is Some(String(name)) &&
+      names.search(name) is Some(k) else {
+      continue
+    }
+    for key in ["edges", "faces", "face", "position"] {
+      guard g.fields.get(key) is Some(Array(items) as value) else { continue }
+      if number_triple(value) is Some(p) {
+        picks[k].push(p)
+      } else {
+        picks[k].append(items.filter_map(number_triple))
+      }
+    }
+  }
+  picks
+}
+
+///|
+fn number_triple(value : Json) -> @values.Vec3? {
+  guard value is Array([Number(x, ..), Number(y, ..), Number(z, ..)]) else {
+    return None
+  }
+  Some(@values.vec3(x, y, z))
 }
 
 ///|

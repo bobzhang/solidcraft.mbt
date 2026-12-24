@@ -20,7 +20,17 @@ Measured in SolidCraft 0.70.0:
   Without it parts on an origin plane, and loops that don't close, end up elsewhere.
 - **A drive does not solve again**, nor does a rigid group that moved nothing (`Grouped.settled`).
 
+- **After any other change of the design the app solves once**: `resolve`, as
+  `Model::solve_joints` in `build/` does.
+
+## Occurrences the file doesn't list
+
+A component without a listed occurrence gets one when the design is read, with the next free id.
+Before a change that saves joints or places, in this order: keep the copy for undoing, call
+`Design::write_missing_occurrences`, and only then take the joint's id. In any other order the
+joint may take the id of a part. `build/` does this in every joint change.
+
 ## What is refused
 
 Cams, flexible linked components and origins that the `Setting` can't find are refused with a
-message; no part is moved by them.
+message (`NotCovered`), and then no part of the design is moved.

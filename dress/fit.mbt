@@ -12,7 +12,7 @@ fn fit_step(size : Double) -> Double {
 ///|
 /// The least radius that leaves nothing of a face between the rounds of `edges`, and whether the
 /// rounds may be that large: a polygon rounded all round comes to a point or a ridge, which the
-/// original doesn't build; two rounds that meet along the middle of a face, the faces beyond it
+/// original builds between mitres of ridges at sharp corners alone; two rounds that meet along the middle of a face, the faces beyond it
 /// parallel, are one full round. None where no face limits them so.
 fn room_between(
   draft : Draft,
@@ -21,7 +21,11 @@ fn room_between(
   let strips : Array[Strip] = []
   for e in edges {
     let s = strip_of(draft, e.0, e.1, Round(1.0), None)
-    if s.concave || s.arc is Some(_) || s.bent is Some(_) {
+    if s.arc is Some(_) || s.bent is Some(_) {
+      return None
+    }
+    // ridges alone, or valleys alone
+    if strips.get(0) is Some(first) && first.concave != s.concave {
       return None
     }
     strips.push(s)
@@ -107,10 +111,137 @@ fn room_between(
       }
     }
     if top > 1.0e-6 {
-      least(top, false)
+      least(top, draft.mitred_round(face, picked))
     }
   }
   found
+}
+
+///|
+/// Whether each corner of a flat face with every edge among `picked` is a mitre of two of them
+/// at a third, sharp edge that isn't, all three ridges.
+fn Draft::mitred_round(
+  self : Draft,
+  face : Int32,
+  picked : Array[Int32],
+) -> Bool raise DressError {
+  for l in at(self.faces, face).loops {
+    for q in l {
+      let v = q.start(self)
+      let mut picks : Int32 = 0
+      let mut others : Int32 = 0
+      for i, e in self.edges {
+        if e.ends.0 != v && e.ends.1 != v {
+          continue
+        }
+        guard self.convex(i) == Some(true) else { return false }
+        if picked.contains(i) {
+          picks += 1
+        } else {
+          others += 1
+        }
+      }
+      guard picks == 2 && others == 1 else { return false }
+    }
+  }
+  true
+}
+
+///|
+/// The blends of `cuts` at the size that takes a flat face whole, to a ridge or a point, where
+/// theirs is within a tolerance of it, as the original builds them (its
+/// `blend/taken_whole.rs`); and by how much a chamfer's own size is under that. The original's
+/// tests go to 1e-5 under it for rounds and 3e-5 for chamfers, and SolidCraft's app leaves a
+/// strip of the face from 1e-4 on; what it does between them isn't known, so that is not
+/// covered.
+fn Draft::at_their_limit(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+) -> (Array[(Int32, Int32, Cut)], Double) raise DressError {
+  guard cuts.length() >= 3 else { return (cuts, 0.0) }
+  let (size, near) = match cuts[0].2 {
+    Round(r) if cuts.iter().all(c => c.2 is Round(q) && q == r) => (r, 1.0e-5)
+    Flat(d, e) if d == e &&
+      cuts.iter().all(c => c.2 is Flat(a, b) && a == d && b == d) => (d, 3.0e-5)
+    _ => return (cuts, 0.0)
+  }
+  let picked = cuts.map(c => c.1)
+  guard self.faces.iter().any(f => f.all_picked(picked)) &&
+    (room_between(self, cuts.map(c => (c.0, c.1))) catch { _ => None })
+    is Some((room, true)) &&
+    (room - size).abs() < 9.9e-5 else {
+    return (cuts, 0.0)
+  }
+  // a chamfer's distance is the radius of a round only beside a square edge
+  if cuts[0].2 is Flat(_, _) {
+    for e in picked {
+      let (a, b) = self.edge_faces(e)
+      guard self.normal_of(a, e).dot(self.normal_of(b, e)).abs() < 1.0e-9 else {
+        return (cuts, 0.0)
+      }
+    }
+  }
+  guard (room - size).abs() <= near * (1.0 + 1.0e-6) else {
+    if size > room {
+      raise too_large()
+    }
+    raise NotCovered("a blend that leaves a strip next to nothing wide")
+  }
+  match cuts[0].2 {
+    Round(_) => (cuts.map(c => (c.0, c.1, Round(room))), 0.0)
+    Flat(_, _) => (cuts.map(c => (c.0, c.1, Flat(room, room))), room - size)
+  }
+}
+
+///|
+/// The same for whole circles about one axis on a flat face, the rims of a tube: two rounds
+/// that meet midway between them are one full round.
+fn Draft::room_between_rims(
+  self : Draft,
+  edges : Array[(Int32, Int32)],
+) -> (Double, Bool)? raise DressError {
+  let mut least : Double? = None
+  for i, e in edges {
+    let a = at(self.edges, e.1)
+    guard a.curve is Circle(frame=f, radius=r) && a.ends.0 == a.ends.1 else {
+      return None
+    }
+    for d in edges[:i] {
+      let b = at(self.edges, d.1)
+      guard b.curve is Circle(frame=g, radius=q) else { return None }
+      let ((x, y), (z, w)) = (self.edge_faces(e.1), self.edge_faces(d.1))
+      let shared = [x, y].filter(k => k == z || k == w)
+      guard shared is [face] && at(self.faces, face).surface is Plane(..) else {
+        continue
+      }
+      guard (f.origin - g.origin).len() <= 1.0e-9 &&
+        self.convex(e.1) == self.convex(d.1) else {
+        return None
+      }
+      let half = 0.5 * (r - q).abs()
+      if half > 1.0e-6 && (least is None || (least is Some(l) && half < l)) {
+        least = Some(half)
+      }
+    }
+  }
+  least.map(l => (l, true))
+}
+
+///|
+/// The room between whole circles, or in a chain with arcs that between its straight edges,
+/// where those are what limits it: two rounds that meet along the middle of a face.
+fn Draft::room_beside_arcs(
+  self : Draft,
+  edges : Array[(Int32, Int32)],
+) -> (Double, Bool)? raise DressError {
+  let straight = edges.filter(e => self.edges[e.1].curve is Line(..))
+  guard straight.length() >= 2 && straight.length() < edges.length() else {
+    return self.room_between_rims(edges)
+  }
+  match room_between(self, straight) {
+    Some((room, true)) => Some((room, true))
+    _ => None
+  }
 }
 
 ///|
@@ -183,7 +314,11 @@ fn fitted_round(
     let flat = room_between(draft, edges) catch { _ => None }
     match flat {
       Some(_) => flat
-      None => draft.room_around(edges) catch { _ => None }
+      None =>
+        match (draft.room_beside_arcs(edges) catch { _ => None }) {
+          Some(room) => Some(room)
+          None => draft.room_around(edges) catch { _ => None }
+        }
     }
   } else {
     None

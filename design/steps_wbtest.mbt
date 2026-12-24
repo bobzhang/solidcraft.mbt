@@ -1240,3 +1240,139 @@ test "steps leave what isn't whole as it is" {
     }
   }
 }
+
+///|
+/// `from format 3's joints were flipped on the way up` of `format.rs`, and `v13_to_v14`'s snaps.
+test "joints mate unless flipped, and their faces' old names find nothing" {
+  let text =
+    #|{"features": [], "assembly": {
+    #|  "joints": [
+    #|    {"a": {"occurrence": 1, "snap": {"type": "face_center", "face": "F1:+x"}},
+    #|     "b": {"occurrence": 2, "snap": {"type": "circle_center", "face": ""}},
+    #|     "limit": {"to": {"type": "face", "at": [1, 2, 3], "name": "F1:top"}}},
+    #|    {"flip": true, "a": {"occurrence": 1, "snap": {"type": "point", "face": "F1:+x"}}}],
+    #|  "origins": [{"origin": {"snap": {"type": "circle_center", "face": "F2:side"}}}]}}
+  let taken = (format : UInt32) => {
+    let json = @json.parse(text)
+    guard json is Object(root) else { fail("no object") }
+    take_format_steps(root, format)
+    json
+  }
+  let old = taken(3)
+  assert_true(value_at(old, "/assembly/joints/0/flip") is Some(True))
+  assert_true(value_at(old, "/assembly/joints/1/flip") is Some(False))
+  let old = taken(4)
+  assert_true(value_at(old, "/assembly/joints/0/flip") is None)
+  assert_true(
+    value_at(old, "/assembly/joints/0/a/snap/face") is Some(String("?F1:+x")),
+  )
+  assert_true(
+    value_at(old, "/assembly/joints/0/b/snap/face") is Some(String("")),
+  )
+  assert_true(
+    value_at(old, "/assembly/joints/0/limit/to/name") is Some(String("?F1:top")),
+  )
+  assert_true(
+    value_at(old, "/assembly/joints/1/a/snap/face") is Some(String("F1:+x")),
+  )
+  assert_true(
+    value_at(old, "/assembly/origins/0/origin/snap/face")
+    is Some(String("?F2:side")),
+  )
+  let new = taken(14)
+  assert_true(
+    value_at(new, "/assembly/joints/0/a/snap/face") is Some(String("F1:+x")),
+  )
+}
+
+///|
+/// `a_joint_names_its_construction_axis_by_id`, `a_joint_side_finds_its_axis_in_its_own_component`
+/// and `a_name_that_finds_nothing_gets_a_new_id_and_keeps_its_name`.
+test "a joint's construction axis is that of its part's component" {
+  let out = stepped(
+    "construction-refs-by-id",
+    (
+      #|{"next_id": 9, "features": [
+      #|  {"id": 1, "name": "Spine", "type": "construction_axis", "component": 1},
+      #|  {"id": 2, "name": "Spine", "type": "construction_axis", "component": 2}],
+      #| "occurrences": [{"id": 10, "component": 1}, {"id": 20, "component": 2}, {"id": 30, "component": 3}],
+      #| "assembly": {"joints": [{
+      #|   "a": {"occurrence": 20, "snap": {"type": "axis", "axis": "Spine"}},
+      #|   "b": {"occurrence": 10, "snap": {"type": "axis", "axis": {"type": "construction", "name": "Spine"}}},
+      #|   "c": {"occurrence": 30, "inside": [20], "snap": {"type": "axis", "axis": "Spine"}},
+      #|   "d": {"occurrence": 0, "snap": {"type": "axis", "axis": "Spine"}},
+      #|   "e": {"occurrence": 20, "snap": {"type": "axis", "axis": "z"}}}]}}
+    ),
+  )
+  let at = (path : String) => value_at(out, path).unwrap_or(Json::null())
+  let axis = side => at("/assembly/joints/0/\{side}/snap/axis")
+  json_inspect(axis("a"), content={ "type": "construction", "feature": 2 })
+  json_inspect(axis("b"), content={ "type": "construction", "feature": 1 })
+  json_inspect(axis("c"), content={ "type": "construction", "feature": 2 })
+  json_inspect(axis("d"), content={ "type": "construction", "feature": 9 })
+  json_inspect(axis("e"), content="z")
+  json_inspect(at("/deleted_feature_names"), content={ "9": "Spine" })
+  json_inspect(at("/next_id"), content=10)
+}
+
+///|
+/// `rename_unit_word_params`: `2 g` was twice the parameter, not 2 grams.
+test "parameters named after what are units now get other names" {
+  let text =
+    #|{"format": "solidcraft/69", "name": "D", "units": "mm", "next_id": 3,
+    #|  "params": [{"name": "g", "expr": "4", "unit": "mm"}, {"name": "w", "expr": "2 g + 1", "unit": "mm"}],
+    #|  "features": [{"id": 1, "name": "Box1", "type": "box", "suppressed": false, "corner": ["0", "0", "0"], "operation": "new_body", "length": "3 g", "width": "w", "height": "g * 2",
+    #|    "param_names": ["d1", "lb", "d3"], "body_names": ["Body1"]}]}
+  let old = Design::open(@utf8.encode(text))
+  assert_eq(old.table().values.get("g_param").map(x => x.v), Some(4.0))
+  assert_eq(old.table().values.get("w").map(x => x.v), Some(9.0))
+  assert_eq(old.table().values.get("lb_param").map(x => x.v), Some(9.0))
+  assert_true(old.table().param("g") is None)
+  assert_eq(
+    old.table().comment_of("g_param"),
+    "renamed from `g`, which is now a unit",
+  )
+  let saved = @utf8.decode(old.save())
+  assert_true(saved.contains("\"length\": \"3 g_param\""))
+  assert_true(saved.contains("solidcraft/69"))
+  // saved so, it opens the same
+  assert_eq(
+    Design::open(old.save()).table().values.get("w").map(x => x.v),
+    Some(9.0),
+  )
+  // since format 70 it is what it says
+  let now = Design::open(
+    @utf8.encode(text.replace(old="solidcraft/69", new="solidcraft/70")),
+  )
+  assert_true(now.table().values.get("g_param") is None)
+}
+
+///|
+/// `place_unplaced_components`, for designs of any format.
+test "a component without an occurrence gets one where it was made" {
+  let text =
+    #|{"next_id": 4, "features": [], "components": [
+    #|  {"id": 1, "name": "A", "parent": 0}, {"id": 2, "name": "B", "parent": 1},
+    #|  {"id": 7, "name": "A", "parent": 0}],
+    #| "occurrences": [{"id": 5, "component": 1, "parent": 0, "name": "A:1"}]}
+  let json = @json.parse(text)
+  guard json is Object(root) else { fail("no object") }
+  place_unplaced(root)
+  let at = (path : String) => value_at(json, path).unwrap_or(Json::null())
+  json_inspect(at("/occurrences/1/component"), content=2)
+  json_inspect(at("/occurrences/1/parent"), content=1)
+  json_inspect(at("/occurrences/1/name"), content="B:1")
+  json_inspect(at("/occurrences/1/id"), content=8)
+  // the free number after the one there is
+  json_inspect(at("/occurrences/2/name"), content="A:2")
+  json_inspect(at("/next_id"), content=10)
+  let looped =
+    #|{"components": [{"id": 1, "name": "A", "parent": 2}, {"id": 2, "name": "B", "parent": 1}]}
+  guard @json.parse(looped) is Object(root) else { fail("no object") }
+  let refused = try place_unplaced(root) catch {
+    _ => true
+  } noraise {
+    _ => false
+  }
+  assert_true(refused)
+}

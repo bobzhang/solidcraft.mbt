@@ -207,6 +207,12 @@ pub fn Kind::is_relation(Self) -> Bool
 pub fn Kind::name(Self) -> String
 pub fn Kind::parse(String) -> Self?
 
+pub(all) struct Linked {
+  placed : Placed
+  link : Int32
+  ratio : Double
+}
+
 #derive(Eq, @debug.Debug)
 pub struct Mat {
   cells : FixedArray[Double]
@@ -247,6 +253,12 @@ pub(all) struct Moved {
   held : Array[HeldValue]
   reason : String?
   warnings : Array[String]
+}
+
+pub(all) enum NewCoupling {
+  Gears(ra~ : Size?, rb~ : Size?, internal~ : Bool)
+  Rack(radius~ : Size?)
+  Thread(pitch~ : Size?)
 }
 
 pub(all) struct NewJoint {
@@ -319,15 +331,16 @@ pub(all) struct Setting {
   images : Map[UInt64, UInt64]
   inactive : Array[UInt64]
   eval : (String, @expr.Kind) -> Double raise JointError
-  frame : (Origin) -> Mat raise JointError
+  frame : (Setting, Origin) -> Mat raise JointError
   radius : (Origin) -> Double raise JointError
   size : (UInt64) -> Double
-  round_end : (UInt64, @values.Vec3) -> Snap?
+  round_end : (UInt64, @values.Vec3) -> Snap? raise JointError
 }
 pub fn Setting::as_built(Self, Assembly, UInt64, Kind, UInt64, UInt64, at? : Origin, name? : String, limits? : Array[(String, String)?]) -> Edited raise JointError
 pub fn Setting::both_held(Self, Joint) -> String?
 pub fn Setting::cannot_move(Self, Assembly, Solution, UInt64) -> (String, Bool)?
 pub fn Setting::component_of(Self, UInt64) -> UInt64 raise JointError
+pub fn Setting::couple(Self, Assembly, UInt64, UInt64, NewCoupling, reverse? : Bool, replace? : Int32) -> Linked raise JointError
 pub fn Setting::coupled(Self, ArrayView[Joint], MotionLink) -> Double? raise JointError
 pub fn Setting::create(Self, Assembly, UInt64, NewJoint) -> Edited raise JointError
 pub fn Setting::delete(Self, Assembly, Array[UInt64]) -> Placed raise JointError
@@ -339,8 +352,10 @@ pub fn Setting::expressed_limits(Self, Joint) -> Array[(Double, Double)?] raise 
 pub fn Setting::in_side(Self, Origin) -> Mat raise JointError
 pub fn Setting::least_turn_angle(Self, Joint) -> Double
 pub fn Setting::length_of(Self, Size) -> Double raise JointError
+pub fn Setting::link(Self, Assembly, (UInt64, Int32), (UInt64, Int32), Double, offset? : String, replace? : Int32) -> Linked raise JointError
 pub fn Setting::link_offset(Self, ArrayView[Joint], MotionLink) -> Double? raise JointError
 pub fn Setting::moved(Self, Written) -> Self
+pub fn Setting::on_part(Self, Origin) -> Mat raise JointError
 pub fn Setting::origin_frame(Self, Origin) -> Mat raise JointError
 pub fn Setting::path_of(Self, UInt64) -> Array[UInt64]
 pub fn Setting::pick(Self, UInt64, Pick) -> Origin raise JointError

@@ -203,11 +203,19 @@ fn Net::sweep_part(
     ]
     ({ outer: { segs, }, holes: [], }, 0)
   }
-  let made = @extrude.extrude_region(plane, region, span.0, span.1, one_curve~) catch {
+  let n = part.length()
+  let sheet = if closed { None } else { Some(n) }
+  let made = @extrude.extrude_region(
+    plane,
+    region,
+    span.0,
+    span.1,
+    one_curve~,
+    sheet?,
+  ) catch {
     Invalid(m) => raise Refused(m)
     Failed(m) => raise NotCovered(m)
   }
-  let n = part.length()
   self.add(made.brep, i => {
     match made.origins.get(i) {
       Some(Side(loop_~, segments~)) if loop_ == which &&

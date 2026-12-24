@@ -152,6 +152,9 @@ pub fn fillet(
     rounds~,
     chained=tangent_chain,
   ) catch {
+    // of picks found again elsewhere the original may leave one out
+    Refused(why) if warning != "" &&
+      why.contains("one blend runs inside the band") => raise too_large()
     NotCovered(_) as e if edges.iter().any(e => draft.between_walls(e.1)) =>
       blend_rolling(body, edges, radius, warning, tangent_chain) catch {
         _ => raise e
@@ -420,7 +423,12 @@ fn blend_these(
           Refused(why) => raise Refused(why)
           _ => raise e
         }
-      e => raise e
+      e => {
+        guard !styled else { raise e }
+        blend_runs(done, draft, cuts, draft.lone_runs(straight)) catch {
+          _ => raise e
+        }
+      }
     }
   }
   for c in rims {
@@ -477,7 +485,20 @@ fn blend_these(
     }
     done = { body: next.body, faces, warning, }
   }
-  for run in canal_runs(draft, curved) {
+  blend_runs(done, draft, cuts, canal_runs(draft, curved))
+}
+
+///|
+/// The runs of `cuts` blended one after another, by the body `draft` was made of; `done`: what is
+/// blended already.
+fn blend_runs(
+  done : Dressed,
+  draft : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  runs : Array[Array[(Int32, Int32, Cut)]],
+) -> Dressed raise DressError {
+  let mut done = done
+  for run in runs {
     let now = Draft::hollow(done.body)
     let here = run.map(c => {
       let middle = at(draft.edges, c.1).middle()
@@ -525,7 +546,7 @@ fn blend_these(
         },
       )
     }
-    done = { body: next.body, faces, warning, }
+    done = { ..done, body: next.body, faces, }
   }
   done
 }
@@ -631,7 +652,17 @@ pub fn chamfer(
     }
     cuts.push((pick, edge, cut))
   }
-  blend_all(body, cuts, warning, keep_edges)
+  let made = blend_all(body, cuts, warning, keep_edges)
+  let slanted = draft.on_a_slanted_cone(cuts) catch { _ => false }
+  if slanted {
+    let warning = if made.warning == "" {
+      SLANTED_CONE_NOTE
+    } else {
+      made.warning + "; " + SLANTED_CONE_NOTE
+    }
+    return { ..made, warning, }
+  }
+  made
 }
 
 ///|

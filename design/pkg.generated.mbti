@@ -31,6 +31,7 @@ pub fn Design::blob(Self, String, limit? : Int32) -> Bytes? raise DesignError
 pub fn Design::change_parameters(Self, ArrayView[(String, String)]) -> Followed raise DesignError
 pub fn Design::copy(Self) -> Self raise DesignError
 pub fn Design::delete_feature(Self, UInt64) -> Array[UInt64] raise DesignError
+pub fn Design::drawings(Self) -> Array[@json.Json] raise DesignError
 pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
 pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
 pub fn Design::is_edited(Self) -> Bool
@@ -47,6 +48,7 @@ pub fn Design::restore(Self, Self) -> Unit raise DesignError
 pub fn Design::save(Self, saved_radii? : Map[UInt64, @json.Json]) -> Bytes raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
+pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
 pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
@@ -55,6 +57,8 @@ pub fn Design::solved(Self, Int32) -> @sketch.Sketch raise DesignError
 pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError
 pub fn Design::take_steps(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::units(Self) -> String raise DesignError
+pub fn Design::write_joints(Self, @json.Json?, ArrayView[(UInt64, Array[Array[Double]])], deleted? : ArrayView[UInt64]) -> Unit raise DesignError
+pub fn Design::write_missing_occurrences(Self) -> Unit raise DesignError
 pub fn Design::write_sketch(Self, Int32, @sketch.Sketch, Map[String, String]) -> Followed raise DesignError
 
 #derive(Eq, @debug.Debug)

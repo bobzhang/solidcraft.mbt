@@ -6,7 +6,7 @@
 // the original takes them itself when it opens the file.
 //
 // Not taken here: what a sketch says by itself (`wire_spaces`, and `v69/equation-curve-degrees`,
-// which `@sketch.Sketch::open` takes); what no body depends on (looks, drawings, joints, welds,
+// which `@sketch.Sketch::open` takes); what no body depends on (looks, drawings, welds,
 // parts lists, configurations); `v57/extrude-to-object-keeps-picked-placements`, which notes
 // where the parts stand, as they do while the file is read; and the steps that need the model or
 // the profiles of a sketch, which are for whoever builds them: `v62/sheet-edge-names`,
@@ -30,13 +30,162 @@ const HAND_WRITTEN : UInt32 = 22
 
 ///|
 /// Brings what was read of the design's file, its JSON, up to date in place, for building its
-/// bodies; the file and the design stay in the format they have. Raises for what the original
-/// refuses to open, and for what this port can't bring up to date yet.
+/// bodies; the file and the design stay in the format they have. At any format each component
+/// without an occurrence also gets one, at the identity in the component it was made in. Raises
+/// for what the original refuses to open, and for what this port can't bring up to date yet.
 pub fn Design::take_steps(
   self : Design,
   root : Map[String, Json],
 ) -> Unit raise DesignError {
   take_format_steps(root, self.format)
+  place_unplaced(root)
+}
+
+///|
+/// The most occurrences a design may have.
+const MAX_OCCURRENCES : Int32 = 100000
+
+///|
+/// Gives each component that has no occurrence one, in the component it was made in and at the
+/// identity, whatever the design's format (`place_unplaced_components` of
+/// `crates/doc/src/document.rs`). It is not written to the file, which SolidCraft fills in the
+/// same way when it opens it: its id is not one to save.
+fn place_unplaced(root : Map[String, Json]) -> Unit raise DesignError {
+  let components : Map[UInt64, (String, UInt64)] = Map([])
+  let order = []
+  let mut next = match id_at(root, "next_id") {
+    Some(n) if n > 0 => n
+    _ => 1
+  }
+  let past = (id : UInt64) => if id >= next { next = id + 1 }
+  for c in items_at(root, "components") {
+    if c is Object(c) && id_at(c, "id") is Some(id) {
+      past(id)
+      if !components.contains(id) {
+        components[id] = (text_at(c, "name"), id_at(c, "parent").unwrap_or(0))
+        order.push(id)
+      }
+    }
+  }
+  if order.is_empty() {
+    return
+  }
+  for f in features_of(root) {
+    if id_at(f, "id") is Some(id) {
+      past(id)
+    }
+  }
+  // The components in each, and the names given.
+  let children : Map[UInt64, Array[UInt64]] = Map([])
+  let placed : Set[UInt64] = Set([])
+  let names : Set[String] = Set([])
+  let occurrences = items_at(root, "occurrences").copy()
+  for o in occurrences {
+    if o is Object(o) {
+      if id_at(o, "id") is Some(id) {
+        past(id)
+      }
+      let component = id_at(o, "component").unwrap_or(0)
+      placed.insert(component)
+      children
+      .get_or_init(id_at(o, "parent").unwrap_or(0), () => [])
+      .push(component)
+      names.insert(text_at(o, "name"))
+    }
+  }
+  let unplaced = order.filter(id => !placed.contains(id))
+  if unplaced.is_empty() {
+    return
+  }
+  let free : Map[String, Int32] = Map([])
+  for id in unplaced {
+    guard components.get(id) is Some((name, parent)) && id != 0 else {
+      raise Invalid("unknown component \{id}")
+    }
+    let within = {
+      let mut at = parent
+      let seen : Set[UInt64] = Set([])
+      while at != id && at != 0 && !seen.contains(at) {
+        seen.insert(at)
+        at = match components.get(at) {
+          Some((_, up)) => up
+          None => 0
+        }
+      }
+      at == id
+    }
+    if within ||
+      (placed.contains(parent) && holds_component(children, id, parent)) {
+      raise Invalid("a component can't contain itself")
+    }
+    if occurrences.length() >= MAX_OCCURRENCES {
+      raise Invalid("too many occurrences")
+    }
+    let mut k = free.get(name).unwrap_or(1)
+    while names.contains("\{name}:\{k}") {
+      k += 1
+    }
+    free[name] = k + 1
+    names.insert("\{name}:\{k}")
+    placed.insert(id)
+    children.get_or_init(parent, () => []).push(id)
+    occurrences.push({
+      "id": id_json(next),
+      "component": id_json(id),
+      "parent": id_json(parent),
+      "name": "\{name}:\{k}",
+      "transform": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    })
+    next += 1
+  }
+  root["occurrences"] = Json::array(occurrences)
+  root["next_id"] = id_json(next)
+}
+
+///|
+/// Whether component `wanted` is `top` or placed in it, however deep.
+fn holds_component(
+  children : Map[UInt64, Array[UInt64]],
+  top : UInt64,
+  wanted : UInt64,
+) -> Bool {
+  let seen : Set[UInt64] = Set([])
+  let stack = [top]
+  while stack.pop() is Some(at) {
+    if at == wanted {
+      return true
+    }
+    if !seen.contains(at) {
+      seen.insert(at)
+      stack.append(children.get(at).unwrap_or([]))
+    }
+  }
+  false
+}
+
+///|
+/// The steps a design lists that was saved while its format was being made.
+fn applied_steps(root : Map[String, Json], format : UInt32) -> Array[String]? {
+  match root.get("format_pending") {
+    Some(Array(names)) if format > HAND_WRITTEN =>
+      Some(
+        names.filter_map(name => if name is String(s) { Some(s) } else { None }),
+      )
+    _ => None
+  }
+}
+
+///|
+fn is_due(
+  applied : Array[String]?,
+  format : UInt32,
+  since : UInt32,
+  name : String,
+) -> Bool {
+  match applied {
+    Some(names) => since >= format && !names.contains(name)
+    None => since > format
+  }
 }
 
 ///|
@@ -45,21 +194,86 @@ fn take_format_steps(
   root : Map[String, Json],
   format : UInt32,
 ) -> Unit raise DesignError {
-  let applied = match root.get("format_pending") {
-    Some(Array(names)) if format > HAND_WRITTEN =>
-      Some(
-        names.filter_map(name => if name is String(s) { Some(s) } else { None }),
-      )
-    _ => None
-  }
+  let applied = applied_steps(root, format)
   for step in format_steps {
-    // A design saved while its format was being made has the changes it lists.
-    let due = match applied {
-      Some(names) => step.since >= format && !names.contains(step.name)
-      None => step.since > format
-    }
-    if due {
+    if is_due(applied, format, step.since, step.name) {
       (step.run)(root, format)
+    }
+  }
+}
+
+///|
+/// The joints of the assembly.
+fn joints_of(root : Map[String, Json]) -> Array[Map[String, Json]] {
+  guard root.get("assembly") is Some(Object(assembly)) else { return [] }
+  items_at(assembly, "joints").filter_map(j => {
+    if j is Object(j) {
+      Some(j)
+    } else {
+      None
+    }
+  })
+}
+
+///|
+/// Joints were aligned unless flipped; now they mate unless flipped.
+fn joints_mate(root : Map[String, Json], _ : UInt32) -> Unit {
+  for j in joints_of(root) {
+    j["flip"] = Json::boolean(!is_true(j, "flip"))
+  }
+}
+
+///|
+/// The names of the faces and edges picked in a joint.
+fn joint_picks_unsure(json : Json, depth : Int32) -> Unit raise DesignError {
+  too_deep(depth)
+  match json {
+    Object(o) => {
+      if text_at(o, "type") is ("face" | "edge") &&
+        o.contains("at") &&
+        o.get("name") is Some(String(name)) &&
+        name != "" &&
+        !name.has_prefix("?") {
+        o["name"] = Json::string("?\{name}")
+      }
+      for _, value in o {
+        joint_picks_unsure(value, depth + 1)
+      }
+    }
+    Array(items) =>
+      for item in items {
+        joint_picks_unsure(item, depth + 1)
+      }
+    _ => ()
+  }
+}
+
+///|
+/// The faces joints and named origins sit on were named from geometry: those names find nothing.
+fn joint_faces_unsure(
+  root : Map[String, Json],
+  _ : UInt32,
+) -> Unit raise DesignError {
+  let mark = (origin : Json?) => {
+    guard origin is Some(Object({ "snap": Object(snap), .. })) &&
+      text_at(snap, "type") is ("face_center" | "circle_center") &&
+      snap.get("face") is Some(String(name)) &&
+      name != "" &&
+      !name.has_prefix("?") else {
+      return
+    }
+    snap["face"] = Json::string("?\{name}")
+  }
+  for j in joints_of(root) {
+    mark(j.get("a"))
+    mark(j.get("b"))
+    joint_picks_unsure(Json::object(j), 0)
+  }
+  if root.get("assembly") is Some(Object(assembly)) {
+    for item in items_at(assembly, "origins") {
+      if item is Object(item) {
+        mark(item.get("origin"))
+      }
     }
   }
 }
@@ -67,7 +281,9 @@ fn take_format_steps(
 ///|
 /// The steps in the order they are taken: by format, then by name.
 let format_steps : Array[FormatStep] = [
+  { since: 4, name: "", run: always(joints_mate), },
   { since: 5, name: "", run: always(joins_reach_all), },
+  { since: 14, name: "", run: joint_faces_unsure, },
   { since: 14, name: "", run: always(pieces_in_shell_order), },
   {
     since: 28,
@@ -810,14 +1026,41 @@ fn unit_names_listed(words : Array[String], root : Map[String, Json]) -> Unit {
 
 ///|
 /// The words format 70 made units.
+let mass_and_volume_units : Array[String] = [
+  "g", "kg", "lb", "ml", "mm\u{b3}", "cm\u{b3}", "m\u{b3}", "in\u{b3}", "ft\u{b3}",
+  "mm\u{b2}", "cm\u{b2}", "m\u{b2}", "in\u{b2}", "ft\u{b2}",
+]
+
+///|
 fn mass_and_volume_words(root : Map[String, Json], _ : UInt32) -> Unit {
-  unit_names_listed(
-    [
-      "g", "kg", "lb", "ml", "mm\u{b3}", "cm\u{b3}", "m\u{b3}", "in\u{b3}", "ft\u{b3}",
-      "mm\u{b2}", "cm\u{b2}", "m\u{b2}", "in\u{b2}", "ft\u{b2}",
-    ],
-    root,
-  )
+  unit_names_listed(mass_and_volume_units, root)
+}
+
+///|
+/// The parameters of an older design whose names became units after it was saved.
+fn unit_words(root : Map[String, Json], format : UInt32) -> Array[String] {
+  if !is_due(
+      applied_steps(root, format),
+      format,
+      70,
+      "mass-volume-and-area-units",
+    ) {
+    return []
+  }
+  let listed : Map[String, Json] = Map([])
+  for key in ["params", "text_params", "features"] {
+    if root.get(key) is Some(value) {
+      listed[key] = value
+    }
+  }
+  unit_names_listed(mass_and_volume_units, listed)
+  items_at(listed, "unit_word_params").filter_map(word => {
+    if word is String(word) {
+      Some(word)
+    } else {
+      None
+    }
+  })
 }
 
 ///|

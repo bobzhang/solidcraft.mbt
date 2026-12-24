@@ -474,7 +474,7 @@ let keep_to_their_bodies : Array[String] = [
   "fillet", "chamfer", "vertex_chamfer", "shell", "dome", "draft", "parting_draft",
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
   "tab_slot", "surface_trim", "surface_fillet", "surface_extend", "stitch", "unstitch",
-  "repair", "mesh_convert", "mesh_reduce", "surface_match", "surface_network",
+  "repair", "mesh_convert", "mesh_reduce", "surface_match", "surface_network", "reverse_normal",
 ]
 
 ///|

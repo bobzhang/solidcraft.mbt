@@ -11,9 +11,9 @@ import {
 // Values
 pub fn extrude_on_frame(@values.Plane, @values.Region2, Double, Double) -> Extruded raise ExtrudeError
 
-pub fn extrude_region(@values.Plane, @values.Region2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Extruded raise ExtrudeError
+pub fn extrude_region(@values.Plane, @values.Region2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool, sheet? : Int32) -> Extruded raise ExtrudeError
 
-pub fn extrude_regions(@values.Plane, ArrayView[@values.Region2], Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Array[Extruded] raise ExtrudeError
+pub fn extrude_regions(@values.Plane, ArrayView[@values.Region2], Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool, sheet? : Int32) -> Array[Extruded] raise ExtrudeError
 
 pub fn extrude_tapered(@values.Plane, @values.Region2, Double, Double, Double, corners? : CornerRule, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Extruded? raise ExtrudeError
 

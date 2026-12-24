@@ -1,0 +1,411 @@
+// Ported from crates/engine/src/drawing_scene.rs: a sheet of a drawing as curves on paper, its
+// border and title block, then its views from the top of the sheet down.
+
+///|
+/// The least a line's chord may stray from its curve in the model, in millimetres.
+const MIN_MODEL_CHORD_MM : Double = 0.0001
+
+///|
+/// The most views a design's bodies keep.
+const MAX_KEPT_VIEWS : Int32 = 64
+
+///|
+/// How far a view's label stands above it.
+const LABEL_GAP_MM : Double = 2.0
+
+///|
+/// A view's lines round the origin of the paper, and the box it takes.
+priv struct ViewPicture {
+  items : Array[Item]
+  boundary : Aabb2
+}
+
+///|
+/// A view as it is on its sheet.
+pub struct ShownView {
+  id : UInt64
+  name : String
+  kind : String
+  centre : Vec2
+  /// The box it takes on the sheet, when it could be drawn.
+  boundary : Aabb2?
+  /// Why it isn't drawn.
+  failed : DrawingError?
+}
+
+///|
+/// A sheet as it is drawn.
+pub struct SheetPicture {
+  scene : Scene
+  views : Array[ShownView]
+  /// What is on the sheet that this port doesn't draw, in words.
+  missing : Array[String]
+  /// The wide line of each view's line group, by its id, and that of the sheet.
+  priv wide : Map[UInt64, Double]
+  priv sheet_wide : Double
+}
+
+///|
+/// Sheet `id` as this port draws it. `bodies` are the design's, or why it has none to draw; they
+/// are asked for only when the sheet has a view, as `subject` is only for a title block that tells
+/// of the design. Without `lettering` the sheet's texts are named as missing.
+pub fn Drawing::picture(
+  self : Drawing,
+  id : UInt64,
+  bodies : () -> Result[Bodies, DrawingError],
+  subject : () -> Result[Subject, DrawingError],
+  lettering : Lettering?,
+) -> SheetPicture raise DrawingError {
+  guard self.sheet(id) is Some(sheet) else {
+    raise Invalid("no sheet \{encode_id(id)}")
+  }
+  let layout = self.layout(sheet)
+  let missing = self.missing_on(id)
+  let groups : Array[(Int32, Group)] = []
+  let join = (group : Group) => groups.push((group.kind.band(), group))
+  let mut unset = false
+  if layout is Some(layout) {
+    let border = layout.paper(id)
+    // The border's letters belong to its first group.
+    if !layout.frame_labels().is_empty() {
+      match lettering {
+        Some(lettering) => border[0].items.append(lettering.frame_text(layout))
+        None => unset = true
+      }
+    }
+    border.each(join)
+    if sheet.title_block is Some(block) {
+      let placed = block.layout(layout)
+      let items = block.lines(placed)
+      for cell in placed.cells {
+        if cell.symbol is Some(h) {
+          let width = if sheet.paper.is_iso_a() {
+            sheet.line_group.unwrap_or(self.line_group).narrow()
+          } else {
+            h / 20.0
+          }
+          items.append(
+            projection_symbol(
+              self.projection,
+              h,
+              cell.value_box.center(),
+              width,
+            ),
+          )
+        }
+      }
+      match lettering {
+        Some(lettering) =>
+          items.append(
+            lettering.block_text(
+              block,
+              placed,
+              { drawing: self, sheet, subject, },
+              missing,
+            ),
+          )
+        None => unset = true
+      }
+      if block.cells.iter().any(c => c.kind is Value({ logo: true, .. })) {
+        missing.push("the logo of the title block")
+      }
+      join({ object: id, kind: TitleBlock, items, })
+    }
+  }
+  let shown = []
+  let wide : Map[UInt64, Double] = Map([])
+  let drawn : Array[((Double, Double), Group)] = []
+  for view in self.views {
+    if view.sheet != id {
+      continue
+    }
+    let centre = self.view_centre(view.id)
+    let one = {
+      id: view.id,
+      name: view.name,
+      kind: view.kind.name(),
+      centre,
+      boundary: None,
+      failed: None,
+    }
+    try {
+      let resolved = self.resolve(view.id)
+      let picture = self.source_bodies(resolved, bodies).picture(resolved)
+      (resolved, picture)
+    } catch {
+      e => shown.push({ ..one, failed: Some(e), })
+    } noraise {
+      (resolved, picture) => {
+        wide[view.id] = resolved.line_group.wide()
+        drawn.push(
+          (
+            (centre.y, centre.x),
+            {
+              object: view.id,
+              kind: View,
+              items: picture.items.filter_map(item => moved(item, centre)),
+            },
+          ),
+        )
+        shown.push({ ..one, boundary: Some(shifted(picture.boundary, centre)), })
+      }
+    }
+  }
+  // Views arrive by id, and ids are random: they are painted by place.
+  let order = Array::makei(drawn.length(), i => i)
+  order.sort_by((a, b) => {
+    let (p, q) = (drawn[a].0, drawn[b].0)
+    match q.0.compare(p.0) {
+      0 =>
+        match p.1.compare(q.1) {
+          0 =>
+            match box_order(drawn[a].1, drawn[b].1) {
+              0 => a - b
+              c => c
+            }
+          c => c
+        }
+      c => c
+    }
+  })
+  for i in order {
+    join(drawn[i].1)
+  }
+  for view in shown {
+    guard self.label_text(view.id) is Some(text) else { continue }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let cap = self.label_cap()
+    try lettering.text(text, cap) catch {
+      e => missing.push("the label of a view (\{e.message()})")
+    } noraise {
+      set => {
+        let offset = self.view(view.id).bind(v => v.label).bind(l => l.offset)
+        let at = match (offset, view.boundary) {
+          (Some(offset), _) => view.centre + offset
+          (None, Some(b)) => {
+            // Over the view, reckoned from its middle as its lines are.
+            let b = shifted(b, -view.centre)
+            view.centre +
+            vec2(b.center().x, b.max.y + LABEL_GAP_MM + set.half.y)
+          }
+          (None, None) => view.centre + vec2(0.0, LABEL_GAP_MM + set.half.y)
+        }
+        let items = set
+          .placed(cap, vec2(0.0, 0.0), vec2(1.0, 0.0))
+          .filter_map(item => moved(item, at))
+        join({ object: view.id, kind: ViewLabel, items, })
+      }
+    }
+  }
+  if unset {
+    missing.push("its texts, as the drawing fonts aren't loaded")
+  }
+  let in_order = []
+  for band in 0..<8 {
+    for group in groups {
+      if group.0 == band {
+        in_order.push(group.1)
+      }
+    }
+  }
+  let scene = { size: sheet.paper.size_mm(), groups: in_order, }
+  scene.validate()
+  {
+    scene,
+    views: shown,
+    missing,
+    wide,
+    sheet_wide: sheet.line_group.unwrap_or(self.line_group).wide(),
+  }
+}
+
+///|
+/// The bodies a view draws: those of the design the drawing is in.
+fn Drawing::source_bodies(
+  self : Drawing,
+  view : ResolvedView,
+  bodies : () -> Result[Bodies, DrawingError],
+) -> Bodies raise DrawingError {
+  guard self.sources.iter().find_first(s => s.id == view.source)
+    is Some({ path: None, .. }) else {
+    raise NotYet("a view of another design's file")
+  }
+  bodies().unwrap_or_error()
+}
+
+///|
+/// The order of two views' lines at one place: by the boxes round them, then their sizes.
+fn box_order(a : Group, b : Group) -> Int32 {
+  let key = (group : Group) => {
+    let mut all = Aabb2::from_iter(Iter::empty())
+    for item in group.items {
+      if item is Stroke(path~, ..) {
+        for seg in path {
+          all = all.union(seg.bounds())
+        }
+      }
+    }
+    [all.min.y, all.min.x, all.max.y, all.max.x, group.records().to_double()]
+  }
+  let (a, b) = (key(a), key(b))
+  for i in 0..<a.length() {
+    let c = a[i].compare(b[i])
+    if c != 0 {
+      return c
+    }
+  }
+  0
+}
+
+///|
+fn shifted(b : Aabb2, by : Vec2) -> Aabb2 {
+  { min: b.min + by, max: b.max + by, }
+}
+
+///|
+/// An item moved `by` on paper: each point plus `by`, exactly. A piece whose points the shift
+/// rounds to one is left out, and with it a stroke that has no other.
+fn moved(item : Item, by : Vec2) -> Item? {
+  let shift = (path : Array[Seg2]) => {
+    path.filter_map(was => {
+      let now = moved_seg(was, by)
+      if !holds(now, @double.max_value) && holds(was, MAX_COORDINATE_MM) {
+        None
+      } else {
+        Some(now)
+      }
+    })
+  }
+  match item {
+    Stroke(path~, closed~, width~, pattern~) => {
+      let kept = shift(path)
+      if kept.is_empty() && !path.is_empty() {
+        return None
+      }
+      let closed = closed &&
+        (kept.length() == path.length() || !(kept is [Line(..)]))
+      Some(Stroke(path=kept, closed~, width~, pattern~))
+    }
+    Fill(loops) => Some(Fill(loops.map(shift)))
+    Text(run) => Some(Text({ ..run, origin: run.origin + by, }))
+  }
+}
+
+///|
+fn holds(seg : Seg2, limit : Double) -> Bool {
+  try {
+    seg.check(limit)
+    true
+  } catch {
+    _ => false
+  }
+}
+
+///|
+fn moved_seg(seg : Seg2, by : Vec2) -> Seg2 {
+  match seg {
+    Line(a~, b~) => Line(a=a + by, b=b + by)
+    Arc(center~, radius~, start~, sweep~) =>
+      Arc(center=center + by, radius~, start~, sweep~)
+    _ =>
+      match Similarity2::new(1.0, 0.0, by) {
+        Some(map) => seg.similar(map)
+        None => seg
+      }
+  }
+}
+
+///|
+/// The box a view takes on paper with the middle of its model at the origin.
+pub fn Bodies::boundary(
+  self : Bodies,
+  view : ResolvedView,
+) -> Aabb2 raise DrawingError {
+  let basis = view.drawn()
+  let frame = self.frame(basis, view.scale, vec2(0.0, 0.0))
+  frame.boundary(self.measure(basis))
+}
+
+///|
+/// The lines of a view, worked out once for the same view.
+fn Bodies::picture(
+  self : Bodies,
+  view : ResolvedView,
+) -> ViewPicture raise DrawingError {
+  let basis = view.drawn()
+  let { origin, x, y, } = basis
+  let key = [
+    [origin.x, origin.y, origin.z, x.x, x.y, x.z, y.x, y.y, y.z]
+    .map(v => v.to_string())
+    .join(","),
+    "\{view.scale}",
+    view.hidden.to_string(),
+    view.tangent_edges.to_string(),
+    view.line_group.name(),
+  ].join(";")
+  if self.drawn.get(key) is Some(kept) {
+    return kept.unwrap_or_error()
+  }
+  let made : Result[ViewPicture, DrawingError] = Ok(self.draw(view)) catch {
+    e => Err(e)
+  }
+  if self.drawn.length() >= MAX_KEPT_VIEWS {
+    self.drawn.clear()
+  }
+  self.drawn[key] = made
+  made.unwrap_or_error()
+}
+
+///|
+fn Bodies::draw(
+  self : Bodies,
+  view : ResolvedView,
+) -> ViewPicture raise DrawingError {
+  let frame = self.frame(view.drawn(), view.scale, vec2(0.0, 0.0))
+  let chord = fmax(
+    CHORD_MM,
+    MIN_MODEL_CHORD_MM * view.scale.factor() * (1.0 + 1.0e-9),
+  )
+  let lines = view_lines(
+    self.bodies,
+    frame,
+    hidden=view.hidden,
+    tangent_edges=view.tangent_edges,
+    chord~,
+  )
+  let items = lines.strokes(view.line_group).map(stroke => stroke.0)
+  { items, boundary: self.boundary(view), }
+}
+
+///|
+/// Refuses a sheet that isn't drawn whole: a file must not lack something without a word.
+fn SheetPicture::whole(self : SheetPicture) -> Unit raise DrawingError {
+  let failed = self.views.filter_map(view => {
+    view.failed.map(why => "\{encode_id(view.id)} (\{why.message()})")
+  })
+  if !failed.is_empty() {
+    raise Invalid(
+      "not written: views on the sheet failed: \{failed.join(", ")}",
+    )
+  }
+  if !self.missing.is_empty() {
+    raise NotYet("a file of a sheet with \{self.missing.join(", ")}")
+  }
+}
+
+///|
+/// The sheet as an SVG file.
+pub fn SheetPicture::to_svg(self : SheetPicture) -> String raise DrawingError {
+  self.whole()
+  self.scene.to_svg()
+}
+
+///|
+/// The sheet as a DXF file.
+pub fn SheetPicture::to_dxf(self : SheetPicture) -> String raise DrawingError {
+  self.whole()
+  self.scene.to_dxf(object => self.wide.get(object).unwrap_or(self.sheet_wide))
+}

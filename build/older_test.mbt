@@ -205,22 +205,56 @@ test "a join or a cut reached every component before format 5" {
 }
 
 ///|
-test "what an older design means and this port can't do is refused" {
+/// `order_legacy_lumps` of `crates/doc/src/lineage.rs`.
+test "the pieces a cut leaves are named by what later steps pick before format 14" {
+  let a =
+    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
+    #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"60","width":"31","height":"35","operation":"new_body","body_names":["Body1"]},
+    #|{"id":2,"name":"Box2","type":"box","corner":["15","-5","-5"],"length":"2","width":"60","height":"60","operation":"new_body","body_names":["Body2"]},
+    #|{"id":3,"name":"Box3","type":"box","corner":["29","-5","-5"],"length":"2","width":"60","height":"60","operation":"new_body","body_names":["Body3"]},
+    #|{"id":4,"name":"Box4","type":"box","corner":["45","-5","-5"],"length":"2","width":"60","height":"60","operation":"new_body","body_names":["Body4"]},
+    #|{"id":5,"name":"combine5","type":"combine","target":"Body1","tools":["Body2","Body3","Body4"],"operation":"cut","keep_tools":false},
+    #|{"id":6,"name":"offset_face6","type":"offset_face","body":"Body1","faces":[[53.5,15.5,35]],"distance":"1.5"},
+    #|{"id":7,"name":"chamfer7","type":"chamfer","body":"Body1 (1)","edges":[[38,0,35]],"distance":"1.5"},
+    #|{"id":8,"name":"chamfer8","type":"chamfer","body":"Body1 (2)","edges":[[23,0,35]],"distance":"2"},
+    #|{"id":9,"name":"fillet9","type":"fillet","body":"Body1 (3)","edges":[[7.5,0,35]],"radius":"2.5"}]}
+  builds(a, 13, [
+    ("Body1 (3)", 16254.881077818512),
+    ("Body1 (2)", 12996.0),
+    ("Body1 (1)", 15174.25),
+    ("Body1", 14709.5),
+  ])
+  let b =
+    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
+    #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"60","width":"35","height":"27","operation":"new_body","body_names":["Body1"]},
+    #|{"id":2,"name":"split2","type":"split","body":"Body1","body_names":["Body1 (1)"],"plane":{"type":"offset","base":{"type":"origin","name":"YZ"},"distance":"13"}},
+    #|{"id":3,"name":"chamfer3","type":"chamfer","body":"Body1","edges":[[36.5,0,27]],"distance":"1"},
+    #|{"id":4,"name":"offset_face4","type":"offset_face","body":"Body1 (1)","faces":[[6.5,17.5,27]],"distance":"1.5"}]}
+  builds(b, 13, [("Body1", 44391.5), ("Body1 (1)", 12967.5)])
+}
+
+///|
+/// `rename_unit_word_params` of `crates/doc/src/params.rs`.
+test "a parameter named after what is a unit now gets another name" {
   let a =
     #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[{"name":"g","expr":"7","unit":"mm"}],"features":[
     #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"30","width":"20","height":"10","operation":"new_body","body_names":["Body1"]},
     #|{"id":2,"name":"Box2","type":"box","corner":["0","0","10"],"length":"g","width":"2*g","height":"5","operation":"new_body","body_names":["Body2"]}]}
-  assert_true(refuses(a, 69).contains("a parameter called `g`"))
+  builds(a, 69, [("Body1", 6000.0), ("Body2", 490.0)])
   let b =
-    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
+    #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[{"name":"lb","expr":"7","unit":"mm"}],"features":[
     #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"30","width":"20","height":"10","operation":"new_body","body_names":["Body1"]},
-    #|{"id":2,"name":"Box2","type":"box","corner":["8","-1","-1"],"length":"2","width":"22","height":"12","operation":"cut"}]}
-  assert_true(refuses(b, 13).contains("named the older way"))
-  let c =
+    #|{"id":2,"name":"Box2","type":"box","corner":["0","0","10"],"length":"lb","width":"2*lb","height":"5","operation":"new_body","body_names":["Body2"]}]}
+  builds(b, 69, [("Body1", 6000.0), ("Body2", 490.0)])
+}
+
+///|
+test "what an older design means and this port can't do is refused" {
+  let a =
     #|{"format":"solidcraft/0","name":"D","units":"mm","next_id":100,"params":[],"features":[
     #|{"id":1,"name":"Box1","type":"box","corner":["0","0","0"],"length":"30","width":"20","height":"10","operation":"new_body","body_names":["Body1"]},
     #|{"id":2,"name":"Cylinder2","type":"cylinder","base":["15","10","0"],"axis":[0,0,1],"radius":"6","height":"10","operation":"cut"},
     #|{"id":3,"name":"Cylinder3","type":"cylinder","base":["15","10","0"],"axis":[0,0,1],"radius":"4","height":"10","operation":"new_body","body_names":["Body3"]},
     #|{"id":4,"name":"offset_face4","type":"offset_face","faces":[[15,10,10]],"distance":"2"}]}
-  assert_true(refuses(c, 91).contains("which body an older design's face"))
+  assert_true(refuses(a, 91).contains("which body an older design's face"))
 }

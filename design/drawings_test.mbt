@@ -1,0 +1,114 @@
+///|
+let plain : String =
+  #|{
+  #|  "format": "solidcraft/70",
+  #|  "name": "Part",
+  #|  "features": []
+  #|}
+
+///|
+let first : Json = {
+  "format": "solidcraft-drawing/32",
+  "id": "0000000000001",
+  "name": "One",
+}
+
+///|
+let second : Json = {
+  "format": "solidcraft-drawing/32",
+  "id": "0000000000002",
+  "name": "Two",
+}
+
+///|
+test "drawings in a design of plain JSON" {
+  let design = @design.Design::open(@utf8.encode(plain))
+  assert_eq(design.drawings(), [])
+  // Taking none away leaves the file as it is.
+  design.set_drawings([])
+  assert_eq(design.save(), @utf8.encode(plain))
+  let before = design.copy()
+  design.set_drawings([first, second])
+  assert_eq(design.drawings(), [first, second])
+  let again = @design.Design::open(design.save())
+  assert_eq(again.drawings(), [first, second])
+  again.set_drawings([second])
+  assert_eq(again.drawings(), [second])
+  design.restore(before)
+  assert_eq(design.drawings(), [])
+}
+
+///|
+test "drawings in a package are files of their own" {
+  let bytes = @zip.write([
+    ("container.json", b"{\"format\":\"solidcraft-container/1\"}"[:]),
+    ("document.json", @utf8.encode(plain)[:]),
+    ("drawings/0000000000001.json", @utf8.encode(first.stringify())[:]),
+    ("blobs/a.step", b"ISO"[:]),
+  ])
+  let design = @design.Design::open(bytes)
+  assert_eq(design.drawings(), [first])
+  let before = design.copy()
+  design.set_drawings([second])
+  assert_eq(design.drawings(), [second])
+  let archive = @zip.Archive::open(design.save())
+  assert_eq(archive.entries.map(e => e.name), [
+    "container.json", "document.json", "blobs/a.step", "drawings/0000000000002.json",
+  ])
+  assert_eq(@design.Design::open(design.save()).drawings(), [second])
+  design.restore(before)
+  assert_eq(design.drawings(), [first])
+}
+
+///|
+test "a drawing needs an id of its own" {
+  let design = @design.Design::open(@utf8.encode(plain))
+  for
+    list in [
+      [first, first],
+      [({ "id": "../../x" } : Json)],
+      [Json::null()],
+      // no such digit, no id, more than 64 bits
+      [({ "id": "000000000000u" } : Json)],
+      [({ "id": "0000000000000" } : Json)],
+      [({ "id": "g000000000001" } : Json)],
+    ] {
+    let refused = try design.set_drawings(list) catch {
+      _ => true
+    } noraise {
+      _ => false
+    }
+    assert_true(refused)
+  }
+}
+
+///|
+/// `a_container_refuses_drawing_entries_it_cant_take` of `crates/io/src/design/drawing_tests.rs`.
+test "drawings that can't be read are not replaced" {
+  let one = first.stringify()
+  let inline =
+    #|{"format": "solidcraft/70", "name": "Part", "features": [], "drawings": [{"id": "0000000000001"}]}
+  for
+    c in [
+      ("drawings/0000000000001.svg", one, plain),
+      ("drawings/x/0000000000001.json", one, plain),
+      ("drawings/0000000000002.json", one, plain),
+      ("drawings/0000000000001.json", "{", plain),
+      ("drawings/0000000000001.json", one, inline),
+    ] {
+    let (name, drawing, document) = c
+    let bytes = @zip.write([
+      ("container.json", b"{\"format\":\"solidcraft-container/1\"}"[:]),
+      ("document.json", @utf8.encode(document)[:]),
+      (name, @utf8.encode(drawing)[:]),
+    ])
+    let design = @design.Design::open(bytes)
+    let refused = try design.set_drawings([second]) catch {
+      _ => true
+    } noraise {
+      _ => false
+    }
+    assert_true(refused)
+    assert_eq(design.save(), bytes)
+  }
+}

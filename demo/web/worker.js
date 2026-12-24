@@ -99,6 +99,14 @@ async function handle(data) {
     const error = engine.set(data.name, data.expression);
     if (error) throw new Error(error);
     publish(began);
+  } else if (data.type === "param") {
+    const error = engine.param(JSON.stringify(data));
+    if (error) throw new Error(error);
+    publish(began);
+  } else if (data.type === "users") {
+    postMessage({ type: "users", name: data.name, value: JSON.parse(engine.param_users(data.name)) });
+  } else if (data.type === "csv") {
+    postMessage({ type: "file", bytes: new TextEncoder().encode(engine.params_csv()), name: last.name + " parameters.csv" });
   } else if (data.type === "sets") {
     const error = engine.set_all(JSON.stringify(data.sets));
     if (error) throw new Error(error);
@@ -112,9 +120,9 @@ async function handle(data) {
     const error = data.set ? engine.try_set(...data.set) : engine.try_step(JSON.stringify(data.feature));
     if (error) return postMessage({ type: "tried", id: data.id, error });
     try {
-      const { bodies, features } = JSON.parse(engine.state());
+      const { bodies, features, constructions } = JSON.parse(engine.state());
       const changed = collect(bodies, b => revisions.get(b.key) === b.revision, new Map(drawn));
-      postMessage({ type: "tried", id: data.id, bodies, meshes: changed, note: data.feature ? features.at(-1)?.note : "", chosen: data.feature ? engine.chosen() : "" }, buffers(changed));
+      postMessage({ type: "tried", id: data.id, bodies, constructions, meshes: changed, note: data.feature ? features.at(-1)?.note : "", chosen: data.feature ? engine.chosen() : "" }, buffers(changed));
     } finally { engine.untry(); }
   } else if (data.type === "sketch") {
     let error = "";

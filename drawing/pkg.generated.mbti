@@ -1,0 +1,572 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/drawing"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/fonts",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/hlr",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/set",
+}
+
+// Values
+pub const MAX_DRAWINGS : Int32 = 1000
+
+pub const MAX_RECORDS : Int32 = 100_000
+
+pub const MAX_SIDE_MM : Double = 5000.0
+
+pub fn auxiliary_basis(@values.Plane, @values.Vec2, Projection) -> @values.Plane raise DrawingError
+
+pub fn basis_looking(@values.Vec3, @values.Vec3, @values.Vec3) -> @values.Plane raise DrawingError
+
+pub fn decode_id(String) -> UInt64?
+
+pub fn diagonal_signs(String) -> (Double, Double)?
+
+pub fn drawings_in(@json.Json) -> Array[Drawing] raise DrawingError
+
+pub fn drawings_of(@design.Design) -> Array[Drawing] raise DrawingError
+
+pub fn encode_id(UInt64) -> String
+
+pub fn keep_drawings(@design.Design, Array[Drawing]) -> Unit raise DrawingError
+
+pub fn kept_turn(Double) -> Double
+
+pub let line_groups : ReadOnlyArray[LineGroup]
+
+pub fn looking_basis(@values.Plane, @values.Vec3) -> @values.Plane raise DrawingError
+
+pub let named_views : ReadOnlyArray[NamedView]
+
+pub fn pictorial_basis(@values.Plane, Double, Double, Projection, Axonometry) -> @values.Plane raise DrawingError
+
+pub let preset_scales : ReadOnlyArray[Scale]
+
+pub fn projected_basis(@values.Plane, ProjectedSide, Projection) -> @values.Plane raise DrawingError
+
+pub fn view_letter(Int32) -> String
+
+pub fn view_lines(Array[ViewBody], ViewFrame, hidden~ : Bool, tangent_edges~ : Bool, chord? : Double) -> ViewLines raise DrawingError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror DrawingError {
+  Invalid(String)
+  NotYet(String)
+}
+pub fn DrawingError::message(Self) -> String
+pub impl Show for DrawingError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Axonometry {
+  Isometric
+  Dimetric
+  Scales(Double, Double, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Beside {
+  Side(ProjectedSide)
+  Diagonal(Double, Double)
+}
+pub fn Beside::of_name(String) -> Self?
+pub fn Beside::of_offset(@values.Vec2) -> Self?
+
+pub struct Bodies {
+  bodies : Array[ViewBody]
+  points : Array[Array[@values.Vec3]]
+  // private fields
+}
+pub fn Bodies::boundary(Self, ResolvedView) -> @geom.Aabb2 raise DrawingError
+pub fn Bodies::frame(Self, @values.Plane, Scale, @values.Vec2) -> ViewFrame raise DrawingError
+pub fn Bodies::measure(Self, @values.Plane) -> @geom.Aabb2
+pub fn Bodies::of(@build.Model) -> Self raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BorderProfile {
+  margins : (Double, Double, Double, Double)
+  filing_margin : Bool
+  line : Double
+  grid : GridRule
+  skip_i_and_o : Bool
+  label_sides : Sides?
+  zone_labels : Bool
+  grid_border : Double
+  zone_cap : Double
+  zone_min_cap : Double
+  centring_mark : Double?
+  centring_from_grid : Bool
+  trimming_mark : (Double, Double)?
+}
+pub fn BorderProfile::iso() -> Self
+pub fn BorderProfile::layout(Self, Paper) -> SheetLayout raise DrawingError
+pub fn BorderProfile::read(@json.Json) -> Self raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub struct Cell {
+  name : String
+  rect : (Double, Double, Double, Double)
+  label : (String, Double)?
+  kind : CellKind
+}
+
+#derive(Eq, @debug.Debug)
+pub enum CellKind {
+  Value(TextCell)
+  Symbol
+}
+
+#derive(Eq, @debug.Debug)
+pub enum CellPart {
+  Words(String)
+  Field(FieldSource, String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Dashes {
+  lengths : Array[Double]
+  phase : Double
+}
+
+pub struct Drawing {
+  id : UInt64
+  name : String
+  sources : Array[Source]
+  projection : Projection
+  line_group : LineGroup
+  tangent_edges : Bool?
+  sheets : Array[Sheet]
+  views : Array[View]
+  // private fields
+}
+pub fn Drawing::add_base(Self, UInt64, NamedView, @values.Vec2?, ViewSettings, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_sheet(Self, String, Paper, BorderProfile?, IdSource, title_block? : Bool) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_standard(Self, UInt64, NamedView, Scale?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::boundary(Self, UInt64, Bodies) -> @geom.Aabb2 raise DrawingError
+pub fn Drawing::layout(Self, Sheet) -> SheetLayout? raise DrawingError
+pub fn Drawing::missing_on(Self, UInt64) -> Array[String]
+pub fn Drawing::move_view(Self, UInt64, @values.Vec2, apart? : Bool) -> Self raise DrawingError
+pub fn Drawing::new(String, Paper, BorderProfile?, Projection, Array[UInt64], IdSource, title_block? : Bool) -> Self raise DrawingError
+pub fn Drawing::picture(Self, UInt64, () -> Result[Bodies, DrawingError], () -> Result[Subject, DrawingError], Lettering?) -> SheetPicture raise DrawingError
+pub fn Drawing::read(@json.Json) -> Self raise DrawingError
+pub fn Drawing::remove_view(Self, UInt64) -> Self raise DrawingError
+pub fn Drawing::resolve(Self, UInt64) -> ResolvedView raise DrawingError
+pub fn Drawing::room(Self, Sheet) -> Room raise DrawingError
+pub fn Drawing::set_view(Self, UInt64, ViewSettings) -> Self raise DrawingError
+pub fn Drawing::sheet(Self, UInt64) -> Sheet?
+pub fn Drawing::to_json(Self) -> @json.Json
+pub fn Drawing::view(Self, UInt64) -> View?
+pub fn Drawing::view_centre(Self, UInt64) -> @values.Vec2 raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub struct Field {
+  from : Double
+  to : Double
+  label : String
+}
+
+#derive(Eq, @debug.Debug)
+pub enum FieldSource {
+  Component
+  Drawing
+  Sheet
+  Revision
+  Prompt
+  Row
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FrameLabel {
+  text : String
+  at : @values.Vec2
+  cap : Double
+  centred : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GridRule {
+  NoGrid
+  FromCentre(Double)
+  Equal(Int32, Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Group {
+  object : UInt64
+  kind : ObjectKind
+  items : Array[Item]
+}
+
+type IdSource
+pub fn IdSource::next(Self, @set.Set[UInt64]) -> UInt64 raise DrawingError
+pub fn IdSource::seeded(UInt64) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Item {
+  Stroke(path~ : Array[@values.Seg2], closed~ : Bool, width~ : Double, pattern~ : Dashes?)
+  Fill(Array[Array[@values.Seg2]])
+  Text(TextRun)
+}
+
+pub struct Lettering {
+  own : @fonts.Font
+  symbols : @fonts.Font
+}
+pub fn Lettering::lines(Self, String, Double, Double?, TextAlign) -> PaperLines raise DrawingError
+pub fn Lettering::parse(Bytes, Bytes) -> Self raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LineGroup {
+  Mm0_25
+  Mm0_35
+  Mm0_5
+  Mm0_7
+  Mm1
+  Mm1_4
+  Mm2
+}
+pub fn LineGroup::name(Self) -> String
+pub fn LineGroup::narrow(Self) -> Double
+pub fn LineGroup::of_name(String) -> Self?
+pub fn LineGroup::wide(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NamedView {
+  Front
+  Back
+  Top
+  Bottom
+  Left
+  Right
+  IsoFrontRight
+  IsoFrontLeft
+  IsoBackRight
+  IsoBackLeft
+}
+pub fn NamedView::basis(Self) -> @values.Plane
+pub fn NamedView::name(Self) -> String
+pub fn NamedView::of_name(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ObjectKind {
+  SheetBorder
+  DrawingBorder
+  TitleBlock
+  PartsList
+  RevisionTable
+  SheetImage
+  View
+  Dimension
+  Note
+  CentreMark
+  CentreLine
+  ViewLabel
+  Balloon
+  RevisionTag
+  Sketch
+  Fill
+  PlacedSymbol
+  FeatureFrame
+  DatumFeature
+  Provenance
+}
+pub fn ObjectKind::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Paper {
+  size : PaperSize
+  portrait : Bool
+}
+pub fn Paper::label(Self) -> String
+pub fn Paper::size_mm(Self) -> @values.Vec2 raise DrawingError
+
+pub struct PaperLines {
+  lines : Array[(String, Double)]
+  pitch : Double
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PaperSize {
+  Standard(String)
+  Custom(Double, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlacedGlyph {
+  x : Double
+  advance : Double
+  outline : Array[Array[@values.Seg2]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProjectedSide {
+  Left
+  Right
+  Above
+  Below
+}
+pub fn ProjectedSide::along(Self, @values.Vec2) -> Double
+pub fn ProjectedSide::name(Self) -> String
+pub fn ProjectedSide::of_name(String) -> Self?
+pub fn ProjectedSide::on_free_axis(Self, @values.Vec2, Double) -> @values.Vec2
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Projection {
+  First
+  Third
+}
+pub fn Projection::name(Self) -> String
+pub fn Projection::of_name(String) -> Self?
+
+pub struct ResolvedView {
+  source : UInt64
+  basis : @values.Plane
+  scale : Scale
+  hidden : Bool
+  tangent_edges : Bool
+  line_group : LineGroup
+  rotation : Double
+}
+pub fn ResolvedView::drawn(Self) -> @values.Plane
+
+pub struct Room {
+  space : @geom.Aabb2
+  block : @geom.Aabb2?
+}
+pub fn Room::holds(Self, @geom.Aabb2) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub struct Scale {
+  paper : Double
+  model : Double
+}
+pub fn Scale::doubled(Self) -> Self raise DrawingError
+pub fn Scale::factor(Self) -> Double
+pub fn Scale::fit(@values.Vec2, @values.Vec2) -> Self?
+pub fn Scale::new(Double, Double) -> Self raise DrawingError
+pub fn Scale::parse(String) -> Self raise DrawingError
+pub impl Show for Scale
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Scene {
+  size : @values.Vec2
+  groups : Array[Group]
+}
+pub fn Scene::to_dxf(Self, (UInt64) -> Double) -> String raise DrawingError
+pub fn Scene::to_svg(Self) -> String raise DrawingError
+pub fn Scene::validate(Self) -> Unit raise DrawingError
+
+pub struct Shape {
+  brep : @brep.Brep
+  joins : Array[@counts.EdgeJoin]
+  // private fields
+}
+pub fn Shape::of(@brep.Brep, ArrayView[Array[@values.Vec3]]) -> Self raise DrawingError
+
+pub struct Sheet {
+  id : UInt64
+  name : String
+  paper : Paper
+  border : BorderProfile?
+  title_block : TitleBlock?
+  overrides : Map[String, String]
+  documents : (UInt64, Double)?
+  uncounted : Bool
+  dpi : Double
+  scale : Scale?
+  line_group : LineGroup?
+  saved_zones : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SheetLayout {
+  size : @values.Vec2
+  drawing_border : @geom.Aabb2
+  line : Double
+  columns : Array[Field]
+  rows : Array[Field]
+  label_sides : Sides
+  zone_labels : Bool
+  size_label : String
+  grid_border : @geom.Aabb2
+  zone_cap : Double
+  zone_min_cap : Double
+  centring_marks : Array[(@values.Vec2, @values.Vec2)]
+  trimming_marks : Array[@geom.Aabb2]
+}
+pub fn SheetLayout::frame_labels(Self) -> Array[FrameLabel]
+pub fn SheetLayout::paper(Self, UInt64) -> Array[Group]
+
+pub struct SheetPicture {
+  scene : Scene
+  views : Array[ShownView]
+  missing : Array[String]
+  // private fields
+}
+pub fn SheetPicture::to_dxf(Self) -> String raise DrawingError
+pub fn SheetPicture::to_svg(Self) -> String raise DrawingError
+
+pub struct ShownView {
+  id : UInt64
+  name : String
+  kind : String
+  centre : @values.Vec2
+  boundary : @geom.Aabb2?
+  failed : DrawingError?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Sides {
+  top : Bool
+  bottom : Bool
+  left : Bool
+  right : Bool
+}
+
+pub struct Source {
+  id : UInt64
+  path : String?
+}
+
+type Subject
+pub fn Subject::of(@build.Model) -> Self raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TextAlign {
+  Left
+  Center
+  Right
+}
+
+#derive(Eq, @debug.Debug)
+pub struct TextCell {
+  content : Array[CellPart]
+  cap : Double
+  align : TextAlign
+  wrap : Bool
+  logo : Bool
+  mass_unit : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextRun {
+  text : String
+  scale : Double
+  origin : @values.Vec2
+  angle : Double
+  glyphs : Array[PlacedGlyph]
+}
+pub fn TextRun::outlines(Self) -> Array[Array[@values.Seg2]]
+
+#derive(Eq, @debug.Debug)
+pub struct TitleBlock {
+  size : @values.Vec2
+  outline_line : Double
+  cell_line : Double
+  cells : Array[Cell]
+}
+
+pub struct View {
+  id : UInt64
+  sheet : UInt64
+  kind : ViewKind
+  place : ViewPlace
+  name : String
+  rotation : Double
+  scale : Scale?
+  hidden : Bool?
+  tangent_edges : Bool?
+  line_group : LineGroup?
+  label : ViewLabel?
+  not_yet : Array[String]
+  own_not_yet : Array[String]
+}
+
+pub(all) struct ViewBody {
+  name : String
+  shape : Shape
+  rotation : (@values.Vec3, @values.Vec3, @values.Vec3)
+  translation : @values.Vec3
+}
+
+pub struct ViewFrame {
+  basis : @values.Plane
+  scale : Scale
+  // private fields
+}
+pub fn ViewFrame::boundary(Self, @geom.Aabb2) -> @geom.Aabb2 raise DrawingError
+pub fn ViewFrame::new(@values.Plane, Scale, @values.Vec2, @values.Vec2) -> Self raise DrawingError
+pub fn ViewFrame::seg_to_paper(Self, @values.Seg2) -> @values.Seg2
+pub fn ViewFrame::to_paper(Self, @values.Vec3) -> @values.Vec2
+
+#derive(Eq, @debug.Debug)
+pub enum ViewKind {
+  Base(UInt64, @values.Plane)
+  Projected(UInt64, ProjectedSide)
+  Pictorial(UInt64, Double, Double, Axonometry)
+  Auxiliary(UInt64, @values.Vec2)
+  Looking(UInt64, @values.Vec3)
+  Section(UInt64)
+  Detail(UInt64)
+  Flat(UInt64)
+}
+pub fn ViewKind::name(Self) -> String
+pub fn ViewKind::parent(Self) -> UInt64?
+
+pub struct ViewLabel {
+  letter : String
+  words : String
+  scale_words : String
+  name : String
+  show_letter : Bool
+  show_scale : Bool
+  shown : Bool
+  offset : @values.Vec2?
+}
+
+pub struct ViewLine {
+  body : Int32
+  source : @hlr.Source
+  pieces : Array[ViewPiece]
+}
+
+pub struct ViewLines {
+  lines : Array[ViewLine]
+  covered : Int32
+  uncertain : Int32
+}
+pub fn ViewLines::strokes(Self, LineGroup) -> Array[(Item, Int32)]
+
+pub struct ViewPiece {
+  hidden : Bool
+  path : Array[@values.Seg2]
+  accuracy : @hlr.CurveAccuracy
+}
+
+#derive(Eq, @debug.Debug)
+pub enum ViewPlace {
+  At(@values.Vec2)
+  Aligned(Double)
+}
+
+pub(all) struct ViewSettings {
+  scale : Scale?
+  hidden : Bool?
+  tangent_edges : Bool?
+}
+pub fn ViewSettings::none() -> Self
+
+// Type aliases
+
+// Traits

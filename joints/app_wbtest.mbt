@@ -35,7 +35,7 @@ fn parts_only(parts : Array[Part]) -> Setting {
         ExprError(why) => raise Expression(why)
       }
     },
-    frame: _ => raise NotCovered("no model"),
+    frame: (_, _) => raise NotCovered("no model"),
     radius: _ => raise NotCovered("no model"),
     size: _ => 0.0,
     round_end: (_, _) => None,

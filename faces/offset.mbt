@@ -357,6 +357,40 @@ fn move_faces(
   passes~ : Bool = true,
 ) -> Edited raise FacesError {
   let model = Model::of(body)
+  // Pieces of one flat face moved together are one face after: the lines that kept them apart
+  // stay where they were (kernel-solidcore's `inherit_split_lines`).
+  if model.pieces_as_one(
+      (a, b) => faces.contains(a) && faces.contains(b),
+      round=true,
+    )
+    is Some((parent, seams)) {
+    let (whole, from) = model.united(parent, seams).finish()
+    let moved = []
+    for i, list in from {
+      if list.iter().any(f => faces.contains(f)) {
+        moved.push(i)
+      }
+    }
+    let made = move_faces(
+      whole,
+      moved,
+      mover,
+      adds,
+      far,
+      rounds?,
+      ledges~,
+      passes~,
+    )
+    let faces = made.faces.map(list => {
+      let out : Array[Int32] = []
+      for i in list {
+        out.append(at(from, i))
+      }
+      out.sort()
+      out
+    })
+    return { ..made, faces, }
+  }
   let movers : Map[Int32, Mover] = Map([])
   for i in faces {
     let f = model.face(i)
@@ -383,6 +417,9 @@ fn move_faces(
   let scale = model.size + far
   let rim = model.rim(movers, scale, ledges) catch {
     Event(why) => {
+      if rounds is Some(_) && model.glided(movers, scale) is Some(rim) {
+        return model.after_gliding(rim, movers, why)
+      }
       if passes && model.passes_hollow(movers) {
         raise Refused(PASSES)
       }
@@ -630,6 +667,47 @@ fn Model::passed_whole(
     }
   }
   false
+}
+
+///|
+/// The body after faces were shifted along all that is beside them, where nothing is in the
+/// way: `why` it wasn't found step by step.
+fn Model::after_gliding(
+  self : Model,
+  rim : Rim,
+  movers : Map[Int32, Mover],
+  why : String,
+) -> Edited raise FacesError {
+  if self.clashes(rim, movers) {
+    raise Unsupported("a move so far that \{why}")
+  }
+  // the rounds stay the rounds they were, with their edges' places on them
+  let rounds = []
+  for i, m in movers {
+    let f = self.face(i)
+    if f.surface is Blend(definition~) &&
+      f.nurbs is Some(net) &&
+      m.slides is Some(t) &&
+      shifted_round(definition, t) is Some(definition) {
+      let places = f.loops.map(l => l.map(u => u.pcurve))
+      rounds.push((i, definition, shifted_net(net, t), places))
+    }
+  }
+  self.take(rim, movers)
+  for r in rounds {
+    let f = self.face(r.0)
+    f.surface = Blend(definition=r.1)
+    f.nurbs = Some(r.2)
+    for k, l in f.loops {
+      for j, u in l {
+        u.pcurve = at(at(r.3, k), j)
+      }
+    }
+  }
+  let (body, faces) = self.finish()
+  let made = { body, faces, added: [], }
+  made.check_apart(self, movers)
+  made.whole()
 }
 
 ///|

@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn edge_joins(@brep.Brep, Double, ArrayView[Array[@values.Vec3]]) -> Array[EdgeJoin] raise CountError
+
 pub fn merged(@brep.Brep, keep? : ArrayView[Array[@values.Vec3]]) -> Counts raise CountError
 
 // Errors
@@ -29,6 +31,12 @@ pub(all) struct Counts {
   cones : Int32
   spheres : Int32
   others : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EdgeJoin {
+  seam : Bool
+  tangent : Bool
 }
 
 // Type aliases

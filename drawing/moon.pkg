@@ -1,0 +1,25 @@
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/fit",
+  "bobzhang/solidcraft/fonts",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/hlr",
+  "bobzhang/solidcraft/numerics",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/zip",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/core/encoding/base64",
+} for "wbtest"

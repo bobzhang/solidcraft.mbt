@@ -67,6 +67,13 @@ pub fn sketch_begin(text : String) -> String {
           Json::object({ "type": "origin", "name": Json::string(name) }),
         )
       }
+      { "construct": id, .. } => {
+        guard constructed(s, Some(Json::object(asked)))
+          is Some((_, Plane(plane))) else {
+          raise Unfit("A sketch needs a plane.")
+        }
+        (None, plane, { "type": "construction", "feature": id })
+      }
       { "face": Object(_), .. } => {
         // A plane at a distance from a face does not go with it yet.
         let (plane, kept) = face_plane(s, asked)
@@ -299,6 +306,8 @@ fn act(
   asked : Map[String, Json],
 ) -> @sketch.SolveReport raise {
   let sk = k.sketch
+  let (first, first_point) = (sk.curves.length(), sk.points.length())
+  let had = sk.constraints.map(c => c.id)
   match what {
     "line" => {
       guard asked.get("points") is Some(Array(points)) && points.length() >= 2 else {
@@ -467,6 +476,25 @@ fn act(
       for c in indexes(asked.get("curves"), sk.curves.length()) {
         sk.curves[c].construction = !sk.curves[c].construction
       }
+    "centreline" => {
+      let lines = indexes(asked.get("curves"), sk.curves.length())
+      if lines.is_empty() || lines.any(c => !(sk.curves[c].kind is Line(..))) {
+        raise Unfit("Pick lines.")
+      }
+      let all = lines.all(c => sk.curves[c].centerline)
+      for c in lines {
+        sk.curves[c].centerline = !all
+        if !all {
+          sk.curves[c].construction = false
+          sk.curves[c].infinite = false
+        }
+      }
+    }
+    "driven" => drives(k, typed(asked, "id"))
+    "diameter" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      across(k, s, typed(asked, "id"))
+    }
     "delete" => {
       guard asked.get("constraints") is Some(Array(ids)) else {
         raise Unfit("Nothing was picked.")
@@ -523,9 +551,128 @@ fn act(
       }
       sk.remove_points(rest)
     }
-    _ => return change(k, what, asked)
+    _ => {
+      if shifted(k, what, asked) is Some(report) {
+        return report
+      }
+      if !shape(k, what, asked) {
+        return change(k, what, asked)
+      }
+    }
+  }
+  if sk.curves.length() > first {
+    untied(sk, first)
+    if what
+      is ("line"
+      | "rectangle"
+      | "circle"
+      | "arc"
+      | "arc_centre"
+      | "circle_two"
+      | "circle_three"
+      | "rectangle_three"
+      | "rectangle_edge"
+      | "rectangle_rounded"
+      | "polygon_edge"
+      | "slot_middle") {
+      @sketchedit.connect_new(sk, first_point) |> ignore
+    }
+    implied_gone(sk, had)
   }
   settled(sk)
+}
+
+///|
+/// Let the dimension `id` only measure, or give the size again.
+fn drives(k : Sketching, id : String) -> Unit raise {
+  let sk = k.sketch
+  guard sk.constraints.iter().find_first(c => c.id == id) is Some(c) &&
+    c.kind.value() is Some(_) else {
+    raise Unfit("The dimension is not there any more.")
+  }
+  if !c.driven {
+    if sharing(sk, c).length() > 1 {
+      raise Unfit("This size is shared with others: change it there.")
+    }
+    k.typed.remove(typed_key(c))
+    c.param = None
+    c.driven = true
+    return
+  }
+  c.driven = false
+  c.param = None
+  if sk.copy().solve().redundant.contains(id) {
+    raise Unfit("The rest gives this size already: it can only measure.")
+  }
+}
+
+///|
+/// What gives a dimension its value now: as typed, or as its parameter has it.
+fn expression_of(
+  k : Sketching,
+  s : Session,
+  c : @sketch.Constraint,
+) -> String raise {
+  let text = match k.typed.get(typed_key(c)) {
+    Some(text) => text
+    None => {
+      let mut found = ""
+      for p in s.model.design.parameters() {
+        if Some(p.name) == c.param {
+          found = p.expression
+        }
+      }
+      found
+    }
+  }
+  @expr.without_formula_marker(text)
+}
+
+///|
+/// Show the dimension `id` as a diameter instead of a radius, or the other way round. What it
+/// measures keeps its size.
+fn across(k : Sketching, s : Session, id : String) -> Unit raise {
+  let sk = k.sketch
+  guard sk.constraints.iter().find_first(c => c.id == id) is Some(c) else {
+    raise Unfit("The dimension is not there any more.")
+  }
+  let (kind, value, wide) : (@sketch.ConstraintKind, Double, Bool) = match
+    c.kind {
+    Radius(c~, value~) => (Diameter(c~, value=2.0 * value), 2.0 * value, true)
+    Diameter(c~, value~) => (Radius(c~, value=value / 2.0), value / 2.0, false)
+    PointLineDistance(p~, l~, value~) if sk.curves[l].construction ||
+      sk.curves[l].centerline =>
+      (LinearDiameter(p~, l~, value=2.0 * value), 2.0 * value, true)
+    LinearDiameter(p~, l~, value~) =>
+      (PointLineDistance(p~, l~, value=value / 2.0), value / 2.0, false)
+    _ =>
+      raise Unfit(
+        "Pick the size of a circle or an arc, or a distance from a construction line.",
+      )
+  }
+  if c.driven {
+    c.kind = kind
+    return
+  }
+  let users = match c.param {
+    Some(name) if !name.has_prefix(SHARED) =>
+      s.model.design.parameter_users(name).length()
+    _ => 0
+  }
+  if users > 1 || sharing(sk, c).length() > 1 {
+    raise Unfit("Others use this size too, and would change with it.")
+  }
+  let key = typed_key(c)
+  let now = expression_of(k, s, c)
+  k.typed[key] = if @expr.references(now).is_empty() {
+    let shown = (value / unit_size(s) * 1.0e9).round() / 1.0e9
+    in_units(s, shown.to_string())
+  } else if wide {
+    "2 * (\{now})"
+  } else {
+    "(\{now}) / 2"
+  }
+  c.kind = kind
 }
 
 ///|
@@ -722,6 +869,22 @@ fn constrain(k : Sketching, asked : Map[String, Json]) -> Unit raise {
       [Concentric(a~, b~)]
     ("midpoint", [l], [p]) if is_line(l) => [Midpoint(p~, l~)]
     ("symmetric", [l], [p, q]) if is_line(l) => [Symmetric(p~, q~, l~)]
+    ("curvature", [a, b], []) => {
+      guard sk.smooth_ends(a, b) is Some((p, q)) else {
+        raise Unfit("Pick two curves that meet at their ends.")
+      }
+      // Ends that only lie on one another are held together first.
+      let tied = p == q ||
+        sk.constraints.any(c => {
+          c.kind is Coincident(p=x, q=y) &&
+          ((x == p && y == q) || (x == q && y == p))
+        })
+      if tied {
+        [Smooth(a~, b~)]
+      } else {
+        [Coincident(p~, q~), Smooth(a~, b~)]
+      }
+    }
     ("fix", [], [_, ..]) => points.map(p => Fix(p~))
     (kind, _, _) =>
       raise Unfit(
@@ -732,6 +895,7 @@ fn constrain(k : Sketching, asked : Map[String, Json]) -> Unit raise {
           "tangent" => "Pick two curves, one of them round."
           "equal" => "Pick two lines, or two circles or arcs."
           "concentric" => "Pick two circles or arcs."
+          "curvature" => "Pick two curves that meet at their ends."
           "midpoint" => "Pick a point and a line."
           "symmetric" => "Pick two points and the line between them."
           _ => "Pick one or more points."
@@ -928,6 +1092,9 @@ fn label(k : Sketching, c : @sketch.Constraint) -> String {
     Midpoint(..) => "midpoint"
     Symmetric(..) => "symmetric"
     Fix(..) => "fixed"
+    Smooth(..) => "curvature"
+    PointAlong(..) => "share of the length"
+    PatternPoint(..) | PatternRadius(..) => "pattern"
     Diameter(..) => "⌀"
     Radius(..) => "R"
     _ => if size == "" { "constraint" } else { "" }
@@ -1029,6 +1196,7 @@ fn drawing(k : Sketching) -> Map[String, Json] {
       "points": Json::array(c.kind.point_ids().map(whole)),
       "path": Json::array(path),
       "construction": Json::boolean(c.construction || c.centerline),
+      "centreline": Json::boolean(c.centerline),
       "done": done(k.report.curve_determined, i),
     })
   })
@@ -1044,6 +1212,16 @@ fn drawing(k : Sketching) -> Map[String, Json] {
       out["driven"] = Json::boolean(c.driven)
       out["value"] = Json::string(label(k, c))
       out["typed"] = Json::string(k.typed.get(typed_key(c)).unwrap_or(""))
+    }
+    let round = match c.kind {
+      Radius(..) => "radius"
+      PointLineDistance(l~, ..) if sk.curves[l].construction ||
+        sk.curves[l].centerline => "radius"
+      Diameter(..) | LinearDiameter(..) => "diameter"
+      _ => ""
+    }
+    if round != "" {
+      out["round"] = Json::string(round)
     }
     if c.kind.value() is Some(_) &&
       @dims.dim_frame_at(sk, c.kind, c.text) is Some(frame) {

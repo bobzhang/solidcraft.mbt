@@ -177,8 +177,61 @@ pub fn Design::rename_parameter(
   old : String,
   new : String,
 ) -> Int32 raise DesignError {
+  self.rename_with(old, new, false)
+}
+
+///|
+/// Gives the parameters of an older design that are named after what are units now other names,
+/// as the original does when it opens it: `g` becomes `g_param`, also in `2 g`, which was twice
+/// `g` (`rename_unit_word_params` of `crates/doc/src/params.rs`). What can't be renamed is left,
+/// and the bodies that need it are refused.
+fn Design::free_unit_words(
+  self : Design,
+  words : Array[String],
+) -> Unit raise DesignError {
+  for old in words {
+    let table = self.table()
+    if !@expr.is_reserved(old) || !table.has(old) {
+      continue
+    }
+    let mut new = "\{old}_param"
+    let mut k = 2
+    while table.has(new) {
+      new = "\{old}_param\{k}"
+      k += 1
+    }
+    try {
+      self.rename_with(old, new, true) |> ignore
+      let note = "renamed from `\{old}`, which is now a unit"
+      let had = self.table().comment_of(new)
+      let comment = if had == "" { note } else { "\{had} (\{note})" }
+      self.comment_on(new, comment, self.draft(units=false))
+    } catch {
+      _ => ()
+    }
+  }
+}
+
+///|
+fn Table::comment_of(self : Table, name : String) -> String {
+  if self.param(name) is Some(i) {
+    self.params[i].comment
+  } else if self.text(name) is Some(i) {
+    self.texts[i].comment
+  } else {
+    self.comments.get(name).unwrap_or("")
+  }
+}
+
+///|
+fn Design::rename_with(
+  self : Design,
+  old : String,
+  new : String,
+  word : Bool,
+) -> Int32 raise DesignError {
   let new = new.trim().to_owned()
-  let draft = self.draft()
+  let draft = self.draft(units=!word)
   let table = draft.table
   if !table.has(old) {
     raise Invalid("unknown parameter `\{old}`")
@@ -209,7 +262,13 @@ pub fn Design::rename_parameter(
     raise Invalid(why)
   }
   let edits = draft.edits
-  let numeric = expr => @expr.rename_reference(expr, old, new)
+  let numeric = expr => {
+    if word {
+      @expr.rename_word(expr, old, new)
+    } else {
+      @expr.rename_reference(expr, old, new)
+    }
+  }
   let count = Ref(0)
   let put = (path : Array[@inputs.Step], was : String, now, what) => {
     if now != was {
@@ -272,7 +331,7 @@ pub fn Design::rename_parameter(
     guard mentions(table.sketch_json(saved), [old]) else { continue }
     let opened = self.original(saved)
     let sketch = opened.sketch.copy()
-    let n = sketch.rename_parameter(old, new) catch {
+    let n = sketch.rename_parameter(old, new, word~) catch {
       e => raise Invalid("\{saved.name}: \{said(e)}")
     }
     if sketch != opened.sketch {
@@ -293,7 +352,7 @@ pub fn Design::rename_parameter(
         }
       }),
       place.text,
-      renamed(place, old, new, is_text),
+      renamed(place, old, new, is_text, word),
       table.called(place),
     )
   }
@@ -309,6 +368,11 @@ pub fn Design::rename_parameter(
   }
   // No value changes with a name.
   let next = draft.made()
+  if word {
+    // They were wrong while the name was read as a unit.
+    self.become(next)
+    return count.val
+  }
   let after = next.table()
   for name, value in table.values {
     let name = if name == old { new } else { name }

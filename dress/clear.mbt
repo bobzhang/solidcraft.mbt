@@ -284,7 +284,11 @@ fn Draft::check_clear(
       }
       let surface = f.nurbs.unwrap_or(f.surface)
       let outlines = f.outlines()
+      // (a wall in several pieces may have the whole wall's domain on each)
       let ((u0, u1), (v0, v1)) = f.domain
+      let ((a0, a1), (b0, b1)) = around(f.loops)
+      let (u0, u1) = (fmax(u0, a0), fmin(u1, a1))
+      let (v0, v1) = (fmax(v0, b0), fmin(v1, b1))
       let cells : Array[(Double, Double, Double, Double)] = []
       let pieces : Int32 = if surface is Plane(..) { 1 } else { 12 }
       let (du, dv) = (

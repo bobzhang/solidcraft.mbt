@@ -64,6 +64,7 @@ pub fn extrude_regions(
   start : Double,
   end : Double,
   one_curve~ : (Seg2, Seg2) -> Bool = (_, _) => false,
+  sheet? : Int32,
 ) -> Array[Extruded] raise ExtrudeError {
   if !frame_ok(plane) {
     raise Invalid("extrude frame is not finite and orthonormal")
@@ -82,22 +83,24 @@ pub fn extrude_regions(
     region_fits(r)
     // A distant plane's rounding would tilt the caps: the body is made on the XY plane
     // and moved.
-    let body = swept(whole_sides(r, one_curve), lo, hi - lo)
+    let body = swept(whole_sides(r, one_curve), lo, hi - lo, sheet?)
     out.push(body.placed(plane))
   }
   out
 }
 
 ///|
-/// Extrudes one region (`extrude_regions`).
+/// Extrudes one region (`extrude_regions`). `sheet`: only the walls of so many first segments
+/// of the outer loop are wanted, the rest close it; no rounding of theirs reaches the sheet.
 pub fn extrude_region(
   plane : Plane,
   region : Region2,
   start : Double,
   end : Double,
   one_curve~ : (Seg2, Seg2) -> Bool = (_, _) => false,
+  sheet? : Int32,
 ) -> Extruded raise ExtrudeError {
-  match extrude_regions(plane, [region], start, end, one_curve~) {
+  match extrude_regions(plane, [region], start, end, one_curve~, sheet?) {
     [body, ..] => body
     [] => raise Invalid("no profile selected")
   }
@@ -109,6 +112,7 @@ fn swept(
   loops : Array[Array[Piece]],
   from : Double,
   distance : Double,
+  sheet? : Int32,
 ) -> Extruded raise ExtrudeError {
   let base = @values.plane_xy.offset(from)
   let profile = []
@@ -124,7 +128,7 @@ fn swept(
   }
   let up = axis_z.scale(distance)
   let top = profile.map(row => row.map(c => c.0.moved(up)))
-  prism(profile, top, axis_z, distance)
+  prism(profile, top, axis_z, distance, sheet?)
 }
 
 ///|
@@ -134,8 +138,9 @@ fn prism(
   top : Array[Array[EdgeCurve]],
   dir : Vec3,
   distance : Double,
+  sheet? : Int32,
 ) -> Extruded raise ExtrudeError {
-  let work = Work::new()
+  let work = Work::new(sheet?)
   for row in profile {
     for wall in row {
       work.add_wall(wall.0, dir, distance, wall.1)

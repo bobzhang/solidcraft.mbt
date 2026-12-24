@@ -149,8 +149,9 @@ fn turn_partly(
   axis : Vec3,
   degrees : Double,
   against : Bool,
+  own_sides : Bool,
 ) -> Solid? {
-  let work = Work::new(first_stays=true, against~)
+  let work = Work::new(first_stays=true, against~, own_sides~)
   let loops = profile.map(row => row.map(item => item.0))
   guard cap_plane(loops) is Some(near) else { return None }
   let still : Placement = { origin: vec_zero, x: vec_x, y: vec_y, }

@@ -220,6 +220,7 @@ fn cone_draft(
       }
     },
     rigid: None,
+    slides: None,
   }
 }
 

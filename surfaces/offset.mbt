@@ -53,14 +53,21 @@ pub fn offset_surface(
       @brep.FaceHistory)
   }
   let net = Net::new(0.0)
-  net.add(body, i => if picked.contains(i) { Some(from(i)) } else { None })
-  |> ignore
+  let numbers = net.add(body, i => {
+    if picked.contains(i) {
+      Some(from(i))
+    } else {
+      None
+    }
+  })
   if distance == 0.0 {
     return net.made()
   }
   // the faces two picked ones meet in, and how they turn there
   let of = net.regions(Map([]))
   let sharp : Map[Int32, Bool] = Map([])
+  // the edges between neighbours that face different ways
+  let apart : Array[Int32] = []
   if corners is Extended {
     let sides : Map[Int32, Array[(Int32, NUse)]] = Map([])
     for i, f in net.faces {
@@ -85,14 +92,21 @@ pub fn offset_surface(
       }
       let f = at(net.faces, i)
       let g = at(net.faces, j)
-      if (a.forward == b.forward) == (f.forward == g.forward) {
-        raise NotCovered("offsetting faces that face different ways")
-      }
+      let against = (a.forward == b.forward) == (f.forward == g.forward)
       let mut turn = 0.0
       for s in at(net.edges, e).samples(8) {
         let n = f.facing(s.1)
-        let m = g.facing(s.1)
+        let m = g.facing(s.1).scale(if against { -1.0 } else { 1.0 })
         turn = fmax(turn, @det.atan2(n.cross(m).len(), n.dot(m)))
+      }
+      if against {
+        // (whether the original takes such an edge for a sharp one isn't known here)
+        if turn <= 1.0e-3 {
+          raise NotCovered(
+            "offsetting faces that run smoothly on and face different ways",
+          )
+        }
+        apart.push(e)
       }
       if turn > 1.0e-3 {
         sharp[at(of, i)] = true
@@ -120,6 +134,47 @@ pub fn offset_surface(
       alone.append(mine)
       continue
     }
+    // the faces' own numbers in the body, and their names as picked
+    let number = (k : Int32) => {
+      match at(net.faces, k).from.origins {
+        [Offset(face~, ..)] => face
+        _ => k
+      }
+    }
+    let names = []
+    for p in picked {
+      if mine.iter().any(k => number(k) == p) {
+        names.push(p.to_string())
+      }
+    }
+    // the first edge, the faces walked as picked, whose two face different ways
+    let walked = []
+    for p in picked {
+      for k in mine {
+        if number(k) != p {
+          continue
+        }
+        let f = at(net.faces, k)
+        for l in f.loops {
+          let uses = l.map(u => u.edge)
+          if !f.forward {
+            uses.rev_in_place()
+          }
+          walked.append(uses)
+        }
+      }
+    }
+    if walked.iter().find_first(e => apart.contains(e)) is Some(e) {
+      let edge = match numbers.search(Some(e)) {
+        Some(edge) => "the faces either side of edge \{edge}"
+        None => "two neighbouring faces"
+      }
+      notes.push(
+        "faces \{names.join(", ")} kept apart: \{edge} face different ways, so their offsets cannot be joined there; Reverse Normal on one of them joins them",
+      )
+      alone.append(mine)
+      continue
+    }
     let mitred = net.mitred(mine, distance) catch {
       NotCovered(_) => Joined(net.moved_turned(mine, distance))
       e => raise e
@@ -130,19 +185,6 @@ pub fn offset_surface(
         out.join(part)
       }
       Vanishes(face, hair) => {
-        // the faces' own numbers in the body
-        let number = (k : Int32) => {
-          match at(net.faces, k).from.origins {
-            [Offset(face~, ..)] => face
-            _ => k
-          }
-        }
-        let names = []
-        for p in picked {
-          if mine.iter().any(k => number(k) == p) {
-            names.push(p.to_string())
-          }
-        }
         let why = if hair {
           "the joined offset could not be closed: a face closes to nothing there"
         } else {

@@ -1,0 +1,33 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/fonts"
+
+import {
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+
+// Errors
+pub(all) suberror FontError {
+  BadFont(String)
+}
+pub impl Show for FontError
+
+// Types and methods
+pub struct Font {
+  units_per_em : Int32
+  glyph_count : Int32
+  cap_height : Double
+  ascender : Int32
+  descender : Int32
+  line_gap : Int32
+  // private fields
+}
+pub fn Font::advance(Self, Int32) -> Int32
+pub fn Font::glyph(Self, Char) -> Int32?
+pub fn Font::outline(Self, Int32) -> Array[Array[@values.Seg2]] raise FontError
+pub fn Font::parse(Bytes) -> Self raise FontError
+
+// Type aliases
+
+// Traits

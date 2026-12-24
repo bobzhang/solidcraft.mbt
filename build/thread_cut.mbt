@@ -17,11 +17,16 @@ fn Run::cut_thread(
   }
   let joined = is_on(f.fields, "continuous_flanks")
   let across = self.thread_start(f, on, body.shape, brep)
-  let mut shape = self.sized_wall(f, on, body.name, body.shape, brep)
+  on.check_depth()
+  let mut shape = if ask.as_drawn {
+    self.narrowed_bore(f, on, body.name, body.shape, brep)
+  } else {
+    self.sized_wall(f, on, body.name, body.shape, brep)
+  }
   self.check_wall_whole(on, shape)
   let mut kept = None
   if ask.tip != "none" {
-    let (rings, note) = on.end_rings(brep, ask, on.groove.crest_r)
+    let (rings, note) = on.end_rings(brep, ask, on.cut_r)
     kept = note
     for k, ring in rings {
       shape = self.after_boolean(
@@ -204,6 +209,115 @@ fn Run::sized_wall(
 }
 
 ///|
+/// Refuses a groove that would cut next to nothing, or whose turns would meet
+/// (`thread_grooves`).
+fn ThreadOn::check_depth(self : ThreadOn) -> Unit raise Failure {
+  let g = self.groove
+  let r = self.cut_r
+  let internal = self.wall.internal
+  let m = self.thread.designation
+  let shown = show_mm(2.0 * r)
+  let place = if internal { "hole" } else { "shaft" }
+  let deep = if internal { g.root_r - r } else { r - g.root_r }
+  let shallow = !(deep >= g.basic_depth / 4.0)
+  if !shallow && g.width(self.air_r()) < g.pitch {
+    return
+  }
+  let other = @threads.fit(
+    self.thread.series,
+    2.0 * r,
+    internal~,
+    by_drill=false,
+  ) catch {
+    e => raise thread_failure(e)
+  }
+  let alt = match other {
+    Some(t) if t.designation != m =>
+      ", or thread this \{place} \{t.designation}"
+    _ => ""
+  }
+  if internal {
+    raise NotCovered("a modelled thread in a hole not of the thread's size")
+  }
+  let major = show_mm(2.0 * g.crest_r)
+  raise Invalid(
+    if shallow {
+      "this \{shown} mm shaft is too thin for a modelled \{m} thread: it would cut \{fixed(fmax(deep, 0.0), 2)} mm of the thread's \{fixed(g.basic_depth, 2)} mm depth; make the shaft \{major} mm for \{m}\{alt}"
+    } else {
+      "this \{shown} mm shaft is too thick for a modelled \{m} thread; make the shaft \{major} mm for \{m}\{alt}"
+    },
+  )
+}
+
+///|
+/// How far the groove's section goes into the air (`Groove::section`).
+fn ThreadOn::air_r(self : ThreadOn) -> Double {
+  let g = self.groove
+  if self.wall.internal {
+    let inner = fmin(self.cut_r, g.crest_r)
+    fmax(inner - g.reach(), inner / 2.0)
+  } else {
+    fmax(self.cut_r, g.crest_r) + g.reach()
+  }
+}
+
+///|
+/// The body with a hole wider than an older design's thread needs filled in to its size along
+/// the thread (`narrowed_bore`).
+fn Run::narrowed_bore(
+  self : Run,
+  f : Feature,
+  on : ThreadOn,
+  name : String,
+  shape : Shape,
+  brep : @brep.Brep,
+) -> Shape raise Failure {
+  if (on.cut_r - on.wall.radius).abs() <= 1.0e-9 {
+    return shape
+  }
+  let (lo, hi) = (fmax(on.start, on.wall.lo), fmin(on.end, on.wall.hi))
+  let (r, p) = (on.wall.radius, on.groove.pitch)
+  let k = on.wall.axis
+  let u = square_to(
+    k.cross(
+      if k.x.abs() < 0.9 {
+        @values.vec3(1.0, 0.0, 0.0)
+      } else {
+        @values.vec3(0.0, 1.0, 0.0)
+      },
+    ),
+    k,
+  )
+  let ring = (inner : Double, outer : Double, from : Double, to : Double) => {
+    turned_ring(plastic_plane("thread", on.wall.origin + k.scale(lo), u, k), [
+      @values.vec2(inner, from),
+      @values.vec2(outer, from),
+      @values.vec2(outer, to),
+      @values.vec2(inner, to),
+    ])
+  }
+  let e = 1.0e-3 * p
+  let skin = ring(r + e, r + 0.1 * p - e, e, hi - lo - e)
+  if boolean_brep(skin, brep, Cut) is Some(_) {
+    raise NotCovered(
+      "a modelled thread of an older design in a wide hole with openings",
+    )
+  }
+  let sleeve = ring(on.cut_r, r + 0.1 * p, 0.0, hi - lo)
+  self.after_boolean(
+    f,
+    name,
+    shape,
+    {
+      brep: sleeve,
+      names: made_names(sleeve.faces.map(_ => []), f.id),
+      key: "narrowed|\{f.id}|\{on.key()}",
+    },
+    Join,
+  )
+}
+
+///|
 /// The part is whole as deep as the groove goes, all along the wall: what else opens into it
 /// there is not covered.
 fn Run::check_wall_whole(
@@ -215,9 +329,9 @@ fn Run::check_wall_whole(
   let g = on.groove
   let e = 1.0e-3 * g.pitch
   let (r_in, r_out) = if on.wall.internal {
-    (g.crest_r + e, g.root_r + e)
+    (on.cut_r + e, g.root_r + e)
   } else {
-    (g.root_r - e, g.crest_r - e)
+    (g.root_r - e, on.cut_r - e)
   }
   let (from, to) = (on.wall.lo + e, on.wall.hi - e)
   guard r_in > 0.0 && to > from else {
@@ -247,7 +361,7 @@ fn ThreadOn::wall_face(
   let mut found = None
   for i, face in brep.faces {
     guard face.surface is Cylinder(frame~, radius~) &&
-      (radius - self.groove.crest_r).abs() <= 1.0e-5 &&
+      (radius - self.cut_r).abs() <= 1.0e-5 &&
       frame.x_axis.cross(frame.y_axis).cross(axis).len() <= 1.0e-9 else {
       continue
     }
@@ -290,9 +404,8 @@ fn ThreadOn::groove_spec(
       "a modelled thread is limited to 190 turns (\{fixed(190.0 * lead, 0)} mm at this lead); use a cosmetic one",
     )
   }
-  let s = if self.wall.internal { -1.0 } else { 1.0 }
   // how far the section goes along the axis, past the crest in the air
-  let reach = 0.5 * g.width(g.crest_r + s * g.reach())
+  let reach = 0.5 * g.width(self.air_r())
   let from = match self.ends.0 {
     FreeEnd => self.start - p
     ClosedEnd => fmax(self.start, self.wall.lo + reach)
@@ -339,8 +452,8 @@ fn ThreadOn::groove_spec(
     } else {
       to
     },
-    crest: g.crest_r,
-    crest_half: 0.5 * g.width(g.crest_r),
+    crest: self.cut_r,
+    crest_half: 0.5 * g.width(self.cut_r),
     root: g.root_r,
     root_half: 0.5 * g.width(g.root_r),
     internal: self.wall.internal,

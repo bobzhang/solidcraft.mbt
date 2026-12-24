@@ -206,6 +206,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_network" => self.surface_network_step(f)
     "stitch" => self.stitch_step(f)
     "unstitch" => self.unstitch_step(f)
+    "reverse_normal" => self.reverse_normal_step(f)
     "repair" => self.repair_step(f)
     "dogbone" => self.dogbone_step(f)
     "tab_slot" => self.tab_slot_step(f)
@@ -1854,15 +1855,16 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
         guard boolean_brep(a, b, kind) is Some((brep, origins)) else {
           return nothing
         }
+        let trace = before.traced(f.id, tool_shape.faces, origins)
         let names = derived_names(
-          origins,
-          [before.faces, tool_shape.faces],
+          trace.paths,
+          trace.sources,
           adjacent_faces(brep),
           () => face_middles(brep),
           self.document.format >= 29,
           f.id,
         )
-        Shape::new(Some(brep), self.names_in(target, names), origins~)
+        Shape::new(Some(brep), self.names_in(target, names), origins~, trace~)
       },
     )
     own = shape.own(own)

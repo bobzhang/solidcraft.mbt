@@ -853,3 +853,38 @@ test "an edge that is not where its neighbours end leaves the volume whole" {
   let area = measure(b).area - 0.5 * 0.002 * length
   assert_true((m.area - area).abs() < 1.0e-9)
 }
+
+///|
+test "a strip that folds over only near its end has the area of both its sides" {
+  // Straight lines from (u, 0) to (1.74 u - u², 1): past u = 0.87 the far side runs back,
+  // and there the strip is turned over near it. With w = u - 0.87 that part is
+  // ∫ 2 w² / (1 + 2 w) dw, once more than the signed area 0.87 and once for its sign.
+  let strip = net(([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]), 3, [
+    (0.0, 0.0, 0.0, 1.0),
+    (0.5, 0.0, 0.0, 1.0),
+    (1.0, 0.0, 0.0, 1.0),
+    (0.0, 1.0, 0.0, 1.0),
+    (0.87, 1.0, 0.0, 1.0),
+    (0.74, 1.0, 0.0, 1.0),
+  ])
+  let corner = (x : Double, y : Double) => @values.Vec2::{ x, y, }
+  // 0.87 + 4 (w² / 4 - w / 4 + ln(1 + 2 w) / 8) for w = 0.13
+  let exact = 0.8724558604816933
+  for inner in 0..<2 {
+    let region : Region = {
+      named: "strip",
+      s: strip,
+      pieces: [
+        Piece::straight(corner(0.0, 0.0), corner(1.0, 0.0)),
+        Piece::straight(corner(1.0, 0.0), corner(1.0, 1.0)),
+        Piece::straight(corner(1.0, 1.0), corner(0.0, 1.0)),
+        Piece::straight(corner(0.0, 1.0), corner(0.0, 0.0)),
+      ],
+      inner,
+      anchor: 0.0,
+    }
+    let area = region.moments(@values.vec3_zero, 1.0e-9).sum[0]
+    let off = area - exact
+    assert_true(off.abs() < 1.0e-9, msg="off by \{off} along \{inner}")
+  }
+}

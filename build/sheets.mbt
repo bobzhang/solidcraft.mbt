@@ -425,12 +425,12 @@ fn Run::surface_revolve_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     (0.0, angle)
   }
-  if !is_on(f.fields, "faced") {
-    raise Failure::NotCovered("a surface revolve of an older design")
-  }
   let chains = self.sheet_chains(f, ss)
-  let whole = is_on(f.fields, "whole_curves")
-  let key = "turned|\{f.id}|\{ss.revision}|\{plane_key(ss.plane)}|\{picks_key(f)}|\{bits(o.x)}|\{bits(o.y)}|\{bits(d.x)}|\{bits(d.y)}|\{bits(start)}|\{bits(sweep)}|\{whole}"
+  // A design saved before `faced` keeps each face along its surface's own normal, a wall for
+  // every span.
+  let faced = is_on(f.fields, "faced")
+  let whole = faced && is_on(f.fields, "whole_curves")
+  let key = "turned|\{f.id}|\{ss.revision}|\{plane_key(ss.plane)}|\{picks_key(f)}|\{bits(o.x)}|\{bits(o.y)}|\{bits(d.x)}|\{bits(d.y)}|\{bits(start)}|\{bits(sweep)}|\{whole}|\{faced}"
   guard self.keep(key, () => {
       let made = try {
         if whole {
@@ -444,7 +444,15 @@ fn Run::surface_revolve_step(self : Run, f : Feature) -> Unit raise Failure {
             one_curve=one_curve_of(ss),
           )
         } else {
-          @surfaces.revolve_sheet(ss.plane, chains, o, d, start, sweep)
+          @surfaces.revolve_sheet(
+            ss.plane,
+            chains,
+            o,
+            d,
+            start,
+            sweep,
+            own_sides=!faced,
+          )
         }
       } catch {
         e => raise sheet_failure(e, "a surface revolve")
@@ -682,11 +690,13 @@ fn Run::thicken_step(self : Run, f : Feature) -> Unit raise Failure {
 
 ///|
 /// The face of `shape` at `p`, which is known by its name when it was picked with one. Only
-/// a face that is sure to be the nearest is given.
+/// a face that is sure to be the nearest is given. `nowhere` is what the step says of a pick
+/// that no face is near.
 fn face_at(
   shape : Shape,
   p : @values.Vec3,
   name : String,
+  nowhere? : String,
 ) -> Int32 raise Failure {
   guard shape.brep is Some(brep) else {
     raise Failure::NotCovered("a face of a body not rebuilt")
@@ -715,19 +725,23 @@ fn face_at(
     }
     raise Failure::NotCovered("finding the face `\{elided(name)}` again")
   }
-  let box = outer_box(brep)
-  let reach = box.size() * 0.05 + 1.0e-6
-  let near = box.grown(reach)
-  let inside = p.x >= near.lo.x &&
-    p.y >= near.lo.y &&
-    p.z >= near.lo.z &&
-    p.x <= near.hi.x &&
-    p.y <= near.hi.y &&
-    p.z <= near.hi.z
-  if brep.faces.length() == 1 {
-    if inside {
-      return 0
+  // SolidCraft asks how far the display mesh is, which lies a little off the face: within that
+  // of the limit neither answer is sure.
+  let far = face_distances(brep, p).fold(init=@double.infinity, (a, b) => {
+    if b < a {
+      b
+    } else {
+      a
     }
+  })
+  let reach = exact_size(brep) * 0.05 + 1.0e-6
+  if far > reach * 1.05 && nowhere is Some(say) {
+    raise Failure::Invalid(say)
+  }
+  if brep.faces.length() == 1 && far <= reach * 0.95 {
+    return 0
+  }
+  if far > reach * 0.95 {
     raise Failure::NotCovered("a face picked away from its body")
   }
   nearest_face(brep, p)
@@ -820,7 +834,12 @@ fn Run::surface_offset_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let picked = []
   for k, p in points {
-    let i = face_at(source, p, names.get(k).unwrap_or(""))
+    let i = face_at(
+      source,
+      p,
+      names.get(k).unwrap_or(""),
+      nowhere="Offset: no face of \{body.name} at [\{p.x}, \{p.y}, \{p.z}]",
+    )
     if !picked.contains(i) {
       picked.push(i)
     }

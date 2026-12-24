@@ -1,0 +1,178 @@
+// The bodies of a design as its drawings show them: every body the design places, hidden ones
+// too (`shown` and `measure` of crates/engine/src/drawing_view.rs).
+
+///|
+/// The bodies a design's views draw, their geometry shared between places and views.
+pub struct Bodies {
+  bodies : Array[ViewBody]
+  /// Per body, the points of its display mesh, which a view is centred by.
+  points : Array[Array[Vec3]]
+  /// The views already worked out, by what they depend on.
+  priv drawn : Map[String, Result[ViewPicture, DrawingError]]
+}
+
+///|
+/// The bodies of `model` for its views, or why they can't be drawn.
+pub fn Bodies::of(model : @build.Model) -> Bodies raise DrawingError {
+  let shown = model.bodies()
+  require(!shown.is_empty(), "the view's source has no bodies")
+  let root = design_root(model.design)
+  let references = reference_occurrences(root)
+  if notes_threads(root) {
+    raise NotYet("a view of a design with threads that are noted, not cut")
+  }
+  let shapes : Array[(@brep.Brep, Shape, Array[Vec3])] = []
+  let bodies = []
+  let points = []
+  for body in shown {
+    if body.not_final is Some(why) {
+      raise NotYet(
+        "a view of the body \"\{body.name}\", which isn't built as the design says: \{why}",
+      )
+    }
+    if body.path.iter().any(id => references.contains(id)) {
+      raise NotYet("a view with reference parts (\"\{body.name}\")")
+    }
+    guard body.brep is Some(brep) else {
+      raise NotYet(
+        "a view of the body \"\{body.name}\", which has no exact faces (a mesh)",
+      )
+    }
+    let kept = shapes.iter().find_first(s => physical_equal(s.0, brep))
+    let (shape, at) = match kept {
+      Some((_, shape, at)) => (shape, at)
+      None => {
+        let shape = Shape::of(brep, @build.split_lines(brep, body.faces))
+        let mesh = @tess.tessellate(brep, Display(Normal)) catch {
+          e =>
+            raise NotYet(
+              "a view of the body \"\{body.name}\", which can't be meshed: \{e.message()}",
+            )
+        }
+        shapes.push((brep, shape, mesh.positions))
+        (shape, mesh.positions)
+      }
+    }
+    let column = (v : Vec3) => body.place.vector(v)
+    let rotation = (
+      column(vec3(1.0, 0.0, 0.0)),
+      column(vec3(0.0, 1.0, 0.0)),
+      column(vec3(0.0, 0.0, 1.0)),
+    )
+    if !rigid(rotation) {
+      raise NotYet(
+        "a view of the body \"\{body.name}\", placed mirrored or scaled",
+      )
+    }
+    bodies.push(
+      (
+        {
+          name: body.name,
+          shape,
+          rotation,
+          translation: body.place.point(vec3_zero),
+        } : ViewBody),
+    )
+    points.push(at)
+  }
+  { bodies, points, drawn: Map([]), }
+}
+
+///|
+/// Whether a feature of the design notes a thread, whose lines a view shows by convention.
+fn notes_threads(root : Map[String, Json]) -> Bool {
+  guard root.get("features") is Some(Array(features)) else { return false }
+  features
+  .iter()
+  .any(feature => {
+    guard feature is Object(fields) && !(fields.get("suppressed") is Some(True)) else {
+      return false
+    }
+    given(fields, "thread") is Some(_) ||
+    (fields.get("type") is Some(String(kind)) && kind.contains("thread"))
+  })
+}
+
+///|
+/// The ids of the placements that count as reference parts.
+fn reference_occurrences(fields : Map[String, Json]) -> Array[UInt64] {
+  let types : Map[Int64, Bool] = Map([])
+  if fields.get("components") is Some(Array(components)) {
+    for c in components {
+      if c
+        is Object(
+          {
+            "id": Number(id, ..),
+            "metadata": Object({ "bom_type": String(kind), .. }),
+            ..
+          },
+        ) {
+        types[id.to_int64()] = kind == "reference"
+      }
+    }
+  }
+  let out = []
+  if fields.get("occurrences") is Some(Array(occurrences)) {
+    for o in occurrences {
+      guard o is Object({ "id": Number(id, ..), .. } as fields) else {
+        continue
+      }
+      let reference = match (fields.get("bom_type"), fields.get("component")) {
+        (Some(String(kind)), _) => kind == "reference"
+        (_, Some(Number(c, ..))) => types.get(c.to_int64()).unwrap_or(false)
+        _ => false
+      }
+      if reference {
+        out.push(id.to_int64().reinterpret_as_uint64())
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Whether the columns are a turn: square to each other, of length one and right-handed.
+fn rigid(m : (Vec3, Vec3, Vec3)) -> Bool {
+  let (x, y, z) = m
+  let one = (v : Double) => (v - 1.0).abs() <= 1.0e-9
+  let none = (v : Double) => v.abs() <= 1.0e-9
+  one(x.dot(x)) &&
+  one(y.dot(y)) &&
+  one(z.dot(z)) &&
+  none(x.dot(y)) &&
+  none(y.dot(z)) &&
+  none(z.dot(x)) &&
+  x.cross(y).dot(z) > 0.0
+}
+
+///|
+/// The box of the bodies on the plane of a view, in its own coordinates.
+pub fn Bodies::measure(self : Bodies, basis : Plane) -> Aabb2 {
+  let on_plane = []
+  for i, body in self.bodies {
+    let (cx, cy, cz) = body.rotation
+    let offset = body.translation - basis.origin
+    let axis = (a : Vec3) => {
+      (vec3(cx.dot(a), cy.dot(a), cz.dot(a)), offset.dot(a))
+    }
+    let (ax, ox) = axis(basis.x)
+    let (ay, oy) = axis(basis.y)
+    for p in self.points[i] {
+      on_plane.push(vec2(p.dot(ax) + ox, p.dot(ay) + oy))
+    }
+  }
+  Aabb2::from_iter(on_plane.iter())
+}
+
+///|
+/// The bodies seen on `basis` at `scale`, the middle of their box at `at` on paper.
+pub fn Bodies::frame(
+  self : Bodies,
+  basis : Plane,
+  scale : Scale,
+  at : Vec2,
+) -> ViewFrame raise DrawingError {
+  let model = self.measure(basis)
+  require(!model.is_empty(), "the view's source has no bodies")
+  ViewFrame::new(basis, scale, (model.min + model.max).scale(0.5), at)
+}

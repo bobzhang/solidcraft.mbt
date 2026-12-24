@@ -18,6 +18,12 @@ pub fn break_shared_end(@sketch.Sketch, Int32, @values.Vec2) -> Int32?
 
 pub fn chamfer(@sketch.Sketch, Array[Corner], Double, second? : Second, params? : (String?, String?)) -> Cornered raise Refused
 
+pub fn circular_pattern(@sketch.Sketch, Array[String], Int32, Int32, angle? : Double) -> String raise Refused
+
+pub fn connect_new(@sketch.Sketch, Int32) -> Array[String] raise Refused
+
+pub fn copy_entities(@sketch.Sketch, Array[String], @values.Vec2, angle? : Double, center? : @values.Vec2) -> Array[String] raise Refused
+
 pub fn[T] edit(@sketch.Sketch, (@sketch.Sketch) -> T raise Refused, strict? : Bool) -> (T, @sketch.SolveReport) raise Refused
 
 pub fn ellipse(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> String raise Refused
@@ -36,6 +42,8 @@ pub fn minor_radius_through(@values.Vec2, @values.Vec2, @values.Vec2) -> Double 
 
 pub fn mirror(@sketch.Sketch, Array[String], String) -> Mirrored raise Refused
 
+pub fn move_entities(@sketch.Sketch, Array[String], @values.Vec2, angle? : Double, center? : @values.Vec2) -> Moved raise Refused
+
 pub fn offset(@sketch.Sketch, Array[String], Double, side? : @values.Vec2, chain? : Bool, symmetric? : Bool, second? : Double, instances? : Int32, free_ends? : Bool, construction? : Bool) -> Array[OffsetSide] raise Refused
 
 pub fn offset_leaves_out(@sketch.Sketch, Array[String], String, chain? : Bool) -> Bool
@@ -44,7 +52,11 @@ pub fn polygon(@sketch.Sketch, @values.Vec2, Double, Double, Int32, outside? : B
 
 pub fn polygon_on_edge(@sketch.Sketch, @values.Vec2, @values.Vec2, Int32) -> Polygon raise Refused
 
+pub fn rectangular_pattern(@sketch.Sketch, Array[String], Int32, Double, count2? : Int32, spacing2? : Double, along? : String) -> (String, Array[String]) raise Refused
+
 pub fn resolve(@sketch.Sketch, before? : Map[String, Double]) -> @sketch.SolveReport raise Refused
+
+pub fn scale_entities(@sketch.Sketch, Array[String], Double, base? : @values.Vec2) -> Scaled raise Refused
 
 pub fn slot(@sketch.Sketch, @values.Vec2, @values.Vec2, Double) -> Slot raise Refused
 
@@ -83,6 +95,12 @@ pub struct Mirrored {
   constraints : Array[String]
 }
 
+pub struct Moved {
+  released : Array[String]
+  added : Array[String]
+  angles : Array[(String, Double)]
+}
+
 pub struct OffsetSide {
   distance : Double
   curves : Array[String]
@@ -96,6 +114,11 @@ pub struct Polygon {
   curves : Array[String]
   constraints : Array[String]
   support_circle : String
+}
+
+pub struct Scaled {
+  dimensions : Array[String]
+  released : Array[String]
 }
 
 #derive(Eq, @debug.Debug)

@@ -76,11 +76,26 @@ priv struct Work {
   /// The faces are told as for a profile that runs the other way: each one's outward side is
   /// the opposite.
   against : Bool
+  /// The record keeps every face on its surface's own side, whichever side is outward: what a
+  /// sheet of the walls was before its faces were turned.
+  own_sides : Bool
 }
 
 ///|
-fn Work::new(first_stays~ : Bool = false, against~ : Bool = false) -> Work {
-  { faces: [], edges: [], vertices: [], shells: [], first_stays, against, }
+fn Work::new(
+  first_stays~ : Bool = false,
+  against~ : Bool = false,
+  own_sides~ : Bool = false,
+) -> Work {
+  {
+    faces: [],
+    edges: [],
+    vertices: [],
+    shells: [],
+    first_stays,
+    against,
+    own_sides,
+  }
 }
 
 ///|

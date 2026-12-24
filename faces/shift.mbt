@@ -13,6 +13,8 @@ priv struct Mover {
   surface : (@brep.Surface) -> @brep.Surface
   /// A surface this package only shifts whole, and its shift.
   rigid : @values.Vec3?
+  /// Its whole shift, where it is only shifted: a flat face, and the rounds beside it.
+  slides : @values.Vec3?
 }
 
 ///|
@@ -45,6 +47,11 @@ fn Mover::offset(f : MFace, d : Double) -> Mover {
       }
     },
     rigid: None,
+    slides: if f.sup is Plane(_, n) {
+      Some(n.scale(d))
+    } else {
+      None
+    },
   }
 }
 
@@ -90,6 +97,7 @@ fn Mover::motion(f : MFace, m : Motion) -> Mover {
       }
     },
     rigid: None,
+    slides: None,
   }
 }
 
@@ -453,6 +461,105 @@ fn Model::rim(
     }
   }
   { points, paths, rails: cut, steps, closed, }
+}
+
+///|
+/// The rim of a move that shifts its faces all alike, along every face beside them: whatever
+/// they meet in is shifted with them, and only the edges they end are longer or shorter.
+/// `None` where it isn't such a move, or an edge would run backwards.
+fn Model::glided(
+  self : Model,
+  movers : Map[Int32, Mover],
+  scale : Double,
+) -> Rim? raise FacesError {
+  let mut t : @values.Vec3? = None
+  for _, m in movers {
+    guard m.slides is Some(d) else { return None }
+    if t is Some(o) && (o - d).len() > 1.0e-9 * (1.0 + d.len()) {
+      return None
+    }
+    if t is None {
+      t = Some(d)
+    }
+  }
+  guard t is Some(t) else { return None }
+  let users = self.users()
+  let points : Map[Int32, @values.Vec3] = Map([])
+  let paths : Map[Int32, Curved] = Map([])
+  let beside = (f : Int32) => {
+    let flat = 1.0e-9 * (1.0 + t.len())
+    match self.face(f).sup {
+      Plane(_, n) => n.dot(t).abs() <= flat
+      Cyl(_, z, _) => across(t, z).len() <= flat
+      _ => false
+    }
+  }
+  for i, e in self.edges {
+    let list = at(users, i)
+    if !list.any(f => movers.contains(f)) {
+      continue
+    }
+    guard list.length() == 2 else { return None }
+    let p = e.path.at(0.5).0
+    for f in list {
+      if !movers.contains(f) &&
+        (
+          !beside(f) ||
+          self.face(f).sup.same(
+            self.face(if f == list[0] { list[1] } else { list[0] }).sup,
+            p,
+            self.size,
+            1.0e-6,
+          )
+        ) {
+        return None
+      }
+    }
+    paths[i] = e.path.shifted(t)
+    for v in [e.ends.0, e.ends.1] {
+      points[v] = self.point(v) + t
+    }
+  }
+  let rails : Map[Int32, Curved] = Map([])
+  let end = (v : Int32) => points.get(v).unwrap_or(self.point(v))
+  for ;; {
+    let mut pushed = false
+    for i, e in self.edges {
+      let list = at(users, i)
+      if list.is_empty() ||
+        paths.contains(i) ||
+        !(points.contains(e.ends.0) || points.contains(e.ends.1)) {
+        continue
+      }
+      guard list.all(beside) && e.path.shape is Line(_, _) else { return None }
+      match trimmed(e.path, end(e.ends.0), end(e.ends.1), scale) {
+        Some(path) => rails[i] = path
+        None => {
+          // a point that only parts a line is pushed along
+          let v = if points.contains(e.ends.0) { e.ends.1 } else { e.ends.0 }
+          let mut meet = 0
+          for j, o in self.edges {
+            if !at(users, j).is_empty() && (o.ends.0 == v || o.ends.1 == v) {
+              meet += 1
+              if !(o.path.shape is Line(_, _)) ||
+                !at(users, j).all(f => list.contains(f)) {
+                return None
+              }
+            }
+          }
+          if meet != 2 || points.contains(v) {
+            return None
+          }
+          points[v] = self.point(v) + t
+          pushed = true
+        }
+      }
+    }
+    if !pushed {
+      break
+    }
+  }
+  Some({ points, paths, rails, steps: [], closed: false, })
 }
 
 ///|

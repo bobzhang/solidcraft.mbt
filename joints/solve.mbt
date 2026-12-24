@@ -206,6 +206,26 @@ fn degrees(radians : Double) -> Double {
 }
 
 ///|
+/// Refuses joints on what this port can't find: left out, as one whose face is gone is, they
+/// would let parts stand elsewhere than they do in the original.
+fn Setting::check_origins(
+  self : Setting,
+  assembly : Assembly,
+) -> Unit raise JointError {
+  for j in assembly.joints {
+    if j.suppressed {
+      continue
+    }
+    for o in [j.a, j.b] {
+      ignore(self.origin_frame(o)) catch {
+        NotCovered(why) => raise NotCovered("\{j.name}: \{why}")
+        _ => ()
+      }
+    }
+  }
+}
+
+///|
 /// Place occurrences from the joints (`solve_holding_with_analysis`). The `held` values stay as
 /// they are, moving there from the values given, so that the others follow them. Without `count`
 /// it places and checks only. A design it can't solve is refused as a whole.
@@ -218,6 +238,7 @@ pub fn Setting::solve(
   if assembly.not_covered() is Some(why) {
     raise NotCovered(why)
   }
+  self.check_origins(assembly)
   let held_contents = self.rigid_group_joints(assembly)
   let finder : Finder = { setting: self, found: Map([]), }
   let collapsed = collapse(finder, assembly, held, held_contents)

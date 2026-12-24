@@ -54,7 +54,9 @@ priv struct WorkEdge {
 
 ///|
 priv struct WorkVertex {
-  point : Vec3
+  mut point : Vec3
+  /// Only walls that close a sheet's chain have put it there.
+  mut closing : Bool
   mut tolerance : Double
   /// The edges at the vertex, in the order its uses were made.
   mut edges : Array[Int32]
@@ -69,11 +71,24 @@ priv struct Work {
   vertices : Array[WorkVertex]
   /// Each shell's sides of faces: the face, and whether it is the side its normal is on.
   shells : Array[Array[(Int32, Bool)]]
+  /// Of a sheet swept as the walls of a solid: how many segments of the outer loop are the
+  /// sheet's own. The rest close the loop, and their rounding must not reach the sheet: an
+  /// edge or a vertex they share with it is the sheet's.
+  sheet : Int32?
 }
 
 ///|
-fn Work::new() -> Work {
-  { faces: [], edges: [], vertices: [], shells: [], }
+/// Whether a face only closes a sheet's chain.
+fn Work::closes(self : Work, origin : FaceOrigin) -> Bool {
+  match (self.sheet, origin) {
+    (Some(n), Side(loop_=0, segments~)) => segments.iter().any(k => k >= n)
+    _ => false
+  }
+}
+
+///|
+fn Work::new(sheet? : Int32) -> Work {
+  { faces: [], edges: [], vertices: [], shells: [], sheet, }
 }
 
 ///|
@@ -92,6 +107,7 @@ fn Work::add_face(
 ) -> Unit {
   let face = self.faces.length()
   let shell = self.shells.length()
+  let closing = self.closes(origin)
   self.shells.push([(face, true), (face, false)])
   let made : Array[Array[Use]] = []
   for items in loops {
@@ -105,6 +121,7 @@ fn Work::add_face(
       }
       self.vertices.push({
         point: p,
+        closing,
         tolerance: BODY_TOL,
         edges: [],
         alive: true,
@@ -253,6 +270,10 @@ fn Work::glue_vertex(self : Work, keep : Int32, gone : Int32) -> Unit {
   if need > k.tolerance {
     k.tolerance = need
   }
+  if k.closing && !g.closing {
+    k.point = g.point
+    k.closing = false
+  }
   for e in g.edges {
     if !k.edges.contains(e) {
       k.edges.push(e)
@@ -320,7 +341,8 @@ fn Work::glue_one_at(self : Work, v : WorkVertex) -> (Int32, Bool)? {
 
 ///|
 /// Glues two edges on one curve into one: the first, unless the second lies closer to the
-/// first's face than the first to the second's.
+/// first's face than the first to the second's, or only the first is of a wall that closes a
+/// sheet's chain.
 fn Work::glue_edge(
   self : Work,
   a : Int32,
@@ -337,9 +359,17 @@ fn Work::glue_edge(
     self.faces.get(at_f.0) is Some(face_f) else {
     return None
   }
-  let d12 = face_f.surface.farthest(e.curve, None)
-  let d21 = face_e.surface.farthest(f.curve, Some(d12))
-  let (keep, gone, kept, dropped, moved, stays) = if d21 < d12 {
+  let (closes_e, closes_f) = (
+    self.closes(face_e.origin),
+    self.closes(face_f.origin),
+  )
+  let second = if closes_e != closes_f {
+    closes_e
+  } else {
+    let d12 = face_f.surface.farthest(e.curve, None)
+    face_e.surface.farthest(f.curve, Some(d12)) < d12
+  }
+  let (keep, gone, kept, dropped, moved, stays) = if second {
     (b, a, f, e, at_e, at_f)
   } else {
     (a, b, e, f, at_f, at_e)

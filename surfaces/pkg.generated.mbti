@@ -43,7 +43,9 @@ pub fn patch(@values.Plane, @values.Region2) -> Made raise SurfacesError
 
 pub fn patch_edges(@brep.Brep, Array[@values.Vec3], PatchSpec) -> Made raise SurfacesError
 
-pub fn revolve_sheet(@values.Plane, Array[Array[@values.Seg2]], @values.Vec2, @values.Vec2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Made raise SurfacesError
+pub fn reverse_faces(@brep.Brep, Bool, (Int32) -> Bool) -> Made raise SurfacesError
+
+pub fn revolve_sheet(@values.Plane, Array[Array[@values.Seg2]], @values.Vec2, @values.Vec2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool, own_sides? : Bool) -> Made raise SurfacesError
 
 pub fn round_seam(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
 

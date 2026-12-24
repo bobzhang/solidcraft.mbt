@@ -8,9 +8,16 @@ fn blend_edges(
   cuts : Array[(Int32, Int32, Cut)],
   warning : String,
   curvature~ : Bool = false,
+  rolling~ : Bool = false,
+  sweep~ : Bool = false,
 ) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
+  let (cuts, under) = if curvature {
+    (cuts, 0.0)
+  } else {
+    draft.at_their_limit(cuts)
+  }
   let strip_on : Map[Int32, Int32] = Map([])
   let once : Array[(Int32, Int32, Cut)] = []
   for c in cuts {
@@ -65,11 +72,32 @@ fn blend_edges(
   for k, s in strips {
     let (a, b) = s.vertices(draft.edges)
     for v in [a, b] {
-      s.ends.push(strip_end(draft, strips, strip_on, at(corners, v), k, v))
+      s.ends.push(
+        strip_end(draft, strips, strip_on, at(corners, v), k, v, sweep~),
+      )
     }
   }
   for k, s in strips {
     strips[k] = s.widened()
+  }
+  // rounds of no length, between two corners whose balls are one
+  let short = strips.map(s => s.has_no_length())
+  if short.contains(true) {
+    return blend_in_two(body, draft, once, short, warning)
+  }
+  // a face taken whole: the original builds its ridge or point where each corner is a mitre of
+  // two ridges at a sharp third (solidcore-ops's blend/taken_whole.rs)
+  for s in strips {
+    if s.comes_to_a_point() {
+      let (a, b) = s.vertices(draft.edges)
+      for i, e in draft.edges {
+        let here = e.ends.0 == a ||
+          e.ends.1 == a ||
+          e.ends.0 == b ||
+          e.ends.1 == b
+        guard !here || draft.convex(i) == Some(true) else { raise too_large() }
+      }
+    }
   }
   let extents : Array[Extent] = []
   for s in strips {
@@ -80,15 +108,29 @@ fn blend_edges(
   let placed : Map[(Int32, Int32), Int32] = Map([])
   // where a round is as large as the arc it follows, its two ends on the flat face are one point
   let poles : Map[(Int32, Int32), (Int32, Int32)] = Map([])
+  let pole_centers : Map[(Int32, Int32), @values.Vec3] = Map([])
+  let side_by_side : Array[(Int32, Int32)] = []
   for s in strips {
     if s.arc is Some(arc) && s.has_pole() {
       let flat = if arc.flat == 0 { s.faces.0 } else { s.faces.1 }
       let (a, b) = s.vertices(draft.edges)
-      guard !poles.contains((a, -1 - flat)) && !poles.contains((b, -1 - flat)) else {
-        raise NotCovered("rounds as large as arcs that run on into each other")
+      // one that runs on into another of the same circle has its point too
+      let first = match (poles.get((a, -1 - flat)), poles.get((b, -1 - flat))) {
+        (None, None) => (a, -1 - flat)
+        (Some(p), None) | (None, Some(p)) if pole_centers.get(p) is Some(c) &&
+          (c - arc.center).len() <= 1.0e-9 => p
+        _ =>
+          raise NotCovered(
+            "rounds as large as arcs that run on into each other",
+          )
       }
-      poles[(a, -1 - flat)] = (a, -1 - flat)
-      poles[(b, -1 - flat)] = (a, -1 - flat)
+      if pole_centers.contains(first) {
+        // the original's two rolling balls that stand still in one place stay two faces
+        side_by_side.push(first)
+      }
+      pole_centers[first] = arc.center
+      poles[(a, -1 - flat)] = first
+      poles[(b, -1 - flat)] = first
     }
   }
   let place = (key : (Int32, Int32), p : @values.Vec3) => {
@@ -109,6 +151,7 @@ fn blend_edges(
   let mitres : Map[Int32, Int32] = Map([])
   let balls : Array[Int32] = []
   let ball_at : Map[Int32, (@values.Vec3, Array[(Int32, Int32)])] = Map([])
+  let turns : Map[Int32, Array[(Int32, Int32)]] = Map([])
   // caps: at a vertex, the edge across the strip and whether it runs from the shared face, the
   // two edges from its ends to the vertex, and the cap's normal
   let caps : Array[(Int32, Int32, Bool, Int32, Int32, @values.Vec3)] = []
@@ -140,7 +183,10 @@ fn blend_edges(
         } else {
           s.point(side * 2, at(reach, side))
         }
-        if strip_on.contains(edge) ||
+        if strip_on.contains(edge) && end.how is Swept {
+          // each round's own point on the flat face
+          made.push(place((-2 - v, k), p))
+        } else if strip_on.contains(edge) ||
           (end.how is Cap(shared~, ..) && shared == side * 2) {
           made.push(place((v, -1 - f), p))
         } else {
@@ -211,6 +257,11 @@ fn blend_edges(
             }
           }
         }
+        Swept => {
+          end.outward = j == 0
+          end.edge = draft.edge(s.across(j, end.outward, tolerance))
+          turns.get_or_init(v, () => []).push((k, j))
+        }
         Ball(center~) => {
           end.outward = j == 0
           end.edge = draft.edge(s.across(j, end.outward, tolerance))
@@ -225,6 +276,25 @@ fn blend_edges(
       }
     }
   }
+  // the turns, whose edges on the flat faces come between their rounds'
+  let swept : Array[(DFace, Double, Taken)] = []
+  for v, list in turns {
+    guard list is [(k, i), (l, j)] else {
+      raise Broken("a turn of other than two rounds")
+    }
+    let (a, b) = (at(strips, k), at(strips, l))
+    let between = shared(a.faces, b.faces)
+    let (edge, face, volume, space) = draft.swept_turn(
+      v,
+      at(draft.vertices, v).point,
+      between,
+      ((a, i), (b, j)),
+      at(corners, v).map(c => c.0),
+      tolerance,
+    )
+    across_at[(between, v)] = edge
+    swept.push((face, if a.concave { volume } else { -volume }, space))
+  }
   let lines : Array[(Int32, Int32)] = []
   for k, s in strips {
     let v0 = at(s.ends, 0).vertices
@@ -236,6 +306,7 @@ fn blend_edges(
   }
   // the old edges cut back
   let cut_back : Map[Int32, Bool] = Map([])
+  let gone_arcs : Map[Int32, Bool] = Map([])
   for key, v in trimmed {
     let (id, old) = key
     let e = at(draft.edges, id)
@@ -248,7 +319,21 @@ fn blend_edges(
       } else {
         ((t0, t), (e.ends.0, v))
       }
-      guard interval.1 - interval.0 > 1.0e-9 else { raise too_large() }
+      let length = interval.1 - interval.0
+      guard length > 1.0e-9 || (length > -1.0e-9 && e.curve is Circle(..)) else {
+        raise too_large()
+      }
+      if length <= 1.0e-9 {
+        // exactly all of an arc is taken: its two ends become one
+        let kept = if e.ends.0 == old { e.ends.1 } else { e.ends.0 }
+        gone_arcs[id] = true
+        draft.edges[id] = { ..e, ends: (kept, kept), }
+        for i, e in draft.edges {
+          let one = (w : Int32) => if w == v { kept } else { w }
+          draft.edges[i] = { ..e, ends: (one(e.ends.0), one(e.ends.1)), }
+        }
+        continue
+      }
       let left = clipped(whole, interval.0, interval.1)
       draft.edges[id] = if e.nurbs is None {
         { ..e, curve: left, interval, ends, }
@@ -271,6 +356,10 @@ fn blend_edges(
   for id, _ in cut_back {
     let (t0, t1) = at(draft.edges, id).interval
     guard t1 - t0 > 1.0e-9 else {
+      if t1 - t0 >= -1.0e-9 && at(draft.edges, id).curve is Line(..) {
+        // both take exactly all of it: what is left is closed up below
+        continue
+      }
       if t1 - t0 < -1.0e-9 {
         // two rounds that take more of the edge between them than there is
         let old = at(body.edges, id).vertices
@@ -284,6 +373,18 @@ fn blend_edges(
             let p = at(m, s.edge).middle()
             // some chamfers that do are built by the original, in turns
             guard s.cut is Round(_) else { raise too_large() }
+            // nor is it told of two whose lines cross further in: they can swallow the edge
+            guard strips
+              .iter()
+              .any(o => {
+                let ends = at(body.edges, o.edge).vertices
+                let far = if meets(old.0) { old.1 } else { old.0 }
+                o.edge != s.edge &&
+                (ends.0 == far || ends.1 == far) &&
+                o.d.cross(s.d).len() < 1.0e-9
+              }) else {
+              raise too_large()
+            }
             raise Refused(
               "the fillet is larger than the faces beside its edges allow, at the edge at (\{decimals(p.x, 3)}, \{decimals(p.y, 3)}, \{decimals(p.z, 3)}): one blend runs inside the band another takes off a face they share",
             )
@@ -308,11 +409,16 @@ fn blend_edges(
   let wall_uv : Map[Int32, @values.Vec2] = Map([])
   // a hole's rim lies in a blend's way
   let mut crossed = false
+  // the flat faces the blends take exactly all of somewhere
+  let flats : Array[Int32] = []
   let anew = strips.iter().any(s => s.cut is Flat(_, _)) || !mitres.is_empty()
   for i, f in draft.faces {
     let loops : Array[Array[DUse]] = []
     let mut changed = false
     for l in f.loops {
+      // (what comes after an edge that goes follows what comes before it)
+      let first = l.iter().take_while(q => gone_arcs.contains(q.edge)).count()
+      let l = if first == 0 { l } else { rotated(l, first) }
       let out : Array[DUse] = []
       for p, q in l {
         let old_end = {
@@ -358,7 +464,9 @@ fn blend_edges(
             }
           }
           None =>
-            if cut_back.contains(q.edge) {
+            if gone_arcs.contains(q.edge) {
+              changed = true
+            } else if cut_back.contains(q.edge) {
               let e = at(draft.edges, q.edge)
               let pcurve = if f.surface is Plane(..) {
                 plane_pcurve(f.surface, e)
@@ -421,7 +529,9 @@ fn blend_edges(
         f.surface is Plane(..) ||
         strips.iter().any(s => s.arc is Some(_) || s.bent is Some(_))
       ) {
-      if !(loops_apart(loops, 32) || loops_apart(loops, 256)) {
+      if draft.is_pressed({ ..f, loops, }) {
+        flats.push(i)
+      } else if !(loops_apart(loops, 32) || loops_apart(loops, 256)) {
         // wider than the face, or over a hole in it
         check_loops_apart([at(loops, 0)])
         crossed = true
@@ -429,6 +539,11 @@ fn blend_edges(
     }
     let made : DFace = { ..f, loops, }
     faces.push(if changed { made.reaching() } else { made })
+  }
+  let in_a_row = (arc : Arc, s : Strip) => {
+    let flat = if arc.flat == 0 { s.faces.0 } else { s.faces.1 }
+    let old = at(body.edges, s.edge).vertices
+    poles.get((old.0, -1 - flat)) is Some(p) && side_by_side.contains(p)
   }
   for k, s in strips {
     let face = match s.arc {
@@ -439,6 +554,7 @@ fn blend_edges(
           wall_uv.get(k).unwrap_or(v2(0.0, 0.0)),
           at(lines, k),
           draft.edges,
+          rolling=rolling || in_a_row(arc, s),
         )
       None => s.face(at(extents, k), at(lines, k), draft.edges)
     }
@@ -499,9 +615,21 @@ fn blend_edges(
     faces.push(face)
     expected = if face.forward { expected - gone } else { expected + gone }
   }
+  for t in swept {
+    let (face, more, space) = t
+    faces.push(face)
+    taken.push(space)
+    expected += more
+  }
   let built = { ..draft, faces, }
   // first what says more, and says it exactly
-  built.check_clear([..strips.map(s => s.taken()), ..taken])
+  let taken = [..strips.map(s => s.taken()), ..taken]
+  if flats.is_empty() {
+    built.check_clear(taken)
+  } else {
+    let clear = built.pressed(flats, in_place=true)
+    clear.check_clear(built.taken_beside(clear, taken))
+  }
   guard !crossed else { raise too_large() }
   let built = if uneven {
     built.reordered(ends_remade(built, body, strips))
@@ -509,6 +637,35 @@ fn blend_edges(
     built.reordered(built.walk_order(walk_start(built, strips, body)))
   } else {
     built
+  }
+  let built = if flats.is_empty() {
+    built
+  } else {
+    let at_faces : Array[Int32] = []
+    for i in flats {
+      let from = at(faces, i).from
+      guard place_of(built.faces, f => f.from == from) is Some(k) else {
+        raise Broken("a face without its place")
+      }
+      at_faces.push(k)
+    }
+    built.pressed(at_faces)
+  }
+  let built = if under == 0.0 {
+    built
+  } else {
+    // a chamfer `d` back beside a square edge takes d^2 / 2 (length - k d), its mitred ends
+    // coming nearer as it grows; `k` is as at the limit
+    expected = before
+    for s in strips {
+      guard s.cut is Flat(limit, _) else { raise too_large() }
+      let e = at(body.edges, s.edge).vertices
+      let length = (at(body.vertices, e.1).point - at(body.vertices, e.0).point).len()
+      let d = limit - under
+      let k = (length - s.volume() / (0.5 * limit * limit)) / limit
+      expected -= 0.5 * d * d * (length - k * d)
+    }
+    built.chamfers_out(under)
   }
   built.checked(v => (v - expected).abs() <= 1.0e-9 * before.abs(), warning~)
 }

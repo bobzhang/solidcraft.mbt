@@ -327,9 +327,10 @@ fn turn_whole(
   base : Vec3,
   axis : Vec3,
   against : Bool,
+  own_sides : Bool,
 ) -> Solid? {
   let collapse = BODY_TOL / (4.0 * 2.0.sqrt())
-  let work = Work::new(against~)
+  let work = Work::new(against~, own_sides~)
   for item in profile {
     let (c, origin) = item
     let (start, end) = c.ends()

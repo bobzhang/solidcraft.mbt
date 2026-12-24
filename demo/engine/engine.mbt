@@ -138,6 +138,71 @@ pub fn set_all(text : String) -> String {
 }
 
 ///|
+/// Do something with a parameter of the user: `text` is a JSON object with `act`, its `name` and
+/// what the act needs.
+#export_name("param")
+pub fn param(text : String) -> String {
+  changed(s => {
+    let design = s.model.design
+    match @json.parse(text) {
+      {
+        "act": "add",
+        "name": String(name),
+        "expression": String(expression),
+        "unit": String(unit),
+        "comment": String(comment),
+        ..
+      } => {
+        if design.parameters().any(p => p.name == name) {
+          raise Unfit("There is a parameter \{name} already.")
+        }
+        design.set_parameter(name, expression, unit~, comment~) |> ignore
+      }
+      {
+        "act": "edit",
+        "name": String(name),
+        "to": String(to),
+        "comment": String(comment),
+        ..
+      } => {
+        if design.parameters().any(p => p.name == name && p.comment != comment) {
+          design.set_comment(name, comment)
+        }
+        if to != name {
+          design.rename_parameter(name, to) |> ignore
+        }
+      }
+      { "act": "favorite", "name": String(name), "on": on, .. } =>
+        design.set_favorite(name, on is True)
+      { "act": "delete", "name": String(name), .. } =>
+        design.remove_parameter(name)
+      { "act": "import", "text": String(list), .. } =>
+        design.import_parameters(list) |> ignore
+      _ => raise Unfit("The parameter can't be changed like that.")
+    }
+  })
+}
+
+///|
+/// Where the parameter `name` is used, as a JSON array.
+#export_name("param_users")
+pub fn param_users(name : String) -> String {
+  guard session.val is Some(s) else { return "[]" }
+  let users = s.model.design.parameter_users(name) catch { _ => [] }
+  Json::array(users.map(u => Json::string(u))).stringify()
+}
+
+///|
+/// The parameters of the user as CSV, as SolidCraft exports them; empty when they can't be told.
+#export_name("params_csv")
+pub fn params_csv() -> String {
+  guard session.val is Some(s) else { return "" }
+  s.model.design.parameters_csv() catch {
+    _ => ""
+  }
+}
+
+///|
 /// Delete a step of the history, by its index, and what is made from it when it is a
 /// sketch.
 #export_name("delete_step")
@@ -334,6 +399,7 @@ pub fn state() -> String {
       "value": number(p.display_value),
       "comment": Json::string(p.comment),
       "user": Json::boolean(user),
+      "favorite": Json::boolean(p.favorite),
     }
     if p.error is Some(why) {
       out["error"] = Json::string(sentence(why))
@@ -365,6 +431,7 @@ pub fn state() -> String {
     "params": Json::array(parameters),
     "features": Json::array(features),
     "bodies": Json::array(bodies),
+    "constructions": constructions(s),
   }).stringify()
 }
 

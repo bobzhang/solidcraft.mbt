@@ -24,14 +24,16 @@ pub(all) struct Setting {
   inactive : Array[UInt64]
   /// An expression's value, in mm or radians.
   eval : (String, @expr.Kind) -> Double raise JointError
-  /// The frame of an origin that needs the model, in the coordinates of its part.
-  frame : (Origin) -> Mat raise JointError
+  /// The frame of an origin that needs the model, in the coordinates of its part. It is given the
+  /// setting as it is then. What this port can't find is `NotCovered`, which stops a solve; for any
+  /// other error the joint is left out of it, as the original does.
+  frame : (Setting, Origin) -> Mat raise JointError
   /// The radius of the round face an origin is on.
   radius : (Origin) -> Double raise JointError
   /// The size of a component's largest body.
   size : (UInt64) -> Double
   /// The end of a component's round face centred at a point of it.
-  round_end : (UInt64, @values.Vec3) -> Snap?
+  round_end : (UInt64, @values.Vec3) -> Snap? raise JointError
 }
 
 ///|
@@ -272,13 +274,13 @@ pub fn axis_frame(
 
 ///|
 /// An origin's frame in the coordinates of its part.
-fn Setting::on_part(self : Setting, o : Origin) -> Mat raise JointError {
+pub fn Setting::on_part(self : Setting, o : Origin) -> Mat raise JointError {
   let made = match o.snap {
     Frame(origin~, z~, x~) => frame(origin, z, x)
     Point(point~, z~, x~) => frame(point, z.unwrap_or(@values.vec3_z), x)
     Plane(plane~, pick~, x~) if plain_x(x) is Some(x) => {
       guard self.world_plane(plane) is Some(world) else {
-        return (self.frame)(o)
+        return (self.frame)(self, o)
       }
       match carried(world, self.in_side(o)) {
         Some(plane) => plane_frame(plane, pick, x)
@@ -287,11 +289,11 @@ fn Setting::on_part(self : Setting, o : Origin) -> Mat raise JointError {
     }
     Axis(axis~, pick~, x~) if plain_x(x) is Some(x) => {
       guard self.part_axis(o, axis) is Some((origin, direction)) else {
-        return (self.frame)(o)
+        return (self.frame)(self, o)
       }
       axis_frame(origin, direction, pick, x)
     }
-    _ => return (self.frame)(o)
+    _ => return (self.frame)(self, o)
   }
   guard made is Some(m) else { raise degenerate(o.snap) }
   m

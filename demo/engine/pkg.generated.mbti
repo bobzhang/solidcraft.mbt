@@ -32,6 +32,12 @@ pub fn open(Int32, String) -> String
 
 pub fn paint(String, Int32, Int32, Int32, Double) -> String
 
+pub fn param(String) -> String
+
+pub fn param_users(String) -> String
+
+pub fn params_csv() -> String
+
 pub fn redo() -> Unit
 
 pub fn rename(Int32, String) -> String

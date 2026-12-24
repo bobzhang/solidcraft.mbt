@@ -14,8 +14,24 @@ export const SKETCH_TOOLS = {
   spline: { title: "Spline", key: "p", hint: "Click the points it runs through. A double click or Enter ends it; the first point closes it." },
   dimension: { title: "Dimension", key: "d", hint: "Click a curve, two points or two lines, then where the size goes." },
   // Behind a menu each; `ask` are sizes and choices the panel has for the tool.
+  // `clicks`: how many places the shape takes, which the engine turns into it.
+  point: { menu: "Curves", title: "Point", clicks: 1, tip: "A place to measure from or to join to", hint: "Click where the point goes." },
+  midline: { menu: "Curves", title: "Line from its middle", clicks: 2, tip: "Its middle stays where you put it", hint: "Click the middle of the line, then one end." },
+  arc_centre: { menu: "Curves", title: "Arc about a centre", clicks: 3, turns: true, tip: "From its centre and both ends", hint: "Click the centre, then one end, then go round to the other end." },
+  arc_tangent: { menu: "Curves", title: "Tangent arc", clicks: 2, tip: "Goes on smoothly from a line or an arc", hint: "Click the end of a line, an arc or a spline, then where the arc ends." },
+  circle_two: { menu: "Curves", title: "Circle across two points", clicks: 2, tip: "From one side to the other", hint: "Click two opposite points of the rim." },
+  circle_three: { menu: "Curves", title: "Circle through three points", clicks: 3, tip: "What you click on stays on it", hint: "Click three points of the rim." },
+  touch_two: { menu: "Curves", title: "Circle touching two curves", touch: 2, tip: "With a radius you type", hint: "Click two lines, arcs or circles for it to touch, near where it should go.", ask: [["radius", "Radius"]] },
+  touch_three: { menu: "Curves", title: "Circle touching three curves", touch: 3, tip: "Its size comes from them", hint: "Click three lines, arcs or circles for it to touch." },
+  rectangle_three: { menu: "Shapes", title: "Turned rectangle", clicks: 3, tip: "From one side at any angle", hint: "Click both ends of one side, then where the opposite side goes." },
+  rectangle_edge: { menu: "Shapes", title: "Rectangle from the middle of a side", clicks: 3, tip: "That side stays centred there", hint: "Click the middle of a side, then its end, then where the opposite side goes." },
+  rectangle_rounded: { menu: "Shapes", title: "Rounded rectangle", clicks: 2, tip: "One radius for its four corners", hint: "Click two opposite corners.", ask: [["corner", "Radius of the corners"]] },
   polygon: { menu: "Shapes", title: "Polygon", key: "n", tip: "Equal sides about a middle", hint: "Click the middle, then a corner.", ask: [["sides", "Sides"], ["outside", "Size it to its sides, not its corners"]] },
   slot: { menu: "Shapes", title: "Slot", key: "w", tip: "Two lines with round ends", hint: "Click the middle of each round end, then beside them for the width.", ask: [["whole", "Click the outer ends instead"]] },
+  polygon_edge: { menu: "Shapes", title: "Polygon on a side", clicks: 2, tip: "Equal sides, from both ends of one", hint: "Click both ends of a side. The polygon goes on the left of it.", ask: [["sides", "Sides"]] },
+  slot_middle: { menu: "Shapes", title: "Slot from its middle", clicks: 3, tip: "Its middle stays where you put it", hint: "Click the middle, then the middle of a round end, then beside them for the width." },
+  slot_arc: { menu: "Shapes", title: "Arc slot through three points", clicks: 4, tip: "A slot that bends", hint: "Click the middle of each round end, then a point the slot runs through, then its edge for the width." },
+  slot_arc_centre: { menu: "Shapes", title: "Arc slot about a centre", clicks: 4, turns: true, tip: "A slot that bends", hint: "Click the centre of the bend, then the middle of one round end, go round to the other, then click its edge for the width." },
   ellipse: { menu: "Shapes", title: "Ellipse", key: "v", tip: "From its middle and its two axes", hint: "Click the middle, the end of one axis, then a point the curve goes through." },
   trim: { menu: "Edit", title: "Trim", key: "t", tip: "Cut a piece away, up to the next crossings", hint: "Point at a piece: what would go is red. Click to cut it away." },
   extend: { menu: "Edit", title: "Extend", key: "e", tip: "Let a line or arc run on to the next curve", hint: "Point near the end of a line or an arc: what would come is shown. Click to add it." },
@@ -23,13 +39,22 @@ export const SKETCH_TOOLS = {
   fillet: { menu: "Edit", title: "Fillet", key: "g", tip: "Round a corner", hint: "Click a corner, or two curves one after the other.", ask: [["radius", "Radius"]] },
   chamfer: { menu: "Edit", title: "Chamfer", key: "h", tip: "Cut a corner off", hint: "Click a corner, or two lines one after the other.", ask: [["cut", "Distance"], ["second", "Other distance (empty: the same)"]] },
   offset: { menu: "Edit", title: "Offset", key: "o", tip: "The same curves, a distance away", hint: "Click a curve; those joined to it come along. Then click on the side where the new ones go.", ask: [["distance", "Distance"], ["both", "On both sides"], ["single", "Only the curve clicked"]] },
-  mirror: { menu: "Edit", title: "Mirror", key: "i", tip: "Copy curves to the other side of a line", hint: "Click the curves and press Enter, then click the line to mirror about." },
+  // `picks`: they begin with curves, then take a place (or, with `at` false, none).
+  move: { menu: "Change", picks: true, title: "Move", tip: "By two clicks, or by numbers", hint: "Click the curves and press Enter. Then click a point to move from and one to move to, or type how far and press Enter.", ask: [["dx", "To the right"], ["dy", "Up"], ["copy", "Leave a copy where it was"]], now: "Now click where to move from, then where to." },
+  turn: { menu: "Change", picks: true, title: "Turn", tip: "About a point", hint: "Click the curves and press Enter. Then click the point to turn them about.", ask: [["angle", "Angle"], ["copy", "Leave a copy where it was"]], now: "Now click the point to turn about." },
+  scale: { menu: "Change", picks: true, title: "Scale", tip: "Larger or smaller, with its sizes", hint: "Click the curves and press Enter. Then click the point that stays.", ask: [["factor", "Factor"]], now: "Now click the point that stays." },
+  rows: { menu: "Change", picks: true, title: "Pattern in rows", tip: "Copies that follow the first", hint: "Click the curves and press Enter. Press Enter again for rows along the sketch, or click a line for rows along that.", ask: [["count", "Along"], ["spacing", "Distance along"], ["count2", "Across"], ["spacing2", "Distance across"]], now: "Press Enter for rows along the sketch, or click a line to go along." },
+  round: { menu: "Change", picks: true, title: "Pattern round a point", tip: "Copies that follow the first", hint: "Click the curves and press Enter. Then click the middle.", ask: [["number", "How many"], ["over", "Over an angle of"]], now: "Now click the middle." },
+  divide: { menu: "Edit", title: "Divide", tip: "Points that share a curve out evenly", hint: "Click a curve. The points stay at their share of its length.", ask: [["segments", "Pieces"]] },
+  mirror: { menu: "Change", picks: true, now: "Now click the line to mirror about.", title: "Mirror", key: "i", tip: "Copy curves to the other side of a line", hint: "Click the curves and press Enter, then click the line to mirror about." },
 };
 /** Tools that change what is drawn: they take curves, not places. */
-const EDITS = new Set(["trim", "extend", "break", "fillet", "chamfer", "offset", "mirror"]);
-const THREE = new Set(["arc", "slot", "ellipse"]);
-export const CONSTRAINTS = ["coincident", "horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "collinear", "symmetric", "fix"];
-const MARK = { horizontal: "H", vertical: "V", parallel: "∥", perpendicular: "⊥", tangent: "T", equal: "=", midpoint: "△", concentric: "◎", collinear: "⋯", symmetric: "⋈", fixed: "⚓", "point on curve": "○" };
+const EDITS = new Set(["trim", "extend", "break", "fillet", "chamfer", "offset", "mirror", "divide", "touch_two", "touch_three", "move", "turn", "scale", "rows", "round"]);
+/** How many places a click has to give before the shape is there. */
+const CLICKS = { arc: 3, slot: 3, ellipse: 3, ...Object.fromEntries(Object.entries(SKETCH_TOOLS).flatMap(([k, t]) => (t.clicks ? [[k, t.clicks]] : []))) };
+const NAMES = ["a", "b", "over", "width"];
+export const CONSTRAINTS = ["coincident", "horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "collinear", "symmetric", "curvature", "fix"];
+const MARK = { horizontal: "H", vertical: "V", parallel: "∥", perpendicular: "⊥", tangent: "T", equal: "=", midpoint: "△", concentric: "◎", collinear: "⋯", symmetric: "⋈", fixed: "⚓", "point on curve": "○", curvature: "S", "share of the length": "÷" };
 
 /** A natural cubic spline through the points, as short lines: close to what the engine will make. */
 function natural(p) {
@@ -60,12 +85,13 @@ export class Sketcher {
     if (unit === this.unit) return;
     Object.assign(this, { unit, unitSize: size });
     const two = unit === "mm" ? "2" : `${+(2 / size).toFixed(6)} ${unit}`;
-    Object.assign(this.sizes, { radius: two, cut: two, second: "", distance: two });
+    const ten = unit === "mm" ? "10" : `${+(10 / size).toFixed(6)} ${unit}`;
+    Object.assign(this.sizes, { radius: two, cut: two, second: "", distance: two, corner: two, dx: ten, spacing: ten, spacing2: ten });
   }
   /** `call(message)` asks the engine; `changed()` is told when the toolbar or the panel should be drawn again. */
   constructor(view, canvas, call, changed) {
     Object.assign(this, { view, canvas, call, changed, state: null, on: false, shape: null });
-    this.sizes = { sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false };
+    this.sizes = { sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false, corner: "2", segments: "3", dx: "10", dy: "0", copy: false, angle: "90", factor: "2", count: "3", spacing: "10", count2: "1", spacing2: "10", number: "6", over: "360" };
     this.unit = "mm"; this.unitSize = 1;
     this.input = document.createElement("input");
     Object.assign(this.input, { type: "text", id: "size", spellcheck: false, hidden: true, ariaLabel: "Size" });
@@ -151,7 +177,7 @@ export class Sketcher {
     return at;
   }
 
-  use(tool) { this.finish(); this.tool = tool; this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; if (tool !== "dimension" && tool !== "mirror" && tool !== "offset") this.clear(); this.points.clear(); this.marks.clear(); if (tool === "mirror" || tool === "offset") this.ready = this.curves.size > 0; this.redraw(); this.changed(); }
+  use(tool) { this.finish(); this.tool = tool; this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); }
   clear() { this.points.clear(); this.curves.clear(); this.marks.clear(); }
   do(op, after) { this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
   take(state) { if (!state || !this.on) return; this.state = state; for (const set of [this.points, this.curves]) for (const i of set) if (i >= (set === this.points ? state.points : state.curves).length) set.delete(i); this.redraw(); }
@@ -170,7 +196,12 @@ export class Sketcher {
   /** Enter: what the tool has is enough. */
   enter() {
     if (this.tool === "spline") return this.endSpline();
-    if (this.tool === "mirror" && !this.ready && this.curves.size) { this.ready = true; this.changed(); return this.preview(); }
+    if (SKETCH_TOOLS[this.tool].picks) {
+      if (!this.ready) { if (this.curves.size + this.points.size) { this.ready = true; this.changed(); this.preview(); } return; }
+      const op = this.tool === "move" ? this.#shift({ dx: this.sizes.dx, dy: this.sizes.dy }) : this.tool === "rows" ? this.#rows() : null;
+      if (op) { this.placed = []; this.#change(op); }
+      return;
+    }
     if (this.tool === "offset" && this.ready) return this.#offset();
     this.placed = [];
     this.redraw(); this.preview();
@@ -200,11 +231,28 @@ export class Sketcher {
       const b = a && this.curveAt(cx, cy);
       return b && b.c !== a.c ? { do: t, a: a.c, b: b.c, at_a: at(a), at_b: at(b), ...size } : null;
     }
+    if (t === "divide") { const c = this.curveAt(cx, cy); return c && { do: t, curves: [c.c], segments: Number(z.segments) }; }
+    if (SKETCH_TOOLS[t].touch) {
+      const c = this.curveAt(cx, cy), all = c && !this.placed.some(p => p.c === c.c) ? [...this.placed, c] : [], n = all.length;
+      return n === SKETCH_TOOLS[t].touch ? { do: "circle_tangent", curves: all.map(p => p.c), near: { x: all.reduce((s, p) => s + p.x, 0) / n, y: all.reduce((s, p) => s + p.y, 0) / n }, ...(n === 2 && { radius: z.radius }) } : null;
+    }
     if (t === "offset") { const uv = this.plane(cx, cy); return this.ready && uv ? { do: t, curves: [...this.curves], side: { x: uv[0], y: uv[1] }, distance: z.distance, both: z.both, chain: !z.single } : null; }
+    if (!this.ready && SKETCH_TOOLS[t].picks) return null;
+    if (t === "rows") return this.#rows(this.curveAt(cx, cy)?.c);
+    if (t === "move" || t === "turn" || t === "scale" || t === "round") {
+      const p = this.find(cx, cy), at = p && { x: p.x, y: p.y, ...(p.p != null && { p: p.p }), ...(p.c != null && { c: p.c }) }, a = this.placed[0];
+      if (!p) return null;
+      if (t === "move") return a ? (Math.hypot(p.x - a.x, p.y - a.y) > 1e-9 ? this.#shift({ by: { x: p.x - a.x, y: p.y - a.y } }) : null) : this.#shift({ dx: z.dx, dy: z.dy });
+      return { ...this.#shift({ at }), ...(t === "turn" ? { do: "move", angle: z.angle } : t === "scale" ? { do: "scale", factor: z.factor } : { do: "round", count: Number(z.number), angle: z.over }) };
+    }
     if (t === "mirror") { const c = this.ready && this.curveAt(cx, cy); return c && this.state.curves[c.c].kind === "line" && !this.curves.has(c.c) ? { do: t, curves: [...this.curves], line: c.c } : null; }
-    return this.snap && this.placed.length === (THREE.has(t) ? 2 : 1) ? this.#shape(t, [...this.placed, this.snap]) : null;
+    return this.snap && this.placed.length === (CLICKS[t] || 2) - 1 ? this.#shape(t, [...this.placed, this.snap]) : null;
   }
-  #shape(tool, [a, b, over]) {
+  #shift(more) { return { do: "move", curves: [...this.curves], points: [...this.points], copy: this.sizes.copy, ...more }; }
+  #rows(line) { const z = this.sizes; return this.#shift({ do: "rows", count: Number(z.count), spacing: z.spacing, count2: Number(z.count2), spacing2: z.spacing2, ...(line != null && this.state.curves[line].kind === "line" && !this.curves.has(line) && { line }) }); }
+  #shape(tool, places) {
+    const [a, b, over] = places;
+    if (SKETCH_TOOLS[tool].clicks) return { do: tool, ...Object.fromEntries(places.map((p, i) => [NAMES[i], p])), sides: Number(this.sizes.sides), radius: this.sizes.corner, back: this.swept < 0 };
     if (tool === "polygon") return { do: tool, a, b, sides: Number(this.sizes.sides), outside: this.sizes.outside };
     if (tool === "slot") return { do: tool, a, b, over, whole: this.sizes.whole };
     return tool === "ellipse" ? { do: tool, a, b, over } : null;
@@ -234,12 +282,17 @@ export class Sketcher {
       if (this.ready) { this.side = this.wanted()?.side; return this.#offset(); }
       const c = this.curveAt(cx, cy);
       if (c) { this.curves.add(c.c); this.ready = true; }
-    } else if (t === "mirror" && !this.ready) {
-      const c = this.curveAt(cx, cy)?.c;
-      if (c == null) this.clear(); else this.curves.has(c) ? this.curves.delete(c) : this.curves.add(c);
+    } else if (SKETCH_TOOLS[t].picks && !this.ready) {
+      const c = this.curveAt(cx, cy)?.c, p = c == null && t !== "mirror" ? this.find(cx, cy, { exact: true })?.p : null;
+      if (p > 0) this.points.has(p) ? this.points.delete(p) : this.points.add(p);
+      else if (c == null) this.clear(); else this.curves.has(c) ? this.curves.delete(c) : this.curves.add(c);
+    } else if (t === "move" && !this.placed.length) {
+      const at = this.find(cx, cy);
+      if (at) this.placed = [at];
     } else {
-      const op = this.wanted(), a = !op && (t === "fillet" || t === "chamfer") && this.curveAt(cx, cy);
+      const op = this.wanted(), touch = SKETCH_TOOLS[t].touch, a = !op && (touch || t === "fillet" || t === "chamfer") && this.curveAt(cx, cy);
       if (op) { this.placed = []; this.#change(op); }
+      else if (touch) { if (a && !this.placed.some(p => p.c === a.c)) this.placed.push(a); }
       else if (a) { this.placed = [a]; }
       else this.placed = [];
     }
@@ -251,7 +304,7 @@ export class Sketcher {
   }
   #change(op) {
     this.want = ""; this.seen = this.snap = null;
-    this.do(op, ok => { if (ok) { this.clear(); this.ready = false; this.placed = []; } });
+    this.do(op, ok => { if (ok) { this.clear(); this.ready = false; this.placed = []; this.points.clear(); } });
   }
 
   // ------------------------------------------------------------ the pointer
@@ -305,6 +358,7 @@ export class Sketcher {
       }
       this.snap = EDITS.has(this.tool) ? this.curveAt(e.clientX, e.clientY) : this.find(e.clientX, e.clientY, { from: this.tool === "line" ? this.placed.at(-1) : null, exact: this.tool === "select" || this.tool === "dimension" });
       if ((this.tool === "fillet" || this.tool === "chamfer") && !this.placed.length) this.snap = this.cornerAt(e.clientX, e.clientY) || this.snap;
+      if (this.snap && this.placed.length === 2 && SKETCH_TOOLS[this.tool].turns) this.#round(this.snap);
       this.preview();
       this.redraw();
     });
@@ -391,12 +445,22 @@ export class Sketcher {
     else {
       placed.push(at);
       const [a, b, over] = placed;
-      if (THREE.has(this.tool) ? over : b) {
+      if (placed.length === 2) this.#round(null);
+      if (placed.length === 3 && SKETCH_TOOLS[this.tool].turns) this.#round(at);
+      if (placed.length === (CLICKS[this.tool] || 2)) {
         this.placed = [];
         this.do(this.#shape(this.tool, placed) || (this.tool === "arc" ? { do: "arc", a, b, over } : this.tool === "circle" ? { do: "circle", c: a, rim: b } : { do: "rectangle", a, b, from: this.tool === "middle" ? "middle" : "corner" }));
       }
     }
     this.redraw(); this.changed();
+  }
+  /** Which way, and how far, the pointer has gone round the first place since the second was put. */
+  #round(at) {
+    const [c, from] = this.placed;
+    if (!at) { this.swept = 0; this.at = Math.atan2(from.y - c.y, from.x - c.x); return; }
+    const t = Math.atan2(at.y - c.y, at.x - c.x), turn = Math.PI * 2;
+    this.swept = (this.swept + ((((t - this.at) % turn) + turn * 1.5) % turn) - turn / 2) % turn;
+    this.at = t;
   }
   toScreen(p) { const [w, h] = this.size(); return this.view.cam.toScreen(this.world([p.x, p.y]), w, h); }
   endSpline(closed) {
@@ -444,6 +508,7 @@ export class Sketcher {
     if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
     g.setTransform(k, 0, 0, k, 0, 0);
     g.clearRect(0, 0, w, h);
+    if (this.constructs?.length && !this.on) this.#constructs(g, w, h);
     if (this.measured) this.#measured(g, w, h);
     if (this.spots?.length) this.#spots(g, w, h);
     const s = this.state || this.shape;
@@ -486,6 +551,56 @@ export class Sketcher {
       if (hit) Object.assign(this.input.style, { left: hit.x + "px", top: hit.y + "px" });
     }
     this.canvas.style.cursor = this.tool === "select" ? (this.snap?.p > 0 ? "grab" : this.snap?.c != null ? "pointer" : "default") : "crosshair";
+  }
+  /** How large construction planes and axes are drawn. */
+  #reach() { const b = this.view.box; return b ? Math.max(Math.hypot(...b.max.map((v, i) => v - b.min[i])) * 0.35, 1e-3) : this.view.cam.halfHeight() * 0.4; }
+  /** Where a plane or an axis is drawn: where it was picked, or at its origin, or beside the bodies when that is far from them. */
+  #middle(c) {
+    const b = this.view.box;
+    if (!b || c.kind === "point") return c.at;
+    const mid = c.near || b.max.map((v, i) => (v + b.min[i]) / 2), away = mid.map((v, i) => v - c.at[i]), on = d => away.reduce((r, v, i) => r + v * d[i], 0);
+    if (c.kind === "plane" && !c.near && Math.hypot(...away) < this.#reach() * 1.5) return c.at;
+    return c.at.map((o, i) => o + (c.kind === "axis" ? c.along[i] * on(c.along) : c.x[i] * on(c.x) + c.y[i] * on(c.y)));
+  }
+  /** What is drawn of a construction, on the screen. */
+  #drawn(c, w, h) {
+    const r = this.#reach(), from = this.#middle(c), at = (u, v = 0) => this.view.cam.toScreen(from.map((o, i) => o + (c.kind === "axis" ? c.along[i] * u * 1.6 : c.x[i] * u + c.y[i] * v)), w, h);
+    if (c.kind === "point") return [this.view.cam.toScreen(c.at, w, h)];
+    return c.kind === "axis" ? [at(-r), at(r)] : [at(-r, -r), at(r, -r), at(r, r), at(-r, r)];
+  }
+  #constructs(g, w, h) {
+    const light = document.documentElement.dataset.theme === "light";
+    for (const c of this.constructs) {
+      const p = this.#drawn(c, w, h), color = c.on || c.made ? "#ff9d2e" : light ? "#a8741a" : "#d9a441";
+      g.strokeStyle = g.fillStyle = color; g.lineWidth = c.on ? 2.2 : 1.3;
+      g.beginPath();
+      if (c.kind === "point") { const [x, y] = p[0]; g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.fill(); continue; }
+      p.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)));
+      if (c.kind === "axis") g.setLineDash([10, 4, 2, 4]);
+      else { g.closePath(); g.globalAlpha = c.on || c.made ? 0.2 : 0.1; g.fill(); g.globalAlpha = 1; }
+      g.stroke(); g.setLineDash([]);
+    }
+  }
+  /** The construction of one of the kinds under a point of the page; `sure` when its line or its
+   *  point is, and not only the inside of a plane. */
+  constructAt(x, y, kinds) {
+    const box = this.canvas.getBoundingClientRect(), [w, h] = this.size(), q = [x - box.left, y - box.top];
+    let best = null;
+    for (const c of this.constructs || []) {
+      if (!kinds.includes(c.kind)) continue;
+      const p = this.#drawn(c, w, h);
+      let far = p.length < 2 ? Math.hypot(p[0][0] - q[0], p[0][1] - q[1]) - 4 : Infinity, inside = false;
+      for (let i = 0; i < (p.length === 2 ? 1 : p.length > 2 ? 4 : 0); i++) {
+        const a = p[i], b = p[(i + 1) % p.length], d = [b[0] - a[0], b[1] - a[1]], l = d[0] ** 2 + d[1] ** 2, t = l ? Math.min(Math.max(((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l, 0), 1) : 0;
+        far = Math.min(far, Math.hypot(a[0] + t * d[0] - q[0], a[1] + t * d[1] - q[1]));
+        if (a[1] > q[1] !== b[1] > q[1] && q[0] < (d[0] * (q[1] - a[1])) / d[1] + a[0]) inside = !inside;
+      }
+      const sure = far < 6;
+      if (!sure && !(inside && p.length > 2)) continue;
+      const rank = sure ? far : 100 + far;
+      if (!best || rank < best.rank) best = { id: c.id, sure, rank };
+    }
+    return best;
   }
   /** The places a tool was clicked at, numbered when their order matters. */
   #spots(g, w, h) {
@@ -554,7 +669,7 @@ export class Sketcher {
       this.hits.push({ id: c.id, x: X, y: Y, w: 8, h: 8 });
     };
     for (const c of s.constraints) {
-      if (c.value != null || c.label === "coincident") continue;
+      if (c.value != null || c.label === "coincident" || c.label === "pattern") continue;
       if (c.curves.length && !(c.points.length && c.label !== "symmetric")) for (const i of c.curves) { const p = s.curves[i].path; put(c, s.curves[i].kind === "line" ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2] : p[p.length >> 3], "c" + i); }
       else if (c.points.length) put(c, s.points[c.points[0]].at, "p" + c.points[0]);
     }
@@ -565,9 +680,11 @@ export class Sketcher {
     if (edits) {
       // The curve under the pointer, and the first of two that were clicked.
       const on = this.tool === "offset" && this.ready ? null : at?.c;
-      for (const [i, w] of [[on, 2], [p[0]?.c, 3]]) if (i != null && s.curves[i]) { g.strokeStyle = ink.pick; g.lineWidth = w; g.beginPath(); s.curves[i].path.forEach((q, j) => (j ? g.lineTo(...to(q)) : g.moveTo(...to(q)))); g.stroke(); }
+      for (const [i, w] of [[on, 2], ...p.map(q => [q.c, 3])]) if (i != null && s.curves[i]) { g.strokeStyle = ink.pick; g.lineWidth = w; g.beginPath(); s.curves[i].path.forEach((q, j) => (j ? g.lineTo(...to(q)) : g.moveTo(...to(q)))); g.stroke(); }
     }
     for (const [list, color] of [[this.seen?.add, ink.pick], [this.seen?.gone, ink.bad]]) for (const path of list || []) { g.strokeStyle = color; g.lineWidth = color === ink.bad ? 4 : 2.4; g.beginPath(); path.forEach((q, j) => (j ? g.lineTo(...to(q)) : g.moveTo(...to(q)))); g.stroke(); }
+    g.fillStyle = ink.pick;
+    for (const q of this.seen?.dots?.[0] || []) { const [x, y] = to(q); g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); }
     if (at && this.tool !== "select" && !(edits && at.p == null)) {
       const [x, y] = to([at.x, at.y]);
       g.strokeStyle = ink.pick; g.lineWidth = 1.6;
@@ -580,7 +697,12 @@ export class Sketcher {
     const a = [last.x, last.y], b = [at.x, at.y], poly = pts => pts.forEach((q, i) => (i ? g.lineTo(...to(q)) : g.moveTo(...to(q))));
     let size = "";
     const f = v => String(+(v / this.unitSize).toFixed(this.unit === "mm" ? 2 : 3));
-    if (this.tool === "polygon") size = (this.sizes.outside ? "⌀" + f(2 * Math.hypot(b[0] - a[0], b[1] - a[1])) : "R" + f(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    if (SKETCH_TOOLS[this.tool].clicks) {
+      const q = p[0], e = p[1] || at;
+      if (p.length === 1) { poly([a, b]); size = f(Math.hypot(b[0] - a[0], b[1] - a[1])); }
+      else if (SKETCH_TOOLS[this.tool].turns) { poly([[e.x, e.y], [q.x, q.y], b]); size = "R" + f(Math.hypot(e.x - q.x, e.y - q.y)); }
+      else if (!this.seen?.add?.length) poly([...p.map(q => [q.x, q.y]), b]);
+    } else if (this.tool === "polygon") size = (this.sizes.outside ? "⌀" + f(2 * Math.hypot(b[0] - a[0], b[1] - a[1])) : "R" + f(Math.hypot(b[0] - a[0], b[1] - a[1])));
     else if (this.tool === "slot" || this.tool === "ellipse") {
       const q = [p[0].x, p[0].y], e = p[1] ? [p[1].x, p[1].y] : b, l = Math.hypot(e[0] - q[0], e[1] - q[1]) || 1;
       poly([q, e]);

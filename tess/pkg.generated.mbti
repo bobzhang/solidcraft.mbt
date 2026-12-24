@@ -17,6 +17,8 @@ pub fn edge_curve_points(@brep.Brep, Int32, @mesh.MeshTolerance, Double) -> Arra
 
 pub fn face_area(@brep.Brep, Int32) -> Double raise TessError
 
+pub fn face_centre(@brep.Brep, Int32) -> (Double, @values.Vec3) raise TessError
+
 pub fn measure(@brep.Brep) -> Measures raise TessError
 
 pub fn tessellate(@brep.Brep, Spec) -> BodyMesh raise TessError

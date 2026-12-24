@@ -293,7 +293,13 @@ fn Run::split_step(self : Run, f : Feature) -> Unit raise Failure {
     further.append(pieces[1:].to_owned())
   }
   parts.append(further)
-  let mut unknown = parts.map(p => parts.any(q => p.vies(q)))
+  // Without `keep_name_at` the pieces of a side are named by their faces (`order_pieces`); older
+  // designs have them as the kernel lists them.
+  let older = is_on(f.fields, "shell_piece_order")
+  let mut unknown = parts.map(p => {
+    older &&
+    parts.any(q => p.side == q.side && !physical_equal(p.shape, q.shape))
+  })
   if field(f.fields, "keep_name_at") is Some(_) {
     let point = vector_in(f.fields, "keep_name_at")
     let mut held = None
@@ -327,7 +333,13 @@ fn Run::split_step(self : Run, f : Feature) -> Unit raise Failure {
     let first = parts.remove(k)
     parts.insert(0, first)
   }
-  self.finish_split(f, at, parts.map(p => p.shape), unknown)
+  self.finish_split(
+    f,
+    at,
+    parts.map(p => p.shape),
+    parts.map(p => p.side),
+    unknown,
+  )
 }
 
 ///|
@@ -431,13 +443,14 @@ fn unknown_names(parts : Array[Part], held : Int32) -> Array[Bool] {
 }
 
 ///|
-/// Body `at` as its first part, and a new body for each other part. `unknown` tells the parts
-/// that may have each other's names.
+/// Body `at` as its first part, and a new body for each other part. `sides` are those of the
+/// tool the parts are on, `unknown` tells the parts that may have each other's names.
 fn Run::finish_split(
   self : Run,
   f : Feature,
   at : Int32,
   parts : Array[Shape],
+  sides : Array[Int32],
   unknown : Array[Bool],
 ) -> Unit {
   let whole = self.bodies[at]
@@ -465,5 +478,21 @@ fn Run::finish_split(
       not_final=whole.missing(),
       name_note=if unknown.get(k) == Some(true) { Some(why) } else { None },
     )
+  }
+  // The pieces of one side are a family, whose names `order_pieces` hands out.
+  if field(f.fields, "keep_name_at") is None {
+    let base = self.bodies.length() - parts.length()
+    for side in [0, 1] {
+      let members = []
+      for k, own in sides {
+        if own == side {
+          let b = self.bodies[if k == 0 { at } else { base + k }]
+          members.push((b.name, b.shape.revision))
+        }
+      }
+      if members.length() > 1 {
+        self.families.push({ members, cut: false, })
+      }
+    }
   }
 }

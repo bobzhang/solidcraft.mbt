@@ -139,6 +139,7 @@ fn Work::record(
   order : Array[Array[Int32]],
   facing : Bool,
 ) -> Solid? {
+  let facing = facing || self.own_sides
   let edge_number = Array::make(self.edges.length(), -1)
   let vertex_number = Array::make(self.vertices.length(), -1)
   let faces : Array[@brep.Face] = []
@@ -170,7 +171,8 @@ fn Work::record(
   }
   for number, i in order.flatten() {
     guard self.faces.get(i) is Some(face) else { return None }
-    let (surface, loops) = if face.outward == facing {
+    let kept = self.own_sides || face.outward == facing
+    let (surface, loops) = if kept {
       (face.surface, face.loops)
     } else {
       (face.surface.swapped(), face.loops.map(walked_back))
@@ -199,7 +201,6 @@ fn Work::record(
           return None
         }
         let (_, _, interval) = e.curve.record()
-        let kept = face.outward == facing
         let forward = u.along == kept
         let trim = if kept { trim } else { trim.swapped() }
         uses.push({

@@ -730,7 +730,7 @@ fn Setting::coaxial_end(
   occurrence : UInt64,
   w : Mat,
   on_a : Bool,
-) -> (Snap, Bool, Double)? {
+) -> (Snap, Bool, Double)? raise JointError {
   if kind.is_relation() {
     return None
   }
@@ -741,6 +741,7 @@ fn Setting::coaxial_end(
     return None
   }
   let found = self.origin_frame(Origin::new(occurrence, snap)) catch {
+    NotCovered(why) => raise NotCovered(why)
     _ => return None
   }
   let found = world.times(found)

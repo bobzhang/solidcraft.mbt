@@ -174,6 +174,7 @@ fn change(
         raise Unfit("The polygon has no size.")
       }
       @sketchedit.edit(sk, sk => {
+        let first = sk.points.length()
         let made = @sketchedit.polygon(
           sk,
           a,
@@ -196,6 +197,7 @@ fn change(
             }
           }
         }
+        @sketchedit.connect_new(sk, first) |> ignore
       }).1
     }
     "slot" => {
@@ -212,6 +214,7 @@ fn change(
         raise Unfit("The slot has no width.")
       }
       @sketchedit.edit(sk, sk => {
+        let first = sk.points.length()
         if whole {
           @sketchedit.slot_overall(sk, a, b, width) |> ignore
         } else {
@@ -222,6 +225,7 @@ fn change(
             held(sk, q, asked.get("b"))
           }
         }
+        @sketchedit.connect_new(sk, first) |> ignore
       }).1
     }
     "ellipse" => {
@@ -370,8 +374,10 @@ pub fn sketch_try(text : String) -> String {
       }),
     )
   }
+  let dots = []
   let answer = (add, gone, why : String) => {
     let out : Json = {
+      "dots": paths([dots]),
       "add": paths(add),
       "gone": paths(gone),
       "why": Json::string(why),
@@ -411,9 +417,15 @@ pub fn sketch_try(text : String) -> String {
     }
     k.sketch = k.sketch.copy()
     k.typed = k.typed.copy()
-    let report = change(k, what, asked)
+    let points = k.sketch.points.map(p => p.id)
+    let report = act(k, what, asked)
     if !report.ok() {
       raise Unfit(failure(k, report))
+    }
+    for p in k.sketch.points {
+      if !points.contains(p.id) {
+        dots.push(p.pos)
+      }
     }
     let add = []
     for i, c in k.sketch.curves {

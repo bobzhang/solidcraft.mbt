@@ -992,6 +992,7 @@ fn Run::copy_blend(
             let mark = "F\{f.id}:"
             {
               ..shape,
+              trace: None,
               faces: shape.faces.map(n => {
                 if n.name.has_prefix(mark) {
                   { ..n, verified: false, }

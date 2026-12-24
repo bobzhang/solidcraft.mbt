@@ -29,6 +29,49 @@ pub struct Shape {
   /// The faces that constant-radius rounds made, where they were the last to change it
   /// (`Body::rounds` of crates/kernel-solidcore/src/body.rs).
   priv rounds : Array[Int32]
+  /// What its faces were before the step that made it.
+  priv trace : Trace?
+}
+
+///|
+/// The faces a step started from: a body's and its tools', and which of them each face of the
+/// body is of now. Pieces of a face are told apart by what is around them after the whole step,
+/// not after each tool.
+priv struct Trace {
+  step : UInt64
+  sources : Array[Array[FaceName]]
+  paths : Array[Array[(Int32, Int32)]]
+}
+
+///|
+/// The trace after a boolean of step `f` with one more tool, whose faces come from `origins`.
+fn Shape::traced(
+  self : Shape,
+  f : UInt64,
+  tool : Array[FaceName],
+  origins : Array[Array[(Int32, Int32)]],
+) -> Trace {
+  guard self.trace is Some(was) && was.step == f else {
+    return { step: f, sources: [self.faces, tool], paths: origins, }
+  }
+  let place = was.sources.length()
+  let paths = origins.map(from => {
+    let all = []
+    for o in from {
+      let before = if o.0 == 0 {
+        was.paths.get(o.1).unwrap_or([])
+      } else {
+        [(place, o.1)]
+      }
+      for path in before {
+        if !all.contains(path) {
+          all.push(path)
+        }
+      }
+    }
+    all
+  })
+  { step: f, sources: [..was.sources, tool], paths, }
 }
 
 ///|
@@ -48,6 +91,7 @@ let nothing : Shape = {
   origins: [],
   metal: None,
   rounds: [],
+  trace: None,
 }
 
 ///|
@@ -68,6 +112,7 @@ fn Shape::new(
   origins~ : Array[Array[(Int32, Int32)]] = [],
   metal? : Metal,
   rounds~ : Array[Int32] = [],
+  trace? : Trace,
 ) -> Shape {
   revisions.val += 1
   {
@@ -81,6 +126,7 @@ fn Shape::new(
     origins,
     metal,
     rounds,
+    trace,
   }
 }
 

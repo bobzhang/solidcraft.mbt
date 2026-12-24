@@ -27,7 +27,7 @@ pub fn make_torus(@values.Vec3, Double, Double) -> Solid raise PrimitiveError
 
 pub fn motion(@values.Vec3, @values.Vec3, @values.Vec3, Double) -> @geom.Matrix raise PrimitiveError
 
-pub fn revolve_region(@values.Plane, @values.Region2, @values.Vec2, @values.Vec2, Double, start? : Double, join_arcs? : Bool, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Solid raise PrimitiveError
+pub fn revolve_region(@values.Plane, @values.Region2, @values.Vec2, @values.Vec2, Double, start? : Double, join_arcs? : Bool, one_curve? : (@values.Seg2, @values.Seg2) -> Bool, own_sides? : Bool) -> Solid raise PrimitiveError
 
 pub fn transform(Solid, @geom.Matrix) -> Solid raise PrimitiveError
 

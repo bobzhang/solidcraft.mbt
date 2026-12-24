@@ -146,6 +146,15 @@ pub fn measure(b : @brep.Brep) -> Measures raise TessError {
 ///|
 /// The area of one face.
 pub fn face_area(b : @brep.Brep, face : Int32) -> Double raise TessError {
+  face_centre(b, face).0
+}
+
+///|
+/// The area of one face and the middle of it.
+pub fn face_centre(
+  b : @brep.Brep,
+  face : Int32,
+) -> (Double, @values.Vec3) raise TessError {
   check_indices(b)
   let bounds = Bounds::new()
   for ei, e in b.edges {
@@ -170,7 +179,10 @@ pub fn face_area(b : @brep.Brep, face : Int32) -> Double raise TessError {
   if !(m.sum[0] > 0.0) || !m.sum[0].is_finite() {
     raise Failed("\{named}: its loops enclose no area")
   }
-  m.sum[0]
+  (
+    m.sum[0],
+    about + @values.vec3(m.sum[1], m.sum[2], m.sum[3]).scale(1.0 / m.sum[0]),
+  )
 }
 
 ///|
@@ -806,33 +818,79 @@ fn Region::inner_rule(
 }
 
 ///|
-/// Whether the surface's normal turns over between neighbouring samples along an inner
-/// line.
+/// Where the surface turns over along an inner line from `a` to `b`, no knot between: the
+/// places where its normal turns against the one before, looked for at the ends and at the
+/// points of a rule. Its area has a crease there, and one beyond a rule's last point is
+/// seen by no rule.
+fn Region::creases(
+  self : Region,
+  x : Double,
+  a : Double,
+  b : Double,
+) -> Array[Double] {
+  let normal = (y : Double) => {
+    let (u, v) = if self.inner == 0 { (y, x) } else { (x, y) }
+    match self.s.derivs(u, v) {
+      Some((_, su, sv)) => su.cross(sv)
+      None => @values.vec3_zero
+    }
+  }
+  let mid = 0.5 * (a + b)
+  let half = 0.5 * (b - a)
+  let at = [a, ..gauss12.x.map(g => mid + half * g), b]
+  let normals = at.map(normal)
+  let mut most = 0.0
+  for n in normals {
+    most = most.fmax(n.len())
+  }
+  let out = []
+  let mut last = -1
+  for i, n in normals {
+    // (at a pole, or where a side has shrunk to a point, there is no normal)
+    if !(n.len() > 1.0e-9 * most) {
+      continue
+    }
+    if last >= 0 && n.dot(normals[last]) < 0.0 {
+      let mut lo = at[last]
+      let mut hi = at[i]
+      for _ in 0..<60 {
+        let y = 0.5 * (lo + hi)
+        if y == lo || y == hi {
+          break
+        }
+        if normal(y).dot(normals[last]) < 0.0 {
+          hi = y
+        } else {
+          lo = y
+        }
+      }
+      out.push(0.5 * (lo + hi))
+    }
+    last = i
+  }
+  out
+}
+
+///|
+/// Whether the surface turns over along an inner line, looked for on lines through the
+/// points of a rule and on the knots.
 fn Region::folds(
   self : Region,
   breaks : Array[Double],
   across : Array[Double],
 ) -> Bool {
-  if self.s is Nurbs({ degree, .. }) && degree.0.min(degree.1) == 1 {
-    return false
-  }
+  let lines = across.copy()
   for i in 1..<across.length() {
     for x in gauss4.x {
-      let at = 0.5 *
-        (across[i] + across[i - 1] + x * (across[i] - across[i - 1]))
-      let mut before = @values.vec3_zero
-      for j in 1..<breaks.length() {
-        for g in gauss8.x {
-          let y = 0.5 *
-            (breaks[j] + breaks[j - 1] + g * (breaks[j] - breaks[j - 1]))
-          let (u, v) = if self.inner == 0 { (y, at) } else { (at, y) }
-          guard self.s.derivs(u, v) is Some((_, su, sv)) else { continue }
-          let n = su.cross(sv)
-          if n.dot(before) < 0.0 {
-            return true
-          }
-          before = n
-        }
+      lines.push(
+        0.5 * (across[i] + across[i - 1] + x * (across[i] - across[i - 1])),
+      )
+    }
+  }
+  for x in lines {
+    for j in 1..<breaks.length() {
+      if !self.creases(x, breaks[j - 1], breaks[j]).is_empty() {
+        return true
       }
     }
   }
@@ -956,8 +1014,15 @@ fn Region::moments(
           }
           let part = Moments::new()
           for i in 1..<line.length() {
-            integrate(g, line[i - 1], line[i], per_line, AGREE, part, 0)
-            |> ignore
+            let ends = [
+              line[i - 1],
+              ..self.creases(x, line[i - 1], line[i]),
+              line[i],
+            ]
+            for j in 1..<ends.length() {
+              integrate(g, ends[j - 1], ends[j], per_line, AGREE, part, 0)
+              |> ignore
+            }
           }
           out.add(part, w * rate * sign)
         }

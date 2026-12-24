@@ -846,6 +846,7 @@ pub fn revolve_region(
   start~ : Double = 0.0,
   join_arcs~ : Bool = true,
   one_curve~ : (Seg2, Seg2) -> Bool = (_, _) => false,
+  own_sides~ : Bool = false,
 ) -> Solid raise PrimitiveError {
   let { pieces, base, axis, angle, against, } = turning(
     plane, region, axis_origin, axis_dir, angle, one_curve,
@@ -870,7 +871,7 @@ pub fn revolve_region(
   }
   let degrees = fmin(angle * 180.0 / PI, 360.0)
   let made = if degrees >= 359.99999 {
-    turn_whole(profile, base, axis, against)
+    turn_whole(profile, base, axis, against, own_sides)
   } else {
     let loops : Array[Array[(EdgeCurve, FaceOrigin)]] = []
     for i, d in drawn {
@@ -882,7 +883,7 @@ pub fn revolve_region(
         loops.push(items)
       }
     }
-    turn_partly(loops, base, axis, degrees, against)
+    turn_partly(loops, base, axis, degrees, against, own_sides)
   }
   guard made is Some(solid) else {
     raise Failed("SMLib revolve: the profile makes no solid here")

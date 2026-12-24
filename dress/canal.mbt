@@ -39,6 +39,8 @@ priv struct Canal {
   guess : (Double) -> Double raise DressError
   /// The two offsets a chamfer keeps all along its chain, else none: it keeps its setbacks.
   held : (Double, Double)?
+  /// What the wall itself has of `along`; its surface here may go on past it.
+  whole : (Double, Double)
   found : Map[Int64, Station_]
 }
 
@@ -218,6 +220,27 @@ fn Draft::canal(
     }
     last = next
   }
+  let whole = if swapped {
+    let (_, vs) = surface_breaks(surface)
+    (at(vs, 0), at(vs, vs.length() - 1))
+  } else {
+    let (us, _) = surface_breaks(surface)
+    (at(us, 0), at(us, us.length() - 1))
+  }
+  // a round wall goes on past its ends, as the blend may
+  let surface = if face.surface is (Cylinder(..) | Cone(..)) && by_u != by_v {
+    let more = 0.25 * (whole.1 - whole.0)
+    let longer = (whole.0 - more, whole.1 + more)
+    let ((u0, u1), (v0, v1)) = face.domain
+    let on = if swapped {
+      face.over_domain((u0, u1), longer)
+    } else {
+      face.over_domain(longer, (v0, v1))
+    }
+    on.nurbs.unwrap_or(surface)
+  } else {
+    surface
+  }
   let across = if swapped { su } else { sv }
   guard into.dot(across).abs() > 1.0e-3 * across.len() else {
     raise NotCovered("an edge along its wall's lines")
@@ -256,6 +279,7 @@ fn Draft::canal(
       }
     },
     held: None,
+    whole,
     found: Map([]),
   }
 }
@@ -348,7 +372,7 @@ fn Draft::straight_canal(
     (Some(p), Some(q)) => (deep(p), deep(q), 0.0, 1.0)
     (Some(p), None) => (deep(p), deep(p), 0.0, more)
     (None, Some(q)) => (deep(q), deep(q), 1.0 - more, 1.0)
-    (None, None) => raise NotCovered(BETWEEN_CURVED)
+    (None, None) => (deep(into), deep(into), 1.0 - more, more)
   }
   let from = a + run.scale(low)
   let to = a + run.scale(high)
@@ -380,6 +404,7 @@ fn Draft::straight_canal(
     to: 1.0,
     guess: _ => 0.0,
     held: None,
+    whole: (low, high),
     found: Map([]),
   }
 }
@@ -619,6 +644,20 @@ fn Ribs::growth(
   s : Double,
   x : Double,
 ) -> (Double, Double, Double) raise DressError {
+  let ((e, es), (a, along, across)) = self.slopes(cut, s, x)
+  let n = across.cross(a - e)
+  (es.dot(n), along.dot(n), es.dot(along))
+}
+
+///|
+/// The edge's place at `s` and its slope; the blend's at the place `x` of the section, and how it
+/// changes along the edge and across.
+fn Ribs::slopes(
+  self : Ribs,
+  cut : Cut,
+  s : Double,
+  x : Double,
+) -> ((@values.Vec3, @values.Vec3), (@values.Vec3, @values.Vec3, @values.Vec3)) raise DressError {
   let read = (points : Array[@values.Vec3]) => {
     curve_at(Spline(knots=self.knots, points~), s)
   }
@@ -646,8 +685,7 @@ fn Ribs::growth(
       (a, along, across)
     }
   }
-  let n = across.cross(a - e)
-  (es.dot(n), along.dot(n), es.dot(along))
+  ((e, es), (a, along, across))
 }
 
 ///|
@@ -732,12 +770,13 @@ fn Canal::between(
 }
 
 ///|
-/// The volume between the square section at `s` and a plane, along the blend.
+/// The volume between the square section at `s` and the face it ends on, along the blend; `off`:
+/// how far a place is off that face.
 fn Canal::wedge(
   self : Canal,
   ribs : Ribs,
   s : Double,
-  plane : (@values.Vec3, @values.Vec3),
+  off : (@values.Vec3) -> Double raise DressError,
 ) -> Double raise DressError {
   guard self.ruled else {
     raise NotCovered(
@@ -749,7 +788,7 @@ fn Canal::wedge(
     gauss(0.0, 1.0, (t, wt) => {
       let place = (s : Double) => {
         let (e, a) = ribs.place(self.cut, s, x)
-        (e + (a - e).scale(t) - plane.0).dot(plane.1)
+        off(e + (a - e).scale(t))
       }
       let end = root_near(place, s, 0.0, 1.0)
       gauss(s, end, (z, wz) => {

@@ -8,6 +8,10 @@
 /// id no feature has.
 priv struct Constructions {
   by_name : Map[String, UInt64]
+  /// The same among those of one component.
+  by_component : Map[(UInt64, String), UInt64]
+  /// The component of each occurrence.
+  placed : Map[UInt64, UInt64]
   names : FeatureNames
   dangling : Map[String, UInt64]
   mut next : UInt64
@@ -26,6 +30,7 @@ fn Constructions::of(root : Map[String, Json]) -> Constructions {
     }
   }
   let by_name = Map([])
+  let by_component = Map([])
   for suppressed in [false, true] {
     for
       f in features_of(root, kinds=[
@@ -33,13 +38,43 @@ fn Constructions::of(root : Map[String, Json]) -> Constructions {
       ]) {
       if id_at(f, "id") is Some(id) &&
         f.get("name") is Some(String(name)) &&
-        is_true(f, "suppressed") == suppressed &&
-        !by_name.contains(name) {
-        by_name[name] = id
+        is_true(f, "suppressed") == suppressed {
+        if !by_name.contains(name) {
+          by_name[name] = id
+        }
+        let own = (id_at(f, "component").unwrap_or(0), name)
+        if !by_component.contains(own) {
+          by_component[own] = id
+        }
       }
     }
   }
-  { by_name, names, dangling: Map([]), next, }
+  let placed = Map([])
+  for o in items_at(root, "occurrences") {
+    if o is Object(o) && id_at(o, "id") is Some(id) {
+      placed[id] = id_at(o, "component").unwrap_or(0)
+    }
+  }
+  { by_name, by_component, placed, names, dangling: Map([]), next, }
+}
+
+///|
+/// The component a side of a joint is in: its part's; `None` for a part that isn't there.
+fn Constructions::side_component(
+  self : Constructions,
+  side : Map[String, Json],
+) -> UInt64? {
+  guard id_at(side, "occurrence") is Some(occurrence) else { return None }
+  let part = match items_at(side, "inside") {
+    [.., Number(_) as last] =>
+      id_at({ "last": last }, "last").unwrap_or(occurrence)
+    _ => occurrence
+  }
+  if part == 0 {
+    Some(0)
+  } else {
+    self.placed.get(part)
+  }
 }
 
 ///|
@@ -56,8 +91,16 @@ fn Constructions::lost(self : Constructions, name : String) -> UInt64 {
 }
 
 ///|
-fn Constructions::construction(self : Constructions, name : String) -> Json {
-  let id = match self.by_name.get(name) {
+fn Constructions::construction(
+  self : Constructions,
+  name : String,
+  component? : UInt64,
+) -> Json {
+  let found = match component {
+    Some(c) => self.by_component.get((c, name))
+    None => self.by_name.get(name)
+  }
+  let id = match found {
     Some(id) => id
     None => self.lost(name)
   }
@@ -139,15 +182,21 @@ fn Constructions::rewrite(
   json : Json,
   trim : Bool,
   depth : Int32,
+  component? : UInt64,
 ) -> Unit raise DesignError {
   too_deep(depth)
   match json {
     Object(o) => {
       let kind = text_at(o, "type")
+      let component = if o.contains("snap") && o.contains("occurrence") {
+        self.side_component(o)
+      } else {
+        component
+      }
       if kind is ("axis" | "construct_point" | "construction") &&
         o.get("name") is Some(String(name)) {
         o.remove("name")
-        o["feature"] = self.construction(name)
+        o["feature"] = self.construction(name, component?)
         return
       }
       if kind == "axis" &&
@@ -155,11 +204,11 @@ fn Constructions::rewrite(
         !is_origin_axis(name) {
         o["axis"] = {
           "type": "construction",
-          "feature": self.construction(name),
+          "feature": self.construction(name, component?),
         }
       }
       if o.get("axis_feature") is Some(String(name)) {
-        o["axis_feature"] = self.construction(name)
+        o["axis_feature"] = self.construction(name, component?)
       }
       if trim &&
         o.length() == 2 &&
@@ -172,13 +221,13 @@ fn Constructions::rewrite(
         if key == "source" && value is Object(source) && source.contains("type") {
           self.link_source(value, depth + 1)
         } else if key != "metadata" {
-          self.rewrite(value, trim, depth + 1)
+          self.rewrite(value, trim, depth + 1, component?)
         }
       }
     }
     Array(items) =>
       for item in items {
-        self.rewrite(item, trim, depth + 1)
+        self.rewrite(item, trim, depth + 1, component?)
       }
     _ => ()
   }
@@ -198,6 +247,23 @@ fn constructions_by_id(
         constructions.rewrite(value, trim, 0)
       }
     }
+  }
+  for key in ["assembly", "canvases"] {
+    if root.get(key) is Some(value) {
+      constructions.rewrite(value, false, 0)
+    }
+  }
+  // What a name that found nothing was, for whoever says so.
+  if !constructions.dangling.is_empty() {
+    let names = match root.get("deleted_feature_names") {
+      Some(Object(names)) => names
+      _ => Map([])
+    }
+    for name, id in constructions.dangling {
+      names[id.to_string()] = Json::string(name)
+    }
+    root["deleted_feature_names"] = Json::object(names)
+    root["next_id"] = id_json(constructions.next)
   }
 }
 

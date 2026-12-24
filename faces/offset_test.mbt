@@ -463,3 +463,54 @@ test "a hollow's rim moved onto an edge is refused" {
   ignore(moved(b, at, -1.5))
   ignore(moved(b, at, -2.5))
 }
+
+///|
+/// The area two circles of radius `a` and `b` cover, `d` apart and crossing: both discs less
+/// their lens.
+fn two_discs(a : Double, b : Double, d : Double) -> Double {
+  let half = (r : Double, q : Double) => {
+    @det.acos((d * d + r * r - q * q) / (2.0 * d * r))
+  }
+  let u = half(a, b)
+  let v = half(b, a)
+  PI * (a * a + b * b) -
+  a * a * (u - @det.sin(u) * @det.cos(u)) -
+  b * b * (v - @det.sin(v) * @det.cos(v))
+}
+
+///|
+/// Ported from crates/engine/src/tests/offset_two_bosses_saved.rs.
+test "a_plates_top_beside_two_close_bosses_moves_with_both_rounds" {
+  for at in [(0.0, 6.0), (6.0, 0.0)] {
+    let base = block((-40.0, -40.0, 0.0), (40.0, 40.0, 20.0))
+    let up = (0.0, 0.0, 1.0)
+    let one = join(base, rod((0.0, 0.0, 20.0), up, 8.0, 10.0))
+    let both = join(one, rod((at.0, at.1, 20.0), up, 3.0, 10.0))
+    let plate = rounded(
+      both,
+      [at3(-8.0 * at.0 / 6.0, -8.0 * at.1 / 6.0, 20.0)],
+      0.9,
+    )
+    let before = @counts.merged(plate)
+    let volume = @tess.measure(plate).volume
+    for d in [0.5, -0.5, 2.0] {
+      let r = @faces.offset_faces(plate, [pick(plate, -39.0, -39.0, 20.0)], d)
+      r.body.validate()
+      let want = volume + d * (6400.0 - two_discs(8.0, 3.0, 6.0))
+      let made = @tess.measure(r.body).volume
+      assert_true((made - want).abs() < 1.0e-7 * want)
+      let after = @counts.merged(r.body)
+      assert_eq(
+        (after.faces, after.edges, after.vertices),
+        (before.faces, before.edges, before.vertices),
+      )
+      // no face comes or goes
+      let from = r.faces.map(l => {
+        assert_eq(l.length(), 1)
+        l[0]
+      })
+      from.sort()
+      assert_eq(from, Array::makei(plate.faces.length(), i => i))
+    }
+  }
+}

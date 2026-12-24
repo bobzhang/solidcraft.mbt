@@ -682,7 +682,7 @@ fn Run::blended(
   let notes = []
   let picks = self.picks_on(f, target, brep, picks, more, alone, notes)
   let face_names = target.shape.faces.map(n => n.name)
-  if self.sweeps(f) &&
+  let sweep = self.sweeps(f) &&
     (@dress.turns_to_sweep(
       brep,
       picks,
@@ -691,9 +691,7 @@ fn Run::blended(
       tangent_chain=chain,
     ) catch {
       e => raise dress_failure(e, "rounding")
-    }) {
-    raise NotCovered("a fillet that sweeps its turns")
-  }
+    })
   // the radii it was saved with, while it rounds the same
   let kept = match saved {
     None => None
@@ -716,9 +714,21 @@ fn Run::blended(
       kept
     }
   }
+  if sweep && !(style_of(f) is Constant && kept is None) {
+    raise NotCovered("a fillet that sweeps its turns")
+  }
   let made = try {
     let style = style_of(f)
-    if f.kind == "fillet" && style != Constant {
+    if sweep {
+      @dress.fillet_swept(
+        brep,
+        picks,
+        size,
+        face_names~,
+        allow_nearest~,
+        tangent_chain=chain,
+      )
+    } else if f.kind == "fillet" && style != Constant {
       // the original gives these no fit and no far edge to keep
       @dress.fillet(
         brep,

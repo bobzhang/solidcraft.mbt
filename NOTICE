@@ -57,3 +57,17 @@ SolidCraft's branding, icons or other artwork is included.
    They may be used under either licence in 1. So may demo/ (but for the designs, see
    1), and the files that say they are new in between/, boolean/, dress/, faces/,
    step/ and surfaces/.
+
+   drawing/ is from SolidCraft's crates doc, engine, geom, io and sketch, and in
+   dxf_path.mbt and ellipse_shape.mbt from solidcore; hlr/ is from solidcore. fonts/
+   was written from the description of the TrueType format (the original uses the
+   crate ttf-parser).
+
+5. The fonts in demo/web/fonts/, unchanged, for the texts of drawings:
+   - Liberation Sans Regular. Digitized data copyright (c) 2010 Google Corporation
+     with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc.
+     with Reserved Font Name Liberation. SIL Open Font License 1.1
+     (liberation-sans/OFL.txt).
+   - SolidCraft Drawing Symbols, three symbols. Copyright (c) 2016 The Inter Project
+     Authors; 2015-2025 Renzhi Li; 2025 Jamie Gravendeel; 2025 Florian Müllner.
+     SIL Open Font License 1.1 (drawing-symbols/OFL.txt).

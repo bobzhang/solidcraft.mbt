@@ -13,6 +13,9 @@
 ///
 /// `one_curve` is `extrude_sheet`'s. A free-form curve of several spans is covered alone in its
 /// chain, off the axis, over less than a full turn.
+///
+/// With `own_sides` each face faces along its surface's own normal, whichever way the curve
+/// runs, so the faces of one chain can disagree (`revolve_sheet_legacy_sides`).
 pub fn revolve_sheet(
   plane : @values.Plane,
   chains : Array[Array[@values.Seg2]],
@@ -21,6 +24,7 @@ pub fn revolve_sheet(
   start : Double,
   sweep : Double,
   one_curve~ : (@values.Seg2, @values.Seg2) -> Bool = (_, _) => false,
+  own_sides~ : Bool = false,
 ) -> Made raise SurfacesError {
   let turn = 2.0 * PI
   let finite = axis_origin.x.is_finite() &&
@@ -52,7 +56,15 @@ pub fn revolve_sheet(
       }
     }
     if runs == 0 {
-      net.turn_chain(plane, chain, first, (axis_origin, d), start, sweep)
+      net.turn_chain(
+        plane,
+        chain,
+        first,
+        (axis_origin, d),
+        start,
+        sweep,
+        own_sides,
+      )
     } else if runs == chain.length() - 1 {
       net.turn_curve(
         plane,
@@ -123,6 +135,7 @@ fn Net::turn_chain(
   axis : (@values.Vec2, @values.Vec2),
   start : Double,
   sweep : Double,
+  own_sides : Bool,
 ) -> Unit raise SurfacesError {
   let (points, side) = beside_axis(chain, axis)
   let n = chain.length()
@@ -140,12 +153,19 @@ fn Net::turn_chain(
   if closed && points.iter().any(p => p.y.abs() < 1.0e-7) {
     raise Refused("not supported yet: a closed curve touching the revolve axis")
   }
+  // A full turn of a loop, or of a curve from the axis back to it, encloses a solid, whose faces
+  // face out whichever way the curves ran.
+  let on_axis = (p : @values.Vec2) => axis.1.cross2(p - axis.0).abs() < 1.0e-7
+  let encloses = sweep.abs() >= 2.0 * PI - 1.0e-7 &&
+    (closed || (on_axis(head) && on_axis(tail)))
+  let own_sides = own_sides && !encloses
   let (o, d) = axis
   let size = hi - lo + out
-  let place = (t : Double, r : Double) => {
+  let place = (
+    t : Double,
+    r : Double,
     // `d` turned a quarter counter-clockwise points to the positive side
-    o + d.scale(t) + v2(-d.y, d.x).scale(r * side)
-  }
+  ) => o + d.scale(t) + v2(-d.y, d.x).scale(r * side)
   let mut backwards = false
   let region : @values.Region2 = if closed {
     let own : @values.Loop2 = { segs: chain, }
@@ -178,6 +198,7 @@ fn Net::turn_chain(
     sweep,
     start~,
     join_arcs=false,
+    own_sides~,
   ) catch {
     Invalid(m) => raise Refused(m)
     Failed(m) | Unsupported(m) => raise NotCovered(m)
@@ -201,10 +222,7 @@ fn Net::turn_chain(
   if seen.contains(false) {
     raise NotCovered("revolving a curve that lies on the axis")
   }
-  if backwards {
-    if sweep.abs() >= 2.0 * PI - 1.0e-7 {
-      raise NotCovered("a clockwise loop revolved a full turn")
-    }
+  if backwards && !own_sides && !encloses {
     for i in before..<self.faces.length() {
       let f = at(self.faces, i)
       f.forward = !f.forward

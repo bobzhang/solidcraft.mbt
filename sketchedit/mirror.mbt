@@ -49,15 +49,16 @@ fn fresh_id(
 }
 
 ///|
-/// Copy curves and points through the reflection `f`: arcs turn over, points that `keep` says
-/// yes to are shared. The new curves, one for each of `cs`, then those of the guides of splines
+/// Copy curves and points through `f`, which is a reflection with `flip`: then arcs turn over.
+/// Points that `keep` says yes to are shared. The new curves, one for each of `cs`, then those of the guides of splines
 /// among them; and each point with its copy.
-fn copy_flipped(
+fn copy_through(
   sk : @sketch.Sketch,
   cs : Array[Int32],
   ps : Array[Int32],
   f : (@values.Vec2) -> @values.Vec2,
   keep : (@values.Vec2) -> Bool,
+  flip~ : Bool = true,
 ) -> (Array[Int32], Array[(Int32, Int32)]) raise Refused {
   let splines = Set([])
   for c in cs {
@@ -108,7 +109,8 @@ fn copy_flipped(
       Line(..) =>
         (kind, if curve.spline_guide_owner() is Some(_) { "h" } else { "l" })
       Circle(..) => (kind, "c")
-      Arc(c~, a~, b~) => (Arc(c~, a=b, b=a), "a")
+      Arc(c~, a~, b~) =>
+        (if flip { Arc(c~, a=b, b=a) } else { Arc(c~, a~, b~) }, "a")
     }
     let id = fresh_id(taken, prefix, counts)
     named[curve.id] = id
@@ -116,7 +118,7 @@ fn copy_flipped(
       ..curve,
       id,
       kind,
-      reversed: !curve.reversed,
+      reversed: curve.reversed != flip,
       link: None,
       centerline: false,
       fixed: false,
@@ -165,7 +167,7 @@ pub fn mirror(
       list.push(c)
     }
   }
-  let (made, map) = copy_flipped(sk, list, ps, reflect, on_line)
+  let (made, map) = copy_through(sk, list, ps, reflect, on_line)
   let constraints = []
   let ends = sk.curves[l].kind.point_ids()
   for x in map {

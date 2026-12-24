@@ -149,9 +149,14 @@ fn Mover::shifted(f : MFace, t : @values.Vec3) -> Mover {
   let base = Mover::motion(f, m)
   if f.sup is Other(_) {
     let form = f.nurbs.unwrap_or(f.surface)
-    { ..base, rigid: Some(t), surface: _ => shifted_net(form, t), }
+    {
+      ..base,
+      rigid: Some(t),
+      surface: _ => shifted_net(form, t),
+      slides: Some(t),
+    }
   } else {
-    base
+    { ..base, slides: Some(t), }
   }
 }
 
@@ -274,6 +279,7 @@ fn Model::followers(
             carry: (x, _) => x,
             surface: old => old,
             rigid: None,
+            slides: None,
           }
         }
         (Plane(_, n), _) => {
@@ -412,6 +418,7 @@ fn Model::rerolled(
         },
         surface: old => old,
         rigid: None,
+        slides: None,
       })
     }
     Ring(o, z, major, r) => {
@@ -438,8 +445,94 @@ fn Model::rerolled(
         carry: (g, _) => g,
         surface: old => old,
         rigid: None,
+        slides: None,
       })
     }
     _ => None
   }
+}
+
+///|
+/// The definition of a round rolled between two surfaces (`exact_round`, as dress/ writes it)
+/// when it and they are shifted by `t`; `None` for any other blend's.
+fn shifted_round(definition : Json, t : @values.Vec3) -> Json? {
+  let moved = (p : Json, w : Double) => {
+    match p {
+      [Number(x, ..), Number(y, ..), Number(z, ..)] => {
+        let at : Json = [
+          Json::number(x + t.x * w),
+          Json::number(y + t.y * w),
+          Json::number(z + t.z * w),
+        ]
+        Some(at)
+      }
+      _ => None
+    }
+  }
+  // `o` with its member `k` changed
+  let put_in = (o : Json, k : String, v : Json) => {
+    match o {
+      Object(m) => {
+        let m = m.copy()
+        m[k] = v
+        Json::object(m)
+      }
+      _ => o
+    }
+  }
+  guard definition
+    is {
+      "exact_round": {
+        "inputs": { "centre": centre, .. } as inputs,
+        "supports": Array(supports),
+        ..
+      } as round,
+      ..
+    } &&
+    moved(centre, 1.0) is Some(centre) else {
+    return None
+  }
+  let sides : Array[Json] = []
+  for s in supports {
+    guard s
+      is {
+        "Nurbs": {
+          "form": { "points": Array(points), "weights": weights, .. } as form,
+          ..
+        } as net,
+        ..
+      } else {
+      return None
+    }
+    let out : Array[Json] = []
+    for i, p in points {
+      let w = match weights {
+        Array(list) =>
+          match list.get(i) {
+            Some(Number(w, ..)) => w
+            _ => return None
+          }
+        _ => 1.0
+      }
+      guard moved(p, w) is Some(p) else { return None }
+      out.push(p)
+    }
+    let net = put_in(net, "form", put_in(form, "points", Json::array(out)))
+    let net = match net {
+      { "revolution": { "origin": o, .. } as r, .. } => {
+        guard moved(o, 1.0) is Some(o) else { return None }
+        put_in(net, "revolution", put_in(r, "origin", o))
+      }
+      _ => net
+    }
+    sides.push(put_in(s, "Nurbs", net))
+  }
+  let round = put_in(round, "inputs", put_in(inputs, "centre", centre))
+  Some(
+    put_in(
+      definition,
+      "exact_round",
+      put_in(round, "supports", Json::array(sides)),
+    ),
+  )
 }
