@@ -114,17 +114,7 @@ fn Run::outline_left(
     self.followed(f, link) is Some([_, ..] as edges) else {
     return false
   }
-  // Points along each edge, dropped onto the sketch. One square to it leaves no curve.
-  let traces = edges
-    .map(edge => {
-      let (a, b) = edge.interval
-      Array::makei(33, k => {
-        solved.plane.to_local(
-          curve_point(edge, a + (b - a) * (k.to_double() / 32.0)),
-        )
-      })
-    })
-    .filter(t => t.any(p => (p - t[0]).len() > OUTLINE_FIT))
+  let traces = edge_traces(edges, solved.plane)
   let lines = []
   for i, curve in solved.sketch.curves {
     if curve.link == Some(id) {
@@ -145,6 +135,22 @@ fn Run::outline_left(
   lines.all(line => {
     [0, 32, 64, 96, 128].all(k => traces.any(t => on_trace(line[k], t)))
   }))
+}
+
+///|
+/// Points along each edge, dropped onto the sketch. One square to it leaves no curve.
+fn edge_traces(
+  edges : Array[@brep.Edge],
+  plane : @values.Plane,
+) -> Array[Array[@values.Vec2]] {
+  edges
+  .map(edge => {
+    let (a, b) = edge.interval
+    Array::makei(33, k => {
+      plane.to_local(curve_point(edge, a + (b - a) * (k.to_double() / 32.0)))
+    })
+  })
+  .filter(t => t.any(p => (p - t[0]).len() > OUTLINE_FIT))
 }
 
 ///|

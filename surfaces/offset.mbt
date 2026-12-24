@@ -20,7 +20,8 @@ pub(all) enum OffsetCorners {
 /// new: the original's names are `F<id>:inner(<face name>)`.
 ///
 /// Covered: any face at a distance of zero, flat faces and walls of cylinders, cones, spheres
-/// and tori at any other, sharp corners between them `Extended`.
+/// and tori at any other, sharp corners between them `Extended`;
+/// spline faces that cover their nets.
 pub fn offset_surface(
   body : @brep.Brep,
   faces : Array[Int32],
@@ -155,6 +156,10 @@ pub fn offset_surface(
   alone.sort()
   let loose = Net::new(net.tolerance)
   for k in alone {
+    if at(net.faces, k).on_net() {
+      loose.join(net.moved_skin(k, distance))
+      continue
+    }
     loose.join(
       net.moved_face(k, distance) catch {
         NotCovered(_) => net.moved_turned([k], distance)

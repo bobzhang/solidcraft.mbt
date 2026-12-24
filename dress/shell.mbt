@@ -404,6 +404,18 @@ pub fn shell(
   guard thickness.is_finite() && thickness > 1.0e-6 else {
     raise Refused("shell thickness must be positive")
   }
+  if body.shells.length() == 2 &&
+    side == Inside &&
+    picks.points.is_empty() &&
+    picks.names.is_empty() {
+    // a body round a space: walls along both
+    let made = Draft::hollow(body).hollowed_less_pockets(body, [], thickness) catch {
+      _ => None
+    }
+    if made is Some(made) {
+      return made
+    }
+  }
   let draft = Draft::of(body)
   let opened = resolve_faces(draft, picks, face_names)
   let opened = if tangent_chain { draft.smooth_chain(opened) } else { opened }
@@ -422,6 +434,39 @@ pub fn shell(
       "with a face opened, a shell's walls outward or to both sides can be at most 499999.5 mm thick",
     )
   }
+  let (out, into) = match side {
+    Inside => (0.0, thickness)
+    Outside => (thickness, 0.0)
+    Both => (thickness / 2.0, thickness / 2.0)
+  }
+  shell_of(body, draft, opened, side, thickness) catch {
+    NotCovered(why) => {
+      let made = draft.hollowed_between(body, opened, out, into) catch {
+        _ => None
+      }
+      if made is Some(made) {
+        return made
+      }
+      guard out == 0.0 else { raise NotCovered(why) }
+      let made = draft.hollowed_less_pockets(body, opened, into) catch {
+        _ => None
+      }
+      guard made is Some(made) else { raise NotCovered(why) }
+      made
+    }
+    e => raise e
+  }
+}
+
+///|
+/// `shell` with the faces to open known, by moving the body's own faces.
+fn shell_of(
+  body : @brep.Brep,
+  draft : Draft,
+  opened : Array[Int32],
+  side : ShellSide,
+  thickness : Double,
+) -> Dressed raise DressError {
   let (out, into) = match side {
     Inside => (0.0, thickness)
     Outside => (thickness, 0.0)

@@ -45,7 +45,8 @@ const RUNS_BACK : String = "the extension would run back through the face it ext
 /// Its faces stay its own (operand 0), those that grew bounded differently.
 ///
 /// Covered: a flat face past straight edges, a wall swept straight up past its ends or along its
-/// rims, a cylinder's wall on round its axis, any wall flat past its ends (`Tangent`); up to a
+/// rims, a cylinder's wall on round its axis, any wall flat past its ends (`Tangent`), a spline's
+/// in its own surface or keeping its curvature, a turned spline's along its profile; up to a
 /// plane, a flat face or a body that stops the whole extension on one flat face.
 pub fn extend_sheet(
   body : @brep.Brep,
@@ -388,6 +389,20 @@ fn Net::grow(
   d : Double,
   mode : ExtendMode,
 ) -> Unit raise SurfacesError {
+  if self.faces is [f] && f.on_net() && picked is [e] {
+    let straight = try f.chart() catch {
+      NotCovered(_) => false
+      e => raise e
+    } noraise {
+      _ => true
+    }
+    if !straight {
+      guard mode is Natural else {
+        raise NotCovered("extending a turned wall out of its own surface")
+      }
+      return self.run_turned(e, d)
+    }
+  }
   let along = []
   let past = []
   for e in picked {
@@ -719,12 +734,20 @@ fn Net::run_past(
   let more = if flat {
     self.run_back_check(f, w, unit_of(out), end, d)
     straight_form(end, unit_of(out).scale(d), p, d / speed)
-  } else {
-    guard mode is Natural else {
-      raise NotCovered("an extension that keeps the curvature")
+  } else if w.round is None {
+    let on = (e : Double) => {
+      if mode is Natural {
+        form.same_on(e)
+      } else {
+        form.bent_on(e)
+      }
     }
-    guard w.round is Some((frame, r)) else {
-      raise NotCovered("a spline wall extended in its own surface")
+    let more = on(form.length_on(d, on))
+    runs_clear(form, more, w.rise)
+    more
+  } else {
+    guard mode is Natural && w.round is Some((frame, r)) else {
+      raise NotCovered("an extension that keeps the curvature")
     }
     let angle = d / r
     // how far round the wall goes already

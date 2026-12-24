@@ -93,9 +93,11 @@ fn Run::emboss_step(self : Run, f : Feature) -> Unit raise Failure {
       let name = f.names("face_names")[0]
       // One piece of a wall is not the wall: SolidCraft looks this name up strictly.
       guard EdgeTable::of(self.bodies[i].shape) is Some(table) &&
-        table.level(picked.faces[0], face_written_now(name)) is Some(level) &&
-        (level is Exact || (level is Piece && name.contains("#"))) else {
+        table.level(picked.faces[0], face_written_now(name)) is Some(level) else {
         raise NotCovered("finding the face `\{elided(name)}` again")
+      }
+      if !(level is Exact || name.contains("#") || self.plain_names(f)) {
+        raise reselect(f, name)
       }
       let by = self.seen_from(f, self.bodies[i])
       guard by.inverse() is Some(back) && back.plane(ss.plane) is Some(plane) else {
@@ -127,7 +129,11 @@ fn Run::emboss_step(self : Run, f : Feature) -> Unit raise Failure {
         is Tools(tools) else {
         return
       }
-      let mut shape = shape
+      // The seam of a body that is the same however it is turned goes to the far side.
+      let mut shape = match seam_aside(brep, picked.faces, plane, regions) {
+        Some(turn) => shape.at(turn)
+        None => shape
+      }
       for k, tool in tools {
         shape = self.after_boolean(
           f,
@@ -234,8 +240,20 @@ fn embossed_pieces(
     Some(Round(o, a, r)) => {
       let wall = Wall::of(brep, picked[0], o, a, r)
       match wall.wrapping(brep, plane, regions) {
-        Some(frame) =>
+        Some(frame) => {
+          let picked = if wall.whole {
+            picked
+          } else {
+            let laid = regions.map(region => {
+              laid_region(region, frame.flat(wall, plane))
+            })
+            guard piece_under(brep, picked, wall, frame, at, laid) is Some(i) else {
+              return laid_pieces(brep, wall, at, plane, regions, lo, hi)
+            }
+            [i]
+          }
           wrapped_pieces(brep, picked, wall, frame, plane, regions, depth, sunk)
+        }
         None => laid_pieces(brep, wall, at, plane, regions, lo, hi)
       }
     }
@@ -658,6 +676,23 @@ fn prism_past(
 }
 
 ///|
+/// Whether a round face is the outside of what it goes round: the material is within it.
+fn faces_out(
+  brep : @brep.Brep,
+  face : Int32,
+  origin : @values.Vec3,
+  axis : @values.Vec3,
+) -> Bool raise Failure {
+  let p = @faces.point_inside(brep, face) catch {
+    e => raise NotCovered("an emboss onto this face (\{e.to_string()})")
+  }
+  let from = p - origin
+  let radial = from - axis.scale(from.dot(axis))
+  guard radial.normalized() is Some(n) else { return false }
+  way_out(brep, face, n).dot(n) > 0.0
+}
+
+///|
 /// The round wall of the picked face: every face of the body on its cylinder.
 priv struct Wall {
   origin : @values.Vec3
@@ -692,7 +727,7 @@ fn Wall::of(
   let mut hi = -@double.infinity
   let mut whole = true
   let mut limit = if outside { 0.0 } else { @double.infinity }
-  for face in brep.faces {
+  for i, face in brep.faces {
     match analytic_of(face.surface) {
       Some(Round(o, a, r)) if a.cross(axis).len() <= 1.0e-9 &&
         (o - origin).cross(axis).len() <= 1.0e-7 =>
@@ -713,9 +748,9 @@ fn Wall::of(
               }
             }
           }
-        } else if outside && r < radius {
+        } else if outside && r < radius && !faces_out(brep, i, o, a) {
           limit = fmax(limit, r)
-        } else if !outside && r > radius {
+        } else if !outside && r > radius && faces_out(brep, i, o, a) {
           limit = fmin(limit, r)
         } else {
           whole = false
@@ -813,25 +848,112 @@ fn wrapped_pieces(
   let thin = 0.1 * fmin(depth, r)
   // Past the wall, on the side the piece isn't.
   let back = if far > r { r - thin } else { r + thin }
-  let flat = (p : @values.Vec2) => {
-    let p = plane.to_world(p) - wall.origin
-    @values.vec2(p.dot(frame.tangent), p.dot(frame.up))
-  }
+  let flat = frame.flat(wall, plane)
   let round = @values.TAU * r
   let out = []
+  let mut first : (Double, Double)? = None
+  let strip = if !wall.whole &&
+    picked is [face] &&
+    plain_wall(brep, wall, picked) {
+    strip_of(brep, wall, frame, face)
+  } else {
+    None
+  }
+  let flats = if strip is Some(strip) && wall.outside {
+    tangent_flats(brep, wall, frame, picked[0], strip)
+  } else {
+    []
+  }
   for region in regions {
-    let (tiles, lo, hi) = upright_tiles(region, flat)
+    let (tiles, lo, hi) = match upright_tiles(region, flat) {
+      Some((tiles, lo, hi)) => (tiles, lo, hi)
+      None => ([], @values.vec2_zero, @values.vec2_zero)
+    }
+    // Curved and slanted profiles are laid round the wall as they are.
+    let laid = if tiles.is_empty() {
+      Some(laid_region(region, flat))
+    } else {
+      None
+    }
+    let (lo, hi) = match laid {
+      Some(laid) => profiles_box([laid])
+      None => (lo, hi)
+    }
     if hi.x - lo.x > round + 1.0e-6 {
       raise wrap_refused(
         "profile wraps past a full turn across the cylinder seam",
       )
     }
     let inside = lo.y > wall.lo + 1.0e-7 && hi.y < wall.hi - 1.0e-7
+    if strip is Some((start, end)) && !flats.is_empty() {
+      // The strip of the wall and the planes that go on from it.
+      let mut from = start
+      let mut to = end
+      for f in flats {
+        if f.side < 0.0 {
+          from = fmin(from, f.x - f.width)
+        } else {
+          to = fmax(to, f.x + f.width)
+        }
+      }
+      if !inside {
+        raise wrap_refused("profile crosses a cylinder seam or endcap boundary")
+      }
+      if lo.x <= from + 1.0e-7 || hi.x >= to - 1.0e-7 {
+        raise wrap_refused(past_side_edge(hi.x - lo.x, to - from, flats=true))
+      }
+      let touch = 1.0e-6 * outer_box(brep).size()
+      let reached = flats.filter(f => {
+        (if f.side > 0.0 { hi.x - f.x } else { f.x - lo.x }) > -touch
+      })
+      if !reached.is_empty() {
+        let given = match laid {
+          Some(laid) => laid
+          None => laid_region(region, flat)
+        }
+        let solid = over_flats(brep, wall, frame, reached, given)
+        let (own, over) = if sunk {
+          (solid(-depth, 0.0), solid(-depth, thin))
+        } else {
+          (solid(0.0, depth), solid(-thin, depth))
+        }
+        fits_beside(brep, own, sunk)
+        out.push(over)
+        continue
+      }
+    }
+    if !wall.whole && flats.is_empty() && hi.x - lo.x >= round - 1.0e-6 {
+      raise wrap_refused("a wall of no area")
+    }
+    // Every profile, not only the first, lies on the face: none is past its seam.
+    match first {
+      None => first = Some((lo.x, hi.x))
+      Some((a, b)) => {
+        let between = if b < lo.x { (b, lo.x) } else { (hi.x, a) }
+        if !wall.whole &&
+          between.0 < between.1 &&
+          seam_met(brep, wall, frame, picked, [between]) is Some(_) &&
+          !same_turned(brep, wall) {
+          raise wrap_refused(
+            if !between_rings(brep, picked[0]) {
+              "a profile does not lie on the cylindrical face it is tangent to (it is off the face, or in a cut or hole of it)"
+            } else if sunk {
+              "a sunk profile lies off the cylindrical face"
+            } else {
+              "profile crosses a cylinder seam or endcap boundary"
+            },
+          )
+        }
+      }
+    }
     let ring = (
       tiles : Array[(@values.Vec2, @values.Vec2)],
       a : Double,
       b : Double,
     ) => {
+      if laid is Some(laid) {
+        return laid_ring(wall, frame, laid, fmin(a, b), fmax(a, b))
+      }
       joined_solid(
         tiles.map(t => wall_tile(wall, frame, t, fmin(a, b), fmax(a, b), round)),
       )
@@ -843,46 +965,73 @@ fn wrapped_pieces(
       if lo.y >= wall.hi - 1.0e-7 || hi.y <= wall.lo + 1.0e-7 {
         raise wrap_refused("a sunk profile lies off the cylindrical face")
       }
+      if laid is Some(_) && !inside {
+        raise wrap_refused(LINES_PAST_THE_EDGE)
+      }
     } else {
-      // It keeps clear of every edge of the wall.
-      let clear = 1.0e-3 * fmin(1.0, r)
-      let around = tiles.map(t => {
-        let d = @values.vec2(clear, clear)
-        (t.0 - d, t.1 + d)
-      })
-      if !inside ||
-        !lies_on(
-          brep,
-          ring(around, r, if wall.outside { r - thin } else { r + thin }),
-          ring(around, r, if wall.outside { r + thin } else { r - thin }),
-        ) {
-        // What runs over the ends or the sides of a plain wall is cut from the body.
-        if runs_flat(brep, wall) {
-          raise NotCovered(
-            "a profile that runs off a round wall onto a flat one",
+      // Only the wall between two rings is cut on past its seam, and only by straight lines.
+      let over = if laid is Some(_) {
+        [(lo.x, hi.x)]
+      } else {
+        tiles.map(t => (t.0.x, t.1.x))
+      }
+      if seam_met(brep, wall, frame, picked, over) is Some(_) &&
+        !same_turned(brep, wall) {
+        let plain = between_rings(brep, picked[0])
+        if !sunk || !plain || laid is Some(_) {
+          raise wrap_refused(
+            if !plain {
+              "profile crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)"
+            } else if sunk {
+              LINES_PAST_THE_EDGE
+            } else {
+              "profile crosses a cylinder seam or endcap boundary"
+            },
           )
         }
+      }
+      let given = match laid {
+        Some(laid) => laid
+        None => laid_region(region, flat)
+      }
+      let nears = nears_an_edge(brep, wall, frame, picked, given)
+      let on_it = picked_holds(brep, wall, frame, picked, given)
+      if !inside ||
+        nears ||
+        !on_it ||
+        !lies_on(
+          brep,
+          ring(tiles, r, if wall.outside { r - thin } else { r + thin }),
+          ring(tiles, r, if wall.outside { r + thin } else { r - thin }),
+        ) {
+        // What runs over the ends or the sides of a plain wall is cut from the body.
         if sunk && plain_wall(brep, wall, picked) {
+          if laid is Some(_) {
+            raise wrap_refused(LINES_PAST_THE_EDGE)
+          }
           let piece = ring(tiles, back, far)
-          if boolean_brep(piece, brep, Intersect) is None {
+          if (!nears && !on_it) || boolean_brep(piece, brep, Intersect) is None {
             raise wrap_refused("a sunk profile lies off the cylindrical face")
           }
           out.push(piece)
           continue
         }
-        raise wrap_refused("profile crosses an edge of the cylindrical face")
-      }
-      let piece = ring(tiles, r, far)
-      if boolean_brep(piece, brep, if sunk { Cut } else { Intersect })
-        is Some(_) {
         raise wrap_refused(
-          if sunk {
-            "the sunk profile breaks through another face of the body"
+          if inside &&
+            picked is [face] &&
+            plain_wall(brep, wall, picked) &&
+            wall_width(brep, wall, frame, face) is Some(wide) {
+            past_side_edge(hi.x - lo.x, wide)
+          } else if seam_of(brep, picked) is Some(_) ||
+            plain_wall(brep, wall, picked) {
+            "profile crosses a cylinder seam or endcap boundary"
           } else {
-            "the raised profile runs into another part of the body"
+            "profile crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)"
           },
         )
       }
+      let piece = ring(tiles, r, far)
+      fits_beside(brep, piece, sunk)
     }
     out.push(ring(tiles, back, far))
   }
@@ -890,13 +1039,597 @@ fn wrapped_pieces(
 }
 
 ///|
-/// Whether a flat face goes on from the wall, tangent to it: the original wraps over those too.
-fn runs_flat(brep : @brep.Brep, wall : Wall) -> Bool {
-  brep.faces.any(face => {
-    analytic_of(face.surface) is Some(Flat(at, n)) &&
-    n.dot(wall.axis).abs() <= 1.0e-9 &&
-    ((at - wall.origin).dot(n).abs() - wall.radius).abs() <= 1.0e-6
+/// Refuses what is raised into another part of the body, or sunk through another face.
+fn fits_beside(
+  brep : @brep.Brep,
+  piece : @brep.Brep,
+  sunk : Bool,
+) -> Unit raise Failure {
+  if boolean_brep(piece, brep, if sunk { Cut } else { Intersect }) is Some(_) {
+    raise wrap_refused(
+      if sunk {
+        "the sunk profile breaks through another face of the body"
+      } else {
+        "the raised profile runs into another part of the body"
+      },
+    )
+  }
+}
+
+///|
+/// Why a profile that runs past the side of a wall is refused (`past_side_edge`).
+fn past_side_edge(
+  width : Double,
+  wall : Double,
+  flats~ : Bool = false,
+) -> String {
+  let fix = if width >= wall - 2.0e-5 {
+    "make the profile narrower"
+  } else {
+    "move the profile round onto the wall"
+  }
+  let on = if flats {
+    "the wall with the planes tangent to it"
+  } else {
+    "the wall"
+  }
+  "profile runs past a side edge of the cylindrical wall: it is \{fixed(width, 2)} mm wide round the wall, and \{on} \{fixed(wall, 2)} mm; \{fix}"
+}
+
+///|
+/// The lengths round the wall from the frame's middle between which a face with two straight
+/// sides lies (`wall_angles`).
+fn strip_of(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  face : Int32,
+) -> (Double, Double)? {
+  let angle = (p : @values.Vec3) => {
+    let p = p - wall.origin
+    @det.atan2(p.dot(frame.tangent), p.dot(frame.radial))
+  }
+  let inside = @faces.point_inside(brep, face) catch { _ => return None }
+  let sides : Array[Double] = []
+  for l in brep.faces[face].loops {
+    guard l is Edges(edges~) else { continue }
+    for u in edges {
+      let e = brep.edges[u.edge]
+      if e.curve is Line(_) {
+        sides.push(angle(curve_point(e, e.interval.0)))
+      }
+    }
+  }
+  guard sides is [a, b] else { return None }
+  let middle = angle(inside)
+  let up = (to : Double) => {
+    let d = to - middle
+    if d < 0.0 {
+      d + @values.TAU
+    } else {
+      d
+    }
+  }
+  // The side met first going up from the inside, and the other going down.
+  let (a, b) = (fmin(up(a), up(b)), fmax(up(a), up(b)))
+  let (lo, hi) = (middle + b - @values.TAU, middle + a)
+  // On the turn that has the frame's middle in it, where one does.
+  let turn = if hi <= 0.0 {
+    @values.TAU
+  } else if lo >= 0.0 {
+    -@values.TAU
+  } else {
+    0.0
+  }
+  Some((wall.radius * (lo + turn), wall.radius * (hi + turn)))
+}
+
+///|
+/// How far round the wall a face with two straight sides goes.
+fn wall_width(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  face : Int32,
+) -> Double? {
+  strip_of(brep, wall, frame, face).map(s => s.1 - s.0)
+}
+
+///|
+/// A box a profile lies in, by whole circles and control points (`profile_interval_overlaps`).
+fn reach_box(region : @values.Region2) -> (@values.Vec2, @values.Vec2) {
+  let mut lo = @values.vec2(@double.infinity, @double.infinity)
+  let mut hi = -lo
+  let add = (p : @values.Vec2, r : Double) => {
+    lo = @values.vec2(fmin(lo.x, p.x - r), fmin(lo.y, p.y - r))
+    hi = @values.vec2(fmax(hi.x, p.x + r), fmax(hi.y, p.y + r))
+  }
+  for s in region.outer.segs {
+    match s {
+      Line(a~, b~) => {
+        add(a, 0.0)
+        add(b, 0.0)
+      }
+      Arc(center~, radius~, ..) => add(center, radius)
+      Cubic(p0~, p1~, p2~, p3~) =>
+        for p in [p0, p1, p2, p3] {
+          add(p, 0.0)
+        }
+      Conic(a~, apex~, b~, ..) =>
+        for p in [a, apex, b] {
+          add(p, 0.0)
+        }
+      Bezier(p) =>
+        for p in p {
+          add(p, 0.0)
+        }
+    }
+  }
+  (lo, hi)
+}
+
+///|
+/// The piece of a wall in pieces that profiles are wrapped onto: the one the sketch touches,
+/// between its two straight sides, or one of another shape they start on. `None` where the
+/// profiles lie off all of them: they are then laid on the wall from the sketch.
+fn piece_under(
+  brep : @brep.Brep,
+  picked : Array[Int32],
+  wall : Wall,
+  frame : WrapFrame,
+  at : @values.Vec3,
+  laid : Array[@values.Region2],
+) -> Int32? raise Failure {
+  let tol = 1.0e-7
+  let boxes = laid.map(reach_box)
+  let over = (a : Double, b : Double, up : Bool) => {
+    boxes.any(x => {
+      if up {
+        x.1.y > a && x.0.y < b
+      } else {
+        x.1.x > a && x.0.x < b
+      }
+    })
+  }
+  let mut other = false
+  for i in picked {
+    if plain_wall(brep, wall, [i]) &&
+      strip_of(brep, wall, frame, i) is Some((a, b)) {
+      if a < -tol &&
+        b > tol &&
+        over(a, b, false) &&
+        over(wall.lo, wall.hi, true) {
+        return Some(i)
+      }
+    } else {
+      other = true
+      if laid.get(0) is Some(first) &&
+        picked_holds(brep, wall, frame, [i], first) {
+        return Some(i)
+      }
+    }
+  }
+  if other {
+    Some(piece_at(brep, picked, at))
+  } else {
+    None
+  }
+}
+
+///|
+/// The line a face of a whole turn is closed along.
+fn seam_of(brep : @brep.Brep, picked : Array[Int32]) -> Int32? {
+  guard picked is [face] && brep.faces.get(face) is Some(face) else {
+    return None
+  }
+  let seen : Array[Int32] = []
+  for l in face.loops {
+    guard l is Edges(edges~) else { continue }
+    for u in edges {
+      if seen.contains(u.edge) &&
+        brep.edges.get(u.edge) is Some(e) &&
+        e.curve is Line(_) {
+        return Some(u.edge)
+      }
+      seen.push(u.edge)
+    }
+  }
+  None
+}
+
+///|
+/// The piece of a face in pieces that a point lies on.
+fn piece_at(
+  brep : @brep.Brep,
+  picked : Array[Int32],
+  at : @values.Vec3,
+) -> Int32 raise Failure {
+  let far = face_distances(brep, at)
+  let mut best = picked[0]
+  for i in picked {
+    if far.get(i) is Some(d) && far.get(best) is Some(least) && d < least {
+      best = i
+    }
+  }
+  best
+}
+
+///|
+/// Whether the picked faces hold where a profile starts.
+fn picked_holds(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  picked : Array[Int32],
+  laid : @values.Region2,
+) -> Bool raise Failure {
+  guard laid.loops() is [outer, ..] && outer.segs is [first, ..] else {
+    return false
+  }
+  let p = @geom.seg_start(first)
+  let a = p.x / wall.radius
+  let at = wall.origin +
+    frame.up.scale(p.y) +
+    (frame.radial.scale(@det.cos(a)) + frame.tangent.scale(@det.sin(a))).scale(
+      wall.radius,
+    )
+  let far = face_distances(brep, at)
+  picked.any(i => far.get(i) is Some(d) && d <= 1.0e-5)
+}
+
+///|
+/// Whether a wall of a whole turn has nothing but its seam and two arcs round its axis.
+fn between_rings(brep : @brep.Brep, face : Int32) -> Bool {
+  let rings = []
+  let lines : Array[Int32] = []
+  for l in brep.faces[face].loops {
+    guard l is Edges(edges~) else { continue }
+    for u in edges {
+      match brep.edges[u.edge].curve {
+        Circle(_) => rings.push(u.edge)
+        Line(_) => if !lines.contains(u.edge) { lines.push(u.edge) }
+        _ => return false
+      }
+    }
+  }
+  rings.length() == 2 && lines.length() == 1
+}
+
+///|
+/// Whether the body is the same however it is turned about the wall's axis, with each of its
+/// cylinders one face.
+fn same_turned(brep : @brep.Brep, wall : Wall) -> Bool raise Failure {
+  let radii : Array[(Double, Bool)] = []
+  for i, face in brep.faces {
+    match analytic_of(face.surface) {
+      Some(Round(o, a, r)) => {
+        if a.cross(wall.axis).len() > 1.0e-9 ||
+          (o - wall.origin).cross(wall.axis).len() > 1.0e-7 {
+          return false
+        }
+        let p = @faces.point_inside(brep, i) catch {
+          e =>
+            raise Failure::NotCovered(
+              "an emboss onto this face (\{e.to_string()})",
+            )
+        }
+        let from = p - o
+        let out = (from - a.scale(from.dot(a))).scale(1.0 / r)
+        let convex = way_out(brep, i, out).dot(out) > 0.0
+        if radii.any(x => (x.0 - r).abs() <= 1.0e-5 && x.1 == convex) {
+          return false
+        }
+        radii.push((r, convex))
+      }
+      Some(Flat(_, n)) => if n.cross(wall.axis).len() > 1.0e-9 { return false }
+      _ => return false
+    }
+  }
+  true
+}
+
+///|
+/// Where a wall of a whole turn is closed, in lengths round it from the frame's middle, when
+/// that is under one of the ranges `under`.
+fn seam_met(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  picked : Array[Int32],
+  under : Array[(Double, Double)],
+) -> Double? {
+  guard seam_of(brep, picked) is Some(seam) && brep.edges.get(seam) is Some(e) else {
+    return None
+  }
+  let round = @values.TAU * wall.radius
+  let p = curve_point(e, e.interval.0) - wall.origin
+  let s = wall.radius * @det.atan2(p.dot(frame.tangent), p.dot(frame.radial))
+  let touch = 1.0e-5
+  if under.any(x => {
+      s + ((x.0 - touch - s) / round).ceil() * round <= x.1 + touch
+    }) {
+    Some(s)
+  } else {
+    None
+  }
+}
+
+///|
+/// The turn that takes the seam of a wall away from the profiles over it, for a body that is
+/// the same however it is turned about the wall's axis (`turned_clear`).
+fn seam_aside(
+  brep : @brep.Brep,
+  picked : Array[Int32],
+  plane : @values.Plane,
+  regions : Array[@values.Region2],
+) -> Placement? raise Failure {
+  guard analytic_of(brep.faces[picked[0]].surface) is Some(Round(o, a, r)) &&
+    seam_of(brep, picked) is Some(_) else {
+    return None
+  }
+  let wall = Wall::of(brep, picked[0], o, a, r)
+  guard wall.wrapping(brep, plane, regions) is Some(frame) &&
+    same_turned(brep, wall) else {
+    return None
+  }
+  let (lo, hi) = profiles_box(
+    regions.map(region => laid_region(region, frame.flat(wall, plane))),
+  )
+  guard hi.x - lo.x < @values.TAU * r - 2.0e-5 &&
+    seam_met(brep, wall, frame, picked, [(lo.x, hi.x)]) is Some(s) else {
+    return None
+  }
+  let turn = (0.5 * (lo.x + hi.x) - s) / r + HALF_TURN
+  let (c, n) = (@det.cos(turn), @det.sin(turn))
+  let turned = (v : @values.Vec3) => {
+    v.scale(c) + a.cross(v).scale(n) + a.scale(a.dot(v) * (1.0 - c))
+  }
+  let column = (v : @values.Vec3, w : Double) => [v.x, v.y, v.z, w]
+  Some({
+    columns: [
+      column(turned(@values.vec3(1.0, 0.0, 0.0)), 0.0),
+      column(turned(@values.vec3(0.0, 1.0, 0.0)), 0.0),
+      column(turned(@values.vec3(0.0, 0.0, 1.0)), 0.0),
+      column(o - turned(o), 1.0),
+    ],
   })
+}
+
+///|
+/// Where a point of the sketch comes to lie on the unrolled wall.
+fn WrapFrame::flat(
+  self : WrapFrame,
+  wall : Wall,
+  plane : @values.Plane,
+) -> (@values.Vec2) -> @values.Vec2 {
+  p => {
+    let p = plane.to_world(p) - wall.origin
+    @values.vec2(p.dot(self.tangent), p.dot(self.up))
+  }
+}
+
+///|
+/// A plane face tangent to a wall along one of its straight sides: the wall and it unroll into
+/// one strip (`Flat` of `emboss/flat.rs`).
+priv struct TangentFlat {
+  face : Int32
+  /// Where the side is, in lengths round the wall; `side` is 1.0 where the plane goes on past
+  /// the wall's last angle and -1.0 before its first.
+  x : Double
+  side : Double
+  /// How far it goes on from there.
+  width : Double
+  /// The plane as the strip's: its origin where the strip's is unrolled to.
+  plane : @values.Plane
+  /// The face's edges on the strip, without the one it shares with the wall.
+  edges : Array[(@values.Vec2, @values.Vec2)]
+}
+
+///|
+/// The planes tangent to the outside wall `face`, between `strip`, across its straight sides
+/// (`tangent_flats`): each one loop of straight edges between the same heights, wholly past the
+/// side, its material on the wall's side.
+fn tangent_flats(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  face : Int32,
+  strip : (Double, Double),
+) -> Array[TangentFlat] raise Failure {
+  let out : Array[TangentFlat] = []
+  let near = 1.0e-6
+  guard brep.faces[face].loops is [Edges(edges~)] else { return out }
+  for u in edges {
+    let seam = brep.edges[u.edge]
+    guard seam.curve is Line(_) && seam.uses is [a, b] else { continue }
+    let other = if a.face == face { b.face } else { a.face }
+    guard other != face &&
+      analytic_of(brep.faces[other].surface) is Some(Flat(_, n)) &&
+      brep.faces[other].loops is [Edges(edges=sides)] &&
+      sides.length() >= 4 &&
+      sides.all(s => brep.edges[s.edge].curve is Line(_)) else {
+      continue
+    }
+    let p = curve_point(seam, seam.interval.0) - wall.origin
+    let angle = @det.atan2(p.dot(frame.tangent), p.dot(frame.radial))
+    let at = (x : Double) => {
+      let turn = (angle - x / wall.radius) / @values.TAU
+      (turn - turn.round()).abs() * @values.TAU * wall.radius <= near
+    }
+    let (x, side) = if at(strip.1) {
+      (strip.1, 1.0)
+    } else if at(strip.0) {
+      (strip.0, -1.0)
+    } else {
+      continue
+    }
+    let a = x / wall.radius
+    let normal = frame.radial.scale(@det.cos(a)) +
+      frame.tangent.scale(@det.sin(a))
+    let along = frame.tangent.scale(@det.cos(a)) -
+      frame.radial.scale(@det.sin(a))
+    if way_out(brep, other, n).dot(normal) < 1.0 - 1.0e-9 {
+      continue
+    }
+    let foot = wall.origin + normal.scale(wall.radius)
+    let origin = foot - along.scale(x)
+    let flat = (p : @values.Vec3) => {
+      @values.vec2((p - origin).dot(along), (p - origin).dot(frame.up))
+    }
+    let mut width = 0.0
+    let mut past = true
+    let mut lo = @double.infinity
+    let mut hi = -@double.infinity
+    let rims : Array[(@values.Vec2, @values.Vec2)] = []
+    for s in sides {
+      let e = brep.edges[s.edge]
+      let (a, b) = (
+        flat(brep.vertices[e.vertices.0].point),
+        flat(brep.vertices[e.vertices.1].point),
+      )
+      for v in [a, b] {
+        let far = side * (v.x - x)
+        width = fmax(width, far)
+        past = past && far >= -near
+        lo = fmin(lo, v.y)
+        hi = fmax(hi, v.y)
+      }
+      if s.edge != u.edge {
+        rims.push((a, b))
+      }
+    }
+    if !past ||
+      width <= near ||
+      (lo - wall.lo).abs() > near ||
+      (hi - wall.hi).abs() > near {
+      continue
+    }
+    guard @geom.plane_new(origin, along, frame.up) is Some(plane) else {
+      continue
+    }
+    out.push({ face: other, x, side, width, plane, edges: rims, })
+  }
+  out
+}
+
+///|
+/// A part of what goes over a wall and its planes, without the faces where it was cut off at
+/// the lines between them.
+fn without_seams(
+  solid : @brep.Brep,
+  wall : Wall,
+  flats : Array[TangentFlat],
+) -> @brep.Brep raise Failure {
+  let on_seam = (face : Int32) => {
+    analytic_of(solid.faces[face].surface) is Some(Flat(at, n)) &&
+    flats.any(f => {
+      n.cross(f.plane.x).len() <= 1.0e-6 &&
+      (at - wall.origin).dot(f.plane.x).abs() <= 1.0e-6
+    })
+  }
+  if !solid.faces.mapi((i, _) => on_seam(i)).contains(true) {
+    return solid
+  }
+  let made = @surfaces.open_sheet(solid, k => {
+    if on_seam(k) {
+      None
+    } else {
+      Some({ origins: [Face(operand=0, face=k)], change: Kept, })
+    }
+  }) catch {
+    e => raise sheet_failure(e, "wrapping over a tangent plane")
+  }
+  made.body
+}
+
+///|
+/// The solid between two radii over a profile that goes on from a wall onto the planes tangent
+/// to it: a part for each, joined where they meet. `low` and `high` are measured out from the
+/// wall. Where the profile reaches a plane's other edges it is refused.
+fn over_flats(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  flats : Array[TangentFlat],
+  laid : @values.Region2,
+) -> ((Double, Double) -> @brep.Brep raise Failure) raise Failure {
+  let flats = flats.copy()
+  flats.sort_by((a, b) => a.x.compare(b.x))
+  let zones = cut_at_seams(
+    laid,
+    flats.map(f => f.x),
+    1.0e-6 * outer_box(brep).size(),
+  )
+  // The zone of the wall comes after that of a plane before it.
+  let first = if flats[0].side < 0.0 { 1 } else { 0 }
+  let on : Array[(TangentFlat?, Array[@values.Region2])] = []
+  for i, parts in zones {
+    let flat = if i == first {
+      None
+    } else {
+      Some(if i < first { flats[0] } else { flats[flats.length() - 1] })
+    }
+    if flat is Some(flat) {
+      let off = wrap_refused(
+        "profile crosses an edge of a plane tangent to the cylindrical face",
+      )
+      for part in parts {
+        for l in part.loops() {
+          for s in l.segs {
+            let row = @geom.seg_polyline(s, 1.0e-4)
+            let clear = if s is Line(..) { 1.0e-6 } else { 1.0e-3 }
+            for k in 1..<row.length() {
+              if flat.edges.any(e => {
+                  // The cut along the side itself ends on none of these.
+                  stretch_gap(row[k - 1], row[k], e.0, e.1) <= clear
+                }) {
+                raise off
+              }
+            }
+          }
+        }
+        let at = flat.plane.to_world(
+          @geom.seg_point_at(part.outer.segs[0], 0.5),
+        )
+        if !(face_distances(brep, at).get(flat.face) is Some(d) && d <= 1.0e-5) {
+          raise off
+        }
+      }
+    }
+    on.push((flat, parts))
+  }
+  (low, high) => {
+    let parts = []
+    for zone in on {
+      for part in zone.1 {
+        let solid = match zone.0 {
+          Some(flat) => straight_prism(flat.plane, part, low, high)
+          None =>
+            laid_ring(wall, frame, part, wall.radius + low, wall.radius + high)
+        }
+        parts.push(
+          without_seams(
+            solid,
+            wall,
+            match zone.0 {
+              Some(flat) => [flat]
+              None => flats
+            },
+          ),
+        )
+      }
+    }
+    if parts is [one] {
+      return one
+    }
+    let made = @surfaces.stitch(parts, 2.0e-5) catch {
+      e => raise sheet_failure(e, "wrapping over a tangent plane")
+    }
+    if @surfaces.boundary_edges(made.body) > 0 {
+      raise NotCovered("a profile that goes on from a round wall onto a plane")
+    }
+    made.body
+  }
 }
 
 ///|
@@ -939,19 +1672,17 @@ fn plain_wall(brep : @brep.Brep, wall : Wall, picked : Array[Int32]) -> Bool {
 fn upright_tiles(
   region : @values.Region2,
   flat : (@values.Vec2) -> @values.Vec2,
-) -> (Array[(@values.Vec2, @values.Vec2)], @values.Vec2, @values.Vec2) raise Failure {
+) -> (Array[(@values.Vec2, @values.Vec2)], @values.Vec2, @values.Vec2)? raise Failure {
   let sides = []
   let levels : Array[Double] = []
   for l in region.loops() {
     for s in l.segs {
-      guard s is Line(a~, b~) else {
-        raise NotCovered("wrapping curved profiles round a wall")
-      }
+      guard s is Line(a~, b~) else { return None }
       let (a, b) = (flat(a), flat(b))
       if (a.x - b.x).abs() <= 1.0e-9 {
         sides.push((a.x, fmin(a.y, b.y), fmax(a.y, b.y)))
       } else if (a.y - b.y).abs() > 1.0e-9 {
-        raise NotCovered("wrapping slanted profiles round a wall")
+        return None
       }
       for y in [a.y, b.y] {
         if !levels.any(l => (l - y).abs() <= 1.0e-9) {
@@ -990,7 +1721,175 @@ fn upright_tiles(
     lo = @values.vec2(fmin(lo.x, t.0.x), fmin(lo.y, t.0.y))
     hi = @values.vec2(fmax(hi.x, t.1.x), fmax(hi.y, t.1.y))
   }
-  (tiles, lo, hi)
+  Some((tiles, lo, hi))
+}
+
+///|
+const LINES_PAST_THE_EDGE = "a sunk profile running past the cylindrical face's edge takes only lines along the axis or round the wall"
+
+///|
+/// A profile in the wall's own lengths (`on_wall`): the way round it and the height.
+fn laid_region(
+  region : @values.Region2,
+  flat : (@values.Vec2) -> @values.Vec2,
+) -> @values.Region2 raise Failure {
+  let o = flat(@values.vec2_zero)
+  let cx = flat(@values.vec2(1.0, 0.0)) - o
+  let cy = flat(@values.vec2(0.0, 1.0)) - o
+  if (cx.len() - 1.0).abs() > 1.0e-9 ||
+    (cy.len() - 1.0).abs() > 1.0e-9 ||
+    cx.dot(cy).abs() > 1.0e-9 {
+    raise wrap_refused("sketch plane must be tangent to the cylinder")
+  }
+  let turns = if cx.x * cy.y - cx.y * cy.x < 0.0 { -1.0 } else { 1.0 }
+  let laid = (l : @values.Loop2) => {
+    (
+      {
+        segs: l.segs.map(s => {
+          match s {
+            Line(a~, b~) => @values.Seg2::Line(a=flat(a), b=flat(b))
+            Arc(center~, radius~, start~, sweep~) => {
+              let d = flat(@values.vec2(@det.cos(start), @det.sin(start))) - o
+              Arc(
+                center=flat(center),
+                radius~,
+                start=@det.atan2(d.y, d.x),
+                sweep=sweep * turns,
+              )
+            }
+            Cubic(p0~, p1~, p2~, p3~) =>
+              Cubic(p0=flat(p0), p1=flat(p1), p2=flat(p2), p3=flat(p3))
+            Conic(a~, apex~, b~, w~) =>
+              Conic(a=flat(a), apex=flat(apex), b=flat(b), w~)
+            Bezier(p) => Bezier(p.map(flat))
+          }
+        }),
+      } : @values.Loop2)
+  }
+  { outer: laid(region.outer), holes: region.holes.map(laid), }
+}
+
+///|
+/// The solid over a laid profile between two radii.
+fn laid_ring(
+  wall : Wall,
+  frame : WrapFrame,
+  laid : @values.Region2,
+  small : Double,
+  large : Double,
+) -> @brep.Brep raise Failure {
+  let plane = plastic_plane(
+    "cylinder emboss",
+    wall.origin,
+    frame.radial,
+    frame.tangent,
+  )
+  let made = @primitives.wrapped_region(plane, laid, wall.radius, small, large) catch {
+    Failed(why) => raise wrap_refused(why)
+    e => raise primitive_failure(e)
+  }
+  made.brep
+}
+
+///|
+/// How far apart two straight stretches are, 0.0 where they cross.
+fn stretch_gap(
+  a : @values.Vec2,
+  b : @values.Vec2,
+  c : @values.Vec2,
+  d : @values.Vec2,
+) -> Double {
+  let to = (p : @values.Vec2, a : @values.Vec2, b : @values.Vec2) => {
+    let d = b - a
+    let t = if d.dot(d) > 0.0 {
+      fmin(fmax((p - a).dot(d) / d.dot(d), 0.0), 1.0)
+    } else {
+      0.0
+    }
+    (a + d.scale(t)).dist(p)
+  }
+  let side = (a : @values.Vec2, b : @values.Vec2, p : @values.Vec2) => {
+    (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+  }
+  if side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0 {
+    return 0.0
+  }
+  fmin(fmin(to(a, c, d), to(b, c, d)), fmin(to(c, a, b), to(d, a, b)))
+}
+
+///|
+/// Whether a profile laid on the wall meets an edge of the picked faces, or comes nearer to one
+/// than can be told apart: straight ones are followed exactly, curves in short stretches.
+fn nears_an_edge(
+  brep : @brep.Brep,
+  wall : Wall,
+  frame : WrapFrame,
+  picked : Array[Int32],
+  laid : @values.Region2,
+) -> Bool {
+  let (straight, curved) = (1.0e-6, 1.0e-3 * fmin(1.0, wall.radius))
+  let round = @values.TAU * wall.radius
+  let outlines : Array[(Array[@values.Vec2], Bool)] = []
+  for l in laid.loops() {
+    for s in l.segs {
+      outlines.push((@geom.seg_polyline(s, 0.1 * curved), s is Line(..)))
+    }
+  }
+  let (lo, hi) = profiles_box([laid])
+  let mid = (lo.x + hi.x) / 2.0
+  let uses : Map[Int32, Int32] = Map([])
+  for face in picked {
+    guard brep.faces.get(face) is Some(face) else { continue }
+    for l in face.loops {
+      guard l is Edges(edges~) else { continue }
+      for u in edges {
+        uses[u.edge] = uses.get(u.edge).unwrap_or(0) + 1
+      }
+    }
+  }
+  for number, times in uses {
+    // a seam between the wall's own faces is no end of it
+    guard times == 1 && brep.edges.get(number) is Some(e) else { continue }
+    let exact = e.curve is (Line(_) | Circle(_))
+    let steps = if e.curve is Line(_) { 1 } else { 128 }
+    let row : Array[@values.Vec2] = []
+    for i in 0..<=steps {
+      let (a, b) = e.interval
+      let p = curve_point(e, a + (b - a) * i.to_double() / steps.to_double()) -
+        wall.origin
+      let s = wall.radius *
+        @det.atan2(p.dot(frame.tangent), p.dot(frame.radial))
+      let from = match row.last() {
+        Some(q) => q.x
+        None => mid
+      }
+      row.push(
+        @values.vec2(s + round * ((from - s) / round).round(), p.dot(frame.up)),
+      )
+    }
+    for turn in [-round, 0.0, round] {
+      let by = @values.vec2(turn, 0.0)
+      for i in 1..<row.length() {
+        let (a, b) = (row[i - 1] + by, row[i] + by)
+        if fmax(a.x, b.x) < lo.x - curved ||
+          fmin(a.x, b.x) > hi.x + curved ||
+          fmax(a.y, b.y) < lo.y - curved ||
+          fmin(a.y, b.y) > hi.y + curved {
+          continue
+        }
+        for outline in outlines {
+          let (o, line) = outline
+          let clear = if exact && line { straight } else { curved }
+          for k in 1..<o.length() {
+            if stretch_gap(a, b, o[k - 1], o[k]) <= clear {
+              return true
+            }
+          }
+        }
+      }
+    }
+  }
+  false
 }
 
 ///|

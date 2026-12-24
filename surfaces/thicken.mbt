@@ -15,7 +15,8 @@ const MAX_THICKNESS : Double = 1.0e6
 /// `F<id>:inner(<face name>)`), then the face itself (`Face`, which keeps its name).
 ///
 /// Covered: flat faces and walls of cylinders, cones, spheres and tori, run smoothly on from one
-/// another or meeting at sharp edges, where the skins run on until they meet.
+/// another or meeting at sharp edges, where the skins run on until they meet;
+/// spline faces that cover their nets and run smoothly on, unless the body is thin (`THIN`).
 pub fn thicken(
   body : @brep.Brep,
   thickness : Double,
@@ -63,9 +64,13 @@ pub fn thicken(
   if closed {
     return thicken_turned(body, thickness, symmetric)
   }
-  let made = thicken_smooth(net, numbers, thickness, symmetric) catch {
-    NotCovered(_) => thicken_turned(body, thickness, symmetric)
-    e => raise e
+  let made = if net.faces.iter().any(NFace::on_net) {
+    thicken_skins(net, numbers, thickness, symmetric)
+  } else {
+    thicken_smooth(net, numbers, thickness, symmetric) catch {
+      NotCovered(_) => thicken_turned(body, thickness, symmetric)
+      e => raise e
+    }
   }
   Net::of(made.body, 0).none_back_to_back()
   made

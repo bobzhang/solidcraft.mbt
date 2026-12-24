@@ -26,6 +26,10 @@ fn Run::follow(
   } else {
     solved.plane
   }
+  if plane == solved.plane &&
+    self.without_lost_curves(f, saved, solved) is Some(next) {
+    return Some(next)
+  }
   let from = solved.sketch
   let now = from.copy()
   let placed : Map[Int32, @values.Vec2] = Map([])
@@ -73,6 +77,82 @@ fn Run::follow(
     return None
   }
   let next = Solved::new(solved.name, plane, now, None, solved.links)
+  if next.trouble is None {
+    Some(next)
+  } else {
+    None
+  }
+}
+
+///|
+/// The sketch without the curves of a face's outline whose edges the face no longer has, as
+/// `refresh_links` leaves them out; everything else of the outline is where it was. None where
+/// more has changed, or anything holds to that outline's curves: made again, they are others.
+fn Run::without_lost_curves(
+  self : Run,
+  f : Feature,
+  saved : Map[String, Json],
+  solved : Solved,
+) -> Solved? {
+  guard list_in(saved, "links") is [Object(link)] &&
+    text_in(link, "id") is Some(id) &&
+    !is_on(link, "frozen") &&
+    field(link, "placement") is None &&
+    list_in(link, "omit_edges").is_empty() &&
+    list_in(link, "sketch_placements").is_empty() &&
+    link.get("source") is Some(Object(source)) &&
+    text_in(source, "type") is Some("face") &&
+    self.followed(f, link) is Some([_, ..] as edges) else {
+    return None
+  }
+  let traces = edge_traces(edges, solved.plane)
+  let from = solved.sketch
+  let lost = []
+  let kept = []
+  let outline = []
+  for i, curve in from.curves {
+    guard curve.link == Some(id) else { continue }
+    outline.push(curve.id)
+    let line = []
+    for seg in drawn_pieces(from, i) {
+      line.push(
+        Array::makei(129, k => @geom.seg_point_at(seg, k.to_double() / 128.0)),
+      )
+    }
+    let at = (l : Array[@values.Vec2]) => {
+      [0, 32, 64, 96, 128].all(k => traces.any(t => on_trace(l[k], t)))
+    }
+    if line.all(at) {
+      kept.push(line)
+    } else if line.any(l => l.any(p => traces.any(t => on_trace(p, t)))) {
+      return None
+    } else {
+      lost.push(i)
+    }
+  }
+  guard !lost.is_empty() &&
+    traces.all(t => {
+      [0, 8, 16, 24, 32].all(k => {
+        kept.any(line => line.any(l => on_trace(t[k], l)))
+      })
+    }) else {
+    return None
+  }
+  // what the profiles of later steps name
+  for other in self.document.features {
+    if other.fields.get("sketch") is Some(Number(n, ..)) &&
+      n == f.id.to_double() &&
+      other.fields.get("profiles") is Some(profiles) {
+      let text = profiles.stringify()
+      guard !outline.any(name => text.contains("\"\{name}\"")) else {
+        return None
+      }
+    }
+  }
+  let now = from.copy()
+  now.remove_curves(lost)
+  guard now.constraints == from.constraints else { return None }
+  let next = Solved::new(solved.name, solved.plane, now, None, solved.links)
   if next.trouble is None {
     Some(next)
   } else {
@@ -258,6 +338,10 @@ fn Run::follow_link(
   link : Map[String, Json],
   placed : Map[Int32, @values.Vec2],
 ) -> Unit? {
+  if link.get("source") is Some(Object(source)) &&
+    text_in(source, "type") is Some("vertex") {
+    return self.vertex_stays(plane, sketch, link, source, placed)
+  }
   guard text_in(link, "id") is Some(id) &&
     field(link, "placement") is None &&
     list_in(link, "omit_edges").is_empty() &&
@@ -281,6 +365,10 @@ fn Run::follow_link(
       curves.push(i)
     }
   }
+  if names.is_empty() {
+    // saved without its edges' names
+    return edges_by_place(plane, sketch, curves, all, placed)
+  }
   guard !curves.is_empty() &&
     curves.length() == names.length() &&
     all.length() == names.length() &&
@@ -303,6 +391,93 @@ fn Run::follow_link(
         Some(q) => if !((p - q).len() <= SAME_POINT) { return None }
         None => placed[i] = p
       }
+    }
+  }
+  Some(())
+}
+
+///|
+/// `follow_link` for an outline saved without the names of its edges: as many edges as curves,
+/// each curve's own by far the nearest to it.
+fn edges_by_place(
+  plane : @values.Plane,
+  sketch : @sketch.Sketch,
+  curves : Array[Int32],
+  edges : Array[@brep.Edge],
+  placed : Map[Int32, @values.Vec2],
+) -> Unit? {
+  guard !curves.is_empty() && curves.length() == edges.length() else {
+    return None
+  }
+  let taken : Set[Int32] = Set([])
+  for c in curves {
+    guard sketch.curves.get(c) is Some(curve) else { return None }
+    // a circle's size is not known to be the same one's
+    guard !(curve.kind is Circle(..)) else { return None }
+    // how far each edge would take the curve's points
+    let mut best : (Double, Int32, Array[(Int32, @values.Vec2)])? = None
+    let mut next = @double.infinity
+    for k, edge in edges {
+      guard linked_points(plane, edge, curve, sketch) is Some(points) else {
+        continue
+      }
+      let mut far = 0.0
+      for entry in points {
+        guard sketch.points.get(entry.0) is Some(p) else { return None }
+        far = fmax(far, (p.pos - entry.1).len())
+      }
+      match best {
+        Some((d, _, _)) if d <= far => next = fmin(next, far)
+        _ => {
+          if best is Some((d, _, _)) {
+            next = d
+          }
+          best = Some((far, k, points))
+        }
+      }
+    }
+    guard best is Some((d, k, points)) && 10.0 * d < next && !taken.contains(k) else {
+      return None
+    }
+    taken.insert(k)
+    for entry in points {
+      let (i, p) = entry
+      match placed.get(i) {
+        Some(q) => if !((p - q).len() <= SAME_POINT) { return None }
+        None => placed[i] = p
+      }
+    }
+  }
+  Some(())
+}
+
+///|
+/// A corner a sketch holds that its body still has where it was.
+fn Run::vertex_stays(
+  self : Run,
+  plane : @values.Plane,
+  sketch : @sketch.Sketch,
+  link : Map[String, Json],
+  source : Map[String, Json],
+  placed : Map[Int32, @values.Vec2],
+) -> Unit? {
+  let at = vector_in(source, "at") catch { _ => return None }
+  guard text_in(link, "id") is Some(id) &&
+    text_in(link, "kind") is Some("project") &&
+    !is_on(link, "lost") &&
+    field(link, "placement") is None &&
+    text_in(source, "body") is Some(name) &&
+    self.bodies.iter().find_first(b => b.name == name) is Some(body) &&
+    !body.differs() &&
+    body.shape.brep is Some(brep) &&
+    brep.vertices.iter().any(v => (v.point - at).len() <= SAME_POINT) else {
+    return None
+  }
+  let spot = plane.to_local(at)
+  for i, p in sketch.points {
+    if p.link == Some(id) {
+      guard (p.pos - spot).len() <= OUTLINE_FIT else { return None }
+      placed[i] = p.pos
     }
   }
   Some(())

@@ -42,8 +42,16 @@ priv enum FaceLookup {
 }
 
 ///|
-fn FaceFinder::new(run : Run, f : Feature) -> FaceFinder {
-  { run, f, tables: Map([]), plain: is_on(f.fields, "plain_face_names"), }
+fn FaceFinder::new(run : Run, f : Feature) -> FaceFinder raise Failure {
+  { run, f, tables: Map([]), plain: run.plain_names(f), }
+}
+
+///|
+/// Whether a step's face names were saved before a copy could split the faces they name: designs
+/// of before format 76 are marked so when they are opened (`plain-face-names`).
+fn Run::plain_names(self : Run, f : Feature) -> Bool raise Failure {
+  is_on(f.fields, "plain_face_names") ||
+  (self.document.format < 76 && !f.names("face_names").is_empty())
 }
 
 ///|
@@ -624,6 +632,8 @@ fn FaceFinder::whole_pieces(
 ) -> Array[(Int32, Int32)]? raise Failure {
   if self.plain ||
     is_on(self.f.fields, "piece_face_names") ||
+    // so marked when a design of before format 99 is opened
+    (self.f.kind == "offset_face" && self.run.document.format < 99) ||
     name.has_prefix("?") {
     return None
   }
@@ -729,7 +739,7 @@ priv struct FaceEdit {
   /// A point on each face it changed, before it did.
   points : () -> Array[@values.Vec3] raise Failure
   /// Does it again to these faces, placed so.
-  again : (@brep.Brep, Array[Int32], Array[Int32], Placement) -> @faces.Edited raise Failure
+  again : (@brep.Brep, Array[Int32], Array[FaceName], Placement) -> @faces.Edited raise Failure
   /// What tells it from other edits.
   key : String
 }
@@ -770,12 +780,7 @@ fn Run::edited(
   self.one(
     "\{edit.key}|\{which}|\{target.shape.revision}|\{list}|\{by.key()}\{self.naming_key(target.name)}",
     () => {
-      let made = (edit.again)(
-        brep,
-        faces,
-        divided_faces(target.shape.faces),
-        by,
-      )
+      let made = (edit.again)(brep, faces, target.shape.faces, by)
       let names = edited_names(
         target.shape,
         made.body,
@@ -831,7 +836,8 @@ fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let edit : FaceEdit = {
     owner: owner_of(f),
     points: () => pick_points(shape, picked),
-    again: (brep, faces, apart, _) => {
+    again: (brep, faces, names, _) => {
+      let apart = divided_faces(names)
       @faces.offset_faces(brep, faces, distance, apart~) catch {
         e => raise faces_failure(e, "offsetting faces:")
       }
@@ -843,6 +849,58 @@ fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
     self.edit_faces(f, picked, edit)
     self.sources[f.id] = Faces(edit)
   }
+}
+
+///|
+/// The numbers of the tapered extrusions.
+fn Run::tapered(self : Run) -> Array[String] raise Failure {
+  let out = []
+  for f in self.document.features {
+    guard f.kind == "extrude" && f.fields.get("extent") is Some(Object(extent)) else {
+      continue
+    }
+    for k in ["taper", "taper2"] {
+      if expression_in(extent, k) is Some(_) &&
+        self.value_of(extent, k, Angle) != 0.0 {
+        out.push(f.id.to_string())
+        break
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Whether the original keeps the edge between two faces of a body as a spline, however straight
+/// it is: one between two walls of a tapered extrusion, or between a wall and an end away from
+/// its sketch.
+fn spline_edge(
+  tapered : Array[String],
+  faces : Array[FaceName],
+  a : Int32,
+  b : Int32,
+) -> Bool {
+  // the extrusion, the wall's curve or `None` for a cap, and the copy
+  let part = (i : Int32) => {
+    guard faces.get(i) is Some(face) else { return None }
+    let (core, copy) = instance_suffix(face_written_now(face.name))
+    guard strip_piece(core).strip_prefix("F") is Some(rest) &&
+      rest.split_once(":") is Some((id, role)) &&
+      tapered.contains(id.to_owned()) else {
+      return None
+    }
+    match role.strip_prefix("side:") {
+      Some(curve) => Some((id.to_owned(), Some(curve.to_owned()), copy))
+      None if role is ("top" | "bottom" | "end") =>
+        Some((id.to_owned(), None, copy))
+      None => None
+    }
+  }
+  part(a) is Some((id, x, one)) &&
+  part(b) is Some((other, y, two)) &&
+  id == other &&
+  one == two &&
+  x != y
 }
 
 ///|
@@ -858,11 +916,15 @@ fn Run::delete_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let heal = !(f.fields.get("heal") is Some(False))
   let grow = is_on(f.fields, "grow")
   let shape = self.bodies[picked.body].shape
+  let tapered = self.tapered()
   let edit : FaceEdit = {
     owner: owner_of(f),
     points: () => pick_points(shape, picked),
-    again: (brep, faces, apart, _) => {
-      @faces.delete_faces(brep, faces, heal~, grow~, apart~) catch {
+    again: (brep, faces, names, _) => {
+      let apart = divided_faces(names)
+      @faces.delete_faces(brep, faces, heal~, grow~, apart~, stiff=(a, b) => {
+        spline_edge(tapered, names, a, b)
+      }) catch {
         // (`fail` of `delete_face.rs` and the kernel's own failures there)
         Refused(why) =>
           raise if why.has_prefix("the blend failed (") {
@@ -939,7 +1001,8 @@ fn Run::transform_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let edit : FaceEdit = {
     owner: Some(name),
     points: () => [at],
-    again: (brep, faces, apart, _) => {
+    again: (brep, faces, names, _) => {
+      let apart = divided_faces(names)
       @faces.transform_face(
         brep,
         faces[0],
@@ -979,7 +1042,8 @@ fn Run::draft_step(self : Run, f : Feature) -> Unit raise Failure {
   let edit : FaceEdit = {
     owner: owner_of(f),
     points: () => pick_points(shape, picked),
-    again: (brep, faces, apart, by) => {
+    again: (brep, faces, names, by) => {
+      let apart = divided_faces(names)
       guard by.plane(seat.plane) is Some(neutral) else {
         raise NotCovered("a copy of a draft placed so")
       }

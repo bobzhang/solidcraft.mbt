@@ -335,6 +335,19 @@ fn blend_past_islands(
     let boss = draft.island_body(island, true)
     let (v, _) = boss.measure()
     let is_boss = v > 0.0
+    // under a boss with flat sides the original cuts a chamfer's plane straight through and leaves
+    // the rest of the boss hanging over it; under a round one it stops at the wall, as here
+    if is_boss &&
+      convex &&
+      i.reach is Over &&
+      cuts.iter().any(c => c.2 is Flat(_, _)) {
+      let (face, rim) = at(island.rims, 0)
+      guard at(at(draft.faces, face).loops, rim)
+        .iter()
+        .all(q => draft.edges.get(q.edge) is Some(e) && e.curve is Circle(..)) else {
+        raise NotCovered("a chamfer that ends within a boss with flat sides")
+      }
+    }
     let sole = draft
       .island_body(island, is_boss)
       .checked(x => (x - v.abs()).abs() <= 1.0e-12 * v.abs())
