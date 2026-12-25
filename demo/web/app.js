@@ -107,8 +107,9 @@ worker.onmessage = ({ data }) => {
     const empty = !data.opened && state && !state.bodies.length;
     endTrial(true);
     for (const [key, mesh] of data.meshes) meshes.set(key, mesh.of ? another(meshes.get(mesh.of), mesh.turn) : mesh);
-    const live = new Set(data.state.bodies.map(b => b.key));
+    const live = new Set(data.state.bodies.filter(b => !b.undrawn).map(b => b.key)); // (not the picture of what a body was before)
     for (const key of [...meshes.keys()]) if (!live.has(key)) meshes.delete(key);
+    const before = new Set(data.opened ? [] : state?.bodies.filter(b => b.undrawn).map(b => b.key)), unseen = data.state.bodies.filter(b => b.undrawn && !before.has(b.key));
     state = data.state;
     state.serial = ++serial;
     if (fresh) first = { steps: state.features.length, params: valuesOf(state) };
@@ -131,6 +132,10 @@ worker.onmessage = ({ data }) => {
     if (own && !data.opened && state.marker === own.index) own.left();
     if (empty && !trialFitted && state.bodies.length) view?.fit(null, 300);
     busy();
+    if (unseen.length) {
+      const text = unseen.length === 1 ? `${unseen[0].name} is built, but this port can't draw it yet.` : `${unseen.length} bodies are built, but this port can't draw them yet.`, more = stays.until > Date.now();
+      note(more ? `${text} ${stays.text}` : text, more);
+    }
   }
   if (!asked) stepping = false;
   if (!asked && presses.length) step(presses.shift());
@@ -271,10 +276,11 @@ function setParam(name, expression) {
 }
 /** A mesh file of the bodies that are shown; it says which had to stay out. */
 function exportAs(kind) {
-  const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => b.note).map(([b]) => b.name);
-  const bodies = all.filter(([b]) => !b.note).map(([, i]) => i);
+  const lacks = b => b.note && !(b.undrawn && kind === "step"); // (a STEP file needs no triangles)
+  const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => lacks(b)).map(([b]) => b.name);
+  const bodies = all.filter(([b]) => !lacks(b)).map(([, i]) => i);
   if (!bodies.length) return note("No body is shown that could be exported.");
-  ask({ type: "export", kind, bodies, note: out.length ? `Not in the file, because they could not be built: ${out.slice(0, 5).join(", ")}${out.length > 5 ? ` and ${out.length - 5} more` : ""}.` : "" }, "Exporting");
+  ask({ type: "export", kind, bodies, note: out.length ? `Not in the file, because they could not be built or drawn: ${out.slice(0, 5).join(", ")}${out.length > 5 ? ` and ${out.length - 5} more` : ""}.` : "" }, "Exporting");
 }
 /** Undo and Redo pressed while one of them is at work: they follow it. */
 let stepping = false, presses = [];
@@ -927,7 +933,7 @@ function tried(data) {
     if (data.chosen && tool?.chooses) { tool.held = tool.values.operation = data.chosen; const x = $("#f-operation"); if (x) x.value = data.chosen; }
     const made = new Map(), m = new Map();
     for (const [key, mesh] of data.meshes) made.set(key, mesh.of ? another(made.get(mesh.of) || meshes.get(mesh.of), mesh.turn) : mesh);
-    data.bodies.forEach((b, i) => { const x = made.get(b.key) || meshes.get(b.key); if (x) m.set(i, x); });
+    data.bodies.forEach((b, i) => { const x = made.get(b.key) || meshes.get(b.key); if (x && !b.undrawn) m.set(i, x); });
     view.setTrial(m, data.bodies.map(b => ({ color: b.color, opacity: b.opacity, shown: shown(b), picked: false })));
     if (!state.bodies.length && !trialFitted) { trialFitted = true; view.fit(null, 300); }
   }
