@@ -239,6 +239,7 @@ fn Run::add_sheets(
     brep: t.brep,
     names: made_names(t.roles, f.id),
     key: "\{key}|\{k}",
+    trace: None,
   })
   self.apply_operands(f, operands, "new_body", [], k => self.new_name(f, k))
   |> ignore
@@ -673,6 +674,7 @@ fn Run::thicken_step(self : Run, f : Feature) -> Unit raise Failure {
       brep,
       names: made.faces,
       key: "slab|\{made.revision}",
+      trace: None,
     }
     operand
   })

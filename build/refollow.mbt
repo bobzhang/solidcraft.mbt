@@ -210,13 +210,13 @@ fn Run::plane_now(
   }
   let lineage = kind is Some("lineage")
   let found = self.held_faces(f, fields, saved)
-  guard found is [first, ..] && flat_side(first.face.surface) is Some((at, out)) else {
+  guard found is [first, ..] && flat_face(first.face.surface) is Some((at, out)) else {
     return None
   }
   let n = saved.normal()
   for hit in found {
     guard hit.body.name == first.body.name &&
-      flat_side(hit.face.surface) is Some((p, m)) &&
+      flat_face(hit.face.surface) is Some((p, m)) &&
       m.cross(out).len() <= 1.0e-9 &&
       (p - at).dot(out).abs() <= SAME_POINT else {
       return None
@@ -450,6 +450,9 @@ fn Run::follow_link(
   link : Map[String, Json],
   placed : Map[Int32, @values.Vec2],
 ) -> Unit? {
+  if text_in(link, "kind") is Some("intersect") {
+    return self.follow_cut(f, plane, sketch, link, placed)
+  }
   if link.get("source") is Some(Object(source)) &&
     text_in(source, "type") is Some("vertex") {
     return self.vertex_stays(plane, sketch, link, source, placed)

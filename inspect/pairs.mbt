@@ -76,6 +76,33 @@ priv struct Part {
 }
 
 ///|
+fn Part::of(
+  title : String,
+  path : Array[UInt64],
+  brep : @brep.Brep,
+  sheet~ : Bool,
+  perforated~ : Bool,
+) -> Part raise @between.MeasureError {
+  let solid = @between.Solid::of(brep)
+  let (lo, hi) = solid.box()
+  let grown = solid.slack(solid)
+  let by = @values.vec3(grown, grown, grown)
+  {
+    title,
+    path,
+    brep,
+    solid,
+    lo: lo - by,
+    hi: hi + by,
+    size: @tess.body_size(brep),
+    sheet,
+    perforated,
+    volume: None,
+    kits: Map([]),
+  }
+}
+
+///|
 priv struct Scene {
   parts : Array[Part]
   /// Whether each part is of the bodies asked for, and whether of those to compare them with.
@@ -119,28 +146,19 @@ fn Scene::of(model : @build.Model, asked : Among) -> Scene raise Refused {
       skip("its shape isn't known here")
       continue
     }
-    let solid = @between.Solid::of(brep) catch {
+    let part = Part::of(
+      b.title,
+      b.path,
+      brep,
+      sheet=b.sheet,
+      perforated=b.holes is Some(_),
+    ) catch {
       MeasureError(why) => {
         skip(why)
         continue
       }
     }
-    let (lo, hi) = solid.box()
-    let grown = solid.slack(solid)
-    let by = @values.vec3(grown, grown, grown)
-    parts.push({
-      title: b.title,
-      path: b.path,
-      brep,
-      solid,
-      lo: lo - by,
-      hi: hi + by,
-      size: @tess.body_size(brep),
-      sheet: b.sheet,
-      perforated: b.holes is Some(_),
-      volume: None,
-      kits: Map([]),
-    })
+    parts.push(part)
     roles.push((subject, against))
   }
   let intended = match written(model).get("assembly") {

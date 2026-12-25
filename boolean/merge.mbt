@@ -366,14 +366,20 @@ fn Work::merge_faces(
       raise NotCovered("faces that merge into a closed one without an edge")
     }
     let regions = self.regions(f, self.walk(f, halves))
-    for loops in regions {
+    let parts = if group.length() == 1 || regions.length() == 1 {
+      regions.map(_ => members)
+    } else {
+      across_seams(
+        regions,
+        regions.map(loops => {
+          self.members_of(f, sheets, group, loops, regions, members)
+        }),
+      )
+    }
+    for n, loops in regions {
       out.push({
         face: s.face,
-        members: if group.length() == 1 || regions.length() == 1 {
-          members
-        } else {
-          self.members_of(f, sheets, group, loops, regions, members)
-        },
+        members: parts[n],
         forward: s.forward,
         loops,
         whole: false,
@@ -381,6 +387,43 @@ fn Work::merge_faces(
     }
   }
   (out, touched)
+}
+
+///|
+/// The faces each region is made of, where only the surface's seam lies between some: SolidCraft
+/// joins those first and cuts them there after, so each is of all that the others are of.
+fn across_seams(
+  regions : Array[Array[Array[Half]]],
+  members : Array[Array[Int32]],
+) -> Array[Array[Int32]] {
+  let up = Array::makei(regions.length(), i => i)
+  let first : Map[Int32, Int32] = Map([])
+  for n, loops in regions {
+    for h in loops.flatten() {
+      match first.get(h.arc) {
+        Some(m) => {
+          let (x, y) = (root(up, m), root(up, n))
+          if x != y {
+            up[y] = x
+          }
+        }
+        None => first[h.arc] = n
+      }
+    }
+  }
+  Array::makei(regions.length(), n => {
+    let all = members[n].copy()
+    for m in 0..<regions.length() {
+      if m != n && root(up, m) == root(up, n) {
+        for one in members[m] {
+          if !all.contains(one) {
+            all.push(one)
+          }
+        }
+      }
+    }
+    all
+  })
 }
 
 ///|

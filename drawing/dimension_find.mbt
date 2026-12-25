@@ -30,6 +30,8 @@ priv struct Measured {
   sign : String?
   /// Its edges were told from others of like names by the value saved.
   by_size : Bool
+  /// A place of a flat pattern was told by nothing but where it lay when it was saved.
+  by_place : Bool
 }
 
 ///|
@@ -70,6 +72,9 @@ fn Bodies::part(
   feature : UInt64,
   path : Array[UInt64],
 ) -> Part raise DrawingError {
+  if self.unfolded {
+    raise Invalid(NO_MODEL_EDGES)
+  }
   guard self.parts
     .iter()
     .find_first(p => p.name == body && p.feature == feature)
@@ -568,6 +573,7 @@ fn Bodies::measured_as_named(
     reach: ([], []),
     sign: None,
     by_size: false,
+    by_place: false,
   }
   match d.kind {
     Linear(a, b, way, as_model~) => {
@@ -648,6 +654,37 @@ fn Bodies::measured_as_named(
     Torus(face) => {
       let (value, points) = self.tube_radius(face, basis)
       of(value, points)
+    }
+    FlatDistance(body, a, b, way) => {
+      let flat = self.flat_of_view(body, view)
+      let (a, b) = (flat.find(a), flat.find(b))
+      let (p, q) = flat_span(a, b)
+      let (p, q) = (vec3(p.x, p.y, 0.0), vec3(q.x, q.y, 0.0))
+      {
+        ..of(measure_linear(basis, p, q, way, false), [p, q]),
+        by_place: a.by_place || b.by_place,
+      }
+    }
+    FlatLength(body, line, way) => {
+      let found = self.flat_of_view(body, view).find(line)
+      guard found.line is Some((p, q)) else {
+        raise Invalid(
+          "a flat pattern length is a straight edge's or a bend line's",
+        )
+      }
+      let (p, q) = (vec3(p.x, p.y, 0.0), vec3(q.x, q.y, 0.0))
+      {
+        ..of(measure_linear(basis, p, q, way, false), [p, q]),
+        by_place: found.by_place,
+      }
+    }
+    FlatRadial(body, hole, diameter~) => {
+      let (centre, radius, by_place) = self.flat_of_view(body, view).hole(hole)
+      let circle = Seg2::Arc(center=centre, radius~, start=0.0, sweep=2.0 * PI)
+      let points = [centre, circle.start(), circle.mid(), circle.end()].map(p => {
+        vec3(p.x, p.y, 0.0)
+      })
+      { ..of(if diameter { 2.0 * radius } else { radius }, points), by_place, }
     }
     Ordinate(origin, targets, way) => {
       let along = way.on_view(basis)

@@ -1,6 +1,6 @@
 // Ported from crates/doc/src/drawing.rs, drawing/view.rs and drawing/format: a drawing as a
 // design stores it, its sheets and its views. What this port doesn't draw is kept as it was read
-// and named (`Drawing::missing_on`), so nothing is lost and nothing is left out without a word.
+// and named (`SheetPicture::missing`), so nothing is lost and nothing is left out without a word.
 
 ///|
 /// The stored format this port writes, and the oldest it reads.
@@ -86,14 +86,14 @@ pub enum ViewKind {
   /// round the detail itself.
   Detail(UInt64, Region, Bool)
   /// A body's flat pattern.
-  Flat(UInt64)
+  Flat(UInt64, FlatOf)
 }
 
 ///|
 /// The view it is made from; none for a base view and a flat pattern.
 pub fn ViewKind::parent(self : ViewKind) -> UInt64? {
   match self {
-    Base(_, _) | Flat(_) => None
+    Base(_, _) | Flat(_, _) => None
     Projected(parent, _)
     | Pictorial(parent, _, _, _)
     | Auxiliary(parent, _)
@@ -112,7 +112,7 @@ pub fn ViewKind::name(self : ViewKind) -> String {
     Auxiliary(_, _) | Looking(_, _) => "auxiliary"
     Section(_, _) => "section"
     Detail(_, _, _) => "detail"
-    Flat(_) => "flat"
+    Flat(_, _) => "flat"
   }
 }
 
@@ -186,19 +186,27 @@ pub struct Drawing {
   priv letters_again : Bool
   priv letters_given : Int32
   priv zones : (Double, Double, Double, Double)?
+  /// Its image files and where they are placed, by id.
+  priv images : Array[ImageFile]
+  priv sheet_images : Array[SheetImage]
   /// The record as stored, in this port's format.
   priv record : Map[String, Json]
 }
 
 ///|
 /// The drawings of a design, by name and then id.
-pub fn drawings_in(list : Json) -> Array[Drawing] raise DrawingError {
+/// `files` has the bytes of a part of the design's package: without it the drawings' pictures are told
+/// as missing.
+pub fn drawings_in(
+  list : Json,
+  files? : (String) -> Bytes? raise DrawingError,
+) -> Array[Drawing] raise DrawingError {
   let items = as_list(list, "the design's drawings")
   require(
     items.length() <= MAX_DRAWINGS,
     "a design holds at most \{MAX_DRAWINGS} drawings",
   )
-  let drawings = items.map(item => Drawing::read(item))
+  let drawings = items.map(item => Drawing::read(item, files?))
   let seen : Set[UInt64] = Set([])
   for drawing in drawings {
     require(
@@ -328,11 +336,29 @@ fn is_control(c : Char) -> Bool {
 
 ///|
 /// Reads a stored drawing and checks its sheets and views.
-pub fn Drawing::read(json : Json) -> Drawing raise DrawingError {
+pub fn Drawing::read(
+  json : Json,
+  files? : (String) -> Bytes? raise DrawingError,
+) -> Drawing raise DrawingError {
+  match files {
+    Some(files) => read_record(json, files, true)
+    None => read_record(json, _ => None, false)
+  }
+}
+
+///|
+/// Reads a drawing's record. With `whole` each of its image files must be among `files`.
+fn read_record(
+  json : Json,
+  files : (String) -> Bytes? raise DrawingError,
+  whole : Bool,
+) -> Drawing raise DrawingError {
   guard json is Object(record) else {
     raise Invalid("not a SolidCraft drawing")
   }
   let record = upgraded(record)
+  take_back(record)
+  let images = read_images(record, files, whole)
   let fields = fields_of(Json::object(record), "the drawing", record_fields)
   let sources = as_list(needed(fields, "sources"), "the sources").map(item => {
     let item = fields_of(item, "a source", ["id", "path"])
@@ -383,6 +409,8 @@ pub fn Drawing::read(json : Json) -> Drawing raise DrawingError {
       None => 0
     },
     zones: read_zones(fields),
+    images,
+    sheet_images: read_sheet_images(record),
     record,
   }
   drawing.check() catch {
@@ -739,7 +767,16 @@ fn read_kind(json : Json) -> ViewKind raise DrawingError {
     }
     "flat" => {
       only(["source", "body", "turn"])
-      Flat(id("source"))
+      let body = as_text(needed(inner, "body"), "a flat pattern's body")
+      let turn = match given(inner, "turn") {
+        Some(json) => as_number(json, "turn")
+        None => 0.0
+      }
+      guard [0, 90, 180, 270].iter().find_first(t => t.to_double() == turn)
+        is Some(turn) else {
+        damaged("a turn is 0, 90, 180 or 270 degrees")
+      }
+      Flat(id("source"), { body, turn, })
     }
     _ => damaged("unknown kind of view `\{name}`")
   }
@@ -825,7 +862,6 @@ fn read_view(json : Json) -> View raise DrawingError {
   }
   match kind {
     Section(_, { kind: Aligned, .. }) => not_yet.push("aligned section views")
-    Flat(_) => not_yet.push("views of a flat pattern")
     _ => ()
   }
   let label = match given(fields, "label") {
@@ -952,6 +988,7 @@ fn Drawing::check(self : Drawing) -> Unit raise DrawingError {
   self.check_notes()
   self.check_balloons()
   self.check_gdt()
+  self.check_images()
 }
 
 ///|
@@ -968,11 +1005,7 @@ fn Drawing::check_sheet(
 /// Every id in the record: its own, and that of each object in its lists.
 fn Drawing::ids(self : Drawing) -> Array[UInt64] {
   let out = [self.id]
-  for key, value in self.record {
-    // Records kept beside the lists name objects that are in them.
-    if key == "image_files" || key == "placed_images" || key == "logo_cells" {
-      continue
-    }
+  for _, value in self.record {
     if value is Array(items) {
       for item in items {
         if item is Object({ "id": String(text), .. }) &&
@@ -1058,7 +1091,7 @@ fn Drawing::can_project_from(
     "not supported yet: a view projected from a pictorial view",
   )
   require(
-    !(chain[chain.length() - 1].kind is Flat(_)),
+    !(chain[chain.length() - 1].kind is Flat(_, _)),
     "not supported yet: a view made from a flat pattern view",
   )
   require(
@@ -1128,7 +1161,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
   }
   match view.kind {
     Base(source, _) => unparented(source, "a base view")
-    Flat(source) => unparented(source, "a flat pattern view")
+    Flat(source, _) => unparented(source, "a flat pattern view")
     Projected(parent, _) => {
       ignore(self.chain(view.id))
       self.can_project_from(parent)
@@ -1229,6 +1262,8 @@ pub struct ResolvedView {
   /// The cut of a section view and of a detail of one.
   priv cut : Cut?
   breaks : ViewBreaks?
+  /// The flat pattern it draws in place of the bodies.
+  flat : FlatOf?
 }
 
 ///|
@@ -1272,8 +1307,12 @@ pub fn Drawing::resolve(
       raise NotYet(what)
     }
   }
-  guard chain[chain.length() - 1].kind is Base(source, start) else {
-    raise Invalid("view \{encode_id(id)} has no base view")
+  let (source, start, flat) = match chain[chain.length() - 1].kind {
+    Base(source, start) => (source, start, None)
+    Flat(source, of) if chain.length() == 1 => (source, of.basis(), Some(of))
+    Flat(_, _) =>
+      raise Invalid("not supported yet: a view made from a flat pattern view")
+    _ => raise Invalid("view \{encode_id(id)} has no base view")
   }
   let mut basis = start
   let mut cut = None
@@ -1291,7 +1330,7 @@ pub fn Drawing::resolve(
         }
         line.basis(basis)
       }
-      Base(_, _) | Detail(_, _, _) | Flat(_) => basis
+      Base(_, _) | Detail(_, _, _) | Flat(_, _) => basis
     }
   }
   let scale = self.scale_of(id)
@@ -1336,6 +1375,7 @@ pub fn Drawing::resolve(
     detail,
     cut,
     breaks: chain[0].breaks,
+    flat,
   }
 }
 
@@ -1379,11 +1419,11 @@ pub fn Drawing::view_centre(
 ///|
 /// Whether a view's label names it: it stands apart from its projection place, or is turned.
 fn View::needs_letter(self : View) -> Bool {
-  (self.rotation != 0.0 && !(self.kind is Flat(_))) ||
+  (self.rotation != 0.0 && !(self.kind is Flat(_, _))) ||
   (match self.kind {
     Projected(_, _) => self.place is At(_)
     Section(_, _) | Auxiliary(_, _) | Looking(_, _) | Detail(_, _, _) => true
-    Base(_, _) | Pictorial(_, _, _, _) | Flat(_) => false
+    Base(_, _) | Pictorial(_, _, _, _) | Flat(_, _) => false
   })
 }
 
@@ -1415,7 +1455,7 @@ fn Drawing::label_text(self : Drawing, id : UInt64) -> String? {
   if label.show_letter {
     first.push(after(words, named))
   }
-  if view.rotation != 0.0 && !(view.kind is Flat(_)) {
+  if view.rotation != 0.0 && !(view.kind is Flat(_, _)) {
     let turn = fixed(view.rotation, 2)
     let turn = turn.trim_end(chars="0").trim_end(chars=".").to_owned()
     first.push("\{turn}°")
@@ -1523,73 +1563,22 @@ pub fn Drawing::room(self : Drawing, sheet : Sheet) -> Room raise DrawingError {
 }
 
 ///|
-/// What is on sheet `id` that this port doesn't draw, in words.
-pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
-  let out = []
-  let sheet_of = (item : Map[String, Json]) => {
-    let at = (key : String, json : Json?) => {
-      match json {
-        Some(String(text)) =>
-          match (key, decode_id(text)) {
-            ("sheet", id) => id
-            ("view", Some(view)) => self.view(view).map(v => v.sheet)
-            _ => None
-          }
-        _ => None
-      }
-    }
-    for key in ["sheet", "view"] {
-      if at(key, item.get(key)) is Some(sheet) {
-        return Some(sheet)
-      }
-    }
-    for holder in ["anchor", "owner"] {
-      if item.get(holder) is Some(Object(inner)) {
-        for key, json in inner {
-          if at(key, Some(json)) is Some(sheet) {
-            return Some(sheet)
-          }
-          if json is Object(deeper) &&
-            at("view", deeper.get("view")) is Some(sheet) {
-            return Some(sheet)
-          }
-        }
-      }
-    }
-    None
-  }
-  for
-    entry in [
-      ("sheet_images", "picture"),
-      ("placed_images", "picture"),
-      ("placed_symbols", "symbol"),
-      ("sketches", "sketch"),
-      ("fills", "fill"),
-    ] {
-    guard self.record.get(entry.0) is Some(Array(items)) else { continue }
-    let count = items
-      .filter(item => {
-        match item {
-          // One whose sheet can't be told counts on every sheet.
-          Object(item) => sheet_of(item).unwrap_or(id) == id
-          _ => true
-        }
-      })
-      .length()
-    if count > 0 {
-      let many = if entry.1 == "sketch" { "sketches" } else { entry.1 + "s" }
-      out.push(if count == 1 { "1 \{entry.1}" } else { "\{count} \{many}" })
-    }
-  }
-  out
-}
-
-///|
 /// The drawing as a design stores it.
 pub fn Drawing::to_json(self : Drawing) -> Json {
   let out : Map[String, Json] = Map([])
+  let record = self.record.copy()
+  put_aside(record)
   for key in record_fields {
-    if self.record.get(key) is Some(value) {
+    if record.get(key) is Some(value) {
+      // A list with nothing in it isn't written, but for the designs drawn.
+      let empty = match value {
+        Array(items) => items.is_empty()
+        Object(fields) => fields.is_empty()
+        _ => false
+      }
+      if empty && key != "sources" {
+        continue
+      }
       out[key] = value
     }
   }

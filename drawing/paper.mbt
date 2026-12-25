@@ -1,6 +1,6 @@
 // Ported from crates/geom/src/paper.rs: what a sheet shows, as strokes and fills in sheet
 // millimetres from its lower-left corner, y up, for the writers that put it in a file. Not
-// here yet: pictures and clips.
+// here yet: clips.
 
 ///|
 /// The widest line, in millimetres.
@@ -129,6 +129,8 @@ pub(all) enum Item {
   Fill(Array[Array[Seg2]])
   /// Letters, filled in the lines' colour.
   Text(TextRun)
+  /// The pixels of an image file over a rectangle.
+  Picture(Picture)
 }
 
 ///|
@@ -137,6 +139,7 @@ fn Item::records(self : Item) -> Int32 {
     Stroke(path~, ..) => path.length() + 1
     Fill(loops) => loops.iter().fold(init=1, (n, l) => n + 1 + l.length())
     Text(run) => 1 + run.glyphs.length()
+    Picture(_) => 1
   }
 }
 
@@ -303,6 +306,15 @@ pub fn Scene::validate(self : Scene) -> Unit raise DrawingError {
             "a run of text is within the paper's coordinates",
           )
         }
+        Picture({ rect: { min, max, }, .. }) =>
+          paper_require(
+            [min.x, min.y, max.x, max.y]
+            .iter()
+            .all(v => finite(v) && v.abs() <= MAX_COORDINATE_MM) &&
+            min.x < max.x &&
+            min.y < max.y,
+            "a picture's rectangle is within 1e5 mm and above 0 on each side",
+          )
       }
     }
   }
@@ -338,6 +350,7 @@ fn Group::bounds(self : Group) -> Aabb2 {
       Stroke(path~, ..) => [path]
       Fill(loops) => loops
       Text(run) => run.outlines()
+      Picture(picture) => [rectangle(picture.rect)]
     }
     for path in loops {
       for seg in path {

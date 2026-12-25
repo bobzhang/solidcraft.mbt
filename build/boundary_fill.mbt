@@ -89,7 +89,13 @@ fn Run::boundary_fill_step(self : Run, f : Feature) -> Unit raise Failure {
     guard b.shape.brep is Some(brep) else {
       raise Failure::NotCovered("`\{b.name}`, which this step works on,")
     }
-    ({ brep, names: b.shape.faces, key: "body|\{b.shape.revision}", } : Operand)
+    (
+      {
+        brep,
+        names: b.shape.faces,
+        key: "body|\{b.shape.revision}",
+        trace: None,
+      } : Operand)
   })
   let cuts = planes.map(json => {
     let seat = self.plane(f, Some(json), 0)
@@ -240,7 +246,12 @@ fn Run::boundary_fill_step(self : Run, f : Feature) -> Unit raise Failure {
     guard shape.brep is Some(brep) else {
       raise NotCovered("a cell that comes out empty")
     }
-    cells.push({ brep, names: shape.faces, key: "cell|\{shape.revision}", })
+    cells.push({
+      brep,
+      names: shape.faces,
+      key: "cell|\{shape.revision}",
+      trace: None,
+    })
   }
   if is_on(f.fields, "remove_tools") {
     self.bodies = self.bodies.filter(b => !names.contains(b.name))

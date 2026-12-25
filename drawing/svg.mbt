@@ -98,6 +98,28 @@ pub fn Scene::to_svg(self : Scene) -> String raise DrawingError {
     )
     for item in group.items {
       match item {
+        Picture(picture) => {
+          guard picture.on_page(self.size)
+            is Some({ covers, width, height: rows_down, pitch, rows, }) else {
+            continue
+          }
+          let low = walk.point(covers.min)
+          let high = walk.point(covers.max)
+          out.write_string("<image x=\"")
+          put_number(out, low.0)
+          out.write_string("\" y=\"")
+          put_number(out, height - high.1)
+          out.write_string("\" width=\"")
+          put_number(out, high.0 - low.0)
+          out.write_string("\" height=\"")
+          put_number(out, high.1 - low.1)
+          out.write_string(
+            "\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,",
+          )
+          out.write_string(
+            @base64.encode(@pixels.to_png(width, rows_down, rows, pitch)),
+          )
+        }
         Stroke(path~, closed~, width~, pattern~) => {
           guard walk.path(path, closed) is Some(path) else { continue }
           out.write_string("<path stroke-width=\"")

@@ -19,7 +19,7 @@ priv struct RunOn {
 /// made into arcs.
 fn Work::run_seams_on(self : Work) -> Unit {
   let eps = self.eps
-  for f in self.faces {
+  for i, f in self.faces {
     if !(f.srf is (Cylinder(_, ..) | Cone(_, ..))) {
       continue
     }
@@ -30,7 +30,7 @@ fn Work::run_seams_on(self : Work) -> Unit {
       continue
     }
     for j, g in self.faces {
-      if g.op == f.op {
+      if g.op == f.op && !(f.op == 0 && i < j && self.bridged(f, g)) {
         continue
       }
       if f.op == 1 {
@@ -40,10 +40,14 @@ fn Work::run_seams_on(self : Work) -> Unit {
           continue
         }
       }
-      if !g.box.meets(f.box, eps) || !g.srf.turns() {
+      if !g.srf.turns() || (g.op != f.op && !g.box.meets(f.box, eps)) {
         continue
       }
-      let here = f.box.common(g.box, 2.0 * eps)
+      let here = if g.op == f.op {
+        g.box
+      } else {
+        f.box.common(g.box, 2.0 * eps)
+      }
       guard same_surface(f.srf, g.srf, here.center(), here.diagonal(), eps)
         is Some(_) else {
         continue
@@ -115,6 +119,31 @@ fn Work::run_seams_on(self : Work) -> Unit {
 }
 
 ///|
+/// Whether a face of the second body on the surface of these two of the first goes from the one
+/// to the other, as the rod does that takes away the web between two holes in line: the three
+/// may become one face, with the seam of the first.
+fn Work::bridged(self : Work, f : Fac, g : Fac) -> Bool {
+  if !g.srf.turns() {
+    return false
+  }
+  self.faces[self.split:]
+  .iter()
+  .any(h => {
+    h.srf.turns() &&
+    [f, g]
+    .iter()
+    .all(k => {
+      h.box.meets(k.box, self.eps) &&
+      ({
+        let here = h.box.common(k.box, 2.0 * self.eps)
+        same_surface(k.srf, h.srf, here.center(), here.diagonal(), self.eps)
+        is Some(_)
+      })
+    })
+  })
+}
+
+///|
 /// Draws the seams that run on.
 fn Work::draw_seams(self : Work) -> Unit raise BooleanError {
   for s in self.seams {
@@ -122,6 +151,11 @@ fn Work::draw_seams(self : Work) -> Unit raise BooleanError {
     let both = self
       .vertices_on(g)
       .filter(v => s.crv.nearest(self.verts[v], s.t0, s.t1).1 <= self.eps)
+    for v in self.crossed_by(s) {
+      if !both.contains(v) {
+        both.push(v)
+      }
+    }
     if both.length() < 2 {
       continue
     }
@@ -140,4 +174,41 @@ fn Work::draw_seams(self : Work) -> Unit raise BooleanError {
     )
     |> ignore
   }
+}
+
+///|
+/// A vertex wherever the seam goes over an arc drawn in its face between the arc's ends, such as
+/// the rim of the hole that a rod makes in a wall of the other body. (`overlay` cuts the arc.)
+fn Work::crossed_by(self : Work, s : RunOn) -> Array[Int32] {
+  let out = []
+  let g = self.faces[s.face]
+  guard g.srf.axis() is Some(a) else { return out }
+  let m = s.crv.at(0.5 * (s.t0 + s.t1)) - a.o
+  let e = unit_or_z(along(m, -m.dot(a.z), a.z))
+  let n = unit_or_z(a.z.cross(e))
+  for id in g.drawn {
+    let x = self.arcs[id]
+    let kind = if x.crv is Line(_, _) { 0 } else { 1 }
+    guard curve_field(
+        x.crv,
+        x.t0,
+        x.t1,
+        p => ((p - a.o).dot(n), n),
+        kind,
+        self.eps,
+      )
+      is At(ts) else {
+      continue
+    }
+    for t in ts {
+      let p = x.crv.at(t)
+      if (p - a.o).dot(e) > 0.0 &&
+        self.verts[x.v0].dist(p) > self.eps &&
+        self.verts[x.v1].dist(p) > self.eps &&
+        s.crv.nearest(p, s.t0, s.t1).1 <= self.eps {
+        out.push(self.vertex(p))
+      }
+    }
+  }
+  out
 }
