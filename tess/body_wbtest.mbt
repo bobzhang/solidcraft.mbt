@@ -888,3 +888,146 @@ test "a strip that folds over only near its end has the area of both its sides" 
     assert_true(off.abs() < 1.0e-9, msg="off by \{off} along \{inner}")
   }
 }
+
+///|
+/// A flat face, z = 0, inside straight edges between `corners`, one after the other; `off` moves
+/// where the pcurve of edge `.0` ends by `.1`, as an edge's curve may miss its vertex by less
+/// than the vertex's tolerance.
+fn flat_outline(
+  corners : Array[(Double, Double)],
+  along : Array[Int32],
+  off : (Int32, Double),
+) -> @brep.Brep {
+  let tol = 1.0e-5
+  let at = points(corners)
+  let edges : Array[@brep.Edge] = []
+  let sides : Array[@brep.OrientedEdge] = []
+  let n = along.length()
+  for k in 0..<n {
+    let (i, j) = (along[k], along[(k + 1) % n])
+    let (a, b) = (at[i], at[j])
+    let end = if k == off.0 { { ..b, x: b.x + off.1, } } else { b }
+    edges.push({
+      curve: Line(start=v3(a.x, a.y, 0.0), end=v3(b.x, b.y, 0.0)),
+      nurbs: None,
+      interval: (0.0, 1.0),
+      vertices: (i, j),
+      tolerance: tol,
+      uses: [{ face: 0, loop_: 0, position: k, upper: false, }],
+    })
+    sides.push({
+      edge: k,
+      forward: true,
+      pcurve: Spline(knots=[0.0, 0.0, 1.0, 1.0], points=[
+        if k == off.0 + 1 {
+          { ..a, x: a.x + off.1, }
+        } else {
+          a
+        },
+        end,
+      ]),
+    })
+  }
+  {
+    version: @brep.VERSION,
+    tolerance: 2.0 * tol,
+    regions: [{ shells: [0], void_: false, }],
+    shells: [Faces(faces=[{ face: 0, forward: true, }], wires=[])],
+    faces: [flat_face([Edges(edges=sides)], ((-1.0, 9.0), (-1.0, 9.0)))],
+    edges,
+    vertices: at.map(p => { point: v3(p.x, p.y, 0.0), tolerance: tol, }),
+  }
+}
+
+///|
+/// An outline that comes back to a corner it has passed, from above, where the edges' own
+/// curves are apart by a hair: it touches itself there and doesn't cross.
+test "a corner passed twice a hair apart is one point of the face" {
+  let corners = [
+    (0.0, 0.0),
+    (8.0, 0.0),
+    (8.0, 4.0),
+    (5.0, 8.0),
+    (3.0, 8.0),
+    (4.0, 4.0),
+    (0.0, 4.0),
+  ]
+  // ((4, 4) twice)
+  let along = [0, 1, 2, 5, 3, 4, 5, 6]
+  for hair in [0.0, 2.4e-7, -2.4e-7, 1.5e-6, -1.5e-6, 9.0e-6, -9.0e-6] {
+    for edge in [2, 5] {
+      let b = flat_outline(corners, along, (edge, hair))
+      let c = check_mesh(tessellate(b, Display(Normal)))
+      assert_true((c.area - 36.0).abs() < 1.0e-4, msg="\{hair}: \{c.area}")
+      let (_, refused) = draw(b, Display(Normal))
+      assert_eq(refused.length(), 0)
+    }
+  }
+}
+
+///|
+/// A flat face whose outline crosses itself in (u, v) by a hair is filled all the same for a
+/// picture, without the side that crosses; one whose fill wouldn't cover what the outline
+/// encloses isn't.
+test "a face that crosses itself is filled only for a picture" {
+  let plan = (outline : Array[(Double, Double)], lenient : Bool) => {
+    let uv = points(outline)
+    let pts = uv.map(q => v3(q.x, q.y, 0.0))
+    let made = plan_face(
+      "face 0",
+      Plane(@values.vec3_zero, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0)),
+      {
+        loops: [{ uv, pts, }],
+        segments: [uv.mapi((i, _) => (i, 0))],
+        reach: 0.0,
+      },
+      Rules::new(0.01, 4.0, None),
+      (inf, { x: 1.0, y: 1.0, }),
+      false,
+      lenient~,
+    ) catch {
+      e => return e.message()
+    }
+    guard made is Planned(p) else { return "split" }
+    let mut twice = 0.0
+    for t in p.triangles {
+      twice += twice_area(p.uv, t)
+    }
+    "\{(500.0 * twice).round() / 1000.0}"
+  }
+  let hair = [
+    (0.0, 0.0),
+    (4.0, 0.0),
+    (4.0, 2.0),
+    (2.0, 2.0),
+    (3.0, 3.0),
+    (4.0, 1.9999999),
+    (4.0, 4.0),
+    (0.0, 4.0),
+  ]
+  inspect(
+    plan(hair, false),
+    content="tessellation: face 0: boundary crosses itself",
+  )
+  // 16 less the triangle of 1
+  inspect(plan(hair, true), content="15")
+  let bow = [(0.0, 0.0), (4.0, 4.0), (4.0, 0.0), (0.0, 4.0)]
+  inspect(
+    plan(bow, false),
+    content="tessellation: face 0: boundary crosses itself",
+  )
+  inspect(
+    plan(bow, true),
+    content="tessellation: face 0: no triangles cover it",
+  )
+}
+
+///|
+test "a sound body is drawn as it is meshed" {
+  let sound = circle_holes_touching(0.0)
+  let (drawn, refused) = draw(sound, display_chord(5.0e-4))
+  assert_eq(refused.length(), 0)
+  let mesh = tessellate(sound, display_chord(5.0e-4))
+  assert_true(drawn.positions == mesh.positions)
+  assert_true(drawn.triangles == mesh.triangles)
+}

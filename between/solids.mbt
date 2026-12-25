@@ -45,17 +45,52 @@ pub fn Solid::of(brep : @brep.Brep) -> Solid raise MeasureError {
 }
 
 ///|
+/// The body moved without being meshed again: `brep` is it where `to` puts its points.
+pub fn Solid::moved(
+  self : Solid,
+  brep : @brep.Brep,
+  to : (@values.Vec3) -> @values.Vec3,
+) -> Solid {
+  let mesh : @tess.BodyMesh = {
+    ..self.mesh,
+    positions: self.mesh.positions.map(to),
+    // Nothing is measured from them.
+    normals: [],
+    edges: self.mesh.edges.map(e => e.map(to)),
+  }
+  let pieces = Array::makei(mesh.triangles.length(), t => triangle(mesh, t))
+  let nodes = self.nodes.copy()
+  // The parts of a node come after it.
+  for n in nodes.length()>..0 {
+    let { first, count, .. } = nodes[n]
+    let boxes = if count > 0 {
+      Array::makei(count, k => pieces[self.order[first + k]])
+    } else {
+      [nodes[first].box, nodes[first + 1].box]
+    }
+    nodes[n] = { box: around(boxes), first, count, }
+  }
+  { ..self, brep, mesh, pieces, nodes, items: Map([]), }
+}
+
+///|
+/// The box around boxes.
+fn around(boxes : Array[Piece]) -> Piece {
+  let corners = []
+  for box in boxes {
+    corners.push(box.lo)
+    corners.push(box.hi)
+  }
+  { ..Piece::of(corners), at: [], }
+}
+
+///|
 /// Pieces in boxes, halved along the longest side of each.
 fn tree(pieces : Array[Piece]) -> (Array[Node], Array[Int32]) {
   let order = Array::makei(pieces.length(), i => i)
   let nodes : Array[Node] = []
   let around = (from : Int32, end : Int32) => {
-    let corners = []
-    for k in from..<end {
-      corners.push(pieces[order[k]].lo)
-      corners.push(pieces[order[k]].hi)
-    }
-    { ..Piece::of(corners), at: [], }
+    around(Array::makei(end - from, k => pieces[order[from + k]]))
   }
   nodes.push({ box: around(0, order.length()), first: 0, count: 0, })
   let todo = [(0, 0, order.length())]

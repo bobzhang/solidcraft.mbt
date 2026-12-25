@@ -737,6 +737,7 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
           put(name, text_of(shape.get(name)))
         }
       }
+      screw_again(fields, values)
     }
     "thread" => {
       if fields.contains("faces") {
@@ -1353,8 +1354,8 @@ fn number_with_unit(s : Session, value : Json) -> Json {
       let text = text.trim().to_owned()
       if !@expr.is_bare_number(text) {
         Json::string(text)
-      } else if s.units != "mm" {
-        Json::string("\{text} \{s.units}")
+      } else if s.units() != "mm" {
+        Json::string("\{text} \{s.units()}")
       } else {
         @json.parse(text) catch {
           _ => Json::string(text)

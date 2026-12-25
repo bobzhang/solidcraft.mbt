@@ -29,6 +29,11 @@ pub(all) struct Scene {
   solids : Array[Solid]
   /// The volume two solids (by index) share, each placed by its frame.
   shared : (Int32, @joints.Mat, Int32, @joints.Mat) -> Double raise @joints.JointError
+  /// How far two solids that aren't in each other are apart, and how far off that may be: 0 where it
+  /// is exact.
+  apart : (Int32, @joints.Mat, Int32, @joints.Mat) -> (Double, Double) raise @joints.JointError
+  /// A solid's outlines as a flat part, none for another.
+  outlines : (Int32) -> Array[@flats.Outline]
   /// What a solid is called where a path of occurrences places it.
   called : (Int32, Array[UInt64]) -> String
 }
@@ -268,18 +273,7 @@ fn Solid::thickness(self : Solid) -> Double raise @joints.JointError {
   }
   let extent = @geom.Aabb3::from_iter(self.points.iter()).size()
   let mut thickness = fmin(fmin(extent.x, extent.y), extent.z)
-  let directions : Array[@values.Vec3] = []
-  for t in self.triangles {
-    let (a, b, c) = (self.points[t.0], self.points[t.1], self.points[t.2])
-    if directions.length() >= 32 {
-      break
-    }
-    guard (b - a).cross(c - a).normalized() is Some(d) else { continue }
-    if !directions.any(o => o.dot(d).abs() > 1.0 - 1.0e-6) {
-      directions.push(d)
-    }
-  }
-  for d in directions {
+  for d in self.normals() {
     let mut low = @double.infinity
     let mut high = @double.neg_infinity
     for p in self.points {

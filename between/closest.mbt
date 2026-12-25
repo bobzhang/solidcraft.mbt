@@ -186,6 +186,25 @@ fn pieces(a : Piece, b : Piece) -> Pair {
 /// The nearest points of two meshes, neither of them empty.
 fn meshes(a : Array[Piece], b : Array[Piece]) -> Pair {
   let mut best = Pair::of(a[0].at[0], b[0].at[0])
+  if a is [x] {
+    // From the piece whose box is nearest, so that few others are looked at closely.
+    let mut first = 0
+    let mut near = apart(x, b[0])
+    for i, y in b {
+      let d = apart(x, y)
+      if d < near {
+        first = i
+        near = d
+      }
+    }
+    best = nearer(best, pieces(x, b[first]))
+    for i, y in b {
+      if i != first && apart(x, y) < best.d {
+        best = nearer(best, pieces(x, y))
+      }
+    }
+    return best
+  }
   // The pieces of each nearest to the other's box first, so that few are looked at closely.
   let sorted = (own : Array[Piece], other : Array[Piece]) => {
     let all = []

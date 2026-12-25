@@ -793,6 +793,12 @@ fn Run::parting_draft_step(self : Run, f : Feature) -> Unit raise Failure {
         shape,
         prism: None,
         feature: f.id,
+        threads: [],
+        threads_doubt: if body.threads.is_empty() {
+          body.threads_doubt
+        } else {
+          Some("the threads of `\{body.name}` aren't followed onto its halves")
+        },
         split_from: Some(body.name),
         separated_from: None,
       })
@@ -815,6 +821,7 @@ fn Run::parting_draft_step(self : Run, f : Feature) -> Unit raise Failure {
       brep: lower,
       names: neg.shape.faces,
       key: "parting|\{neg.shape.revision}",
+      trace: None,
     },
     Join,
   )

@@ -196,7 +196,7 @@ test "refusals say what the app says" {
   )
   assert_eq(
     reason(early, 2),
-    Some("unknown sketch `77` (it must come earlier in the timeline)"),
+    Some("unknown sketch 77 (it must come earlier in the timeline)"),
   )
 }
 

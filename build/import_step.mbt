@@ -228,7 +228,14 @@ fn Run::import_step(self : Run, f : Feature) -> Unit raise Failure {
             Shape::new(Some(part.body), own)
           },
         )
-        self.add(f, name, shape, component~, not_final~)
+        self.add(
+          f,
+          name,
+          shape,
+          component~,
+          not_final~,
+          file_look=FileLook::of(part, shape.faces),
+        )
       }
       Err(why) =>
         self.add(f, name, nothing, component~, not_final=[
