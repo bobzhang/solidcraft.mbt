@@ -332,11 +332,29 @@ fn Run::runs_as_made(
     }) {
     return false
   }
+  // Round a shell's opening the inner edges may run the other way.
+  let hollowed = edge.uses.filter(u => {
+    shape.faces.get(u.face) is Some(face) && self.shell_made(face.name)
+  })
+  if !hollowed.is_empty() && hollowed.length() < edge.uses.length() {
+    return false
+  }
   let ends = [edge.vertices.0, edge.vertices.1]
   brep.edges.all(e => {
     !(ends.contains(e.vertices.0) || ends.contains(e.vertices.1)) ||
     e.uses.all(u => plain(u.face))
   })
+}
+
+///|
+/// Whether a shell made the face.
+fn Run::shell_made(self : Run, name : String) -> Bool {
+  guard name is ['F', .. rest] && rest.split_once(":") is Some((id, _)) else {
+    return false
+  }
+  self.document.features
+  .iter()
+  .any(g => g.kind == "shell" && g.id.to_string()[:] == id)
 }
 
 ///|
@@ -359,6 +377,7 @@ fn Run::steps_keep_records(self : Run) -> (Bool, Bool) {
       | "construction_axis"
       | "construction_point"
       | "box"
+      | "shell"
       | "move"
       | "scale"
       | "mirror" => ()
@@ -416,6 +435,7 @@ fn Run::made_plainly(self : Run, name : String, wall : Bool) -> Bool {
       | "pattern"
       | "scale"
       | "combine" => ()
+      "shell" if !wall => ()
       "hole" if !(wall && name.contains(":point:")) => ()
       "revolve" | "torus" if wall => ()
       _ => return false

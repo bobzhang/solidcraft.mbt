@@ -57,6 +57,11 @@ fn room_between(
             s.normals.0
           }
         }
+        // round the foot of a boss they run away from each other
+        let into = if a.faces.0 == face { a.into.0 } else { a.into.1 }
+        if (b.start - a.start).dot(into) <= 0.0 {
+          continue
+        }
         let gap = line_distance(a.start, a.d, b.start, b.d)
         if out(a).cross(out(b)).len() <= 1.0e-9 && gap > 1.0e-6 {
           least(gap / (a.reach() + b.reach()), true)
@@ -317,7 +322,7 @@ fn fitted_round(
       None =>
         match (draft.room_beside_arcs(edges) catch { _ => None }) {
           Some(room) => Some(room)
-          None => draft.room_around(edges) catch { _ => None }
+          None => draft.room_around(edges, step) catch { _ => None }
         }
     }
   } else {

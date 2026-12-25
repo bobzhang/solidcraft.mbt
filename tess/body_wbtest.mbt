@@ -883,7 +883,7 @@ test "a strip that folds over only near its end has the area of both its sides" 
       inner,
       anchor: 0.0,
     }
-    let area = region.moments(@values.vec3_zero, 1.0e-9).sum[0]
+    let area = region.moments(@values.vec3_zero, 1.0e-9, MOMENTS).sum[0]
     let off = area - exact
     assert_true(off.abs() < 1.0e-9, msg="off by \{off} along \{inner}")
   }

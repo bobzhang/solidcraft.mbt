@@ -209,6 +209,7 @@ test "a mesh placed three times is drawn as three meshes are" {
       translation: at.1,
       drawn,
       joins: none,
+      steps: None,
     }),
     eps,
   }
@@ -236,6 +237,7 @@ test "a mesh placed three times is drawn as three meshes are" {
       translation: vec3_zero,
       drawn,
       joins: none,
+      steps: None,
     }),
     eps,
   }
@@ -316,6 +318,7 @@ test "a surface seen side-on draws no silhouettes however its triangles tilt" {
         translation: vec3_zero,
         drawn: [],
         joins: Map([]),
+        steps: None,
       },
     ],
     eps: 1.0e-7,
@@ -436,7 +439,16 @@ test "a body's mesh gives the lines its exact faces give" {
       tangent_edges=true,
     )
     assert_eq(exact.provenance(), "hidden_lines")
-    let (lines, _) = meshed(bodies.bodies, frame, true, true, 0.01, [true], [])
+    let (lines, _) = meshed(
+      bodies.bodies,
+      frame,
+      true,
+      true,
+      0.01,
+      [true],
+      [],
+      None,
+    )
     let length = (lines : Array[ViewLine], hidden : Bool) => {
       let mut total = 0.0
       for l in lines {

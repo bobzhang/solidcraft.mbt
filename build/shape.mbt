@@ -215,7 +215,7 @@ fn extruded(
       x == y
     )
   }
-  let (joined, pieces) = whole_arcs(region)
+  let (joined, pieces) = whole_arcs(region, join=interval.lean is None)
   let made = try {
     match interval.lean {
       None =>

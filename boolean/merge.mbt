@@ -161,38 +161,44 @@ fn Work::merge_faces(
       }
       let n = f.outward(p).scale(if s.forward == f.out { 1.0 } else { -1.0 })
       let m = g.outward(p).scale(if t.forward == g.out { 1.0 } else { -1.0 })
-      if n.dot(m) < 0.0 || !self.one_turn(f, g) {
+      if n.dot(m) < 0.0 {
         continue
       }
     }
-    if (a.src is Cut(_, m, n) && m == n) ||
-      (
-        f.op != g.op &&
-        f.srf.turns() &&
-        (self.on_seam(f, p) || self.on_seam(g, p))
-      ) {
+    let (x, y) = (root(up, i), root(up, j))
+    // the first body's earliest face gives the surface, or else the one that takes the other
+    // in: a full turn a part of one
+    let (kept, lost) = if x < y { (x, y) } else { (y, x) }
+    let one = self.faces[sheets[kept].face]
+    let two = self.faces[sheets[lost].face]
+    let turned = if sheets[kept].face == sheets[lost].face ||
+      self.one_turn(one, two) {
+      false
+    } else if one.srf is (Cylinder(_, ..) | Cone(_, ..)) &&
+      self.one_turn(two, one) {
+      true
+    } else {
+      continue
+    }
+    if (a.src is Cut(_, m, n) && m == n) || f.srf.turns() {
       seams.push(id)
     } else {
       gone[id] = true
     }
     touched[a.v0] = true
     touched[a.v1] = true
-    let (x, y) = (root(up, i), root(up, j))
-    if x != y {
-      // the first body's earliest face gives the surface
-      if x < y {
-        up[y] = x
-      } else {
-        up[x] = y
-      }
+    if turned {
+      up[kept] = lost
+    } else if x != y {
+      up[lost] = kept
     }
   }
-  // a seam run on over the second body stays where the first's face took that in
+  // what lies on the written face's seam stays, a seam run on over the other body too
   for id in seams {
     let a = self.arcs[id]
     guard uses.get(id) is Some(u) else { continue }
     let f = self.faces[sheets[root(up, u[0].0)].face]
-    if f.op != 0 || !self.on_seam(f, a.middle()) {
+    if !self.on_seam(f, a.middle()) {
       gone[id] = true
     }
   }
@@ -408,9 +414,50 @@ fn Work::one_turn(self : Work, f : Fac, g : Fac) -> Bool {
           return false
         }
       }
+      if self.passes(f, e) {
+        return false
+      }
     }
   }
   true
+}
+
+///|
+/// Whether an edge on the surface of a cylinder's or cone's part passes over one of the
+/// part's straight ends: between its samples it may run over a narrow gap.
+fn Work::passes(self : Work, f : Fac, e : Edg) -> Bool {
+  guard f.srf is (Cylinder(_, ..) | Cone(_, ..)) && f.srf.axis() is Some(a) else {
+    return false
+  }
+  let (lo, hi) = f.map.angles().0
+  if hi - lo > TAU - 1.0e-9 {
+    return false
+  }
+  for th in [lo, hi] {
+    let (out, t) = a.spoke(th)
+    guard curve_field(
+        e.crv,
+        e.t0,
+        e.t1,
+        p => ((p - a.o).dot(t), t),
+        if e.crv is Line(_, _) {
+          0
+        } else {
+          1
+        },
+        self.eps,
+      )
+      is At(ts) else {
+      continue
+    }
+    for s in ts {
+      let p = e.crv.at(s)
+      if (p - a.o).dot(out) > 0.0 && !self.at_end(e, p) {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|

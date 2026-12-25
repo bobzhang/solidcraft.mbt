@@ -1059,6 +1059,16 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
     raise reselect(f, name)
   }
   let (i, picks) = self.shelled_body(f, picks)
+  let found = self.named_picks(f, i, picks.points, picks.names)
+  let picks : @dress.FacePicks = {
+    ..picks,
+    names: found.map(one => {
+      match one {
+        Some(face) => "\{self.bodies[i].name}:face:\{face}"
+        None => ""
+      }
+    }),
+  }
   let target = self.bodies[i]
   guard target.shape.brep is Some(brep) else {
     raise NotCovered("`\{target.name}`, which this step works on,")

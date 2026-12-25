@@ -67,18 +67,43 @@ fn Strip::extent(self : Strip) -> Extent raise DressError {
   for k, e in self.ends {
     if e.level is Some(level) {
       // against a round wall the end may bulge past both its corners
-      for i in 0..<=64 {
-        let (t, _) = self.section_place(
-          level.flat,
-          i.to_double() / 64.0,
-          grazes=level.grazes,
-        )
-        let s = ((level.track)(t) - self.start).dot(self.d)
+      let far = (x : Double) => {
+        let (t, h) = self.section_place(level.flat, x, grazes=level.grazes)
+        let s = (level.place(t, h) - self.start).dot(self.d)
         if k == 0 {
-          low = fmin(low, s)
+          -s
         } else {
-          high = fmax(high, s)
+          s
         }
+      }
+      let mut most = @double.neg_infinity
+      let mut there = 0
+      for i in 0..<=64 {
+        let s = far(i.to_double() / 64.0)
+        if s > most {
+          most = s
+          there = i
+        }
+      }
+      if there > 0 && there < 64 && level.under is Some(_) {
+        // between two of these places, to the last digit: the strip's surface ends there
+        let mut lo = (there - 1).to_double() / 64.0
+        let mut hi = (there + 1).to_double() / 64.0
+        for _ in 0..<60 {
+          let a = lo + (hi - lo) / 3.0
+          let b = hi - (hi - lo) / 3.0
+          if far(a) < far(b) {
+            lo = a
+          } else {
+            hi = b
+          }
+        }
+        most = fmax(most, far(0.5 * (lo + hi))) + 1.0e-9
+      }
+      if k == 0 {
+        low = fmin(low, -most)
+      } else {
+        high = fmax(high, most)
       }
     } else if self.cut is Round(_) {
       // an oblique end is an ellipse, which may bulge past both its corners too

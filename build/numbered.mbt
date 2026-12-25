@@ -127,6 +127,15 @@ fn FaceFinder::numbered(
   guard on is [(b, i)] else {
     raise NotCovered("finding the face `\{elided(name)}` again")
   }
+  // A sweep's walls round a corner of its path are numbered in another order there.
+  if self.run.document.features.any(g => {
+      g.kind == "sweep" && "F\{g.id}" == maker
+    }) {
+    let why = "face `\{elided(name)}` was found by where it was picked: SolidCraft may count this sweep's faces in another order; check it"
+    if !self.run.notes.contains(why) {
+      self.run.notes.push(why)
+    }
+  }
   Some(At(b, i))
 }
 

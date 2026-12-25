@@ -50,12 +50,13 @@ fn shares_area(a : Aabb2, b : Aabb2) -> Bool {
 }
 
 ///|
-/// How far along `toward` the box clears all in its way by the usual gap, inside the room.
+/// How far along `toward` the box clears all in its way by `gap`, inside the room.
 fn Room::clear_of(
   self : Room,
   ours : Aabb2,
   others : Array[Aabb2],
   toward : Vec2,
+  gap~ : Double = DEFAULT_GAP_MM,
 ) -> Vec2? {
   let in_way = others.copy()
   if self.block is Some(block) {
@@ -65,15 +66,11 @@ fn Room::clear_of(
   // Each is passed once, one step leads into the room, and the last is taken.
   for _ in 0..<(others.length() + 3) {
     let at = shifted(ours, by)
-    let reach = if by == vec2(0.0, 0.0) {
-      at
-    } else {
-      behind(at, toward, DEFAULT_GAP_MM)
-    }
+    let reach = if by == vec2(0.0, 0.0) { at } else { behind(at, toward, gap) }
     let mut step = None
     for other in in_way {
       if shares_area(reach, other) {
-        let past = past_by_gap(toward, at, other, DEFAULT_GAP_MM)
+        let past = past_by_gap(toward, at, other, gap)
         step = Some(
           match step {
             Some(far) => fmax(far, past)

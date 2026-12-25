@@ -243,7 +243,9 @@ fn Draft::moved(
           (b - a).cross(d).len() < 1.0e-9 * (1.0 + old.len()) else {
           raise NotCovered("walls that leave no room for an edge between them")
         }
+        // (where neither moves, the line they cross in is only longer or shorter)
         if !seam &&
+          (at(delta, f) != 0.0 || at(delta, g) != 0.0) &&
           !(at(self.faces, f).surface is Plane(..) &&
           at(self.faces, g).surface is Plane(..)) {
           let n = self.normal_of(f, i)

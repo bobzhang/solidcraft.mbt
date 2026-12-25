@@ -377,15 +377,13 @@ fn Run::side_reaches(
       any = true
       continue
     }
-    // Between its edges a ring or a free surface may bulge out of their box.
-    if exact &&
-      brep.faces.any(face => {
-        !(face.surface
-        is (Plane(..) | PlaneThrough(..) | Cylinder(..) | Cone(..) | Sphere(..)))
-      }) {
-      raise NotCovered("a join up to the far corner of a body like this")
+    let box = if exact {
+      exact_box(brep) catch {
+        _ => measured_box(brep)
+      }
+    } else {
+      finite_box(brep)
     }
-    let box = if exact { curve_box(brep) } else { finite_box(brep) }
     if box.lo.x > box.hi.x {
       continue
     }
@@ -430,8 +428,9 @@ fn Run::through_all(
   plane : @values.Plane,
   start : Double,
   named : Array[String],
+  exact~ : Bool = false,
 ) -> Double raise Failure {
-  let (below, above) = self.side_reaches(f, plane, start, named, false)
+  let (below, above) = self.side_reaches(f, plane, start, named, exact)
   fmax(below, above) * 1.02 + 1.0
 }
 
@@ -630,6 +629,8 @@ fn Run::intervals(
     extent.to_corner &&
     operation == "join" &&
     extent.to is None
+  // A cut runs past the bodies, wherever it ends.
+  let ends_show = !(operation is ("cut" | "intersect"))
   let d = match extent.to {
     Some(object) => end(object, "the To")
     None if to_corner => {
@@ -648,7 +649,7 @@ fn Run::intervals(
       }
       // Pointing away from the bodies, it goes as far as any other.
       let reach = if !symmetric && !(reach > 0.0) {
-        self.through_all(f, plane, off, named)
+        self.through_all(f, plane, off, named, exact=ends_show)
       } else {
         reach
       }
@@ -659,7 +660,7 @@ fn Run::intervals(
       }
     }
     None if extent.through_all => {
-      let reach = self.through_all(f, plane, off, named)
+      let reach = self.through_all(f, plane, off, named, exact=ends_show)
       if kept_below {
         -reach
       } else {
@@ -670,7 +671,8 @@ fn Run::intervals(
   }
   let second_end = match (extent.to2, extent.through_all2) {
     (Some(object), _) => Some(Level(end(object, "the second side's To")))
-    (None, true) => Some(Reach(self.through_all(f, plane, off, named)))
+    (None, true) =>
+      Some(Reach(self.through_all(f, plane, off, named, exact=ends_show)))
     (None, false) => None
   }
   // To an object it goes one way only.

@@ -289,13 +289,18 @@ fn where_is(k : Sketching, p : Int32) -> @values.Vec2 {
 /// A value typed for a dimension, worked out with the design's parameters: millimetres or
 /// radians.
 fn typed_value(s : Session, text : String, angle : Bool) -> Double raise {
+  value_as(s, text, if angle { Angle } else { Length })
+}
+
+///|
+/// A typed value worked out with the design's parameters.
+fn value_as(s : Session, text : String, kind : @expr.Kind) -> Double raise {
   let table = Map([])
   for p in s.model.design.parameters() {
     if p.value is Some(value) {
       table[p.name] = (value, p.unit)
     }
   }
-  let kind : @expr.Kind = if angle { Angle } else { Length }
   // A bare number is in the design's unit.
   let defaults = { ..@expr.Defaults::default(), len: unit_size(s), }
   let value = @expr.eval_with(text, defaults~, name => {
@@ -462,7 +467,37 @@ fn act(
       )
       |> ignore
     }
-    "constrain" => constrain(k, asked)
+    "constrain" =>
+      match typed(asked, "kind") {
+        "nearest" => {
+          let kind = nearest_constraint(
+            sk,
+            indexes(asked.get("curves"), sk.curves.length()),
+            indexes(asked.get("points"), sk.points.length()),
+          )
+          sk.add_constraint(kind) |> ignore
+        }
+        "polygon" =>
+          regular_polygon(sk, indexes(asked.get("curves"), sk.curves.length()))
+        _ => constrain(k, asked)
+      }
+    "equation" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      from_formulas(k, s, asked)
+    }
+    "listed" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      spline_of_list(k, s, asked)
+    }
+    "constrain_all" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      let datum = match asked.get("from") {
+        Some(Number(_, ..)) as from => index_in(from, sk.points.length())
+        _ => 0
+      }
+      constrain_all(k, s, datum, !(asked.get("sizes") is Some(False)))
+      return settled(k.sketch)
+    }
     "dimension" => {
       guard session.val is Some(s) else { raise Unfit("No design is open.") }
       let text = @values.vec2(number_of(asked, "x"), number_of(asked, "y"))
@@ -1149,6 +1184,7 @@ pub fn sketch_state() -> String {
   out["open"] = Json::array(ends.open.map(whole))
   out["untied"] = Json::array(ends.untied.map(t => whole(t.point())))
   out["texts"] = Json::object(texts_of(k.sketch))
+  out["formulas"] = formulas_shown(k.sketch)
   out["canUndo"] = Json::boolean(!k.undo.is_empty())
   out["canRedo"] = Json::boolean(!k.redo.is_empty())
   Json::object(out).stringify()

@@ -27,8 +27,8 @@ fn looks_at_arc(turn : Double) -> Int32 raise TessError {
   }
   let mut looks = 0
   let about = @values.vec3_zero
-  let scale = edge_scale(curve, [0.0, long], about)
-  let part = Moments::new()
+  let scale = edge_scale(curve, [0.0, long], about, MOMENTS)
+  let part = Moments::new(MOMENTS)
   integrate(
     (t, w, out) => {
       looks += 1

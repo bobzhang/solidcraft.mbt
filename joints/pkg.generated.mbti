@@ -7,6 +7,7 @@ import {
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitlang/core/set",
   "moonbitlang/core/sorted_map",
   "moonbitlang/core/sorted_set",
 }
@@ -55,8 +56,13 @@ pub(all) struct Assembly {
 pub fn Assembly::automatic_name(Self, Kind) -> String
 pub fn Assembly::cam_travel(Self, MotionLink) -> (Double, Double)?
 pub fn Assembly::empty() -> Self
+pub fn Assembly::forget_origins(Self, Array[String]) -> Self raise JointError
+pub fn Assembly::frame_origin(Self, String, Bool) -> Self raise JointError
 pub fn Assembly::joint(Self, UInt64) -> Joint?
 pub fn Assembly::joint_values(Self) -> @sorted_map.SortedMap[UInt64, Array[Double]]
+pub fn Assembly::name_origin(Self, Origin, name? : String, export_frame? : Bool) -> (Self, String) raise JointError
+pub fn Assembly::named_origin(Self, String) -> Origin raise JointError
+pub fn Assembly::origins(Self) -> Array[NamedOrigin] raise JointError
 pub fn Assembly::posed(Self, Array[PlacedPose]?) -> Self
 pub fn Assembly::read(@json.Json?) -> Self raise JointError
 pub fn Assembly::to_json(Self) -> @json.Json?
@@ -73,6 +79,14 @@ pub(all) struct Cam {
 pub(all) enum CamProfile {
   Sketch(sketch~ : UInt64, curves~ : Array[String])
   Edges(occurrence~ : UInt64, picks~ : Array[@values.Vec3], names~ : Array[String])
+}
+
+pub(all) struct Carried {
+  joints : Array[Joint]
+  links : Array[MotionLink]
+  fixed : Array[UInt64]
+  nested : Array[UInt64]
+  left : Int32
 }
 
 type Carry
@@ -239,6 +253,7 @@ pub(all) struct Joint {
   center_faces : Bool
   rest : Map[String, @json.Json]
 }
+pub fn Joint::clamped(Self, Array[Double]) -> Array[Double]
 pub fn Joint::new(UInt64, String, Kind, Origin, Origin) -> Self
 pub fn Joint::read(@json.Json) -> Self raise JointError
 pub fn Joint::starts_where_it_is(Self) -> Bool
@@ -326,6 +341,12 @@ pub(all) struct Moved {
   warnings : Array[String]
 }
 
+pub(all) struct NamedOrigin {
+  name : String
+  origin : Origin
+  export_frame : Bool
+}
+
 pub(all) struct NewConstraint {
   rule : Constraint
   a : Origin
@@ -409,6 +430,7 @@ pub(all) struct PlacedPose {
   inner : UInt64
   transform : Mat
 }
+pub fn PlacedPose::to_json(Self) -> @json.Json
 
 type Poses
 pub fn Poses::in_parent(Self, ArrayView[UInt64], Mat) -> Mat
@@ -476,6 +498,7 @@ pub(all) struct Setting {
 pub fn Setting::as_built(Self, Assembly, UInt64, Kind, UInt64, UInt64, at? : Origin, name? : String, limits? : Array[(String, String)?]) -> Edited raise JointError
 pub fn Setting::both_held(Self, Joint) -> String?
 pub fn Setting::cannot_move(Self, Assembly, Solution, UInt64) -> (String, Bool)?
+pub fn Setting::carried(Self, Assembly, @set.Set[UInt64]) -> Carried raise JointError
 pub fn Setting::component_of(Self, UInt64) -> UInt64 raise JointError
 pub fn Setting::constrain(Self, Assembly, UInt64, NewConstraint) -> Edited raise JointError
 pub fn Setting::couple(Self, Assembly, UInt64, UInt64, NewCoupling, reverse? : Bool, replace? : Int32) -> Linked raise JointError

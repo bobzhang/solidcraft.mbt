@@ -39,10 +39,12 @@ fn maker(name : String) -> Double? {
 
 ///|
 /// The plane of a sketch on the picked face, as a design saves it. A face of a placed body or
-/// of a sheet, and one that no name tells for sure, give a plane that stays where it is.
+/// of a sheet, and one that no name tells for sure, give a plane that stays where it is. With
+/// `sure` the caller knows that the name tells: the ends of the members of a frame.
 fn face_plane(
   s : Session,
   asked : Map[String, Json],
+  sure~ : Bool = false,
 ) -> (@values.Plane, Json) raise Unfit {
   let (at, normal, _) = picked_face(s, asked)
   guard @geom.plane_from_normal(normal.scale(dot(at, normal)), normal)
@@ -66,7 +68,7 @@ fn face_plane(
     Inward::of(b) is None &&
     asked.get("face") is Some(Object({ "face": Number(index, ..), .. })) &&
     b.faces.get(index.to_int()) is Some(face) &&
-    face.verified else {
+    (face.verified || sure) else {
     return (plane, still)
   }
   let name = whole_name(face.name)

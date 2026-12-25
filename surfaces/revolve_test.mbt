@@ -84,6 +84,36 @@ test "lines and arcs turned: a cylinder, a disc, a cone, a sphere" {
 }
 
 ///|
+test "a half circle on the axis turned whole either way, on any plane through it" {
+  let arc : @values.Seg2 = Arc(
+    center=v(0.0, 0.0),
+    radius=5.0,
+    start=-HALF / 2.0,
+    sweep=HALF,
+  )
+  for angle in [0.0, 0.3, 2.0] {
+    let (sin, cos) = @det.sin_cos(angle)
+    for sweep in [2.0 * HALF, -2.0 * HALF] {
+      let ball = @surfaces.revolve_sheet(
+        {
+          origin: p3(0.0, 0.0, 0.0),
+          x: p3(cos, sin, 0.0),
+          y: p3(0.0, 0.0, 1.0),
+        },
+        [[arc]],
+        v(0.0, 0.0),
+        v(0.0, 1.0),
+        0.0,
+        sweep,
+      )
+      let (volume, area, _, _) = tuple(ball)
+      assert_true(near(area, 100.0 * HALF))
+      assert_true(near(volume.unwrap(), 500.0 / 3.0 * HALF))
+    }
+  }
+}
+
+///|
 test "revolves refused" {
   let line = [@values.Seg2::Line(a=v(0.0, -5.0), b=v(10.0, 5.0))]
   assert_eq(

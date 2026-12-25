@@ -4,13 +4,20 @@
 // here the wall gets its seam elsewhere first.
 
 ///|
-/// The edges `cuts` blended by `blend` on the body with the seam of their round wall elsewhere.
+/// The edges `cuts` blended by `blend` on the body with the seam of their round wall elsewhere, and
+/// with those of the walls they end at too where that is still too little. `moved`: the walls whose
+/// seams are elsewhere already. `further`: whether to go on to other walls. `ends_first`: the walls
+/// the edges end at before their own.
 fn blend_seam_away(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
   warning : String,
   blend : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError,
+  moved~ : Array[@brep.Surface] = [],
+  further~ : Bool = true,
+  ends_first~ : Bool = false,
 ) -> Dressed raise DressError {
+  let done = moved
   let no = () => NotCovered("a wall whose seam stays where it is")
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
@@ -30,6 +37,7 @@ fn blend_seam_away(
     ends.push(v)
     ends.push(w)
   }
+  let beside = walls.copy()
   for k, f in draft.faces {
     if f.surface is Cylinder(..) &&
       !walls.contains(k) &&
@@ -38,9 +46,37 @@ fn blend_seam_away(
       walls.push(k)
     }
   }
+  // and those that a seam has cut in two there
+  for k, f in draft.faces {
+    if f.surface is Cylinder(..) &&
+      !walls.contains(k) &&
+      f.loops
+      .iter()
+      .any(l => {
+        l
+        .iter()
+        .any(q => {
+          let e = draft.edges[q.edge].ends
+          ends.contains(e.0) || ends.contains(e.1)
+        })
+      }) {
+      walls.push(k)
+    }
+  }
+  let walls = if ends_first {
+    [
+      ..walls.filter(w => !beside.contains(w)),
+      ..walls.filter(w => beside.contains(w)),
+    ]
+  } else {
+    walls
+  }
   let mut found : (Draft, Map[Int32, Int32])? = None
   let mut from = -1
   for wall in walls {
+    if done.iter().any(s => same_cylinder(s, draft.faces[wall].surface)) {
+      continue
+    }
     // the edges its seam is to stay away from
     let run : Array[Int32] = []
     for l in at(draft.faces, wall).loops {
@@ -82,7 +118,20 @@ fn blend_seam_away(
       picked.push(c.1)
     }
   }
-  let made = blend(base.body, here)
+  let made = blend(base.body, here) catch {
+    e if further && (e.is_too_large() || e.is_a_short_arc()) =>
+      blend_seam_away(
+        base.body,
+        here,
+        warning,
+        blend,
+        moved=[..done, at(draft.faces, from).surface],
+        ends_first~,
+      ) catch {
+        _ => raise e
+      }
+    e => raise e
+  }
   let faces = made.faces.map(f => {
     match f {
       Operand(i) => at(base.faces, i)
@@ -108,6 +157,28 @@ fn blend_seam_away(
   } else {
     made
   }
+}
+
+///|
+/// Whether a seam or a joint of an arc is in a blend's way.
+fn DressError::is_a_short_arc(self : DressError) -> Bool {
+  self is NotCovered(why) &&
+  (
+    why.contains("an arc in pieces too short to fit") ||
+    why.contains("an end that runs over a joint of its arc")
+  )
+}
+
+///|
+fn same_cylinder(a : @brep.Surface, b : @brep.Surface) -> Bool {
+  guard a is Cylinder(frame=f, radius=r) && b is Cylinder(frame=g, radius=s) else {
+    return false
+  }
+  let axis = f.x_axis.cross(f.y_axis)
+  let off = g.origin - f.origin
+  (r - s).abs() < 1.0e-9 &&
+  axis.cross(g.x_axis.cross(g.y_axis)).len() < 1.0e-9 &&
+  (off - axis.scale(off.dot(axis))).len() < 1.0e-9
 }
 
 ///|

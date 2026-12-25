@@ -70,6 +70,13 @@ fn Run::unstitch_step(self : Run, f : Feature) -> Unit raise Failure {
   // The names in use are those of all the bodies, not only of the ones before.
   let had = self.bodies.length()
   self.bodies.append(after)
+  let name_note = if picks.is_empty() && !self.faces_in_order(f, body) {
+    Some(
+      "\{f.name} took every face of `\{body.name}` apart, and which of them SolidCraft gives this name can't be told yet.",
+    )
+  } else {
+    None
+  }
   for k, group in groups {
     let name = self.new_name(f, k)
     self.add(
@@ -78,10 +85,43 @@ fn Run::unstitch_step(self : Run, f : Feature) -> Unit raise Failure {
       part(k => group.contains(k), name, "\{k}"),
       component=body.component,
       not_final=missing,
+      name_note~,
     )
   }
   let pieces = self.bodies[had + after.length():].to_owned()
   self.bodies = [..self.bodies[:had].to_owned(), ..pieces, ..after]
+}
+
+///|
+/// Whether a body's faces are known to lie in SolidCraft's own order here: those of solids that
+/// were drawn whole and at most rounded. Its kernel lists a sheet's, and what a cut leaves, in
+/// an order of its own.
+fn Run::faces_in_order(self : Run, f : Feature, body : Body) -> Bool {
+  if body.is_surface() {
+    return false
+  }
+  for g in self.document.features {
+    if g.id == f.id {
+      break
+    }
+    if g.suppressed {
+      continue
+    }
+    match g.kind {
+      "sketch"
+      | "construction_plane"
+      | "construction_axis"
+      | "construction_point"
+      | "fillet"
+      | "reverse_normal" => ()
+      "box" | "cylinder" | "extrude" =>
+        if g.text("operation", "") != "new_body" {
+          return false
+        }
+      _ => return false
+    }
+  }
+  true
 }
 
 ///|

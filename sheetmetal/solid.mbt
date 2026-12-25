@@ -27,6 +27,7 @@ priv struct Stretch {
 
 ///|
 fn Stretch::of(segs : Array[@values.Seg2]) -> Stretch {
+  let segs = segs.map(plainly)
   let shares = [1.0]
   for i in 1..<segs.length() {
     let before = norm(seg_rate(segs[i - 1], 1.0))
@@ -50,8 +51,11 @@ fn runs_of(segs : Array[@values.Seg2]) -> Array[Stretch] {
   let n = segs.length()
   let joins = (i : Int32) => {
     let (a, b) = (segs[(i + n - 1) % n], segs[i])
-    a is Cubic(..) &&
-    b is Cubic(..) &&
+    (match (a, b) {
+      (Cubic(..), Cubic(..)) | (Conic(..), Conic(..)) => true
+      (Bezier(p), Bezier(q)) => p.length() == q.length()
+      _ => false
+    }) &&
     a.end_tangent().dot2(b.start_tangent()) > 1.0 - 1.0e-9
   }
   let mut first = n
@@ -75,6 +79,35 @@ fn runs_of(segs : Array[@values.Seg2]) -> Array[Stretch] {
     }
   }
   out.map(Stretch::of)
+}
+
+///|
+/// The run's own curve from 0 to 1: its knots and its points with their weights.
+fn Stretch::free_form(
+  self : Stretch,
+) -> (Array[Double], Array[(@values.Vec2, Double)]) raise SheetError {
+  let points = []
+  let mut degree = 0
+  for i, s in self.segs {
+    let own : Array[(@values.Vec2, Double)] = match s {
+      Conic(a~, apex~, b~, w~) => [(a, 1.0), (apex, w), (b, 1.0)]
+      Bezier(ps) => ps.map(p => (p, 1.0))
+      _ => raise Broken("a run of curves of two kinds")
+    }
+    guard own.length() >= 2 && (i == 0 || own.length() == degree + 1) else {
+      raise Broken("a run of curves of two degrees")
+    }
+    degree = own.length() - 1
+    points.append(if i == 0 { own } else { own[1:].to_owned() })
+  }
+  let knots = [0.0]
+  for i, x in self.stops {
+    let last = i == 0 || i == self.stops.length() - 1
+    for _ in 0..<(if last && i > 0 { degree + 1 } else { degree }) {
+      knots.push(x)
+    }
+  }
+  (knots, points)
 }
 
 ///|
@@ -116,12 +149,12 @@ fn Stretch::one(self : Stretch) -> @values.Seg2 {
 
 ///|
 fn Stretch::start(self : Stretch) -> @values.Vec2 {
-  self.one().start()
+  self.segs.get(0).map_or(v2(0.0, 0.0), s => s.start())
 }
 
 ///|
 fn Stretch::end(self : Stretch) -> @values.Vec2 {
-  self.one().end()
+  self.segs.last().map_or(v2(0.0, 0.0), s => s.end())
 }
 
 ///|
@@ -154,10 +187,12 @@ priv enum Course {
   Circling
   /// Slanted or round in the flat, on a bend; or a cubic anywhere.
   Winding
+  /// Conics or curves of a higher degree in a flat panel.
+  Free
 }
 
 ///|
-fn Lay::course(self : Lay, rule : Rule, s : Stretch) -> Course raise SheetError {
+fn Lay::course(self : Lay, rule : Rule, s : Stretch) -> Course {
   match (self, s.one()) {
     (Level(_, _), Line(..)) => Straight
     (Level(_, _), Arc(..)) => Circling
@@ -183,16 +218,17 @@ fn Lay::course(self : Lay, rule : Rule, s : Stretch) -> Course raise SheetError 
         Winding
       }
     }
-    (Round(_, _, _, _), Arc(..)) | (_, Cubic(..)) => Winding
-    _ => raise NotCovered("a sheet's outline with a spline in it")
+    (Level(_, _), Conic(..) | Bezier(_)) => Free
+    _ => Winding
   }
 }
 
 ///|
 /// The pieces' loops with every straight edge split where another piece's corner lies on it, as
-/// runs.
+/// runs; the last `loose` of them, set beside the sheet as they are, with a wall for each edge.
 fn split_cells(
   cells : Array[(Piece, Lay, Array[Array[@values.Seg2]])],
+  loose : Int32,
 ) -> Array[Cell] {
   let corners = []
   for c in cells {
@@ -202,11 +238,11 @@ fn split_cells(
       }
     }
   }
-  cells.map(c => {
+  cells.mapi((k, c) => {
     piece: c.0,
     lay: c.1,
     loops: c.2.map(l => {
-      let out = []
+      let out : Array[@values.Seg2] = []
       for s in l {
         guard s is Line(a~, b~) else {
           out.push(s)
@@ -237,7 +273,11 @@ fn split_cells(
         }
         out.push(Line(a=from, b~))
       }
-      runs_of(out)
+      if k >= cells.length() - loose {
+        out.map(s => Stretch::of([s]))
+      } else {
+        runs_of(out)
+      }
     }),
   })
 }
@@ -257,6 +297,25 @@ fn halved(segs : Array[@values.Seg2]) -> Array[@values.Seg2] {
     }
   }
   out
+}
+
+///|
+/// An arc as rational curves of at most a quarter turn; any other edge as it is.
+fn freed(s : @values.Seg2) -> Array[@values.Seg2] {
+  guard s is Arc(center~, radius~, start~, sweep~) else { return [s] }
+  let n = Int32::max(1, (sweep.abs() / (PI / 2.0) - 1.0e-9).ceil().to_int())
+  let step = sweep / n.to_double()
+  let w = @det.cos(step / 2.0)
+  let on = (k : Int32) => s.point_at(k.to_double() / n.to_double())
+  Array::makei(n, k => {
+    let (sin, cos) = @det.sin_cos(start + step * (k.to_double() + 0.5))
+    Conic(
+      a=on(k),
+      apex=center + v2(cos, sin).scale(radius / w),
+      b=on(k + 1),
+      w~,
+    )
+  })
 }
 
 ///|
@@ -295,13 +354,21 @@ fn Sheet::solid(
         }
       }
     }
-    let loops = [halved(p.1.outer.ccw().segs)]
+    // laid flat, a bend's round edges stay the free curves they are when it is bent
+    let round = (segs : Array[@values.Seg2]) => {
+      if self.unfolded && p.0 is OfZone(_) {
+        segs.map(freed).flatten()
+      } else {
+        halved(segs)
+      }
+    }
+    let loops = [round(p.1.outer.ccw().segs)]
     for h in p.1.holes {
-      loops.push(halved(h.ccw().run_back().segs))
+      loops.push(round(h.ccw().run_back().segs))
     }
     cells.push((p.0, lay, loops))
   }
-  let cells = split_cells(cells)
+  let cells = split_cells(cells, self.loose.length())
   let net : Net = { vertices: [], edges: [], faces: [], }
   let roles = []
   let owner = []
@@ -504,6 +571,30 @@ fn Net::laid(
         wound: stops,
       }
     }
+    Free => {
+      let (knots, points) = s.free_form()
+      let (a, b) = (self.vertex(p), self.vertex(q))
+      guard a != b else { raise NotCovered("a round cut of a whole turn") }
+      let middle = lay.point(rule, s.point_at(0.5), depth)
+      if self.find(a, b, middle) is Some((edge, forward)) {
+        guard forward else {
+          raise NotCovered("a curve two pieces share backwards")
+        }
+        return { edge, forward, round: None, wound: [], }
+      }
+      self.edges.push({
+        curve: RationalSpline(
+          knots~,
+          homogeneous=points.map(p => hp(lay.point(rule, p.0, depth), p.1)),
+        ),
+        nurbs: None,
+        interval: (0.0, 1.0),
+        ends: (a, b),
+        middle,
+        tolerance: 1.0e-7,
+      })
+      { edge: self.edges.length() - 1, forward: true, round: None, wound: [], }
+    }
     Circling => {
       guard s.one() is Arc(center~, radius~, start~, sweep~) &&
         lay is Level(back, place) else {
@@ -572,7 +663,27 @@ fn seg_rate(s : @values.Seg2, x : Double) -> @values.Vec2 {
       (p2 - p1).scale(2.0 * x * y) +
       (p3 - p2).scale(x * x)).scale(3.0)
     }
-    _ => v2(0.0, 0.0)
+    Conic(a~, apex~, b~, w~) => {
+      let y = 1.0 - x
+      let d = y * y + 2.0 * w * x * y + x * x
+      let p = s.point_at(x)
+      // the rates of the point times its weight, and of the weight
+      let n = ((apex.scale(w) - a).scale(y) + (b - apex.scale(w)).scale(x)).scale(
+        2.0,
+      )
+      let r = 2.0 * ((w - 1.0) * y + (1.0 - w) * x)
+      (n - p.scale(r)).scale(1.0 / d)
+    }
+    Bezier(ps) => {
+      let n = ps.length() - 1
+      let mut row = Array::makei(fmax(n.to_double(), 0.0).to_int(), i => {
+        (ps[i + 1] - ps[i]).scale(n.to_double())
+      })
+      while row.length() > 1 {
+        row = Array::makei(row.length() - 1, i => row[i].lerp2(row[i + 1], x))
+      }
+      row.get(0).unwrap_or(v2(0.0, 0.0))
+    }
   }
 }
 
@@ -629,7 +740,9 @@ fn wound_stops(rule : Rule, lay : Lay, s : Stretch) -> Array[Double] {
     Arc(sweep~, ..) => sweep.abs()
     _ => (phi(1.0) - phi(0.0)).abs()
   }
-  let n = fmax((turn * 64.0).ceil(), 4.0)
+  // a free curve turns on its own too
+  let least = if s.one() is (Line(..) | Arc(..)) { 4.0 } else { 32.0 }
+  let n = fmax((turn * 64.0).ceil(), least)
   let spans = arc_spans(bend.angle)
   let even = [0.0]
   for i in 1..<s.stops.length() {
@@ -769,6 +882,13 @@ fn Net::cap(
               Spline(knots=curve.0, points=curve.1)
             }
             Some((form, _)) => form.on_plane(origin, u_axis, v_axis)
+            None if cell.lay.course(rule, s) is Free => {
+              let (knots, points) = s.free_form()
+              RationalSpline(
+                knots~,
+                homogeneous=points.map(p => v3(p.0.x * p.1, p.0.y * p.1, p.1)),
+              )
+            }
             None => {
               let (a, b) = if e.forward {
                 (s.start(), s.end())
@@ -858,6 +978,8 @@ fn Net::cap(
       // counter-clockwise in the flat is clockwise here where the bend turns toward the material
       let loops = if bend.toward { turned(loops) } else { loops }
       let ((t0, t1), (v0, v1)) = uv_box(loops)
+      // a trim's control points may lie past the bend's ends, the trim doesn't
+      let (t0, t1) = (fmax(t0, 0.0), fmin(t1, bend.angle))
       let axis = bend_axis(rule, joint, bend, place, 0.0, depth)
       let along = place_dir(place, joint.a.dir).scale(-sign)
       let form = arc_form(axis.o, axis.x, axis.y, axis.r, bend.angle).part(
@@ -1042,6 +1164,32 @@ fn Net::wall(
           turned(loops)
         },
         forward: ahead,
+      })
+    }
+    (Free, _, _) => {
+      guard at(self.edges, low.edge).curve
+        is RationalSpline(knots~, homogeneous=p) &&
+        at(self.edges, high.edge).curve is RationalSpline(homogeneous=q, ..) else {
+        raise Broken("a wall along a curve on no curve")
+      }
+      let flat = [v2(0.0, 0.0), v2(1.0, 0.0), v2(1.0, t), v2(0.0, t)]
+      self.faces.push({
+        surface: RationalSpline(
+          u_knots=knots,
+          v_knots=[0.0, 0.0, t, t],
+          homogeneous=p.mapi((i, x) => [x, q[i]]),
+        ),
+        nurbs: None,
+        domain: ((0.0, 1.0), (0.0, t)),
+        loops: [
+          [
+            straight((low.edge, low.forward), true, flat[0], flat[1]),
+            straight(up_b, true, flat[1], flat[2]),
+            straight((high.edge, high.forward), false, flat[3], flat[2]),
+            straight(up_a, false, flat[0], flat[3]),
+          ],
+        ],
+        forward: true,
       })
     }
     (Winding, _, _) => {

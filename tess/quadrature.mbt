@@ -58,19 +58,23 @@ let gauss12 : Rule = Rule::gauss(12)
 const MOMENTS : Int32 = 8
 
 ///|
+/// With what a tensor of inertia needs too: xx, yy, zz, xy, yz and zx times x·n.
+const WITH_SECOND : Int32 = 14
+
+///|
 /// The integrals of a face over its area.
 priv struct Moments {
   sum : FixedArray[Double]
 }
 
 ///|
-fn Moments::new() -> Moments {
-  { sum: FixedArray::make(MOMENTS, 0.0), }
+fn Moments::new(count : Int32) -> Moments {
+  { sum: FixedArray::make(count, 0.0), }
 }
 
 ///|
 fn Moments::add(self : Moments, other : Moments, k : Double) -> Unit {
-  for i in 0..<MOMENTS {
+  for i in 0..<self.sum.length() {
     self.sum[i] += k * other.sum[i]
   }
 }
@@ -79,7 +83,7 @@ fn Moments::add(self : Moments, other : Moments, k : Double) -> Unit {
 /// The largest difference of the two, each integral against its own scale.
 fn Moments::off(self : Moments, other : Moments, scale : Moments) -> Double {
   let mut worst = 0.0
-  for i in 0..<MOMENTS {
+  for i in 0..<self.sum.length() {
     let d = (self.sum[i] - other.sum[i]).abs()
     if d > 0.0 {
       worst = worst.fmax(d / scale.sum[i])
@@ -118,7 +122,7 @@ fn integrate(
   depth : Int32,
 ) -> Bool raise TessError {
   let with_rule = (rule : Rule) => {
-    let out = Moments::new()
+    let out = Moments::new(scale.sum.length())
     let half = 0.5 * (b - a)
     let mid = 0.5 * (a + b)
     for i, x in rule.x {

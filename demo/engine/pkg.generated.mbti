@@ -6,6 +6,12 @@ pub fn activate(String, String) -> String
 
 pub fn add(String) -> String
 
+pub fn bom_file(String) -> String
+
+pub fn bom_list(String) -> String
+
+pub fn bom_number(String) -> String
+
 pub fn cells(String) -> String
 
 pub fn check_configurations() -> String
@@ -38,6 +44,8 @@ pub fn drawing_fonts(Int32, Int32) -> String
 
 pub fn drawing_keep(String) -> String
 
+pub fn drawing_open(Int32, String, Double) -> String
+
 pub fn drawing_pick(String) -> String
 
 pub fn drawing_show(String) -> String
@@ -50,9 +58,13 @@ pub fn export_file(String, String) -> String
 
 pub fn exported() -> Int32
 
+pub fn face_file(String) -> String
+
 pub fn faces(Int32) -> String
 
 pub fn folders() -> String
+
+pub fn frame_sections() -> String
 
 pub fn hidden_constructions() -> String
 
@@ -78,6 +90,10 @@ pub fn joint_list() -> String
 
 pub fn joint_make(String) -> String
 
+pub fn joint_origin(String) -> String
+
+pub fn joint_origins() -> String
+
 pub fn joint_reach(Double, Int32) -> String
 
 pub fn joint_rules(String, String) -> String
@@ -101,6 +117,10 @@ pub fn joint_uncouple(Int32) -> String
 pub fn keep_view(String) -> String
 
 pub fn lacks_of_export() -> String
+
+pub fn link_files(Int32, String) -> String
+
+pub fn links() -> String
 
 pub fn marker(Int32) -> Unit
 
@@ -138,6 +158,8 @@ pub fn set(String, String) -> String
 
 pub fn set_all(String) -> String
 
+pub fn sheet_file(String) -> String
+
 pub fn sketch_begin(String) -> String
 
 pub fn sketch_do(String) -> String
@@ -145,6 +167,8 @@ pub fn sketch_do(String) -> String
 pub fn sketch_drag(Int32, Double, Double, Int32) -> Bool
 
 pub fn sketch_end(Bool) -> String
+
+pub fn sketch_file(String, String) -> String
 
 pub fn sketch_font(Int32) -> String
 
@@ -176,7 +200,17 @@ pub fn try_step(String) -> String
 
 pub fn undo() -> Unit
 
+pub fn undo_add(Int32, String) -> String
+
+pub fn undo_file(Int32) -> Int32
+
+pub fn undo_list(Int32) -> String
+
 pub fn untry() -> Unit
+
+pub fn used_file(String) -> String
+
+pub fn where_used(String, Bool) -> String
 
 // Errors
 

@@ -559,6 +559,9 @@ pub fn Sheet::read_back(
   let mut slack = 0.0
   let ways = []
   let leaning = []
+  // the walls of holes that go through at a slant, at the edges of their outlines
+  let sag = () => fmax(size_of_body(self.body(feature~).body) * 1.0e-4, 1.0e-4)
+  let mut slants : Array[(@values.Seg2, Int32)] = []
   let took = (
     name : String,
     was : Array[@values.Region2],
@@ -566,15 +569,39 @@ pub fn Sheet::read_back(
     bottom : Array[@values.Region2],
     chart : (@values.Vec3) -> (@values.Vec2, Double, Bool),
     square : (Int32) -> Bool raise SheetError,
+    sides : (Array[(@values.Seg2, Int32)], Array[(@values.Seg2, Int32)]),
+    vector : (@values.Vec3) -> @values.Vec3,
   ) => {
-    let gone = minus(was, top)
-    let under = minus(was, bottom)
+    slants = []
+    let (holes, gone, under) = slanted_holes(
+      now,
+      t,
+      sag,
+      minus(was, top),
+      minus(was, bottom),
+      sides,
+      chart,
+      vector,
+    )
     let (over, below) = (minus(gone, under), minus(under, gone))
+    let through = holes.map(h => h.region)
+    for i, h in through {
+      guard area_of(minus([h], was)) <= AGREES &&
+        gone.all(g => common(g, h).is_empty()) &&
+        under.all(g => common(g, h).is_empty()) &&
+        through[:i].all(g => common(g, h).is_empty()) else {
+        raise NotCovered("a cut that isn't square through the sheet")
+      }
+      slack += holes[i].more * t
+      slants.append(holes[i].edges)
+    }
     if area_of(over) <= AGREES && area_of(below) <= AGREES {
-      return gone
+      return [..gone, ..through]
     }
     // cut as the wall's shadow on the sheet
-    let (walls, faces) = slanted_walls(name, now, t, was, chart, square)
+    let (walls, faces) = slanted_walls(name, now, t, was, chart, f => {
+      holes.any(h => h.faces.contains(f)) || square(f)
+    })
     let mut all = union_all([..gone, ..under])
     for w in walls {
       all = combine(all, minus([w], minus([w], was)), true)
@@ -585,7 +612,7 @@ pub fn Sheet::read_back(
         ways.push(f.place.z)
       }
     }
-    all
+    [..all, ..through]
   }
   let charts = if self.unfolded {
     [self.laid]
@@ -644,7 +671,6 @@ pub fn Sheet::read_back(
     }
     let (top, edges) = side(true)
     let (bottom, edges_below) = side(false)
-    let edges = [..edges, ..edges_below]
     let inverse = place.inverse()
     let before = slack
     let gone = took(
@@ -670,7 +696,10 @@ pub fn Sheet::read_back(
           _ => false
         }
       },
+      (edges, edges_below),
+      v => place.vector(v),
     )
+    let edges = [..slants, ..edges, ..edges_below]
     if gone.is_empty() {
       continue
     }
@@ -700,21 +729,30 @@ pub fn Sheet::read_back(
       let edges = [..edges, ..edges_below]
       let { axis, along, flat: chart, } = self.bend_chart(zone, 0.0)
       let before = slack
-      let gone = took("bend \{z + 1}", [p.1], top, bottom, chart, face => {
-        match (at(flanks, face), at(now.faces, face).surface) {
-          (Some(f), _) => {
-            let turned = f.place.z.dot(along).abs()
-            turned > 1.0 - 1.0e-12 ||
-            (
-              turned < 1.0e-9 &&
-              (axis.o - f.place.shift).dot(f.place.z).abs() <= AGREES
-            )
+      let gone = took(
+        "bend \{z + 1}",
+        [p.1],
+        top,
+        bottom,
+        chart,
+        face => {
+          match (at(flanks, face), at(now.faces, face).surface) {
+            (Some(f), _) => {
+              let turned = f.place.z.dot(along).abs()
+              turned > 1.0 - 1.0e-12 ||
+              (
+                turned < 1.0e-9 &&
+                (axis.o - f.place.shift).dot(f.place.z).abs() <= AGREES
+              )
+            }
+            (None, Cylinder(frame~, ..)) =>
+              frame.x_axis.cross(frame.y_axis).dot(along).abs() > 1.0 - 1.0e-12
+            _ => false
           }
-          (None, Cylinder(frame~, ..)) =>
-            frame.x_axis.cross(frame.y_axis).dot(along).abs() > 1.0 - 1.0e-12
-          _ => false
-        }
-      })
+        },
+        ([], []),
+        v => v,
+      )
       if !gone.is_empty() {
         bent = true
         if slack > before {
@@ -829,6 +867,33 @@ pub fn Sheet::charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
 }
 
 ///|
+/// Whether a free-form surface is a curve drawn straight along `way`.
+fn straight_along(s : @brep.Surface, way : @values.Vec3) -> Bool {
+  let rows = match s {
+    Spline(points~, ..) => points
+    RationalSpline(homogeneous~, ..) => {
+      let even = (a : @geom.HPoint, b : @geom.HPoint) => a.w == b.w
+      let ruled = match homogeneous {
+        [a, b] => a.length() == b.length() && a.zip(b).all(p => even(p.0, p.1))
+        rows => rows.all(r => r is [a, b] && even(a, b))
+      }
+      if !ruled {
+        return false
+      }
+      homogeneous.map(r => r.map(p => v3(p.x / p.w, p.y / p.w, p.z / p.w)))
+    }
+    _ => return false
+  }
+  let along = (a : @values.Vec3, b : @values.Vec3) => {
+    (b - a).cross(way).len() <= AGREES
+  }
+  match rows {
+    [a, b] => a.length() == b.length() && a.zip(b).all(p => along(p.0, p.1))
+    rows => !rows.is_empty() && rows.all(r => r is [a, b] && along(a, b))
+  }
+}
+
+///|
 /// The flat panel that `chip`, what a tool took from the sheet's body, is a pocket of: its walls
 /// square to the panel and its floors along it, or countersunk from a face, all of it in the panel's
 /// flat material (`onto_panels`, whose recesses and countersinks these are).
@@ -847,6 +912,9 @@ pub fn Sheet::pocket_in(
         z >= -AGREES && z <= t + AGREES
       }) {
       continue
+    }
+    let reaches = (z : Double) => {
+      chip.vertices.any(v => (inverse.point(v.point).z - z).abs() <= AGREES)
     }
     let back = at(flat.places, i).inverse()
     let mine = []
@@ -919,7 +987,11 @@ pub fn Sheet::pocket_in(
             raise NotCovered("a pocket in a sheet with a cone like this")
           }
         }
-        _ => raise NotCovered("a pocket in a sheet with a wall like this")
+        surface =>
+          // one that goes through is no pocket
+          if !straight_along(surface, place.z) || (reaches(0.0) && reaches(t)) {
+            raise NotCovered("a pocket in a sheet with a wall like this")
+          }
       }
     }
     return i

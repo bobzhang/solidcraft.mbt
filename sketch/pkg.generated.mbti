@@ -131,6 +131,14 @@ pub(all) enum Analysis {
   StatusOnly
 }
 
+pub struct Batch {
+  sketch : Sketch
+  // private fields
+}
+pub fn Batch::add_curve(Self, CurveKind) -> Int32 raise SketchError
+pub fn Batch::add_point(Self, @values.Vec2) -> Int32 raise SketchError
+pub fn Batch::fix(Self, Int32) -> Unit raise SketchError
+
 type Budget
 pub fn Budget::exhausted(Self) -> Bool
 pub fn Budget::frame() -> Self
@@ -589,6 +597,7 @@ pub fn Sketch::add_constraint(Self, ConstraintKind, param? : String) -> String r
 pub fn Sketch::add_convex_offset(Self, Array[(String, Bool)], Double) -> OffsetCreated raise SketchError
 pub fn Sketch::add_copied_offsets(Self, CopiedOffsets, Map[String, String]) -> Unit raise SketchError
 pub fn Sketch::add_curve(Self, CurveKind, id? : String) -> Int32 raise SketchError
+pub fn Sketch::add_equation_curve(Self, EquationFit, Formulas) -> Int32 raise SketchError
 pub fn Sketch::add_freeform_offset(Self, Int32, Bool, Double) -> Int32 raise SketchError
 pub fn Sketch::add_line(Self, @values.Vec2, @values.Vec2, a? : Int32, b? : Int32, id? : String) -> Int32 raise SketchError
 pub fn Sketch::add_line_pts(Self, Int32, Int32, id? : String) -> Int32 raise SketchError
@@ -598,6 +607,7 @@ pub fn Sketch::add_point(Self, @values.Vec2, id? : String) -> Int32 raise Sketch
 pub fn Sketch::add_spline_control_polygon(Self, Int32) -> Array[Int32] raise SketchError
 pub fn Sketch::add_spline_handles(Self, Int32) -> Unit raise SketchError
 pub fn Sketch::apply_values(Self, Map[String, @expr.Value]) -> Unit raise SketchError
+pub fn Sketch::batch(Self) -> Batch
 pub fn Sketch::become(Self, Self) -> Unit
 pub fn Sketch::break_link(Self, String) -> Bool
 pub fn Sketch::break_offset_topology(Self, String) -> Array[String]? raise SketchError
@@ -621,6 +631,7 @@ pub fn Sketch::driven_values(Self) -> Map[String, @expr.Value]
 pub fn Sketch::driving_values(Self) -> Map[String, Double]
 pub fn Sketch::edit_group(Self, String, scale? : GroupScale, name? : String, add? : Array[String], remove? : Array[String]) -> (GroupMade, Released) raise SketchError
 pub fn Sketch::ellipse_axis_lines(Self, Int32) -> ((Int32, Int32)?, (Int32, Int32, Int32)?)?
+pub fn Sketch::equation_of(Self, String) -> EquationCurve?
 pub fn Sketch::exact_pieces(Self, Int32) -> Array[@values.Seg2]
 pub fn Sketch::extend_spline(Self, Int32, @values.Vec2, Bool) -> Int32 raise SketchError
 pub fn Sketch::fixed_points(Self) -> Array[Bool]
@@ -698,6 +709,7 @@ pub fn Sketch::remove_spline_point(Self, Int32, Int32) -> Bool raise SketchError
 pub fn Sketch::rename_parameter(Self, String, String, word? : Bool) -> Int32 raise SketchError
 pub fn Sketch::renew_natural_handles(Self, Array[Int32]) -> Unit
 pub fn Sketch::repair_spline_handles(Self) -> Array[String] raise SketchError
+pub fn Sketch::replace_equation_curve(Self, Int32, EquationFit, Formulas) -> Unit raise SketchError
 pub fn Sketch::resize_circular_pattern(Self, String, Int32) -> Unit raise SketchError
 pub fn Sketch::resolve_point(Self, String) -> Int32?
 pub fn Sketch::reverse_spline(Self, Int32) -> Unit raise SketchError

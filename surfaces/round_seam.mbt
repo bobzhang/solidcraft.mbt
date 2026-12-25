@@ -270,29 +270,63 @@ fn Bank::cut_back(
 }
 
 ///|
-/// Where a pick lies beside a round that takes `high` of the face: on what is left (true), or
-/// elsewhere on another plane or face (false). On the strip that the round replaces it is
-/// always nearer the round than its own face, which the original refuses.
-fn Bank::picked(
-  self : Bank,
-  cut : @values.Region2,
-  pick : @values.Vec3,
-  x0 : Double,
-  x1 : Double,
-  high : Double,
-) -> Bool raise SurfacesError {
-  let n = self.plane.x.cross(self.plane.y)
-  if (pick - self.plane.origin).dot(n).abs() > 1.0e-4 {
-    return false
+/// `picks_off_the_rounds`: each pick belongs to the face of the rounded body nearest it, which
+/// must be no round, and the two to different surfaces. A pick equally near a round and its own
+/// face is on their edge; the original takes it for the round's there.
+fn picks_off_the_round(
+  both : Made,
+  sewn : Made,
+  a : @values.Vec3,
+  b : @values.Vec3,
+) -> Unit raise SurfacesError {
+  let net = Net::of(both.body, 0)
+  let slack = 1.0e-7
+  // how far a pick is from the first surface, the second and the round
+  let far = (p : @values.Vec3) => {
+    let d = [@double.infinity, @double.infinity, @double.infinity]
+    for i, f in net.faces {
+      let k = match at(both.faces, i).origins {
+        [Face(face~, ..), ..] => {
+          let second = at(sewn.faces, face).origins
+            .iter()
+            .any(o => o is (Face(operand=1, ..) | Offset(operand=1, ..)))
+          if second {
+            1
+          } else {
+            0
+          }
+        }
+        _ => 2
+      }
+      d[k] = fmin(d[k], net.distance_to(f, p))
+    }
+    d
   }
-  let p = in_plane(self.plane, pick)
-  if p.x >= x0 && p.x <= x1 && p.y >= 0.0 && p.y < high - 1.0e-4 {
+  let side = (p : @values.Vec3) => {
+    let d = far(p)
+    if fmin(d[0], d[1]) >= d[2] - slack {
+      raise Refused(
+        "pick a point on each surface that is farther from the seam than the radius",
+      )
+    }
+    if (d[0] - d[1]).abs() <= slack {
+      raise NotCovered("a pick as near one surface as the other")
+    }
+    if d[0] < d[1] {
+      0
+    } else {
+      1
+    }
+  }
+  let (one, two) = (side(a), side(b))
+  if one == two {
     raise Refused(
-      "pick a point on each surface that is farther from the seam than the radius",
+      "the body is not two surfaces and the rounds between them: the faces at the two points are joined other than through the rounds (pick a point on each surface)",
     )
   }
-  contains2(cut, p) &&
-  !(p.x > x0 - 1.0e-4 && p.x < x1 + 1.0e-4 && p.y < high + 1.0e-4)
+  if one != 0 {
+    raise NotCovered("picks nearer the other surface than their own")
+  }
 }
 
 ///|
@@ -437,9 +471,6 @@ fn round_between(
   let back = radius / tan_half
   let cut = bank.cut_back(0.0, long, back)
   let along = bank.plane.x
-  if !bank.picked(cut, at_a, 0.0, long, back) {
-    raise NotCovered("a pick on the round or away from its surface")
-  }
   // the round, seen along the seam: x into the first surface
   let up = along.cross(inward)
   let section : @values.Plane = { origin: seam.from, x: inward, y: up, }
@@ -479,22 +510,18 @@ fn round_between(
   firsts.push(round)
   let first = sewn_parts(firsts)
   let parts = [own]
-  let mut on_one = false
   for x in banks {
     let (g, b) = x
     let (_, x0, x1) = net.span(g, seam)
     let cut = b.cut_back(x0, x1, back)
-    on_one = b.picked(cut, at_b, x0, x1, back) || on_one
     parts.push(trimmed(b, cut, g))
-  }
-  if !on_one {
-    raise NotCovered("a pick on the round or away from its surface")
   }
   if rest_of(sewn, [seam.face, ..seam.others], None) is Some(m) {
     parts.push(m)
   }
   parts.push(round)
   let both = sewn_parts(parts)
+  picks_off_the_round(both, sewn, at_a, at_b)
   let met = seam.others.map(g => {
     guard at(sewn.faces, g).origins is [Face(face~, ..)] else {
       raise Broken("a sewn face from nowhere")

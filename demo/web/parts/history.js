@@ -4,7 +4,7 @@ export default page => {
   const { el } = page;
   // Tools of one face whose steps can have several of a body.
   const MANY = new Set(["shell", "draft", "offset_face", "delete_face", "surface_offset"]);
-  const LOST = { face: "the face", edges: "an edge", bodies: "a body", spots: "a corner", points: "a region" };
+  const LOST = { support: "the face it lies on", turned: "the member", coped: "the tube", mates: "a tube it meets", face: "the face", edges: "an edge", bodies: "a body", spots: "a corner", points: "a region", members: "a member", others: "a member", cap_ends: "an end" };
   let next = null;
 
   /** The regions of `shape` that the points lie in, as the view has them. */
@@ -37,11 +37,13 @@ export default page => {
       index: i, name: step.name, more: form.more || [], defaults: {},
       fill(tool) {
         own.defaults = { ...tool.values };
-        for (const [k, v] of Object.entries(asked)) if (k !== "points" && k !== "line") tool.values[k] = Array.isArray(v) ? [...v] : v;
+        for (const [k, v] of Object.entries(asked)) if (k !== "points" && k !== "line" && k !== "only") tool.values[k] = Array.isArray(v) ? [...v] : v;
         for (const k of ["edges", "bodies", "spots"]) tool[k] = [...(form[k] || [])];
         tool.face = form.face || null;
         tool.chooses = false;
       },
+      /** The lines it takes of the sketch `id`, when not all. */
+      lines: id => (id === String(sketch) && asked.only) || [],
       /** The sketch it uses came: what it takes of it. */
       shaped(shape, id, sketcher) {
         if (id !== String(sketch)) return;

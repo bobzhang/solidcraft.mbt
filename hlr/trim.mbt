@@ -906,8 +906,44 @@ fn Trim::contains(self : Trim, uv : Pair) -> Bool? {
   let vhi = q.1.fmax(r.1)
   let first = partition_point(ix.vcross, v => v <= vlo)
   let last = partition_point(ix.vcross, v => v <= vhi)
+  // On the line of a boundary segment that crosses the vertical leg, within rounding, the segment may
+  // count on both legs or on neither: the other way round then. (Not in the original.)
+  let near = 1.0e-12 * (q.1.abs() + (q.1 - r.1).abs())
+  if partition_point(ix.vcross, v => v < q.1 - near) <
+    partition_point(ix.vcross, v => v <= q.1 + near) {
+    return Some(self.crossings_past_corner(ix, q, r) % 2 == 0)
+  }
   crossings += (last - first).max(0)
   Some(crossings % 2 == 0)
+}
+
+///|
+/// How often the boundary crosses the path q -> (q.u, r.v) -> r.
+fn Trim::crossings_past_corner(
+  self : Trim,
+  ix : Index,
+  q : Pair,
+  r : Pair,
+) -> Int32 {
+  let mut crossings = 0
+  for d in ix.shifts {
+    self.uv.each((_, a, b) => {
+      let (a0, a1, b0, b1) = (a.0 + d.0, a.1 + d.1, b.0 + d.0, b.1 + d.1)
+      if spans(q.0, a0, b0) {
+        let v = a1 + (b1 - a1) * (q.0 - a0) / (b0 - a0)
+        if v > q.1.fmin(r.1) && v <= q.1.fmax(r.1) {
+          crossings += 1
+        }
+      }
+      if spans(r.1, a1, b1) {
+        let u = a0 + (b0 - a0) * (r.1 - a1) / (b1 - a1)
+        if u > q.0.fmin(r.0) && u <= q.0.fmax(r.0) {
+          crossings += 1
+        }
+      }
+    })
+  }
+  crossings
 }
 
 ///|

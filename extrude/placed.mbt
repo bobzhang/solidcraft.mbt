@@ -42,7 +42,10 @@ fn Extruded::placed(
       Spline(knots~, points~) => Spline(knots~, points=points.map(point))
       RationalSpline(knots~, homogeneous=h) =>
         RationalSpline(knots~, homogeneous=h.map(homogeneous))
-      other => other
+      _ =>
+        raise ExtrudeError::Failed(
+          "the body has a curve that can't be placed on its plane",
+        )
     }
   }
   let surface = (s : @brep.Surface) => {
@@ -69,7 +72,10 @@ fn Extruded::placed(
           v_knots~,
           homogeneous=h.map(row => row.map(homogeneous)),
         )
-      other => other
+      _ =>
+        raise ExtrudeError::Failed(
+          "the body has a surface that can't be placed on its plane",
+        )
     }
   }
   let faces = []

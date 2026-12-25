@@ -1,0 +1,378 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/inspect"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MOST_POINTS : Int32 = 256
+
+pub fn accessibility(@tess.BodyMesh, HeightMap) -> Array[Bool]
+
+pub fn bores(@brep.Brep) -> Array[Bore] raise Refused
+
+pub fn clearance(@build.Model, among? : Among, gap? : Double, least? : Double, touching? : Double, nearest? : Int32) -> Clearance raise Refused
+
+pub fn compare(@brep.Brep, @brep.Brep, rules? : CompareRules) -> Compared raise Refused
+
+pub fn continuity(@brep.Brep, edges? : Array[Int32], samples? : Int32, limits? : SeamLimits) -> Seams raise Refused
+
+pub fn curvature_map(@brep.Brep, @tess.BodyMesh) -> Array[Double?]
+
+pub fn draft(@tess.BodyMesh, pull? : @values.Vec3) -> Array[Double] raise Refused
+
+pub fn drawn_combs(Array[Array[Tooth]], scale? : Double, length? : Double) -> (Array[Comb], Double) raise Refused
+
+pub fn edge_min_radius(@brep.Brep, Int32) -> (Double, @values.Vec3)? raise Refused
+
+pub fn edge_teeth(@brep.Brep, Int32, density? : Int32) -> Array[Tooth] raise Refused
+
+pub fn face_min_radius(@brep.Brep, Int32) -> (Double, @values.Vec3)? raise Refused
+
+pub fn face_teeth(@brep.Brep, Int32, count? : Int32, density? : Int32) -> Array[Array[Tooth]] raise Refused
+
+pub fn height_map(Array[@tess.BodyMesh], direction? : @values.Vec3, size? : Int32) -> HeightMap? raise Refused
+
+pub fn hole_stacks(Array[Array[Bore]], rules? : StackRules) -> (Array[Stack], Array[LoneHole]) raise Refused
+
+pub fn interference(@build.Model, among? : Among) -> Interference raise Refused
+
+pub fn isocurves(@brep.Brep, Int32, count? : Int32, spec? : @tess.Spec) -> Array[Isocurve] raise Refused
+
+pub fn masses(@build.Model, names? : Array[String]) -> Masses raise Refused
+
+pub fn place_points(@brep.Brep, Array[@values.Vec3], face? : Int32) -> Array[Placed] raise Refused
+
+pub fn silhouette(Array[@tess.BodyMesh], Eye, rows? : Int32) -> Silhouette raise Refused
+
+pub fn stacks_among(@build.Model, names? : Array[String], rules? : StackRules) -> Stacks raise Refused
+
+pub fn unbuilt(@build.Model) -> Array[(String, String)]
+
+pub fn unfinished(@build.Model, Array[String]) -> Array[(String, String)]
+
+pub fn usual_radius(Array[@tess.BodyMesh]) -> Double
+
+// Errors
+pub(all) suberror Refused {
+  Refused(String)
+}
+pub impl Show for Refused
+
+// Types and methods
+pub(all) struct Among {
+  bodies : Array[String]
+  against : Array[String]?
+  skip_within : Within?
+}
+pub fn Among::all() -> Self
+
+pub struct BodyMass {
+  body : Int32
+  title : String
+  material : String
+  density : Double
+  volume : Double
+  mass : Double
+  centre : @values.Vec3
+  inertia : Array[Array[Double]]?
+}
+
+pub struct Bore {
+  point : @values.Vec3
+  axis : @values.Vec3
+  d : Double
+  t : (Double, Double)
+  slot : Slot?
+  faces : Array[Int32]
+}
+pub fn Bore::new(@values.Vec3, @values.Vec3, Double, (Double, Double), slot? : (Double, @values.Vec3)) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Class {
+  Inside
+  Outside
+  On
+}
+
+pub struct Clearance {
+  overlaps : Array[Overlap]
+  near : Array[Near]
+  intended : Array[Intended]
+  nearest : Array[(String, Array[(String, Double)])]
+  unchecked : Array[Unchecked]
+  bodies : Int32
+  pairs : Int32
+  left_out : Int32
+  note : String?
+}
+
+pub struct Comb {
+  teeth : Array[(@values.Vec3, @values.Vec3)]
+  max_curvature : Double
+  min_radius : Double?
+}
+
+pub(all) struct CompareRules {
+  tolerance : Double
+  spacing : Double
+  points : Int32
+  regions : Int32
+  exact : Bool
+}
+pub fn CompareRules::usual() -> Self
+
+pub struct Compared {
+  from_first : Deviation
+  from_second : Deviation
+  sizes : (@tess.Measures?, @tess.Measures?)
+  regions : Array[Differing]
+  unlisted : Int32
+  spacing : Double
+  face_areas : (Map[Int32, Double], Map[Int32, Double])
+  warnings : Array[String]
+}
+pub fn Compared::faces_to_show(Self, Differing) -> (Array[Int32], Array[Int32])
+pub fn Compared::verdict(Self, (String, String), Double) -> String
+
+pub struct Deviation {
+  most : Double
+  at : @values.Vec3
+  mean : Double
+  beyond : Double
+  area : Double
+  points : Int32
+}
+
+pub struct Differing {
+  in_first : Bool
+  by : MeasuredBy
+  volume : Double
+  centre : @values.Vec3
+  lo : @values.Vec3
+  hi : @values.Vec3
+  areas : (Double, Double)
+  most : Double
+  at : @values.Vec3
+  faces : (Array[(Int32, Double)], Array[(Int32, Double)])
+}
+
+pub(all) struct Eye {
+  target : @values.Vec3
+  yaw : Double
+  pitch : Double
+  distance : Double
+  fov : Double
+}
+pub fn Eye::named(String) -> Self?
+
+pub struct HeightMap {
+  towards : @values.Vec3
+  u : @values.Vec3
+  u0 : Double
+  v : @values.Vec3
+  v0 : Double
+  scale : Double
+  size : Int32
+  heights : Array[Double]
+}
+pub fn HeightMap::reaches(Self, @values.Vec3, @values.Vec3) -> Bool
+
+pub struct Intended {
+  a : String
+  b : String
+  why : String
+  volume : Double?
+  distance : Double?
+}
+
+pub struct Interference {
+  overlaps : Array[Overlap]
+  intended : Array[String?]
+  unchecked : Array[Unchecked]
+  bodies : Int32
+  pairs : Int32
+  below : Int32
+  left_out : Int32
+  note : String?
+}
+
+pub struct Isocurve {
+  along_u : Bool
+  fixed : Double
+  span : (Double, Double)
+  points : Array[@values.Vec3]
+}
+
+pub struct Layer {
+  body : Int32
+  mut d : Double
+  mut t : (Double, Double)
+  mut slot : Slot?
+}
+
+pub struct LoneHole {
+  body : Int32
+  at : @values.Vec3
+  axis : @values.Vec3
+  d : Double
+  depth : Double
+  slot : Slot?
+}
+
+pub struct Masses {
+  volume : Double
+  mass : Double
+  centre : @values.Vec3
+  inertia : Array[Array[Double]]?
+  principal : (Array[Double], Array[@values.Vec3])?
+  bodies : Array[BodyMass]
+  skipped : Array[(String, String)]
+  no_inertia : Array[(String, String)]
+}
+
+type Materials
+pub fn Materials::adds_mass(Self, String) -> Bool
+pub fn Materials::body(Self, String) -> (String, Double)
+pub fn Materials::of(@build.Model) -> Self raise Refused
+
+pub enum MeasuredBy {
+  Cut
+  Lines
+  Not(String)
+}
+
+pub struct Near {
+  a : String
+  b : String
+  distance : Double
+  from : @values.Vec3
+  to : @values.Vec3
+  overlap : Double
+  exact : Bool
+}
+
+pub struct Overlap {
+  a : String
+  b : String
+  volume : Double
+  area : Double
+  lo : @values.Vec3
+  hi : @values.Vec3
+  centre : @values.Vec3
+}
+
+pub struct Placed {
+  class : Class
+  distance : Double
+  nearest : @values.Vec3
+  face : Int32
+  normal : @values.Vec3?
+}
+
+pub struct Seam {
+  edge : Int32
+  length : Double
+  points : Array[@values.Vec3]
+  worst : Array[Worst]
+  stations : Array[(Double, Array[Double])]
+  order : Int32?
+  verdict : Verdict
+}
+
+pub(all) struct SeamLimits {
+  gap : Double
+  angle : Double
+  curvature : Double
+  change : Double
+  rate : Double
+}
+pub fn SeamLimits::usual() -> Self
+
+pub struct Seams {
+  seams : Array[Seam]
+  skipped : Int32
+  unmeasured : Int32
+}
+
+pub struct Silhouette {
+  width : Int32
+  height : Int32
+  mm_per_px : Double
+  lo : (Double, Double)
+  hi : (Double, Double)
+  right : @values.Vec3
+  up : @values.Vec3
+  perspective : Bool
+  triangles : Int32
+  rows : Array[Array[(Int32, Int32)]]
+}
+
+pub struct Slot {
+  length : Double
+  along : @values.Vec3
+}
+
+pub struct Stack {
+  axis : @values.Vec3
+  start : @values.Vec3
+  end : @values.Vec3
+  grip : Double
+  layers : Array[Layer]
+}
+
+pub(all) struct StackRules {
+  touching : Double
+  offset : Double
+  slots : Bool
+  diameters : Array[(Double, Double)]
+}
+pub fn StackRules::usual() -> Self
+
+pub struct Stacks {
+  titles : Array[String]
+  stacks : Array[Stack]
+  lone : Array[LoneHole]
+  unchecked : Array[(String, String)]
+}
+
+pub struct Tooth {
+  at : @values.Vec3
+  curvature : @values.Vec3
+}
+
+pub struct Unchecked {
+  a : String
+  b : String?
+  why : String
+  distance : (Double, Bool)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Verdict {
+  Smooth
+  CurvatureJump
+  Sharp
+  Gap
+}
+
+pub(all) enum Within {
+  Occurrence
+  Component
+}
+
+pub struct Worst {
+  value : Double
+  at : @values.Vec3
+  along : Double
+}
+
+// Type aliases
+pub type Tensor = Array[Array[Double]]
+
+// Traits

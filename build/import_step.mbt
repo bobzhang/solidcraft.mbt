@@ -100,6 +100,9 @@ fn import_warning(notes : Array[String]) -> String? {
 
 ///|
 fn Run::import_step(self : Run, f : Feature) -> Unit raise Failure {
+  if field(f.fields, "records") is Some(Object(records)) {
+    return self.import_records(f, records)
+  }
   // The names faces have in the design they were linked from.
   if list_in(f.fields, "link_faces")
     .iter()

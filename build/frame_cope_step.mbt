@@ -11,13 +11,13 @@ const MAX_CUTTERS : Int32 = 16
 
 ///|
 /// A round tube as its frame made it: its straight ends (`other`: boxes about the rest of its path),
-/// and the copes made since: at its end, how far in.
+/// and the copes made since: at its end, how far in, and the axis and radius of each mate.
 priv struct RoundMember {
   radius : Double
   start : (@frame.Terminal, Array[@frame.Box3])?
   end : (@frame.Terminal, Array[@frame.Box3])?
   straight : Bool
-  cuts : Array[(Bool, Double)]
+  cuts : Array[(Bool, Double, Array[(@values.Vec3, Double)])]
 }
 
 ///|
@@ -342,7 +342,13 @@ fn Run::frame_cope_step(self : Run, f : Feature) -> Unit raise Failure {
   self.coped.push({
     body: body.name,
     shape: made,
-    data: { ..data, cuts: [..data.cuts, (at_end, depth)], },
+    data: {
+      ..data,
+      cuts: [
+        ..data.cuts,
+        (at_end, depth, mates.map(m => (m.1.axis, m.1.radius))),
+      ],
+    },
   })
 }
 

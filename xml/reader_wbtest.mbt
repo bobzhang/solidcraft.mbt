@@ -293,3 +293,69 @@ test "cut and mutated documents give an error or their events" {
   }
   assert_true(read > 100)
 }
+
+///|
+test "a document type declaration is passed over where that is asked for" {
+  let first = (text : Bytes) => {
+    let reader = Reader::new(text, skip_doctype=true)
+    match reader.next() {
+      Start(tag) | Empty(tag) => @utf8.decode_lossy(tag.local_name())
+      _ => "other"
+    }
+  }
+  assert_eq(first(b"<!DOCTYPE a><a/>"), "a")
+  assert_eq(
+    first(
+      b"<!DOCTYPE a PUBLIC \"-//x>//\" 'y]>' [<!ENTITY b \"<c>]>\"><!-- ]> \" --><?p ]>?>]><a/>",
+    ),
+    "a",
+  )
+  for
+    text in [b"<!DOCTYPE a", b"<!DOCTYPE a [<!ENTITY b '", b"<!DOCTYPE a [<!--"] {
+    let refused = try {
+      first(text) |> ignore
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(refused)
+  }
+}
+
+///|
+test "a passed over declaration declares nothing and has a limit" {
+  // What it declares stays unknown, in values and in text.
+  let reader = Reader::new(
+    b"<!DOCTYPE a [<!ENTITY b \"bbbb\"><!ENTITY c \"&b;&b;\"><!ENTITY f SYSTEM 'file:///etc/passwd'>]><a x='&c;'>&c;&f;</a>",
+    skip_doctype=true,
+  )
+  guard! reader.next() is Start(tag)
+  guard! tag.attributes().next() is Some(x)
+  let read = x.value() catch { _ => "refused" }
+  assert_eq(read, "refused")
+  guard! reader.next() is Text(text)
+  assert_eq(@utf8.decode_lossy(text), "&c;&f;")
+  let refused = (text : String) => {
+    try {
+      let reader = Reader::new(@utf8.encode(text), skip_doctype=true)
+      while !(reader.next() is End(_)) {
+
+      }
+      ""
+    } catch {
+      e => e.to_string()
+    }
+  }
+  let of = (size : Int32) => "<!DOCTYPE a [\{" ".repeat(size - 15)}]><a></a>"
+  assert_eq(refused(of(MAX_DOCTYPE_BYTES)), "")
+  assert_true(refused(of(MAX_DOCTYPE_BYTES + 1)).contains("larger than 64 KiB"))
+  assert_true(
+    refused("<!DOCTYPE a [<!--\{" ".repeat(70000)}-->]><a/>").contains(
+      "larger than 64 KiB",
+    ),
+  )
+  // One is enough.
+  assert_true(
+    refused("<!DOCTYPE a>".repeat(100000) + "<a/>").contains("is not read"),
+  )
+}

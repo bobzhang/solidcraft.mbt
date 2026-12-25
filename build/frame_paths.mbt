@@ -392,6 +392,7 @@ fn Run::frame_paths_built(self : Run, f : Feature) -> Unit raise Failure {
   }
   let base = trimmed(group.body_name).unwrap_or(section.description)
   let names = self.member_names(ids, [], pinned, ids.map(_ => base))
+  self.frame_names[f.id] = Map::from_array(ids.mapi((k, id) => (id, names[k])))
   for k in 0..<made.length() {
     add(k, names[k])
   }

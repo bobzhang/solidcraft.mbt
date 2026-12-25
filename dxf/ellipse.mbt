@@ -5,7 +5,7 @@
 ///|
 /// `centre + major cos t + perp(major) ratio sin t` for `t` from `start` to `end`; clockwise when
 /// `end` is the smaller.
-priv struct EllipseArc {
+pub struct EllipseArc {
   centre : Vec2
   major : Vec2
   ratio : Double
@@ -797,5 +797,13 @@ fn path_ellipse(segs : Array[Seg2]) -> (Vec2, Vec2, Double) raise NoEllipse {
     quarter_ellipse(segs)
   } else {
     general_ellipse(segs)
+  }
+}
+
+///|
+/// The arc of an ellipse a rational quadratic is, or `None` where that can't be told.
+pub fn ellipse_arc(a : Vec2, apex : Vec2, b : Vec2, w : Double) -> EllipseArc? {
+  Some(conic_ellipse(a, apex, b, w)) catch {
+    _ => None
   }
 }

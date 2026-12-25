@@ -676,7 +676,12 @@ fn blend_edges(
     }
     built.chamfers_out(under)
   }
-  built.checked(v => (v - expected).abs() <= 1.0e-9 * before.abs(), warning~)
+  // (the curves of the body's own that end there lie on a round wall to its tolerance only)
+  let mut slack = 1.0e-9 * before.abs()
+  for s in strips {
+    slack += s.slack_across()
+  }
+  built.checked(v => (v - expected).abs() <= slack, warning~)
 }
 
 ///|

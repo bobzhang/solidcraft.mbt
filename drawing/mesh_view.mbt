@@ -77,6 +77,12 @@ fn Shape::drawn_joins(
       joins[pair] = joins.get(pair).unwrap_or(true) && drawn[e]
     }
   }
+  // The mesh mustn't draw the lines left out as outlines.
+  if self.steps is Some(steps) {
+    for pair in steps.faces {
+      joins[pair] = true
+    }
+  }
   joins
 }
 
@@ -94,7 +100,18 @@ fn Shape::rough(self : Shape, name : String) -> Array[Vec3] raise DrawingError {
       )
   }
   self.rough = Some(mesh.positions)
+  self.edge_lines = mesh.edges
   mesh.positions
+}
+
+///|
+/// The points of the body's display mesh along each of its edges.
+fn Shape::edge_lines(
+  self : Shape,
+  name : String,
+) -> Array[Array[Vec3]] raise DrawingError {
+  ignore(self.rough(name))
+  self.edge_lines
 }
 
 ///|
@@ -247,6 +264,7 @@ fn meshed(
   chord : Double,
   from_mesh : Array[Bool],
   split : Array[(Int32, Int32)],
+  clip : Aabb2?,
 ) -> (Array[ViewLine], Int32) raise DrawingError {
   let boxes = ViewBoxes::new(bodies, frame.basis, chord)
   let all = Box::empty()
@@ -282,6 +300,7 @@ fn meshed(
       translation: b.translation,
       drawn,
       joins: b.shape.drawn_joins(drawn),
+      steps: b.shape.steps,
     })
   }
   let scene : MeshScene = { parts, placements, eps, }
@@ -290,7 +309,14 @@ fn meshed(
     from_mesh[owner.placement] ||
     (!owner.silhouette && split.contains((owner.placement, owner.index)))
   }
-  let mine = found.filter(line => kept(line.owner))
+  let mine = found.filter_map(line => {
+    guard kept(line.owner) else { return None }
+    match clip {
+      Some(area) =>
+        within(line.a, line.b, area).map(p => { ..line, a: p.0, b: p.1, })
+      None => Some(line)
+    }
+  })
   let covered = mine.filter(line => line.covered).length()
   // Each owner's stretches, in the order they came.
   let order = Array::makei(mine.length(), i => i)
@@ -351,7 +377,12 @@ fn meshed(
         tangent=body.shape.edge(owner.index, tangent_edges).1,
       )
     }
-    out.push({ body: owner.placement, source, pieces, })
+    out.push({
+      body: owner.placement,
+      reference: body.reference,
+      source,
+      pieces,
+    })
   }
   (out, covered)
 }

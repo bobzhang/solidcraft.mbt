@@ -328,6 +328,43 @@ fn v3(x : Double, y : Double, z : Double) -> @values.Vec3 {
 /// panel of its own in that plane lies where that panel does; the others lie to the right of
 /// those, side by side.
 fn Sheet::flat_places(self : Sheet) -> Array[@geom.Rigid2] raise SheetError {
+  self.flat_layout().0
+}
+
+///|
+/// Whether pieces that lie beside the others in the flat may as well lie the other way round: two
+/// are as large as each other and drawn differently.
+pub fn Sheet::is_order_open(
+  self : Sheet,
+  drawing : FlatDrawing,
+) -> Bool raise SheetError {
+  // what is drawn from `span.0` to `span.1` along x, from there
+  let drawn = (span : (Double, Double)) => {
+    let marks = []
+    for r in drawing.regions {
+      for e in edges_of(r) {
+        for p in [e.start(), e.point_at(0.5)] {
+          if p.x >= span.0 - SAME && p.x <= span.1 + SAME {
+            marks.push(v2(p.x - span.0, p.y))
+          }
+        }
+      }
+    }
+    marks
+  }
+  let (sheet, _) = self.settle()
+  sheet.flat_layout().1.any(two => {
+    let (a, b) = (drawn(two.0), drawn(two.1))
+    a.length() != b.length() || !a.all(p => b.any(q => p.dist2(q) <= 1.0e-6))
+  })
+}
+
+///|
+/// Where each panel lies in the flat, and from where to where along x the pieces beside it lie that
+/// are as large as each other, two by two.
+fn Sheet::flat_layout(
+  self : Sheet,
+) -> (Array[@geom.Rigid2], Array[((Double, Double), (Double, Double))]) raise SheetError {
   let firsts = [(0, @geom.rigid2_identity)]
   for r in self.roots {
     firsts.push((r.0, @geom.rigid2_identity))
@@ -345,10 +382,12 @@ fn Sheet::flat_places(self : Sheet) -> Array[@geom.Rigid2] raise SheetError {
     let step = if forward { b_in_a } else { b_in_a.inverse() }
     step.then(from)
   })
-  if !self.roots.is_empty() {
+  let ties = if self.roots.is_empty() {
+    []
+  } else {
     self.beside_each_other(places)
   }
-  places
+  (places, ties)
 }
 
 ///|
@@ -377,11 +416,11 @@ fn Sheet::pieces_of(self : Sheet) -> Array[Int32] raise SheetError {
 
 ///|
 /// Moves the pieces of a sheet of several, each laid out from its own first panel, to where they
-/// lie in the flat.
+/// lie in the flat, and tells where along x those lie that are as large as each other, two by two.
 fn Sheet::beside_each_other(
   self : Sheet,
   places : Array[@geom.Rigid2],
-) -> Unit raise SheetError {
+) -> Array[((Double, Double), (Double, Double))] raise SheetError {
   let piece = self.pieces_of()
   let folded = self.places()
   let back = self.laid_place().inverse()
@@ -446,6 +485,8 @@ fn Sheet::beside_each_other(
   }
   let gap = fmax(10.0 * self.rule.thickness, 5.0)
   let mut x = hi.x + gap
+  let ties = []
+  let spans : Map[Int32, (Double, Double)] = Map([])
   while !rest.is_empty() {
     let left = []
     for k, p in piece {
@@ -455,13 +496,28 @@ fn Sheet::beside_each_other(
     }
     guard self.most_material(left) is Some(k) else { break }
     let first = at(piece, k)
+    let most = at(self.panels, k).region.area()
+    for other in left {
+      let area = at(self.panels, other).region.area()
+      if at(piece, other) != first && most - area <= 1.0e-9 * most {
+        ties.push((first, at(piece, other)))
+      }
+    }
     lay(k, @geom.rigid2_identity)
     let (l, h) = box_in_frame(first)
     let to = @geom.rigid2_identity.then_shift(v2(x - l.x, lo.y - l.y))
     lay(k, to)
+    spans[first] = (x, x + h.x - l.x)
     x += h.x - l.x + gap
     rest.retain(p => p != first)
   }
+  let out = []
+  for two in ties {
+    if (spans.get(two.0), spans.get(two.1)) is (Some(a), Some(b)) {
+      out.push((a, b))
+    }
+  }
+  out
 }
 
 ///|

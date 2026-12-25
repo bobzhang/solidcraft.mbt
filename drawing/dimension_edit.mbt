@@ -33,7 +33,7 @@ priv enum PickedPart {
   /// A circle or an arc seen face-on, and whether it runs half round or more.
   Round(ModelEdge, wide~ : Bool)
   /// Another curve.
-  Curved
+  Curved(ModelEdge)
 }
 
 ///|
@@ -110,8 +110,14 @@ pub fn Drawing::pick(
   bodies : Bodies,
 ) -> Picked? raise DrawingError {
   let resolved = self.resolve(view)
-  no_cut(resolved)
   let bodies = self.source_bodies(resolved, () => Ok(bodies))
+  // What a section view cuts away can't be picked.
+  let kept = (p : Vec3) => {
+    match resolved.cut {
+      Some(cut) => cut.keeps(p) catch { _ => false }
+      None => true
+    }
+  }
   let centre = self.view_centre(view)
   let frame = bodies.view_frame(resolved, centre)
   let eye = resolved.basis.x.cross(resolved.basis.y)
@@ -169,7 +175,9 @@ pub fn Drawing::pick(
     for corner in corners {
       let (p, edges) = corner
       let here = frame.to_paper(place(p))
-      if edges.length() >= 2 && edges.length() <= MAX_CORNER_EDGES {
+      if kept(place(p)) &&
+        edges.length() >= 2 &&
+        edges.length() <= MAX_CORNER_EDGES {
         offer(here.dist(at), place(p).dot(eye), 0.0, () => {
           Some({ what: Point(point_of(edges)), line: [here], kind: "corner", })
         })
@@ -183,7 +191,7 @@ pub fn Drawing::pick(
         (p - first).dot(eye).abs() <= fmax(named.size() * 1.0e-7, 1.0e-9)
       })
       let round = if flat && !named.is_line(i) { named.round(i) } else { None }
-      if round is Some(circle) {
+      if round is Some(circle) && points.any(kept) {
         let middle = frame.to_paper(place(circle.center))
         offer(middle.dist(at), place(circle.center).dot(eye), 0.0, () => {
           Some({
@@ -195,6 +203,9 @@ pub fn Drawing::pick(
       }
       // A line seen end-on is a point.
       if line.all(p => p.dist(line[0]) <= SAME_POINT_MM) {
+        continue
+      }
+      if !kept(nearest_point(at, line, points)) {
         continue
       }
       let depth = nearest_depth(at, line, points.map(p => p.dot(eye)))
@@ -227,7 +238,7 @@ pub fn Drawing::pick(
                 kind: "edge",
               })
             } else {
-              Some({ what: Curved, line, kind: "curve", })
+              Some({ what: Curved(edge), line, kind: "curve", })
             }
         }
       })
@@ -271,6 +282,28 @@ fn nearest_depth(
     }
   }
   depth
+}
+
+///|
+/// The point of the model whose image on `line` is nearest to `p`.
+fn nearest_point(p : Vec2, line : Array[Vec2], points : Array[Vec3]) -> Vec3 {
+  let mut least = @double.infinity
+  let mut found = points[0]
+  for i in 1..<line.length() {
+    let (a, d) = (line[i - 1], line[i] - line[i - 1])
+    let size = d.dot(d)
+    let t = if size > 0.0 {
+      fmin(fmax((p - a).dot(d) / size, 0.0), 1.0)
+    } else {
+      0.0
+    }
+    let far = p.dist(a + d.scale(t))
+    if far < least {
+      least = far
+      found = points[i - 1] + (points[i] - points[i - 1]).scale(t)
+    }
+  }
+  found
 }
 
 ///|
@@ -320,7 +353,7 @@ fn measures_of(picks : Array[Picked], way : Way) -> Measures raise DrawingError 
     [(Straight(edge, _), _)] => Length(edge, way, as_model=false)
     [(Round(edge, wide~), _)] => Radial(edge, diameter=wide)
     [(Point(_), _)] => raise Invalid("pick what the distance goes to as well")
-    [(Curved, _), ..] | [_, (Curved, _), ..] =>
+    [(Curved(_), _), ..] | [_, (Curved(_), _), ..] =>
       raise Invalid(
         "that edge is neither straight nor a circle in this view: pick its corners",
       )
@@ -533,7 +566,6 @@ pub fn Drawing::add_dimension(
     ("decimals", number(how.decimals.to_double())),
   ])
   let resolved = self.resolve(view)
-  no_cut(resolved)
   let bodies = self.source_bodies(resolved, () => Ok(bodies))
   let found = bodies.measured_as_named(
     Dimension::read(Json::object(record)),
@@ -627,7 +659,6 @@ pub fn Drawing::move_dimension(
       raise NotYet("moving a chain or a set of dimensions")
     }
     let resolved = self.resolve(d.view)
-    no_cut(resolved)
     let bodies = self.source_bodies(resolved, () => Ok(bodies))
     let found = bodies.measured(d, resolved)
     self.put_line(record, d.kind, found, resolved, bodies, at)

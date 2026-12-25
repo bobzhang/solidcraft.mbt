@@ -175,3 +175,35 @@ test "a sheet rounded onto a solid's face" {
     assert_eq(raw, [2, 7, 6])
   }
 }
+
+///|
+/// A pick counts for the face it is nearest to, though it lies past the sheet's edge, but not for
+/// the round; one as near the round as its own face is taken for the round's. (What SolidCraft's app
+/// makes of the designs f420011, f420025 and f420021 of this port's random packs.)
+test "picks off their sheets" {
+  let floor = flat(@values.plane_xy, -9.0, -6.0, 7.5, 16.0)
+  let wall = flat(flat_xz, -6.5, -5.0, 6.5, 10.5)
+  let r = @surfaces.round_seam(
+    wall,
+    floor,
+    p3(1.0, 0.0, -7.5),
+    p3(1.0, -5.0, 0.0),
+    3.0,
+    false,
+  )
+  assert_true(near(tuple(r.round).1, 61.26105674500097))
+  let floor = flat(@values.plane_xy, -10.0, -10.0, 10.0, 10.0)
+  let wall = flat(flat_xz, -10.0, -10.0, 10.0, 10.0)
+  assert_true(
+    unrounded(() => {
+      @surfaces.round_seam(
+        floor,
+        wall,
+        p3(2.0, 6.0, 0.0),
+        p3(-2.0, 0.0, 7.5),
+        6.0,
+        false,
+      )
+    }).contains("farther from the seam"),
+  )
+}

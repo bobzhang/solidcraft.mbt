@@ -398,6 +398,7 @@ priv struct MeshPlacement {
   drawn : Array[Bool]
   /// Whether every edge between two faces is drawn, for each pair of faces with one.
   joins : Map[(Int32, Int32), Bool]
+  steps : StepJoins?
 }
 
 ///|
@@ -519,13 +520,29 @@ fn Projected::new(
   }
   for e, line in mesh.edges {
     if placed.drawn.get(e) is Some(true) {
+      if placed.steps is Some(steps) &&
+        steps.partial.get(e) is Some(ranges) &&
+        line is [a, .., b] {
+        // A straight edge drawn in part.
+        for r in ranges {
+          let at = (t : Double) => view.project(place(a + (b - a).scale(t)))
+          add(at(r.0), at(r.1), false, e)
+        }
+        continue
+      }
       for k in 1..<line.length() {
-        add(
-          view.project(place(line[k - 1])),
-          view.project(place(line[k])),
-          false,
-          e,
-        )
+        let shown = match placed.steps {
+          Some(steps) => steps.shown_of(e, line[k - 1], line[k])
+          None => [(line[k - 1], line[k])]
+        }
+        for part in shown {
+          add(
+            view.project(place(part.0)),
+            view.project(place(part.1)),
+            false,
+            e,
+          )
+        }
       }
     }
   }
@@ -560,7 +577,20 @@ fn Projected::new(
         continue
       }
     }
-    add(points[side.a], points[side.b], true, mesh.face_of_triangle[named])
+    let face = mesh.face_of_triangle[named]
+    if placed.steps is Some(steps) && !steps.clips.is_empty() {
+      let a = mesh.positions[side.a]
+      let b = mesh.positions[side.b]
+      let ranges = steps.clips.fold(init=[(0.0, 1.0)], (ranges, clip) => {
+        clip.remaining(a, b, ranges)
+      })
+      for r in ranges {
+        let at = (t : Double) => view.project(place(a + (b - a).scale(t)))
+        add(at(r.0), at(r.1), true, face)
+      }
+      continue
+    }
+    add(points[side.a], points[side.b], true, face)
   }
   { points, nodes, segments, }
 }

@@ -84,6 +84,10 @@ fn Run::record_member(
     self.find(name) is Some(i) {
     self.leave(i, SIDE_HANGS_ON_ROUNDING)
   }
+  if frame.stock.tied.contains(frame.members[at].id) &&
+    self.find(name) is Some(i) {
+    self.leave(i, ORDER_HANGS_ON_ROUNDING)
+  }
   // A piece of a line split where tubes cross (`L>X`) lies along its line L.
   let mut whole_line = frame.members[at]
   let mut longest = -1

@@ -22,6 +22,8 @@ priv struct EndFrame {
   /// The member's length as cut, and out of it at this end along its line.
   len : Double
   out : @values.Vec3
+  /// Whether it is the end of the member's line, not its start.
+  at_end : Bool
   /// The projected section in plate mm: outer loop first, then holes.
   section : Array[Array[@values.Vec2]]
 }
@@ -249,6 +251,7 @@ fn Run::end_frame(
     to_member: back,
     len,
     out,
+    at_end: at >= len / 2.0,
     section: [section.region.outer, ..section.region.holes].map(ring => {
       @profile.Loop2Geom::polyline(ring, 0.05).items.map(q => {
         @values.vec2((q.x - pu) * kx, (q.y - pv) * ky)
@@ -467,11 +470,13 @@ fn both_hands(
   p : @frame.PlateNums,
   holes : Array[@frame.HoleAt],
   ends : Array[EndFrame],
+  make~ : (@frame.PlateNums, Array[@frame.HoleAt]) -> @brep.Brep raise Failure = end_plate_solid,
+  what~ : String = "end plate",
 ) -> (Operand?, Operand?) raise Failure {
   let built = (p : @frame.PlateNums, holes : Array[@frame.HoleAt]) => {
-    let brep = end_plate_solid(p, holes)
+    let brep = make(p, holes)
     let key = [
-      "end plate",
+      what,
       f.id.to_string(),
       ..[
         p.x0,
@@ -665,9 +670,6 @@ fn Run::frame_end_plate_step(self : Run, f : Feature) -> Unit raise Failure {
     }
     fitted.push((i, name, fr))
   }
-  if field(f.fields, "mating") is Some(_) && !fitted.is_empty() {
-    raise NotCovered("the mating surface of an end plate")
-  }
   let frames = fitted.map(e => e.2)
   let end_solids = both_hands(f, ep, holes, frames)
   let face_solids = match fp {
@@ -683,7 +685,8 @@ fn Run::frame_end_plate_step(self : Run, f : Feature) -> Unit raise Failure {
       _ => None
     }
   }
-  let mut placed = false
+  // The ends that got their plate, for the mating faces.
+  let placed : Array[(Map[String, Json], EndFrame)] = []
   for e in fitted {
     let (i, name, fr) = e
     let labels = if face_solids is Some(_) {
@@ -725,11 +728,19 @@ fn Run::frame_end_plate_step(self : Run, f : Feature) -> Unit raise Failure {
         label
       }
       self.apply_operands(f, [plate], "new_body", [], _ => name) |> ignore
+      self.on_ends.push((fr.body, fr.at_end, name))
     }
-    placed = true
+    placed.push((ends[i].1, fr))
   }
-  if !placed {
+  if placed.is_empty() {
     raise Invalid(skipped.get(0).unwrap_or("no end takes a plate"))
+  }
+  // The mating faces, found with every plate placed and nothing cut into them yet, then their holes
+  // cut; their check lines join the warnings.
+  if field(f.fields, "mating") is Some(_) {
+    let report = self.mate_plates(f, mark, ep, holes, inward, placed)
+    skipped.append(report.lines)
+    self.mating[f.id] = report
   }
   if import_warning(skipped) is Some(warning) {
     self.notes.push(warning)

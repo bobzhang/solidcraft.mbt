@@ -877,12 +877,18 @@ pub fn Design::keep_body_names(
     }
     let had = items_at(fields, "body_names")
     let now = had.copy()
-    for k, name in made {
-      if k < now.length() {
-        now[k] = Json::string(name)
-      } else {
-        now.push(Json::string(name))
+    // An import's bodies that are left out keep the names stored for them.
+    let skip = items_at(fields, "skip").filter_map(k => whole(Some(k)))
+    let mut k = 0
+    for name in made {
+      while skip.contains(k.to_uint64()) {
+        k += 1
       }
+      while now.length() <= k {
+        now.push(Json::string(""))
+      }
+      now[k] = Json::string(name)
+      k += 1
     }
     if now != had {
       edits.set_field([Key("features"), At(i)], "body_names", Json::array(now))

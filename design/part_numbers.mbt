@@ -35,6 +35,16 @@ pub fn Design::check_quantity(
   self : Design,
   text : String,
 ) -> Unit raise DesignError {
+  ignore(self.quantity(text))
+}
+
+///|
+/// The quantity of a bill of materials that `text` comes to, and whether it is a length in mm
+/// rather than a number of pieces.
+pub fn Design::quantity(
+  self : Design,
+  text : String,
+) -> (Double, Bool) raise DesignError {
   let values = self.table().values
   let not_yet = "not supported yet: mass and volume quantities"
   let value = @expr.eval_with(text, name => {
@@ -63,6 +73,7 @@ pub fn Design::check_quantity(
   if !(value.v > 0 && value.v <= MAX_AMOUNT) {
     raise Invalid("a quantity is above 0 and at most 1e9")
   }
+  (value.v, value.len == 1)
 }
 
 ///|

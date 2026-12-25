@@ -14,11 +14,13 @@ extend @values.Vec2 with @geom.Vec2Geom::{
 
 ///|
 extend @values.Vec3 with @geom.Vec3Geom::{
+  any_perp,
   cross,
   dist,
   dist_to_segment,
   dot,
   len,
+  lerp,
   normalized,
 }
 
@@ -165,4 +167,22 @@ fn imin(a : Int32, b : Int32) -> Int32 {
   } else {
     b
   }
+}
+
+///|
+fn cross2(a : Vec2, b : Vec2) -> Double {
+  a.x * b.y - a.y * b.x
+}
+
+///|
+/// A sum and what its rounding left out.
+fn two_sum(a : Double, b : Double) -> (Double, Double) raise DrawingError {
+  let sum = a + b
+  let virtual_b = sum - a
+  let virtual_a = sum - virtual_b
+  let error = a - virtual_a + (b - virtual_b)
+  guard finite(sum) && finite(error) else {
+    raise Invalid("a sum that is not a number")
+  }
+  (sum, error)
 }

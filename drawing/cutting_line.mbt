@@ -345,8 +345,14 @@ const CUT_GAP_MM : Double = 2.0
 /// The long-dash dotted pattern of a line `length` long and `d` wide, a long dash at its middle.
 fn chain_line(d : Double, length : Double) -> Dashes {
   let long = 24.0 * d
-  let lengths = [long, 3.0 * d, 0.5 * d, 3.0 * d]
+  centred_dashes([long, 3.0 * d, 0.5 * d, 3.0 * d], length)
+}
+
+///|
+/// `lengths` started so that a line `length` long has the first, long dash at its middle.
+fn centred_dashes(lengths : Array[Double], length : Double) -> Dashes {
   let period = lengths.iter().fold(init=0.0, (sum, l) => sum + l)
-  let phase = rem_euclid(long / 2.0 - length / 2.0, period)
+  let length = if finite(length) { fmax(length, 0.0) } else { 0.0 }
+  let phase = rem_euclid(lengths[0] / 2.0 - length / 2.0, period)
   { lengths, phase: if phase < period { phase } else { 0.0 }, }
 }

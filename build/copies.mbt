@@ -465,21 +465,35 @@ fn Run::copy_bodies(
   seen_by : Int32?,
   copying : Copying,
 ) -> Unit raise Failure {
-  if !list_in(source.fields, "placements").is_empty() {
-    raise NotCovered("copies of placed bodies")
-  }
-  let seeds = if source.kind == "pattern" {
-    source
-    .names("bodies")
-    .filter_map(n => self.find(n).map(i => self.bodies[i]))
+  // Each with its frame in the copying feature's, where that is another.
+  let seeds : Array[(Body, Placement?)] = if source.kind == "pattern" {
+    let paths = list_in(source.fields, "placements").map(ids_of)
+    let out = []
+    for i, name in source.names("bodies") {
+      guard self.find(name) is Some(at) else { continue }
+      match paths.get(i) {
+        None => out.push((self.bodies[at], self.frame_in(f, self.bodies[at])))
+        Some(path) =>
+          match self.placed_source(f, name, path, false) {
+            Some(copied) => out.push((copied.body, copied.from))
+            None =>
+              raise Invalid(
+                "the placement `\{name}` was copied from no longer shows it",
+              )
+          }
+      }
+    }
+    out
   } else {
     []
   }
-  let own = self.bodies.filter(b => b.feature == source.id)
+  let own = self.bodies
+    .filter(b => b.feature == source.id)
+    .map(b => (b, self.frame_in(f, b)))
   let named = Set([])
   let bodies = [..seeds, ..own].filter(b => {
-    let new = !named.contains(b.name)
-    named.insert(b.name)
+    let new = !named.contains(b.0.name)
+    named.insert(b.0.name)
     new
   })
   if bodies.is_empty() {
@@ -490,16 +504,19 @@ fn Run::copy_bodies(
     }
     raise Invalid("\{source.name} made no \{what} to repeat")
   }
-  if bodies.any(b => b.component != f.component) {
-    raise NotCovered("copies of a feature of another component")
-  }
   for k, copy in copies {
-    for m, body in bodies {
+    for m, one in bodies {
+      let (body, frame) = one
       // Back to where the copier in between found it.
       let place = match seen_by {
         Some(from) =>
           match self.motion_of(source, from, self.at, [body.name]) {
             Some(motion) => {
+              if frame is Some(_) {
+                raise NotCovered(
+                  "copies of a feature whose bodies moved in other components",
+                )
+              }
               guard motion.inverse() is Some(back) else {
                 raise Kernel("non-finite transform")
               }
@@ -509,11 +526,15 @@ fn Run::copy_bodies(
           }
         None => copy.place
       }
+      let place = match frame {
+        Some(frame) => place.times(frame)
+        None => place
+      }
       let name = match f.body_names.get(k * bodies.length() + m) {
         Some(n) if !n.trim().is_empty() => self.unique_name(n)
         _ => self.unique_name(body.name)
       }
-      self.add_copy(f, body, name, place, copy.instance, body.component)
+      self.add_copy(f, body, name, place, copy.instance, f.component)
       copying.made.get_or_init(body.name, () => []).push((copy.instance, name))
     }
   }

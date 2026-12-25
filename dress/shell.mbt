@@ -255,22 +255,34 @@ fn DFace::foot(
     }
   }
   let inside = (x : Double, a : Double, b : Double) => fmin(fmax(x, a), b)
-  for _ in 0..<12 {
-    let (q, su, sv) = surface_at(surface, uv.x, uv.y)
-    let r = p - q
-    let (a, b, c) = (su.dot(su), su.dot(sv), sv.dot(sv))
-    let det = a * c - b * b
-    if det <= 1.0e-18 * (1.0 + a * c) {
-      break
+  let nearest = (from : @values.Vec2) => {
+    let mut uv = from
+    for _ in 0..<12 {
+      let (q, su, sv) = surface_at(surface, uv.x, uv.y)
+      let r = p - q
+      let (a, b, c) = (su.dot(su), su.dot(sv), sv.dot(sv))
+      let det = a * c - b * b
+      if det <= 1.0e-18 * (1.0 + a * c) {
+        break
+      }
+      let (x, y) = (su.dot(r), sv.dot(r))
+      uv = v2(
+        inside(uv.x + (c * x - b * y) / det, u0, u1),
+        inside(uv.y + (a * y - b * x) / det, v0, v1),
+      )
     }
-    let (x, y) = (su.dot(r), sv.dot(r))
-    uv = v2(
-      inside(uv.x + (c * x - b * y) / det, u0, u1),
-      inside(uv.y + (a * y - b * x) / det, v0, v1),
-    )
+    let (q, _, _) = surface_at(surface, uv.x, uv.y)
+    (uv, (q - p).len())
   }
-  let (q, _, _) = surface_at(surface, uv.x, uv.y)
-  (uv, (q - p).len())
+  let (uv, far) = nearest(uv)
+  // stopped at the seam of a wall that closes there, which it may be just beyond
+  if far > 1.0e-9 && (uv.x == u0 || uv.x == u1) {
+    let other = nearest(v2(if uv.x == u0 { u1 } else { u0 }, uv.y))
+    if other.1 < 0.5 * far {
+      return other
+    }
+  }
+  (uv, far)
 }
 
 ///|

@@ -401,18 +401,7 @@ fn Sheet::reader(
   let back = at(flat.places, self.laid).inverse()
   r => {
     let flip = (l : @values.Loop2) => {
-      let f = (p : @values.Vec2) => v2(p.x, -p.y)
-      let segs = l.segs.map(s => {
-        match s {
-          Line(a~, b~) => (Line(a=f(a), b=f(b)) : @values.Seg2)
-          Arc(center~, radius~, start~, sweep~) =>
-            Arc(center=f(center), radius~, start=-start, sweep=-sweep)
-          Cubic(p0~, p1~, p2~, p3~) =>
-            Cubic(p0=f(p0), p1=f(p1), p2=f(p2), p3=f(p3))
-          Conic(a~, apex~, b~, w~) => Conic(a=f(a), apex=f(apex), b=f(b), w~)
-          Bezier(ps) => Bezier(ps.map(f))
-        }
-      })
+      let segs = l.segs.map(turned_over_seg)
       ({ segs, } : @values.Loop2)
     }
     let r = carried(back, r)
@@ -421,5 +410,19 @@ fn Sheet::reader(
         outer: flip(r.outer).ccw(),
         holes: r.holes.map(h => flip(h).ccw().run_back()),
       } : @values.Region2)
+  }
+}
+
+///|
+/// An edge of the flat seen from the other side of the sheet: mirrored across the chart's x.
+fn turned_over_seg(s : @values.Seg2) -> @values.Seg2 {
+  let f = (p : @values.Vec2) => v2(p.x, -p.y)
+  match s {
+    Line(a~, b~) => Line(a=f(a), b=f(b))
+    Arc(center~, radius~, start~, sweep~) =>
+      Arc(center=f(center), radius~, start=-start, sweep=-sweep)
+    Cubic(p0~, p1~, p2~, p3~) => Cubic(p0=f(p0), p1=f(p1), p2=f(p2), p3=f(p3))
+    Conic(a~, apex~, b~, w~) => Conic(a=f(a), apex=f(apex), b=f(b), w~)
+    Bezier(ps) => Bezier(ps.map(f))
   }
 }

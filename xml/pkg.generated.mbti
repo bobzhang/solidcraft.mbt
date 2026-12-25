@@ -46,7 +46,7 @@ pub(all) enum Event {
 type Reader
 pub fn Reader::depth(Self) -> Int32
 pub fn Reader::namespace_of(Self, BytesView, of_attribute? : Bool) -> String?
-pub fn Reader::new(BytesView, max_depth? : Int32, max_bytes? : Int32) -> Self raise XmlError
+pub fn Reader::new(BytesView, max_depth? : Int32, max_bytes? : Int32, skip_doctype? : Bool) -> Self raise XmlError
 pub fn Reader::next(Self) -> Event raise XmlError
 pub fn Reader::position(Self) -> Int32
 pub fn Reader::text(Self, BytesView) -> String raise XmlError

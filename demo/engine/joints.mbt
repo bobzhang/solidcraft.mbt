@@ -63,26 +63,27 @@ fn joint_try(act : (Session) -> Unit raise) -> String {
 }
 
 ///|
-/// The part a body stands for: its occurrence, 0 for the design's own bodies.
+/// The part a body stands for where only its occurrence tells: 0 for the design's own bodies.
 fn part_of(b : @build.Shown) -> UInt64 raise Unfit {
   match b.path {
     [] => 0
     [occurrence] => occurrence
     _ =>
       raise Unfit(
-        "This port can't do that yet: a joint on a part inside a component.",
+        "This port can't do that yet: this with a part inside a component.",
       )
   }
 }
 
 ///|
-/// What a click is as a side: the part, and its place on it.
+/// What a click is as a side: the part, by the occurrences it is placed through, and its place
+/// on it.
 fn side_pick(
   s : Session,
   picked : Json?,
-) -> (UInt64, @build.PartPick, String) raise {
+) -> (Array[UInt64], @build.PartPick, String) raise {
   let (b, brep) = body_of(s, picked)
-  let occurrence = part_of(b)
+  let path = b.path
   guard picked is Some(Object(hit)) && vec(hit.get("point")) is Some(at) else {
     raise Unfit("Click a face or an edge of a part.")
   }
@@ -94,11 +95,7 @@ fn side_pick(
     brep.edges.get(i.to_int()) is Some(edge) {
     match edge.curve {
       Circle(frame~, ..) =>
-        return (
-          occurrence,
-          OnCircle(frame.origin, z=None, x=None),
-          "a round edge",
-        )
+        return (path, OnCircle(frame.origin, z=None, x=None), "a round edge")
       Line(..) => {
         let from = brep.vertices[edge.vertices.0].point
         let to = brep.vertices[edge.vertices.1].point
@@ -119,7 +116,7 @@ fn side_pick(
           None
         }
         return (
-          occurrence,
+          path,
           OnEdge((from + to).scale(0.5), on~, corner~, z=None),
           if corner is Some(_) {
             "a corner"
@@ -133,9 +130,9 @@ fn side_pick(
   }
   match face {
     Some({ surface: Plane(..) | PlaneThrough(..), .. }) =>
-      (occurrence, OnFace(on_plane(face, at), x=None), "a flat face")
+      (path, OnFace(on_plane(face, at), x=None), "a flat face")
     Some({ surface: Cylinder(..) | Cone(..), .. }) =>
-      (occurrence, OnFace(at, x=None), "a round face")
+      (path, OnFace(at, x=None), "a round face")
     Some(_) =>
       raise Unfit(
         "This port can't do that yet: a joint on a curved face that isn't round.",
@@ -159,14 +156,34 @@ fn on_plane(face : @brep.Face?, at : @values.Vec3) -> @values.Vec3 {
 }
 
 ///|
-/// The origin a click is kept as.
+/// The named origin a side stands for, `{"named": name}`, where it is one.
+fn named_side(s : Session, picked : Json?) -> @joints.Origin? raise {
+  guard picked is Some(Object({ "named": String(name), .. })) else {
+    return None
+  }
+  let all = s.model.joint_origins() catch { e => raise unjointed(e) }
+  guard all.iter().find_first(o => o.name == name) is Some(o) else {
+    raise Unfit("There is no joint origin named \{name}.")
+  }
+  Some(o.origin)
+}
+
+///|
+/// The origin a click is kept as, or the named one asked for.
 fn side_of(
   s : Session,
   picked : Json?,
   constraint : Bool,
 ) -> @joints.Origin raise {
-  let (occurrence, pick, _) = side_pick(s, picked)
-  let pick = @build.JointPick::Geometry(occurrence, pick)
+  if named_side(s, picked) is Some(origin) {
+    return origin
+  }
+  let (path, pick, _) = side_pick(s, picked)
+  let pick : @build.JointPick = match path {
+    [] => Geometry(0, pick)
+    [occurrence] => Geometry(occurrence, pick)
+    _ => OnCopy(path, pick)
+  }
   try {
     if constraint {
       s.model.constraint_side(pick)
@@ -185,17 +202,23 @@ fn side_of(
 pub fn joint_side(picked : String) -> String {
   jointed(s => {
     let picked = @json.parse(picked)
-    let (occurrence, _, what) = side_pick(s, Some(picked))
     let o = side_of(s, Some(picked), false)
+    let (path, what) = if picked is Object({ "named": String(name), .. }) {
+      (if o.occurrence == 0 { [] } else { [..o.inside, o.occurrence] }, name)
+    } else {
+      let (path, _, what) = side_pick(s, Some(picked))
+      (path, what)
+    }
     try {
       let setting = s.model.joint_setting()
-      let m = setting.world(occurrence).times(setting.origin_frame(o))
+      let m = setting.world(o.occurrence).times(setting.origin_frame(o))
       Json::object({
         "at": point(m.axis(3)),
         "out": point(m.axis(2)),
         "what": Json::string(what),
-        "part": Json::string(part_name(setting, occurrence)),
-        "occurrence": Json::number(occurrence.to_double()),
+        "part": Json::string(copy_name(setting, path)),
+        // The part by the occurrences it is placed through: two copies are two parts.
+        "path": Json::array(path.map(whole_id)),
       })
     } catch {
       e => raise unjointed(e)
@@ -209,6 +232,113 @@ fn part_name(setting : @joints.Setting, occurrence : UInt64) -> String {
     Some(p) => p.name
     None => "the design itself"
   }
+}
+
+///|
+fn whole_id(id : UInt64) -> Json {
+  Json::number(id.to_double())
+}
+
+///|
+/// The part at the end of `path`, with the occurrences it is in where those are there more than
+/// once: "Arm:1 in Unit:2". An occurrence alone is the first copy of what it is in.
+fn copy_name(setting : @joints.Setting, path : Array[UInt64]) -> String {
+  let find = (id : UInt64) => setting.parts.iter().find_first(p => p.id == id)
+  let path = path.copy()
+  while path.get(0) is Some(top) &&
+        find(top) is Some({ parent, .. }) &&
+        parent != 0 &&
+        path.length() < 100 &&
+        setting.parts.iter().find_first(p => p.component == parent)
+        is Some(above) {
+    path.insert(0, above.id)
+  }
+  let mut name = part_name(setting, path.last().unwrap_or(0))
+  for i = path.length() - 2; i >= 0; i = i - 1 {
+    if find(path[i]) is Some(above) &&
+      setting.parts.iter().filter(p => p.component == above.component).count() >
+      1 {
+      name = "\{name} in \{above.name}"
+    }
+  }
+  name
+}
+
+///|
+/// The named origins as `{"all": [{name, part, frame, at, problem}]}`: whether robot exports write
+/// it as a frame, and where it is in the world, or why that can't be told.
+#export_name("joint_origins")
+pub fn joint_origins() -> String {
+  jointed(s => {
+    try {
+      let setting = s.model.joint_setting()
+      let all = s.model.joint_origins()
+      let rows = all.map(o => {
+        let place = o.origin
+        let row : Map[String, Json] = {
+          "name": Json::string(o.name),
+          "frame": Json::boolean(o.export_frame),
+          "part": Json::string(
+            copy_name(
+              setting,
+              if place.occurrence == 0 {
+                []
+              } else {
+                [..place.inside, place.occurrence]
+              },
+            ),
+          ),
+        }
+        try {
+          let m = setting
+            .world(place.occurrence)
+            .times(setting.origin_frame(place))
+          row["at"] = point(m.axis(3))
+        } catch {
+          e => row["problem"] = Json::string(sentence(e.message()))
+        }
+        Json::object(row)
+      })
+      { "all": Json::array(rows) }
+    } catch {
+      e => raise unjointed(e)
+    }
+  })
+}
+
+///|
+/// Changes the named origins: `{"act": "name", "side", "name"}` keeps a side under a name and
+/// answers `{name}`; `{"act": "frame", "name", "on"}`; `{"act": "delete", "name"}`.
+#export_name("joint_origin")
+pub fn joint_origin(text : String) -> String {
+  joint_change(s => {
+    guard @json.parse(text) is Object({ "act": String(act), .. } as asked) else {
+      raise Unfit("The tool gave no change.")
+    }
+    let name = text_of(asked.get("name"))
+    try {
+      match act {
+        "name" => {
+          let made = s.model.name_joint_origin(
+            side_of(s, asked.get("side"), false),
+            name?=if name.trim() == "" { None } else { Some(name) },
+          )
+          { "name": Json::string(made) }
+        }
+        "frame" => {
+          s.model.frame_joint_origin(name, asked.get("on") is Some(True))
+          Json::object({})
+        }
+        "delete" => {
+          s.model.delete_joint_origins([name])
+          Json::object({})
+        }
+        _ => raise Unfit("There is no such change of a joint origin.")
+      }
+    } catch {
+      e => raise unjointed(e)
+    }
+  })
 }
 
 ///|
@@ -262,9 +392,16 @@ fn make_joint(s : Session, text : String) -> Json raise {
         raise @joints.JointError::Invalid("Choose what the joint lets move.")
       }
       if asked.get("still") is Some(True) {
+        if !(a.inside.is_empty() && b.inside.is_empty()) {
+          raise @joints.NotCovered(
+            "leaving a part where it is in a component that is there more than once",
+          )
+        }
         // The place it turns about: the round one of the two, otherwise the second.
         let round = side => {
-          side_pick(s, asked.get(side)).2 is ("a round edge" | "a round face")
+          let picked = asked.get(side)
+          !(picked is Some(Object({ "named": String(_), .. }))) &&
+          side_pick(s, picked).2 is ("a round edge" | "a round face")
         }
         s.model.create_joint_as_built(
           kind,
@@ -486,7 +623,7 @@ pub fn joint_list() -> String {
     }
     let part = (o : @joints.Origin) => {
       match found {
-        Some((setting, _)) => part_name(setting, o.part())
+        Some((setting, _)) => copy_name(setting, [o.occurrence, ..o.inside])
         None => ""
       }
     }
@@ -952,11 +1089,13 @@ fn drag_frame(s : Session, text : String) -> Unit raise {
     Some(d) if d.number == number => d
     _ => {
       let (body, _) = body_of(s, Some(Json::object(asked)))
-      let part = part_of(body)
-      guard part != 0 else {
+      let path = body.path
+      guard path.last() is Some(part) else {
         raise Unfit("\{body.name} is in no component, so no joint moves it.")
       }
-      let held = s.model.take_hold(part, at) catch { e => raise unjointed(e) }
+      let held = s.model.take_hold(part, at, path~) catch {
+        e => raise unjointed(e)
+      }
       let d = { number, held, last: None, }
       dragging.val = Some(d)
       d

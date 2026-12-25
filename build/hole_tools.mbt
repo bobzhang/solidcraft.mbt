@@ -170,6 +170,29 @@ fn surface_side(
 }
 
 ///|
+/// `on_side` for the normal of face `i`. A face whose surface alone passes through `p` is on
+/// neither side of it, even where the line along its normal runs in another face's skin.
+fn face_on_side(
+  brep : @brep.Brep,
+  i : Int32,
+  p : @values.Vec3,
+  normal : @values.Vec3,
+  tol : Double,
+) -> Bool raise Failure {
+  on_side(brep, p, normal) catch {
+    NotCovered(_) as why => {
+      let away = @faces.distances(brep, p) catch { _ => raise why }
+      if away.get(i) is Some(d) && d > tol + 4.0 * skin_step(brep) {
+        false
+      } else {
+        raise why
+      }
+    }
+    why => raise why
+  }
+}
+
+///|
 /// Whether `p` is on the body's skin, with `dir` or a face's normal crossing it there.
 fn on_skin(
   brep : @brep.Brep,
@@ -180,9 +203,9 @@ fn on_skin(
     return true
   }
   let tol = fmax(brep.tolerance, 1.0e-7) * 2.0
-  for face in brep.faces {
+  for i, face in brep.faces {
     if surface_side(face.surface, p, tol) is Some((normal, _)) &&
-      on_side(brep, p, normal) {
+      face_on_side(brep, i, p, normal, tol) {
       return true
     }
   }
@@ -448,13 +471,13 @@ fn entry_rise(
   let tol = fmax(brep.tolerance, 1.0e-7) * 2.0
   let mut best = 0.0
   let mut other = false
-  for face in brep.faces {
+  for i, face in brep.faces {
     if line_meets(face.surface, p, up) is None {
       other = true
       continue
     }
     guard surface_side(face.surface, p, tol) is Some((normal, round)) &&
-      on_side(brep, p, normal) else {
+      face_on_side(brep, i, p, normal, tol) else {
       continue
     }
     let c = normal.dot(up)
@@ -521,7 +544,7 @@ fn Run::run_on(
   for i in cut {
     guard self.bodies[i].shape.brep is Some(brep) else { continue }
     let slack = 2.0 * brep.tolerance + 1.0e-6
-    let own = outer_box(brep)
+    let own = finite_box(brep)
     let mut highest = @double.neg_infinity
     for x in [own.lo.x, own.hi.x] {
       for y in [own.lo.y, own.hi.y] {
@@ -561,7 +584,7 @@ fn Run::run_on(
     let above = column(low, top)
     if !box.apart(outer_box(above)) &&
       boolean_brep(there, above, Intersect) is Some((piece, _)) {
-      let from = outer_box(piece).lo.z
+      let from = finite_box(piece).lo.z
       if from < rise + RUN_ON_CLEAR {
         stands_near = true
         continue

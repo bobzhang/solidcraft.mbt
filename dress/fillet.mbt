@@ -131,7 +131,16 @@ pub fn fillet(
         curvature=style == Curvature,
       )
     } else if style == Curvature {
-      let blend = (b, c) => blend_edges(b, c, warning, curvature=true)
+      let edges = (b, c) => blend_edges(b, c, warning, curvature=true)
+      let blend = (b, c) => {
+        edges(b, c) catch {
+          e if e.is_too_large() || e.is_a_short_arc() =>
+            blend_seam_away(b, c, warning, edges, ends_first=true) catch {
+              _ => raise e
+            }
+          e => raise e
+        }
+      }
       let made = blend_or_past(
         body,
         cuts,
@@ -151,9 +160,20 @@ pub fn fillet(
       ) => blend_these(b, c, warning, false, styled=true))
     }
   }
-  blend_all(
+  if round_removing(body, draft, picks.points, edges, radius, warning)
+    is Some(made) {
+    return made
+  }
+  let cuts : Array[(Int32, Int32, Cut)] = edges.map(e => {
+    (e.0, e.1, Round(radius))
+  })
+  let ends = draft.touch_ends(cuts) catch {
+    Refused(why) => raise Refused(why)
+    _ => []
+  }
+  let made = blend_all(
     body,
-    edges.map(e => (e.0, e.1, Round(radius))),
+    cuts,
     warning,
     keep_edges,
     rounds~,
@@ -169,6 +189,9 @@ pub fn fillet(
         _ => raise e
       }
     e => raise e
+  }
+  walls_parted(made, ends, radius) catch {
+    _ => made
   }
 }
 
@@ -472,7 +495,12 @@ fn blend_by_kind(
               _ =>
                 blend_apart(body, straight, warning, keep_edges) catch {
                   Refused(why) => raise Refused(why)
-                  _ => raise e
+                  _ => {
+                    guard !curvature else { raise e }
+                    blend_held(body, straight, warning) catch {
+                      _ => raise e
+                    }
+                  }
                 }
             }
         }

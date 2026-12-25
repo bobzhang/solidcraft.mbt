@@ -133,16 +133,17 @@ fn meetings(
         }
       }
     }
-    (Line(a~, b~), Cubic(..) as c) | (Cubic(..) as c, Line(a~, b~)) => {
+    (Line(a~, b~), Cubic(..) | Conic(..) | Bezier(_) as c)
+    | (Cubic(..) | Conic(..) | Bezier(_) as c, Line(a~, b~)) => {
       guard (b - a).unit2() is Some(u) else { return out }
       let l = a.dist2(b)
-      for p in cubic_on_line(c, a, u) {
+      for p in curve_on_line(c, a, u) {
         if on_line(p, a, u, l) {
           out.push(p)
         }
       }
     }
-    (Cubic(..), Arc(..)) | (Arc(..), Cubic(..)) | (Cubic(..), Cubic(..)) => {
+    _ => {
       // halved until each meeting is alone; those at common ends are left out
       if one_curve(s, t) {
         return out
@@ -160,6 +161,9 @@ fn meetings(
           p.dist2(s.point_at(s.closest_param(p))) <= SAME {
           out.push(p)
         }
+      }
+      if shared_run(s, t, ends + out) {
+        return out
       }
       let todo = [(s, t)]
       let mut looked = 0
@@ -204,24 +208,73 @@ fn meetings(
         }
       }
     }
-    _ => raise NotCovered("a sheet's outline with a spline in it")
   }
   out
 }
 
 ///|
-/// Whether two cubics are one, either way round.
+/// Whether two curves are one, either way round, in whichever form.
 fn one_curve(s : @values.Seg2, t : @values.Seg2) -> Bool {
-  guard s is Cubic(p0=a, p1=b, p2=c, p3=d) && t is Cubic(p0=e, p1=f, p2=g, p3=h) else {
+  let (p, q) = match (s, t) {
+    (Conic(a~, apex~, b~, w=u), Conic(a=c, apex=other, b=d, w=v)) if (u - v).abs() <=
+      SAME => ([a, apex, b], [c, other, d])
+    _ =>
+      match (bezier_of(s), bezier_of(t)) {
+        (Some(p), Some(q)) => {
+          let mut p = p
+          let mut q = q
+          while p.length() < q.length() {
+            p = raised(p)
+          }
+          while q.length() < p.length() {
+            q = raised(q)
+          }
+          (p, q)
+        }
+        _ => return false
+      }
+  }
+  let same = (q : Array[@values.Vec2]) => {
+    p.iter().zip(q.iter()).all(x => x.0.dist2(x.1) <= SAME)
+  }
+  same(q) || same(q.rev())
+}
+
+///|
+/// Whether `s` and `t` are parts of one curve with a stretch in common, which then ends at two of
+/// `ends`. Curves of degree m and n that aren't one meet at most m n times.
+fn shared_run(
+  s : @values.Seg2,
+  t : @values.Seg2,
+  ends : Array[@values.Vec2],
+) -> Bool {
+  let degree = (s : @values.Seg2) => {
+    match s {
+      Line(..) => 1
+      Arc(..) | Conic(..) => 2
+      Cubic(..) => 3
+      Bezier(ps) => ps.length() - 1
+    }
+  }
+  let mut lo = 1.0
+  let mut hi = 0.0
+  for p in ends {
+    let x = s.closest_param(p)
+    lo = fmin(lo, x)
+    hi = fmax(hi, x)
+  }
+  if !(s.point_at(lo).dist2(s.point_at(hi)) > 4.0 * SAME) || lo >= hi {
     return false
   }
-  let same = (w : FixedArray[@values.Vec2]) => {
-    a.dist2(w[0]) <= SAME &&
-    b.dist2(w[1]) <= SAME &&
-    c.dist2(w[2]) <= SAME &&
-    d.dist2(w[3]) <= SAME
+  let n = degree(s) * degree(t) + 1
+  for k in 1..<=n {
+    let x = lo + (hi - lo) * k.to_double() / (n + 1).to_double()
+    let p = s.point_at(x)
+    if !(p.dist2(t.point_at(t.closest_param(p))) <= SAME) {
+      return false
+    }
   }
-  same([e, f, g, h]) || same([h, g, f, e])
+  true
 }
 
 ///|
@@ -230,6 +283,8 @@ fn hull_of(s : @values.Seg2) -> Array[@values.Vec2]? {
   match s {
     Line(a~, b~) => Some([a, b])
     Cubic(p0~, p1~, p2~, p3~) => Some([p0, p1, p2, p3])
+    Conic(a~, apex~, b~, ..) => Some([a, apex, b])
+    Bezier(ps) => Some(ps)
     Arc(center~, radius~, start~, sweep~) if sweep.abs() < 1.5 => {
       let (sin, cos) = @det.sin_cos(start + sweep / 2.0)
       let far = radius / @det.cos(sweep / 2.0)
@@ -258,15 +313,36 @@ fn beside(s : @values.Seg2, t : @values.Seg2) -> Bool {
 }
 
 ///|
-/// Where a cubic crosses the line through `a` along `u`: its way off the line is a polynomial
-/// whose control values hold it, halved until each crossing is alone.
-fn cubic_on_line(
+/// The two halves of a polynomial on the Bernstein basis.
+fn split_in_two(q : Array[Double]) -> (Array[Double], Array[Double]) {
+  let mut row = q
+  let near = []
+  let far = []
+  while row.length() > 0 {
+    let from = row
+    near.push(from[0])
+    far.push(from[from.length() - 1])
+    row = from[1:].to_owned().mapi((i, x) => (from[i] + x) / 2.0)
+  }
+  (near, far.rev())
+}
+
+///|
+/// Where a cubic, a conic or a curve of a higher degree crosses the line through `a` along `u`:
+/// its way off the line is a polynomial (for a conic, once its weight is taken out) whose control
+/// values hold it, halved until each crossing is alone.
+fn curve_crossings(
   c : @values.Seg2,
   a : @values.Vec2,
   u : @values.Vec2,
-) -> Array[@values.Vec2] raise SheetError {
-  guard c is Cubic(p0~, p1~, p2~, p3~) else { return [] }
-  let off = [p0, p1, p2, p3].map(p => (p - a).cross2(u))
+) -> Array[Double] raise SheetError {
+  let away = (p : @values.Vec2) => (p - a).cross2(u)
+  let off = match c {
+    Cubic(p0~, p1~, p2~, p3~) => [p0, p1, p2, p3].map(away)
+    Conic(a=p, apex~, b=q, w~) => [away(p), away(apex) * w, away(q)]
+    Bezier(ps) => ps.map(away)
+    _ => return []
+  }
   let out = []
   let todo = [(off, 0.0, 1.0)]
   let mut looked = 0
@@ -275,26 +351,26 @@ fn cubic_on_line(
     guard looked < 4096 else {
       raise NotCovered("a cut that runs along a bend's slanted end")
     }
-    let (q0, q1, q2, q3) = (at(q, 0), at(q, 1), at(q, 2), at(q, 3))
-    let lo = fmin(fmin(q0, q1), fmin(q2, q3))
-    let hi = fmax(fmax(q0, q1), fmax(q2, q3))
+    guard (q.get(0), q.last()) is (Some(first), Some(last)) else { return out }
+    let lo = q.fold(init=first, fmin)
+    let hi = q.fold(init=first, fmax)
     if lo > SAME || hi < -SAME {
       continue
     }
     if t1 - t0 <= 1.0e-13 || (lo >= -1.0e-12 && hi <= 1.0e-12) {
-      out.push(c.point_at((t0 + t1) / 2.0))
+      out.push((t0 + t1) / 2.0)
       continue
     }
     // one crossing and no turning back: straight to it
-    let steps = [q1 - q0, q2 - q1, q3 - q2]
+    let steps = q[1:].to_owned().mapi((i, x) => x - q[i])
     let rises = steps.all(d => d > 0.0)
     if rises || steps.all(d => d < 0.0) {
-      if (q0 < 0.0) == (q3 < 0.0) {
+      if (first < 0.0) == (last < 0.0) {
         // only an end within reach of the line
-        if q0.abs() <= SAME {
-          out.push(c.point_at(t0))
-        } else if q3.abs() <= SAME {
-          out.push(c.point_at(t1))
+        if first.abs() <= SAME {
+          out.push(t0)
+        } else if last.abs() <= SAME {
+          out.push(t1)
         }
         continue
       }
@@ -302,24 +378,31 @@ fn cubic_on_line(
       let mut x1 = t1
       for _ in 0..<60 {
         let m = (x0 + x1) / 2.0
-        if ((c.point_at(m) - a).cross2(u) < 0.0) == rises {
+        if (away(c.point_at(m)) < 0.0) == rises {
           x0 = m
         } else {
           x1 = m
         }
       }
-      out.push(c.point_at((x0 + x1) / 2.0))
+      out.push((x0 + x1) / 2.0)
       continue
     }
-    let mid = (x : Double, y : Double) => (x + y) / 2.0
-    let (a1, b1, c1) = (mid(q0, q1), mid(q1, q2), mid(q2, q3))
-    let (a2, b2) = (mid(a1, b1), mid(b1, c1))
-    let m = mid(a2, b2)
-    let tm = mid(t0, t1)
-    todo.push(([m, b2, c1, q3], tm, t1))
-    todo.push(([q0, a1, a2, m], t0, tm))
+    let (near, far) = split_in_two(q)
+    let tm = (t0 + t1) / 2.0
+    todo.push((far, tm, t1))
+    todo.push((near, t0, tm))
   }
   out
+}
+
+///|
+/// The points of those crossings.
+fn curve_on_line(
+  c : @values.Seg2,
+  a : @values.Vec2,
+  u : @values.Vec2,
+) -> Array[@values.Vec2] raise SheetError {
+  curve_crossings(c, a, u).map(t => c.point_at(t))
 }
 
 ///|
@@ -542,6 +625,99 @@ fn nested(
 }
 
 ///|
+/// Whether a loop has an edge that ends where it starts, as a curve through two points in one
+/// place has: such a loop can't be cut and chained again by its corners.
+fn curled(l : @values.Loop2) -> Bool {
+  l.segs.length() > 1 && l.segs.any(s => s.start().dist2(s.end()) <= SAME)
+}
+
+///|
+/// The holes of `a` and `b` that are curled and come out of `combine` whole, and `a` and `b`
+/// without them. One that meets another edge is refused.
+fn curled_apart(
+  a : Array[@values.Region2],
+  b : Array[@values.Region2],
+  union : Bool,
+) -> (
+  Array[@values.Region2],
+  Array[@values.Region2],
+  Array[Array[@values.Seg2]],
+) raise SheetError {
+  if ![a, b].any(rs => rs.any(r => r.loops().any(curled))) {
+    return (a, b, [])
+  }
+  let curls = (rs : Array[@values.Region2]) => {
+    let out : Array[@values.Loop2] = []
+    for r in rs {
+      if curled(r.outer) {
+        out.push(r.outer.ccw())
+      }
+      for h in r.holes {
+        if curled(h) {
+          out.push(h.ccw().run_back())
+        }
+      }
+    }
+    out
+  }
+  // the regions without them: a region bounded by one is left out
+  let rest = (rs : Array[@values.Region2]) => {
+    rs
+    .filter(r => !curled(r.outer))
+    .map(r => {
+      ({ ..r, holes: r.holes.filter(h => !curled(h)), } : @values.Region2)
+    })
+  }
+  guard [a, b].all(rs => rs.all(r => !curled(r.outer) || r.holes.is_empty())) else {
+    raise NotCovered("a hole with a curl in its outline round another part")
+  }
+  let (la, lb) = (curls(a), curls(b))
+  let same = (l : @values.Loop2, m : @values.Loop2) => {
+    l.segs.length() == m.segs.length() &&
+    l.segs.all(s => {
+      m.segs.any(t => t.point_at(0.5).dist2(s.point_at(0.5)) <= 10.0 * SAME)
+    })
+  }
+  let clear = (l : @values.Loop2, rs : Array[@values.Region2]) => {
+    rs.all(r => {
+      edges_of(r).all(e => l.segs.all(s => apart(seg_box(e), seg_box(s))))
+    })
+  }
+  let within = (l : @values.Loop2, rs : Array[@values.Region2]) => {
+    rs.any(r => r.holds(at(l.segs, 0).start()))
+  }
+  let whole = []
+  for l in la {
+    match lb.search_by(m => same(l, m)) {
+      Some(i) => {
+        let m = lb.remove(i)
+        // side by side they go on; back to back they cancel
+        if ((l.signed_area() > 0.0) == (m.signed_area() > 0.0)) == union {
+          whole.push(l.segs)
+        }
+      }
+      None => {
+        guard clear(l, b) else {
+          raise NotCovered("a cut that meets the curled edge of a hole")
+        }
+        if !within(l, b) {
+          whole.push(l.segs)
+        }
+      }
+    }
+  }
+  for l in lb {
+    guard clear(l, a) else {
+      raise NotCovered("a cut that meets the curled edge of a hole")
+    }
+    if within(l, a) != union {
+      whole.push(if union { l.segs } else { l.run_back().segs })
+    }
+  }
+  (rest(a), rest(b), whole)
+}
+
+///|
 /// `a` with `b` added (`union`) or taken away.
 fn combine(
   a : Array[@values.Region2],
@@ -554,11 +730,9 @@ fn combine(
   if a.is_empty() {
     return if union { b } else { a }
   }
+  let (a, b, whole) = curled_apart(a, b, union)
   let sides = [a, b].map(rs => rs.fold(init=[], (all, r) => all + edges_of(r)))
   let (ea, eb) = (at(sides, 0), at(sides, 1))
-  for s in ea + eb {
-    known_seg(s)
-  }
   let boxes = (es : Array[@values.Seg2]) => es.map(seg_box)
   let (ba, bb) = (boxes(ea), boxes(eb))
   let cuts_a : Array[Array[@values.Vec2]] = ea.map(_ => [])
@@ -604,10 +778,10 @@ fn combine(
       _ => ()
     }
   }
-  if kept.is_empty() {
+  if kept.is_empty() && whole.is_empty() {
     return []
   }
-  nested(chained(kept, corners).map(rejoined))
+  nested([..chained(kept, corners).map(rejoined), ..whole])
 }
 
 ///|
@@ -639,8 +813,11 @@ fn extremes(
   ways : Array[@values.Vec2],
 ) -> Array[@values.Vec2] {
   let out = [s.start(), s.end()]
-  if s is Cubic(p1~, p2~, ..) {
-    out.append([p1, p2])
+  match s {
+    Cubic(p1~, p2~, ..) => out.append([p1, p2])
+    Conic(apex~, ..) => out.push(apex)
+    Bezier(ps) => out.append(ps)
+    _ => ()
   }
   if s is Arc(center~, radius~, start~, sweep~) {
     for w in ways {
@@ -708,103 +885,11 @@ fn on_grid(r : @values.Region2) -> @values.Region2 {
           Arc(center=v(center), radius~, start~, sweep~)
         Cubic(p0~, p1~, p2~, p3~) =>
           Cubic(p0=v(p0), p1=v(p1), p2=v(p2), p3=v(p3))
-        other => other
+        Conic(a~, apex~, b~, w~) => Conic(a=v(a), apex=v(apex), b=v(b), w~)
+        Bezier(ps) => Bezier(ps.map(v))
       }
     })
     ({ segs, } : @values.Loop2)
   }
   { outer: l(r.outer), holes: r.holes.map(l), }
-}
-
-///|
-/// The two halves of a polynomial on the Bernstein basis.
-fn split_in_two(q : Array[Double]) -> (Array[Double], Array[Double]) {
-  let mut row = q
-  let near = []
-  let far = []
-  while row.length() > 0 {
-    let from = row
-    near.push(from[0])
-    far.push(from[from.length() - 1])
-    row = from[1:].to_owned().mapi((i, x) => (from[i] + x) / 2.0)
-  }
-  (near, far.rev())
-}
-
-///|
-/// Where a cubic, a conic or a curve of a higher degree crosses the line through `a` along `u`:
-/// its way off the line is a polynomial (for a conic, once its weight is taken out) whose control
-/// values hold it, halved until each crossing is alone.
-fn curve_crossings(
-  c : @values.Seg2,
-  a : @values.Vec2,
-  u : @values.Vec2,
-) -> Array[Double] raise SheetError {
-  let away = (p : @values.Vec2) => (p - a).cross2(u)
-  let off = match c {
-    Cubic(p0~, p1~, p2~, p3~) => [p0, p1, p2, p3].map(away)
-    Conic(a=p, apex~, b=q, w~) => [away(p), away(apex) * w, away(q)]
-    Bezier(ps) => ps.map(away)
-    _ => return []
-  }
-  let out = []
-  let todo = [(off, 0.0, 1.0)]
-  let mut looked = 0
-  while todo.pop() is Some((q, t0, t1)) {
-    looked += 1
-    guard looked < 4096 else {
-      raise NotCovered("a cut that runs along a bend's slanted end")
-    }
-    guard (q.get(0), q.last()) is (Some(first), Some(last)) else { return out }
-    let lo = q.fold(init=first, fmin)
-    let hi = q.fold(init=first, fmax)
-    if lo > SAME || hi < -SAME {
-      continue
-    }
-    if t1 - t0 <= 1.0e-13 || (lo >= -1.0e-12 && hi <= 1.0e-12) {
-      out.push((t0 + t1) / 2.0)
-      continue
-    }
-    // one crossing and no turning back: straight to it
-    let steps = q[1:].to_owned().mapi((i, x) => x - q[i])
-    let rises = steps.all(d => d > 0.0)
-    if rises || steps.all(d => d < 0.0) {
-      if (first < 0.0) == (last < 0.0) {
-        // only an end within reach of the line
-        if first.abs() <= SAME {
-          out.push(t0)
-        } else if last.abs() <= SAME {
-          out.push(t1)
-        }
-        continue
-      }
-      let mut x0 = t0
-      let mut x1 = t1
-      for _ in 0..<60 {
-        let m = (x0 + x1) / 2.0
-        if (away(c.point_at(m)) < 0.0) == rises {
-          x0 = m
-        } else {
-          x1 = m
-        }
-      }
-      out.push((x0 + x1) / 2.0)
-      continue
-    }
-    let (near, far) = split_in_two(q)
-    let tm = (t0 + t1) / 2.0
-    todo.push((far, tm, t1))
-    todo.push((near, t0, tm))
-  }
-  out
-}
-
-///|
-/// The points of those crossings.
-fn curve_on_line(
-  c : @values.Seg2,
-  a : @values.Vec2,
-  u : @values.Vec2,
-) -> Array[@values.Vec2] raise SheetError {
-  curve_crossings(c, a, u).map(t => c.point_at(t))
 }

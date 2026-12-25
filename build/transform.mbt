@@ -132,6 +132,8 @@ fn Placement::mapped(
     let surface = match self.surface(f.surface, kind) {
       Sweep(definition~) =>
         @brep.Surface::Sweep(definition=widened(definition, nurbs))
+      Blend(definition~) =>
+        @brep.Surface::Blend(definition=blend_widened(definition, nurbs))
       surface => surface
     }
     faces.push({ ..f, surface, nurbs, })
@@ -246,8 +248,8 @@ fn retrimmed(
 }
 
 ///|
-/// The record scaled by `k`, every surface and curve of the kind it was. A coiled face is the
-/// free surface it was laid out as.
+/// The record scaled by `k`, every surface and curve of the kind it was. A coiled face and one a
+/// ball rolled are the free surfaces they were laid out as.
 fn Placement::scaled(
   self : Placement,
   brep : @brep.Brep,
@@ -296,7 +298,7 @@ fn Placement::scaled(
   for f in brep.faces {
     faces.push(
       match (f.surface, f.nurbs) {
-        (Sweep(_), Some(net)) =>
+        (Sweep(_) | Blend(_), Some(net)) =>
           { ..f, surface: self.surface(net, Stretch), nurbs: None, }
         (s, Some(net)) =>
           { ..f, surface: surface(s), nurbs: Some(self.surface(net, Stretch)), }
@@ -315,12 +317,19 @@ fn Placement::scaled(
       Some(c) => Some(curve(c))
       None => None
     }
-    edges.push({
-      ..e,
-      curve: curve(e.curve),
-      nurbs,
-      tolerance: e.tolerance * grow,
-    })
+    let (curve, tolerance) = try (curve(e.curve), e.tolerance) catch {
+      NotCovered(_) as why =>
+        // Where such a face meets another, the curve they were found to meet along.
+        match e.curve {
+          SurfaceIntersection(leader~, tolerance~, ..) =>
+            (curve(leader), fmax(e.tolerance, tolerance))
+          _ => raise why
+        }
+      why => raise why
+    } noraise {
+      made => made
+    }
+    edges.push({ ..e, curve, nurbs, tolerance: tolerance * grow, })
   }
   let vertices = brep.vertices.map(v => {
     (
@@ -532,6 +541,9 @@ fn Placement::curve(
         knots~,
         homogeneous=homogeneous.map(h => self.homogeneous(h)),
       )
+    // The kernel moves an edge that is on a rolled face by its definition.
+    SurfaceIntersection(surfaces=(Blend(_), _) | (_, Blend(_)), ..) =>
+      raise unmoved()
     SurfaceIntersection(surfaces~, leader~, tolerance~) =>
       SurfaceIntersection(
         surfaces=(
@@ -626,7 +638,12 @@ fn Placement::surface(
         v_knots~,
         homogeneous=homogeneous.map(row => row.map(h => self.homogeneous(h))),
       )
-    Blend(..) => raise NotCovered("moving a body with blended faces")
+    Blend(definition~) =>
+      if kind is Rigid {
+        Blend(definition=self.blend(definition))
+      } else {
+        raise unmoved()
+      }
     Sweep(definition~) =>
       if kind is Rigid && self.is_exact() {
         Sweep(definition=self.screw(definition))

@@ -42,7 +42,8 @@ fn Run::surface_midsurface_step(self : Run, f : Feature) -> Unit raise Failure {
   guard source.brep is Some(brep) else {
     raise Failure::NotCovered("`\{body.name}`, which this step works on,")
   }
-  // by their points alone, as the original does
+  // the names must still be there, but the faces are told by their points alone, as the original does
+  ignore(self.named_picks(f, at, points, f.names("face_names")))
   let pairs = Array::makei(points.length() / 2, k => {
     let (a, b) = (points[2 * k], points[2 * k + 1])
     let on = (p : @values.Vec3) => {

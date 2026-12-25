@@ -40,10 +40,7 @@ fn Run::half(
   guard shape.brep is Some(brep) else {
     raise NotCovered("`\{body.name}`, which this step works on,")
   }
-  let box = outer_box(brep)
-  guard box.lo.is_finite() && box.hi.is_finite() else {
-    raise NotCovered("splitting a body of such surfaces")
-  }
+  let box = finite_box(brep)
   // The heights of the box's corners tell a body wholly on one side.
   let mut low = @double.infinity
   let mut high = @double.neg_infinity

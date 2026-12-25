@@ -1,7 +1,7 @@
 // Bend ends that follow their panels' sides, and cut-outs that reach under a bend, laid out as
 // the bend lays them: `outline_end`, `carried`, `follow`, `laid_under` and `side_reach` of
 // crates/feature-sheet-metal/src/flat/layout.rs, and the parts of solidcore-develop's hermite.rs
-// they use, for sides of lines and arcs.
+// they use.
 
 ///|
 /// How far a laid-out end or cut may lie from the curve it follows.
@@ -108,14 +108,100 @@ fn norm(v : @values.Vec2) -> Double {
 }
 
 ///|
-/// A line or an arc carried by the map as cubic pieces proved to lie within three quarters of
+/// The control points of a cubic, a conic or a curve of a higher degree, each times its weight.
+fn weighted_points(s : @values.Seg2) -> Array[(@values.Vec2, Double)] {
+  match s {
+    Cubic(p0~, p1~, p2~, p3~) => [p0, p1, p2, p3].map(p => (p, 1.0))
+    Conic(a~, apex~, b~, w~) => [(a, 1.0), (apex.scale(w), w), (b, 1.0)]
+    Bezier(ps) => ps.map(p => (p, 1.0))
+    _ => [(s.start(), 1.0), (s.end(), 1.0)]
+  }
+}
+
+///|
+/// A curve's point and its rate at `t`, by de Casteljau's levels.
+fn bezier_rate(
+  ctrl : Array[(@values.Vec2, Double)],
+  t : Double,
+) -> (@values.Vec2, @values.Vec2) {
+  let degree = (ctrl.length() - 1).to_double()
+  let mut level = ctrl
+  let mut rate = (v2(0.0, 0.0), 0.0)
+  while level.length() > 1 {
+    let from = level
+    rate = (
+      (from[1].0 - from[0].0).scale(degree),
+      (from[1].1 - from[0].1) * degree,
+    )
+    level = Array::makei(from.length() - 1, i => {
+      let (a, b) = (from[i], from[i + 1])
+      (a.0.scale(1.0 - t) + b.0.scale(t), a.1 * (1.0 - t) + b.1 * t)
+    })
+  }
+  let (p, w) = level.get(0).unwrap_or((v2(0.0, 0.0), 1.0))
+  (p.scale(1.0 / w), (rate.0.scale(w) - p.scale(rate.1)).scale(1.0 / (w * w)))
+}
+
+///|
+/// Bounds on a curve's first four derivatives, its least weight and the furthest of its control
+/// points. None where a weight is not above 0.
+fn bezier_rates(
+  ctrl : Array[(@values.Vec2, Double)],
+) -> ((Double, Double, Double, Double), Double, Double)? {
+  guard ctrl.length() >= 2 && ctrl.all(h => h.1 > 2.2250738585072014e-308) else {
+    return None
+  }
+  let points = ctrl.map(h => h.0.scale(1.0 / h.1))
+  let c = points[0]
+  let most = (xs : Array[Double]) => xs.fold(init=0.0, fmax)
+  let size = most(ctrl.map(h => norm(h.0) + norm(c) * h.1))
+  let heavy = most(ctrl.map(h => h.1))
+  let light = ctrl.fold(init=@double.infinity, (m, h) => fmin(m, h.1)) -
+    ROUNDING * heavy
+  let far = most(points.map(norm))
+  let reach = most(points.map(q => q.dist2(c))) + ROUNDING * (norm(c) + far)
+  guard light > 0.0 else { return None }
+  let mut da = ctrl.map(h => h.0 - c.scale(h.1))
+  let mut dw = ctrl.map(h => h.1)
+  let rate_a = [0.0, 0.0, 0.0, 0.0]
+  let rate_w = [0.0, 0.0, 0.0, 0.0]
+  let mut falling = 1.0
+  let mut spread = ROUNDING
+  for k in 0..<4 {
+    if da.length() < 2 {
+      break
+    }
+    let (a, w) = (da, dw)
+    da = Array::makei(a.length() - 1, i => a[i + 1] - a[i])
+    dw = Array::makei(w.length() - 1, i => w[i + 1] - w[i])
+    falling *= (ctrl.length() - 1 - k).to_double()
+    spread *= 2.0
+    rate_a[k] = falling * (most(da.map(norm)) + spread * size)
+    rate_w[k] = falling * (most(dw.map(x => x.abs())) + spread * heavy)
+  }
+  let d = [reach]
+  for k in 1..<5 {
+    let mut sum = rate_a[k - 1]
+    let mut choose = 1.0
+    for j in 1..<(k + 1) {
+      choose = choose * (k - j + 1).to_double() / j.to_double()
+      sum += choose * rate_w[j - 1] * d[k - j]
+    }
+    d.push(sum / light * (1.0 + ROUNDING))
+  }
+  guard d.all(x => x.is_finite()) else { return None }
+  Some(((d[1], d[2], d[3], d[4]), light, far))
+}
+
+///|
+/// An edge carried by the map as cubic pieces proved to lie within three quarters of
 /// `TEAR_TOL` of its image. None where there are none.
 fn BendMap::follow(
   self : BendMap,
   frame : JointFrame,
   on_b : Bool,
   s : @values.Seg2,
-) -> Array[@values.Seg2]? raise SheetError {
+) -> Array[@values.Seg2]? {
   let g = self.bounds()
   let size_of = (s : @values.Seg2) => {
     extremes(s, [v2(1.0, 0.0), v2(0.0, 1.0)]).fold(init=0.0, (far, p) => {
@@ -153,7 +239,20 @@ fn BendMap::follow(
         ROUNDING * (norm(center) + r),
       )
     }
-    _ => raise NotCovered("a spline that runs under a bend")
+    _ => {
+      let ctrl = weighted_points(s)
+      guard bezier_rates(ctrl) is Some((rates, light, far)) else { return None }
+      let long = ctrl.fold(init=0.0, (m, h) => fmax(m, norm(h.0)))
+      let heavy = ctrl.fold(init=0.0, (m, h) => fmax(m, h.1.abs()))
+      let levels = 5.0 * (ctrl.length() - 1).to_double() * ROUNDING
+      (
+        0.0,
+        1.0,
+        t => bezier_rate(ctrl, t),
+        rates,
+        levels * (long + far * heavy) / light * (1.0 + ROUNDING),
+      )
+    }
   }
   guard from < to else { return None }
   let (c1, c2, c3, c4) = rates
@@ -210,7 +309,7 @@ fn BendMap::follow(
 }
 
 ///|
-/// Where a line or an arc crosses the line along the joint at `level` across it: its parameters
+/// Where an edge crosses the line along the joint at `level` across it: its parameters
 /// there.
 fn JointFrame::crossings(
   self : JointFrame,
@@ -250,7 +349,7 @@ fn JointFrame::crossings(
         }
       }
     }
-    _ => raise NotCovered("a spline that runs under a bend")
+    _ => out.append(curve_crossings(s, self.at(0.0, level), self.along))
   }
   out
 }
@@ -406,6 +505,20 @@ fn with_ends(
     Line(a=p, b=q) => Line(a=a.unwrap_or(p), b=b.unwrap_or(q))
     Cubic(p0~, p1~, p2~, p3~) =>
       Cubic(p0=a.unwrap_or(p0), p1~, p2~, p3=b.unwrap_or(p3))
+    Conic(a=p, apex~, b=q, w~) =>
+      Conic(a=a.unwrap_or(p), apex~, b=b.unwrap_or(q), w~)
+    Bezier(ps) =>
+      Bezier(
+        ps.mapi((i, p) => {
+          if i == 0 {
+            a.unwrap_or(p)
+          } else if i == ps.length() - 1 {
+            b.unwrap_or(p)
+          } else {
+            p
+          }
+        }),
+      )
     other => other
   }
 }

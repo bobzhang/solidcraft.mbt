@@ -15,6 +15,16 @@ const MAX_HALVINGS : Int32 = 12
 const MIN_PAPER_STROKE_MM : Double = 1.0e-4
 
 ///|
+/// The length on paper (a thin line's width) below which a run that can't be told visible or
+/// hidden is hidden where its line is hidden on both sides of it: the point where a rim just
+/// touches the line of sight. (Not in the original.)
+const MAX_DOUBTFUL_MM : Double = 0.25
+
+///|
+/// Under this length such a run is a dot no one sees, left as the original draws it.
+const MIN_DOUBTFUL_MM : Double = 1.0e-3
+
+///|
 /// A body's geometry as the views of a sheet share it: which of its edges are drawn, and what
 /// the hidden lines prepared of it.
 pub struct Shape {
@@ -29,6 +39,10 @@ pub struct Shape {
   priv mut part : (Double, MeshPart)?
   /// The points of its display mesh.
   priv mut rough : Array[Vec3]?
+  /// The edges of its display mesh.
+  priv mut edge_lines : Array[Array[Vec3]]
+  /// Of a body cut along a line with turns.
+  priv mut steps : StepJoins?
 }
 
 ///|
@@ -50,6 +64,8 @@ pub fn Shape::of(
     mesh: None,
     part: None,
     rough: None,
+    edge_lines: [],
+    steps: None,
   }
 }
 
@@ -57,6 +73,9 @@ pub fn Shape::of(
 /// Whether a view draws edge `e`, and whether it is a tangent edge.
 fn Shape::edge(self : Shape, e : Int32, tangent_edges : Bool) -> (Bool, Bool) {
   guard self.joins.get(e) is Some(join) else { return (false, false) }
+  if self.steps is Some(steps) && steps.omitted.contains(e) {
+    return (false, false)
+  }
   let tangent = !join.seam && join.tangent
   (!join.seam && (tangent_edges || !tangent), tangent)
 }
@@ -79,6 +98,18 @@ fn Shape::prepared(
     Some(prepared) if prepared.freeform_faces.is_empty() &&
       prepared.unsupported_trims.is_empty() => Ok(prepared)
     _ => Err(Unsupported)
+  }
+  if made is Ok(prepared) && self.steps is Some(steps) {
+    prepared.omit_edges(steps.omitted)
+    prepared.clip_outlines(steps.clips)
+    for e, ranges in steps.partial {
+      // One the hidden lines don't have as a line is drawn from the mesh.
+      if !prepared.restrict_line_edge(e, ranges) {
+        prepared.omit_edges([e])
+      }
+    }
+    // The depth along a curve changes unevenly: it is cut as the mesh has it.
+    prepared.omit_edges(steps.bent.keys().collect())
   }
   if tangent_edges {
     self.showing = Some(made)
@@ -108,10 +139,25 @@ fn options() -> @hlr.Options {
 /// A body in a view: its geometry and where it stands.
 pub(all) struct ViewBody {
   name : String
+  /// Its name as the app lists it, with its occurrences where it isn't the first.
+  title : String
   shape : Shape
   /// The images of the axes and the shift.
   rotation : (Vec3, Vec3, Vec3)
   translation : Vec3
+  /// A reference part: drawn thin round the others, and hiding none of them.
+  reference : Bool
+}
+
+///|
+/// How a view draws reference parts.
+pub(all) struct ReferenceLook {
+  /// Their hidden lines are drawn.
+  hidden : Bool
+  /// They hide the other parts behind them.
+  hides_model : Bool
+  /// How far the view's box goes from the other parts' towards the one that holds these too.
+  shown_percent : Double
 }
 
 ///|
@@ -119,6 +165,7 @@ pub(all) struct ViewBody {
 pub struct ViewLine {
   /// The body's index among those of the view.
   body : Int32
+  reference : Bool
   source : @hlr.Source
   pieces : Array[ViewPiece]
 }
@@ -161,14 +208,91 @@ pub fn ViewLines::provenance(self : ViewLines) -> String {
 }
 
 ///|
-/// The lines of `bodies` in the view `frame` places on paper.
+/// The lines of `bodies` in the view `frame` places on paper. Beside other parts, the lines of
+/// reference parts end at the box of the view on its plane.
 pub fn view_lines(
   bodies : Array[ViewBody],
   frame : ViewFrame,
   hidden~ : Bool,
   tangent_edges~ : Bool,
   chord~ : Double = CHORD_MM,
+  references? : (ReferenceLook, Aabb2),
 ) -> ViewLines raise DrawingError {
+  let all = Array::makei(bodies.length(), i => i)
+  let parts = all.filter(i => bodies[i].reference)
+  let model = all.filter(i => !bodies[i].reference)
+  guard references is Some((look, shows)) && !parts.is_empty() else {
+    return lines_among(
+      bodies,
+      all,
+      _ => true,
+      frame,
+      hidden~,
+      tangent_edges~,
+      chord~,
+      clip=None,
+    )
+  }
+  let own = lines_among(
+    bodies,
+    if look.hides_model {
+      all
+    } else {
+      model
+    },
+    i => !bodies[i].reference,
+    frame,
+    hidden~,
+    tangent_edges~,
+    chord~,
+    clip=None,
+  )
+  // Theirs come first, so that one on another part's line keeps all of it.
+  let theirs = lines_among(
+    bodies,
+    [..parts, ..model],
+    i => bodies[i].reference,
+    frame,
+    hidden=look.hidden,
+    tangent_edges~,
+    chord~,
+    clip=if model.is_empty() { None } else { Some(shows) },
+  )
+  let lines = [..own.lines, ..theirs.lines]
+  require(
+    lines.iter().fold(init=0, (n, l) => n + l.pieces.length()) <= MAX_RECORDS,
+    "the view has more than \{MAX_RECORDS} line pieces: \{SIMPLIFY_VIEW}",
+  )
+  {
+    lines,
+    covered: own.covered + theirs.covered,
+    uncertain: own.uncertain + theirs.uncertain,
+    from_mesh: all.map(i => {
+      if bodies[i].reference {
+        theirs.from_mesh[i]
+      } else {
+        own.from_mesh[i]
+      }
+    }),
+    split_edges: own.split_edges + theirs.split_edges,
+  }
+}
+
+///|
+/// The lines of the bodies `wanted` takes, tested against every body of `among` (indices into
+/// `all`), and cut to `clip` on the view's plane.
+fn lines_among(
+  all : Array[ViewBody],
+  among : Array[Int32],
+  wanted : (Int32) -> Bool,
+  frame : ViewFrame,
+  hidden~ : Bool,
+  tangent_edges~ : Bool,
+  chord~ : Double,
+  clip~ : Aabb2?,
+) -> ViewLines raise DrawingError {
+  let bodies = among.map(i => all[i])
+  let wanted = among.map(wanted)
   let model_chord = chord / frame.scale.factor()
   if !(finite(model_chord) && model_chord >= MIN_MODEL_CHORD_MM) {
     let least = MIN_MODEL_CHORD_MM * frame.scale.factor()
@@ -176,12 +300,12 @@ pub fn view_lines(
       "at \{frame.scale} a chord_mm of \{chord} asks the mesh for chords finer than \{MIN_MODEL_CHORD_MM} mm: give chord_mm \{least} or more",
     )
   }
-  if bodies.is_empty() {
+  if !wanted.contains(true) {
     return {
       lines: [],
       covered: 0,
       uncertain: 0,
-      from_mesh: [],
+      from_mesh: all.map(_ => None),
       split_edges: 0,
     }
   }
@@ -217,13 +341,14 @@ pub fn view_lines(
     is Some(shift) else {
     raise view_error("a view's position is finite")
   }
-  let found = if from_mesh.iter().all(why => why is Some(_)) {
+  let exact = from_mesh.mapi((i, why) => wanted[i] && why is None)
+  let found = if !exact.contains(true) {
     []
   } else {
     @hlr.hidden_lines_of(
       defs,
       scene,
-      members.map(i => from_mesh[i] is None),
+      members.map(i => exact[i]),
       view,
       options(),
     ).lines catch {
@@ -248,7 +373,7 @@ pub fn view_lines(
   }
   let split : Array[(Int32, Int32)] = []
   for i, b in bodies {
-    if from_mesh[i] is None {
+    if wanted[i] && from_mesh[i] is None {
       for e in 0..<b.shape.joins.length() {
         if b.shape.edge(e, tangent_edges).0 && !seen[i][e] {
           split.push((i, e))
@@ -262,7 +387,7 @@ pub fn view_lines(
   let lines : Array[ViewLine] = []
   for line in found {
     let body = members[line.placement]
-    if from_mesh[body] is Some(_) {
+    if !wanted[body] || from_mesh[body] is Some(_) {
       continue
     }
     let source : @hlr.Source = match line.source {
@@ -276,40 +401,50 @@ pub fn view_lines(
       silhouette => silhouette
     }
     let pieces : Array[ViewPiece] = []
-    for piece in line.pieces {
-      if piece.covered {
-        covered += 1
-        continue
-      }
-      let is_hidden = piece.visibility is Hidden
-      if is_hidden && !hidden {
-        continue
-      }
-      if piece.visibility is Uncertain {
-        uncertain += 1
-      }
-      let (path, accuracy) = on_paper(
+    let paper = (piece : @hlr.Piece) => {
+      on_paper(
         piece.geometry.map(seg => seg.similar(shift)),
         piece.accuracy,
         frame,
         chord,
       )
-      pieces.push({ hidden: is_hidden, path, accuracy, })
+    }
+    let settled = settled_hidden(
+      line.pieces.map(p => if p.covered { None } else { Some(p.visibility) }),
+      k => paper(line.pieces[k]).0,
+    )
+    for k, piece in line.pieces {
+      if piece.covered {
+        covered += 1
+        continue
+      }
+      let is_hidden = piece.visibility is Hidden || settled[k]
+      if is_hidden && !hidden {
+        continue
+      }
+      if piece.visibility is Uncertain && !settled[k] {
+        uncertain += 1
+      }
+      guard clip is Some(area) else {
+        let (path, accuracy) = paper(piece)
+        pieces.push({ hidden: is_hidden, path, accuracy, })
+        continue
+      }
+      let on_plane = piece.geometry.map(seg => seg.similar(shift))
+      for run in clipped(on_plane, area, model_chord) {
+        let (path, accuracy) = on_paper(run, piece.accuracy, frame, chord)
+        pieces.push({ hidden: is_hidden, path, accuracy, })
+      }
     }
     if !pieces.is_empty() {
       pieces_in_all += pieces.length()
-      lines.push({ body, source, pieces, })
+      lines.push({ body, reference: bodies[body].reference, source, pieces, })
     }
   }
-  if !split.is_empty() || from_mesh.iter().any(why => why is Some(_)) {
+  let from_meshes = from_mesh.mapi((i, why) => wanted[i] && why is Some(_))
+  if !split.is_empty() || from_meshes.contains(true) {
     let (more, over) = meshed(
-      bodies,
-      frame,
-      hidden,
-      tangent_edges,
-      model_chord,
-      from_mesh.map(why => why is Some(_)),
-      split,
+      bodies, frame, hidden, tangent_edges, model_chord, from_meshes, split, clip,
     )
     covered += over
     for line in more {
@@ -326,11 +461,206 @@ pub fn view_lines(
   for i in 0..<bodies.length() {
     for line in lines {
       if line.body == i {
-        sorted.push(line)
+        sorted.push({ ..line, body: among[i], })
       }
     }
   }
-  { lines: sorted, covered, uncertain, from_mesh, split_edges: split.length(), }
+  let why = all.map(_ => None)
+  for i, at in among {
+    why[at] = from_mesh[i]
+  }
+  {
+    lines: sorted,
+    covered,
+    uncertain,
+    from_mesh: why,
+    split_edges: split.length(),
+  }
+}
+
+///|
+/// The part of the line from `a` to `b` inside `area`.
+fn within(a : Vec2, b : Vec2, area : Aabb2) -> (Vec2, Vec2)? {
+  let mut lo = 0.0
+  let mut hi = 1.0
+  for
+    side in [
+      (a.x - area.min.x, b.x - area.min.x),
+      (area.max.x - a.x, area.max.x - b.x),
+      (a.y - area.min.y, b.y - area.min.y),
+      (area.max.y - a.y, area.max.y - b.y),
+    ] {
+    let (f0, f1) = side
+    if f0 < 0.0 && f1 < 0.0 {
+      return None
+    }
+    if (f0 < 0.0) != (f1 < 0.0) {
+      let at = f0 / (f0 - f1)
+      if f0 < 0.0 {
+        lo = fmax(lo, at)
+      } else {
+        hi = fmin(hi, at)
+      }
+    }
+    if !(hi > lo) {
+      return None
+    }
+  }
+  Some((a + (b - a).scale(lo), a + (b - a).scale(hi)))
+}
+
+///|
+/// The parts of `path`, on the view's plane, inside `area`, each run end to end. A piece inside
+/// stays as it is and a line is cut where it crosses; another curve is cut on its chords, and an
+/// arc's part then drawn on its circle.
+fn clipped(
+  path : Array[Seg2],
+  area : Aabb2,
+  chord : Double,
+) -> Array[Array[Seg2]] {
+  let holds = (p : Vec2) => {
+    p.x >= area.min.x &&
+    p.x <= area.max.x &&
+    p.y >= area.min.y &&
+    p.y <= area.max.y
+  }
+  let runs : Array[Array[Seg2]] = []
+  // Whether the last part kept reached the end of its piece.
+  let mut going = false
+  for seg in path {
+    let inside = match seg {
+      Line(..) | Arc(..) => {
+        let b = seg.bounds()
+        holds(b.min) && holds(b.max)
+      }
+      Conic(a~, apex~, b~, ..) => holds(a) && holds(apex) && holds(b)
+      _ => false
+    }
+    if inside {
+      if going && runs.last() is Some(run) {
+        run.push(seg)
+      } else {
+        runs.push([seg])
+      }
+      going = true
+      continue
+    }
+    let seg = match seg {
+      Conic(a~, apex~, b~, w~) => circular(a, apex, b, w).unwrap_or(seg)
+      _ => seg
+    }
+    let points = if seg is Line(a~, b~) { [a, b] } else { seg.polyline(chord) }
+    let kept : Array[(Array[Vec2], Bool)] = []
+    let mut ends = false
+    for k in 1..<points.length() {
+      let (a, b) = (points[k - 1], points[k])
+      ends = false
+      guard within(a, b, area) is Some((p, q)) && p.dist(q) > EPS else {
+        continue
+      }
+      if kept.last() is Some((run, _)) &&
+        run.last() is Some(last) &&
+        last.dist(p) <= EPS {
+        run.push(q)
+      } else {
+        kept.push(([p, q], k == 1 && p.dist(a) <= EPS))
+      }
+      ends = q.dist(b) <= EPS
+    }
+    for part in kept {
+      let (points, starts) = part
+      let part = if seg is Arc(..) &&
+        on_arc(seg, points, false, chord, 0.0) is Some((arc, _)) {
+        [arc]
+      } else {
+        Array::makei(points.length() - 1, i => {
+          Seg2::Line(a=points[i], b=points[i + 1])
+        })
+      }
+      if going && starts && runs.last() is Some(run) {
+        run.append(part)
+      } else {
+        runs.push(part)
+      }
+      going = false
+    }
+    going = ends
+  }
+  runs
+}
+
+///|
+/// Which of a line's pieces, end to end, are short runs of doubt between hidden ones
+/// (`MAX_DOUBTFUL_MM`). `seen` is `None` for a piece another one covers. A closed line goes on from its last piece to its first.
+fn settled_hidden(
+  seen : Array[@hlr.Visibility?],
+  paper : (Int32) -> Array[Seg2],
+) -> Array[Bool] {
+  let n = seen.length()
+  let out = Array::make(n, false)
+  let doubt = (k : Int32) => seen[k] is Some(Uncertain)
+  if !seen.any(v => v is Some(Uncertain)) ||
+    !seen.any(v => v is (Some(Hidden) | None)) {
+    return out
+  }
+  let paths = seen.mapi((k, _) => paper(k))
+  let end = (k : Int32, last : Bool) => {
+    let path = paths[k]
+    match (if last { path.last() } else { path.get(0) }) {
+      Some(seg) =>
+        Some(if last { @geom.seg_end(seg) } else { @geom.seg_start(seg) })
+      None => None
+    }
+  }
+  // Whether piece `b` starts where piece `a` ends.
+  let meet = (a : Int32, b : Int32) => {
+    match (end(a, true), end(b, false)) {
+      (Some(p), Some(q)) => p.dist(q) <= MIN_PAPER_STROKE_MM
+      _ => false
+    }
+  }
+  for k in 0..<n {
+    if !doubt(k) || out[k] {
+      continue
+    }
+    let run = [k]
+    let sides = [false, false]
+    for way in 0..<2 {
+      let mut at = k
+      while run.length() <= n {
+        let next = if way == 0 { (at + 1) % n } else { (at + n - 1) % n }
+        if next == k ||
+          !(if way == 0 { meet(at, next) } else { meet(next, at) }) {
+          break
+        }
+        if !doubt(next) {
+          sides[way] = seen[next] is (Some(Hidden) | None)
+          break
+        }
+        run.push(next)
+        at = next
+      }
+    }
+    let mut length = 0.0
+    for i in run {
+      for seg in paths[i] {
+        length += match seg {
+          Line(a~, b~) => a.dist(b)
+          Arc(radius~, sweep~, ..) => radius * sweep.abs()
+          _ => @double.infinity
+        }
+      }
+    }
+    if sides[0] &&
+      sides[1] &&
+      length >= MIN_DOUBTFUL_MM &&
+      length < MAX_DOUBTFUL_MM {
+      for i in run {
+        out[i] = true
+      }
+    }
+  }
+  out
 }
 
 ///|
@@ -687,7 +1017,15 @@ fn DashPhase::advance(
 }
 
 ///|
-/// A view's lines as strokes: the hidden ones dashed and narrow, then the visible ones wide.
+/// The lines with their indices, those of reference parts first.
+fn ViewLines::painted(self : ViewLines) -> Array[(Int32, ViewLine)] {
+  let all = self.lines.mapi((at, line) => (at, line))
+  [..all.filter(l => l.1.reference), ..all.filter(l => !l.1.reference)]
+}
+
+///|
+/// A view's lines as strokes: the hidden ones dashed and narrow, then the visible ones wide, those
+/// of reference parts narrow.
 /// With each stroke goes the index of the line it draws.
 pub fn ViewLines::strokes(
   self : ViewLines,
@@ -695,7 +1033,8 @@ pub fn ViewLines::strokes(
 ) -> Array[(Item, Int32)] {
   let out : Array[(Item, Int32)] = []
   let pattern = group.hidden_dashes()
-  for at, line in self.lines {
+  for one in self.painted() {
+    let (at, line) = one
     let run : DashPhase = { phase: 0.0, end: None, }
     for piece in line.pieces {
       if !piece.hidden {
@@ -727,10 +1066,12 @@ pub fn ViewLines::strokes(
       )
     }
   }
-  for at, line in self.lines {
+  for one in self.painted() {
+    let (at, line) = one
+    let width = if line.reference { group.narrow() } else { group.wide() }
     for piece in line.pieces {
       if !piece.hidden &&
-        stroke(piece, group.wide(), None) is Some((path, closed, width, _)) {
+        stroke(piece, width, None) is Some((path, closed, width, _)) {
         out.push((Stroke(path~, closed~, width~, pattern=None), at))
       }
     }

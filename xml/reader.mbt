@@ -2,8 +2,8 @@
 // the Rust crate `quick_xml`, which SolidCraft reads with, and is as lenient
 // where that is: attributes are looked at only when asked for, the document may
 // end with elements open or have text outside its root. It is stricter in one
-// thing: a document type declaration is an error, so there are no entities to
-// expand or to fetch.
+// thing: a document type declaration is an error, or is passed over where that is
+// asked for, so there are no entities to expand or to fetch.
 
 ///|
 /// What a document is made of, in order.
@@ -41,6 +41,7 @@ struct Reader {
   /// The names of the open elements.
   open : Array[BytesView]
   max_depth : Int32
+  mut skip_doctype : Bool
   bindings : Array[Binding]
   /// The bindings of deeper elements end with the next event.
   mut scope : Int32
@@ -61,11 +62,14 @@ const MAX_BINDINGS : Int32 = 1024
 ///|
 /// A reader at the start of `bytes`. It refuses a document of more than
 /// `max_bytes`, one that is not UTF-8 by its first bytes, and, when it gets
-/// there, elements nested more than `max_depth` deep.
+/// there, elements nested more than `max_depth` deep. A document type declaration is
+/// refused too, or passed over with `skip_doctype`: one, of 64 KiB at most, whose entities stay
+/// unknown.
 pub fn Reader::new(
   bytes : BytesView,
   max_depth~ : Int32 = MAX_DEPTH,
   max_bytes~ : Int32 = MAX_BYTES,
+  skip_doctype~ : Bool = false,
 ) -> Reader raise XmlError {
   if bytes.length() > max_bytes {
     fail_at("a document of more than \{max_bytes} bytes", 0)
@@ -76,7 +80,7 @@ pub fn Reader::new(
       fail_at("the document is in UTF-16, and only UTF-8 is read", 0)
     _ => 0
   }
-  { bytes, at, open: [], max_depth, bindings: [], scope: 0, }
+  { bytes, at, open: [], max_depth, skip_doctype, bindings: [], scope: 0, }
 }
 
 ///|
@@ -157,12 +161,62 @@ pub fn Reader::next(self : Reader) -> Event raise XmlError {
       if @utf8.decode_lossy(rest.clamped_view(end=7)).equal_ignore_ascii_case(
           "DOCTYPE",
         ) {
+        if self.skip_doctype {
+          self.at = self.doctype_end()
+          self.skip_doctype = false
+          return self.next()
+        }
         fail_at("a document type declaration is not read", start)
       } else {
         fail_at("`<!` starts neither a comment nor a CDATA section", start)
       }
     _ => self.start_tag()
   }
+}
+
+///|
+/// The most bytes of a document type declaration that is passed over.
+const MAX_DOCTYPE_BYTES : Int32 = 65536
+
+///|
+/// Where the document type declaration at the reader ends: at the first `>` outside its
+/// quotes, comments, instructions and the declarations in its brackets.
+fn Reader::doctype_end(self : Reader) -> Int32 raise XmlError {
+  let most = self.at + MAX_DOCTYPE_BYTES
+  let cut = self.bytes.length() > most
+  let bytes = if cut { self.bytes[:most] } else { self.bytes }
+  let mut at = self.at + 9
+  let mut inside = false
+  while at < bytes.length() {
+    match bytes.clamped_view(start=at) {
+      [.. b"<!--", ..] => at = self.find_end(at + 4, b"-->", "comment") + 3
+      [.. b"<?", ..] => at = self.find_end(at + 2, b"?>", "instruction") + 2
+      [b'"' | b'\'' as quote, ..] => at = index_of(bytes, quote, at + 1) + 1
+      [b'[', ..] => {
+        inside = true
+        at += 1
+      }
+      [b']', ..] => {
+        inside = false
+        at += 1
+      }
+      [b'>', ..] => {
+        at += 1
+        if !inside {
+          return at
+        }
+      }
+      _ => at += 1
+    }
+  }
+  fail_at(
+    if cut {
+      "the document type declaration is larger than 64 KiB"
+    } else {
+      "the document type declaration is not closed"
+    },
+    self.at,
+  )
 }
 
 ///|

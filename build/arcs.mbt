@@ -15,9 +15,10 @@ const ARC_ROUNDING : Double = 1.0e-15
 ///|
 /// The region with each run of arcs on one circle made one arc, its outer loop
 /// counter-clockwise and its holes clockwise, and for each segment of each loop the drawn
-/// ones under it.
+/// ones under it. A leaning wall is made for each arc drawn: `join` is off for those.
 fn whole_arcs(
   region : @values.Region2,
+  join~ : Bool = true,
 ) -> (@values.Region2, Array[Array[Array[Int32]]]) {
   let loops = []
   let under = []
@@ -28,7 +29,7 @@ fn whole_arcs(
     } else {
       drawn.segs.mapi((i, s) => (s, [i]))
     }
-    let row = joined_arcs(row)
+    let row = if join { joined_arcs(row) } else { row }
     loops.push(({ segs: row.map(p => p.0), } : @values.Loop2))
     under.push(row.map(p => p.1))
   }

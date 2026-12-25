@@ -346,16 +346,21 @@ fn Run::path_seed(
   let bodies = f.names("bodies")
   if !bodies.is_empty() {
     let mut sum = @values.vec3_zero
-    for name in bodies {
-      guard self.find(name).bind(i => self.bodies.get(i)) is Some(body) &&
-        body.component == f.component &&
-        body.not_final.is_empty() &&
-        body.shape.brep.bind(tight_box) is Some(box) else {
+    let mut n = 0.0
+    for one in self.copied(f, bodies, said=false) {
+      guard one is Some(one) else { continue }
+      let shape = match one.from {
+        Some(from) => one.body.shape.carried(from, one.body.shape.faces)
+        None => one.body.shape
+      }
+      guard one.body.not_final.is_empty() &&
+        shape.brep.bind(tight_box) is Some(box) else {
         raise NotCovered(unknown)
       }
       sum = sum + (box.lo + box.hi).scale(0.5)
+      n += 1.0
     }
-    return Some(sum.scale(1.0 / bodies.length().to_double()))
+    return if n > 0.0 { Some(sum.scale(1.0 / n)) } else { None }
   }
   let within = self.document.index.get(f.id).unwrap_or(self.at)
   let points : Array[@values.Vec3] = []

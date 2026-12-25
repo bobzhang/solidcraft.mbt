@@ -426,7 +426,14 @@ fn move_faces(
       raise Unsupported("a move so far that \{why}")
     }
     FacesError::Refused(s) => raise FacesError::Refused(s)
-    FacesError::Unsupported(s) => raise FacesError::Unsupported(s)
+    FacesError::Unsupported(s) => {
+      // rounds that all go with the face, whose edges between each other needn't be made again
+      guard rounds is Some(_) &&
+        (model.glided(movers, scale) catch { _ => None }) is Some(rim) else {
+        raise FacesError::Unsupported(s)
+      }
+      rim
+    }
     FacesError::Broken(s) => raise FacesError::Broken(s)
     _ => raise Broken("a move")
   }

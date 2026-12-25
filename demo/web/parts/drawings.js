@@ -1,11 +1,15 @@
 // Technical drawings: the sheets of a design, shown on white paper over the 3D view, with their
-// views placed and moved there, and written as SVG and DXF. The engine draws every sheet
-// (engine/drawings.mbt); places are millimetres on the paper from its lower left corner, y up.
+// views placed and moved there, and written as SVG, DXF and PDF. The engine draws every sheet
+// (engine/drawings.mbt, engine/drawing_marks.mbt); places are millimetres on the paper from its lower left corner, y up.
 
 const FONTS = ["liberation-sans/LiberationSans-Regular", "drawing-symbols/SolidCraftDrawingSymbols"];
 const DIRECTIONS = [["front", "Front"], ["back", "Back"], ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"], ["iso_front_right", "Isometric, front right"], ["iso_front_left", "Isometric, front left"], ["iso_back_right", "Isometric, back right"], ["iso_back_left", "Isometric, back left"]];
 const PAPERS = [["a4", "A4"], ["a3", "A3"], ["a2", "A2"], ["a1", "A1"], ["a0", "A0"], ["letter", "Letter"], ["legal", "Legal"], ["ansi_b", "ANSI B"], ["ansi_c", "ANSI C"], ["ansi_d", "ANSI D"]];
 const SIDES = [["left", "Left of it"], ["right", "Right of it"], ["above", "Above it"], ["below", "Below it"]];
+
+// What needs the shapes of the bodies: work for the second engine.
+const LONG = new Set(["base", "standard", "projected", "detail", "section", "auxiliary", "dimension", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list"]);
+const LEVELS = [["flat", "The parts, all together"], ["top", "What the design is made of at first"], ["all", "Every level, one inside the other"]];
 
 export default page => {
   const { el } = page;
@@ -13,15 +17,21 @@ export default page => {
   let second = null, busy = false, told = "", stopped = false, acting = false, shown = null; // the engine that draws, and what goes on
   let picture = null, place = null, frames = null, drag = null;
   const fresh = { name: "", paper: "a3", way: "landscape", projection: "third", frame: true };
-  let pickedDim = null, dim = null; // the chosen dimension; the one being made: { view, picks: [{ at, kind, line }] }
-  let part = null; // the detail being made: { view, from, to }, from and to in millimetres on the sheet
+  let picked = null, cell = null; // the chosen dimension, note, mark, balloon or table, and the cell of a table
+  let hand = null; // what is being put on the sheet by clicks: { kind of HANDS, view, picks, line: [[x, y], …] }
+  const note = { text: "", cap: "", wrap: "", align: "left", leader: false }, bill = { levels: "flat" }, change = { description: "", designer: "", checker: "", date: "" };
+  let dim = null; // the one being made: { view, picks: [{ at, kind, line }] }
+  let part = null; // the detail or, with `cut`, the section being made: { view, from, to, cut }, from and to in millimetres on the sheet
   const enlarge = { shape: "circle", scale: "" };
+  const slice = { left: true }; // the side of its cutting line a new section looks to
   const measure = { direction: "aligned", round: "", other: false, decimals: "2" };
   const next = { direction: "front", scale: "", hidden: true, tangent: true };
 
   const drawing = () => list.find(d => d.id === at?.drawing);
   const chosen = () => sheet?.views?.find(v => v.id === view);
-  const chosenDim = () => sheet?.dimensions?.find(d => d.id === pickedDim);
+  /** What can be chosen on the sheet beside its views, each with `what` it is. */
+  const things = () => (sheet ? [["dimension", sheet.dimensions], ["centre", sheet.centres], ["note", sheet.notes], ["balloon", sheet.balloons], ["table", sheet.tables]].flatMap(([what, all]) => (all || []).map(x => ({ ...x, what }))) : []);
+  const thing = () => things().find(x => x.id === picked);
   const seed = () => { const [a, b] = crypto.getRandomValues(new Uint32Array(2)); return (a & 0x1fffff) * 4294967296 + b || 1; };
 
   /** The two fonts, fetched when a sheet is first shown. Without them a sheet says which texts are missing. */
@@ -94,7 +104,8 @@ export default page => {
       if (drawn.error) throw new Error(drawn.error);
       sheet = drawn;
       if (!chosen()) view = null;
-      if (!chosenDim()) pickedDim = null;
+      if (!thing()) picked = cell = null;
+      if (hand && !sheet.views.some(v => v.id === hand.view)) hand.picks = [], hand.view = null;
       if (part && !sheet.views.some(v => v.id === part.view)) part = null;
     } catch (e) {
       if (late()) return;
@@ -115,7 +126,7 @@ export default page => {
       const text = JSON.stringify({ seed: seed(), ...change });
       // A new view is sized by the bodies: that is work for the second engine, and the first takes the result.
       let made;
-      if (["base", "standard", "projected", "detail", "dimension", "move_dimension"].includes(change.do)) {
+      if (LONG.has(change.do)) {
         const [from, to] = await long(async d => {
           d.of = null; // what it tries is taken over below, or it gets the design again
           await ahead(d);
@@ -127,11 +138,13 @@ export default page => {
         await page.change(what, "drawing_keep", JSON.stringify({ from: from.drawings, to: to.drawings }));
       } else made = await page.change(what, "drawing_do", text);
       if ((made.drawing || made.sheet) && change.do !== "delete") at = { drawing: made.drawing || at.drawing, sheet: made.sheet || at?.sheet };
-      if (made.view) { view = made.view; pickedDim = null; }
-      if (made.dimension) { pickedDim = made.dimension; view = null; }
+      const put = made.dimension || made.note || made.balloon || made.table || made.centre || made.centres?.at(-1);
+      if (made.view) { view = made.view; picked = null; }
+      if (put) { picked = put; cell = null; view = null; }
     } catch (e) {
       if (stopped || !open) return;
       why = e.message || String(e);
+      if (/^Balloon \S+: .*points at a part placed as a component/.test(why)) why = "A balloon tells the number of a component. Make a component of the part first (Assembly).";
     } finally { acting = false; }
     await refresh();
   }
@@ -162,16 +175,68 @@ export default page => {
   }
   function dimOff() { if (!dim) return false; dim = null; why = ""; marks(); page.redraw(); return true; }
 
-  // ---- details
+  // ---- what is put on the sheet by clicks
+
+  // `picks`: how many lines or circles are clicked first; `many`: as many as wanted, then `done`;
+  // `place`: a click on the paper ends it; `line`: the corners of a line instead.
+  const HANDS = {
+    centres: { title: "New centre marks", many: true, done: "Make the marks", ask: n => (n ? "Click more circles, or make the marks." : "Click a circle. Two get a line between them, three or more a circle through their middles."), what: "Adding the centre marks" },
+    centre_line: { title: "New centre line", picks: 2, ask: n => (n ? "Click the second corner or middle." : "Click a corner or the middle of a circle."), what: "Adding the centre line" },
+    leave_out_mark: { title: "A mark that isn't wanted", picks: 1, ask: () => "Click the circle that should have no centre mark.", what: "Leaving out the mark" },
+    auxiliary: { title: "New view square to an edge", picks: 1, ask: () => "Click a straight edge: the view looks square to it and shows it at its true length.", what: "Adding the view" },
+    note: { title: "New note", get picks() { return note.leader ? 1 : 0; }, place: true, ask: () => (hand.picks.length < HANDS.note.picks ? "Click the line that the note is about." : "Click where the note begins."), what: "Adding the note",
+      more: () => ({ text: note.text, align: note.align, ...(note.cap ? { cap: +note.cap } : {}), ...(note.wrap ? { wrap: +note.wrap } : {}) }) },
+    balloon: { title: "New balloon", picks: 1, place: true, ask: n => (n ? "Click where the balloon goes." : "Click a line of the part."), what: "Adding the balloon", more: () => { const l = (sheet.tables || []).find(t => t.kind === "parts_list"); return l ? { table: l.id } : {}; } },
+    section: { title: "New section with corners", line: true, done: "Cut along it", ask: n => (n < 2 ? "Click the points of the cutting line, from one side of the part to the other." : n === 2 ? "Click on for a half section, with one corner, or for a stepped one." : "Click on, or cut along it."), what: "Adding the section" },
+  };
+  function begin_(kind) { hand = { kind, view: HANDS[kind].line || kind === "section" ? view : null, picks: [], line: [] }; dim = part = null; view = HANDS[kind].line ? view : null; picked = null; why = ""; marks(); page.redraw(); }
+  function handOff() { if (!hand) return false; hand = null; why = ""; marks(); page.redraw(); return true; }
+  function handDone(p) {
+    const h = HANDS[hand.kind], { kind, view: on, picks, line } = hand;
+    if (kind === "note" && !note.text.trim()) { why = "Type the text of the note first."; return page.redraw(); }
+    for (const [key, name] of [["cap", "The height of the text"], ["wrap", "The width of the text"]]) if (kind === "note" && note[key] && !(+note[key] > 0)) { why = `${name} is a number of millimetres.`; return page.redraw(); }
+    hand = null;
+    act(h.what, { do: kind, drawing: at.drawing, ...(on ? { view: on } : { sheet: at.sheet }), ...(h.line ? { line, left: slice.left } : {}), ...(picks.length ? { picks: picks.map(q => q.at) } : {}), ...(p ? { at: p } : {}), ...(h.more?.() || {}) });
+  }
+  async function handClick(p) {
+    const h = HANDS[hand.kind], mine = hand;
+    if (h.line) {
+      // Every part of the line is level or upright.
+      const from = hand.line.at(-1);
+      hand.line.push(!from ? p : Math.abs(p[0] - from[0]) >= Math.abs(p[1] - from[1]) ? [p[0], from[1]] : [from[0], p[1]]);
+      marks();
+      return page.redraw();
+    }
+    if (h.place && hand.picks.length >= h.picks) return handDone(p);
+    if (busy) { why = "The sheet is still being drawn. Click again when it is done."; return page.redraw(); }
+    const v = hand.picks.length ? sheet.views.find(v => v.id === hand.view) : over(p, true);
+    if (!v || v.error) return;
+    why = "";
+    let found;
+    try { found = await long(d => d.call("drawing_pick", JSON.stringify({ drawing: at.drawing, view: v.id, at: p }))); } catch (e) { found = { error: e.message || String(e) }; }
+    if (hand !== mine || !open) return;
+    if (found.error || !found.kind) why = found.error || "There is no line there.";
+    else { hand.view = v.id; hand.picks.push({ at: p, ...found }); if (!h.place && !h.many && hand.picks.length === h.picks) return handDone(); }
+    marks();
+    page.redraw();
+  }
+
+  // ---- details and sections
 
   /** The circle or the rectangle drawn so far, as the engine takes it. */
   const region = () => {
     const [[x, y], [u, v]] = [part.from, part.to];
     return enlarge.shape === "circle" ? { circle: [x, y, Math.hypot(u - x, v - y)] } : { rectangle: [Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)] };
   };
+  /** The cutting line drawn so far: level or upright when it is nearly so. */
+  const cutLine = () => {
+    const [[x, y], [u, v]] = [part.from, part.to], [w, h] = [Math.abs(u - x), Math.abs(v - y)];
+    return [[x, y], h < w * 0.05 ? [u, y] : w < h * 0.05 ? [x, v] : [u, v]];
+  };
   function partDone() {
-    const { view } = part, shape = region();
+    const { view, cut } = part, line = cut && cutLine(), shape = cut || region();
     part = null;
+    if (cut) return act("Adding the section", { do: "section", drawing: at.drawing, view, line, left: slice.left });
     act("Adding the detail", { do: "detail", drawing: at.drawing, view, ...shape, ...(enlarge.scale ? { scale: enlarge.scale } : {}) });
   }
   function partOff() { part = null; why = ""; marks(); page.redraw(); }
@@ -188,6 +253,12 @@ export default page => {
     const paper = el("div", { id: "drawings-paper" }, el("img", { src: picture, alt: `Sheet of ${drawing().name}`, draggable: false }));
     paper.style.cssText = "position:absolute;background:#fff;box-shadow:0 4px 24px #0006;touch-action:none;user-select:none";
     paper.firstChild.style.cssText = "display:block;width:100%;height:100%;pointer-events:none";
+    // Why a view isn't drawn, in its place.
+    for (const v of sheet.views) if (v.error && v.at) {
+      const said = el("div", { className: "drawings-undrawn", textContent: `${called(v)} isn't drawn: ${v.error}` });
+      said.style.cssText = `position:absolute;left:${(v.at[0] / w) * 100}%;top:${(1 - v.at[1] / h) * 100}%;transform:translate(-50%,-50%);width:max-content;max-width:240px;padding:6px 10px;border:1px dashed #b03030;border-radius:4px;background:#fff;color:#8c1f1f;font-size:12px;pointer-events:none`;
+      paper.append(said);
+    }
     frames = el("div", {});
     paper.append(frames);
     const desk = el("div", { id: "drawings-desk" }, paper);
@@ -221,16 +292,19 @@ export default page => {
       if (e.button > 1) return;
       const p = spot(e);
       if (dim && !e.button) return void dimClick(p);
+      if (hand && !e.button) return void handClick(p);
       if (part && !e.button) { desk.setPointerCapture(e.pointerId); part.from = part.to = p; return; }
       const hit = e.button ? null : over(p);
       desk.setPointerCapture(e.pointerId);
       drag = { x: e.clientX, y: e.clientY, view: hit, from: [place.x, place.y], moved: false };
-      const onView = hit && !hit.view ? hit.id : null, onDim = hit?.view ? hit.id : null;
-      if (onView !== view || onDim !== pickedDim) { view = onView; pickedDim = onDim; marks(); page.redraw(); }
+      const onView = hit && !hit.what ? hit.id : null, onThing = hit?.what ? hit.id : null;
+      const in_ = b => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3], row = hit?.rows?.find(r => in_(r.box)), one = row?.cells.find(c => in_(c.box));
+      const onCell = one ? { row: row.key, ...one } : null;
+      if (onView !== view || onThing !== picked || onCell?.row !== cell?.row || onCell?.column !== cell?.column) { view = onView; picked = onThing; cell = onCell; marks(); page.redraw(); }
     };
     desk.onpointermove = e => {
       if (part?.from) { part.to = spot(e); return marks(); }
-      if (!drag) { desk.style.cursor = dim || part ? "crosshair" : over(spot(e)) ? "move" : "default"; return; }
+      if (!drag) { desk.style.cursor = dim || hand || part ? "crosshair" : over(spot(e)) ? "move" : "default"; return; }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
@@ -249,7 +323,7 @@ export default page => {
       const d = drag;
       drag = null;
       if (!d?.moved || !d.view) return;
-      if (d.view.view) return void act("Moving the dimension", { do: "move_dimension", drawing: at.drawing, dimension: d.view.id, at: spot(e) });
+      if (d.view.what) return void shift(d.view, spot(e), [(e.clientX - d.x) / place.k, (d.y - e.clientY) / place.k]);
       const by = [(e.clientX - d.x) / place.k, (d.y - e.clientY) / place.k];
       act("Moving the view", { do: "move", drawing: at.drawing, view: d.view.id, at: d.view.at.map((x, i) => x + by[i]) });
     };
@@ -261,11 +335,23 @@ export default page => {
     marks();
   }
 
+  /** Put what was dragged to `to`, `by` from where it was. */
+  async function shift(x, to, by) {
+    const on = { drawing: at.drawing, [x.what]: x.id }, plus = ([a, b]) => [a + by[0], b + by[1]], [l, b, r, t] = x.box;
+    if (x.what === "centre") { why = "A centre mark stays with its circle."; marks(); return page.redraw(); }
+    if (x.what === "dimension") return act("Moving the dimension", { do: "move_dimension", ...on, at: to });
+    if (x.what === "table") return act("Moving the table", { do: "move_table", ...on, at: plus([l, t]) });
+    // Where these are is counted from the middle of their view.
+    const all = (await page.call("drawing_text")).drawings, own = all?.find(d => d.id === at.drawing)?.[x.what + "s"]?.find(o => o.id === x.id)?.at;
+    const base = x.view ? sheet?.views.find(v => v.id === x.view)?.at : [0, 0], now = Array.isArray(own) && base ? plus([own[0] + base[0], own[1] + base[1]]) : to;
+    act(x.what === "note" ? "Moving the note" : "Moving the balloon", { do: "move_" + x.what, ...on, at: now });
+  }
+
   /** The chosen view's frame, `by` pixels away while it is dragged. */
   function marks(by = [0, 0]) {
-    const v = chosenDim() || chosen();
+    const v = (cell && thing() ? cell : thing()) || chosen();
     if (!frames) return;
-    if (dim) return frames.replaceChildren(pickedLines());
+    if (dim || hand) return frames.replaceChildren(pickedLines());
     if (part?.from) return frames.replaceChildren(drawnPart());
     if (!v?.box) return frames.replaceChildren();
     const [l, b, r, t] = v.box, k = place.k, box = el("div", { id: "drawings-frame" });
@@ -281,9 +367,20 @@ export default page => {
     return ink;
   }
 
-  /** The outline of a new detail while it is drawn. */
+  /** The outline of a new detail, or the line of a new section, while it is drawn. */
   function drawnPart() {
-    const ink = overPaper("drawings-part"), k = place.k, h = sheet.size[1], { circle, rectangle } = region();
+    const ink = overPaper("drawings-part"), k = place.k, h = sheet.size[1];
+    if (part.cut) {
+      // The line, and an arrow at its middle to the side that is looked at.
+      const [[x, y], [u, v]] = cutLine().map(([x, y]) => [x * k, (h - y) * k]), long = Math.hypot(u - x, v - y) || 1;
+      const side = slice.left ? 1 : -1, [i, j] = [(v - y) / long * side, (x - u) / long * side], [m, n] = [(x + u) / 2, (y + v) / 2], [p, q] = [m + i * 22, n + j * 22];
+      const one = document.createElementNS(ns, "path");
+      one.setAttribute("d", `M${x} ${y}L${u} ${v}M${m} ${n}L${p} ${q}M${p - i * 7 - j * 5} ${q - j * 7 + i * 5}L${p} ${q}L${p - i * 7 + j * 5} ${q - j * 7 - i * 5}`);
+      one.style.cssText = "fill:none;stroke:var(--accent);stroke-width:2";
+      ink.append(one);
+      return ink;
+    }
+    const { circle, rectangle } = region();
     const one = document.createElementNS(ns, circle ? "circle" : "rect");
     const places = circle ? { cx: circle[0] * k, cy: (h - circle[1]) * k, r: circle[2] * k } : { x: rectangle[0] * k, y: (h - rectangle[3]) * k, width: (rectangle[2] - rectangle[0]) * k, height: (rectangle[3] - rectangle[1]) * k };
     for (const [name, value] of Object.entries(places)) one.setAttribute(name, value);
@@ -292,10 +389,10 @@ export default page => {
     return ink;
   }
 
-  /** What was picked so far for a new dimension, over the sheet. */
+  /** What was picked so far for a new dimension or mark, over the sheet. */
   function pickedLines() {
     const ink = overPaper("drawings-picked"), k = place.k, h = sheet.size[1];
-    for (const { line } of dim.picks) {
+    for (const { line } of dim ? dim.picks : hand.line.length ? [{ line: hand.line }] : hand.picks) {
       const one = document.createElementNS(ns, line.length > 1 ? "polyline" : "circle");
       if (line.length > 1) one.setAttribute("points", line.map(([x, y]) => `${x * k},${(h - y) * k}`).join(" "));
       else { one.setAttribute("cx", line[0][0] * k); one.setAttribute("cy", (h - line[0][1]) * k); one.setAttribute("r", 5); }
@@ -307,8 +404,8 @@ export default page => {
 
   const spot = e => { const r = place.paper.getBoundingClientRect(); return [(e.clientX - r.left) / place.k, sheet.size[1] - (e.clientY - r.top) / place.k]; };
   const size = ([l, b, r, t]) => (r - l) * (t - b);
-  /** The view or the dimension there, the smallest; only a view when asked so. */
-  const over = ([x, y], views = false) => { const near = 4 / place.k; return [...sheet.views, ...(views ? [] : sheet.dimensions || [])].filter(v => v.box && x >= v.box[0] - near && x <= v.box[2] + near && y >= v.box[1] - near && y <= v.box[3] + near).sort((a, b) => size(a.box) - size(b.box))[0]; };
+  /** What is there, the smallest; only a view when asked so. */
+  const over = ([x, y], views = false) => { const near = 4 / place.k; return [...sheet.views, ...(views ? [] : things())].filter(v => v.box && x >= v.box[0] - near && x <= v.box[2] + near && y >= v.box[1] - near && y <= v.box[3] + near).sort((a, b) => size(a.box) - size(b.box))[0]; };
 
   // ---- the panel
 
@@ -336,7 +433,7 @@ export default page => {
   }
 
   /** What a view is called: its own name, or its place among those of the sheet. */
-  const called = v => v.name || `${v.kind === "detail" ? "Detail" : "View"} ${sheet.views.indexOf(v) + 1}`;
+  const called = v => v.name || `${{ detail: "Detail", section: "Section" }[v.kind] || "View"} ${sheet.views.indexOf(v) + 1}`;
 
   function ofView(v) {
     const set = (what, change) => act(what, { do: "set", drawing: at.drawing, view: v.id, ...change });
@@ -349,9 +446,70 @@ export default page => {
       tick("Its smooth edges", v.tangent, tangent => set("Changing the view", { tangent })),
       ...(v.kind === "detail" ? [] : [el("p", { className: "dim", textContent: "Add the view from another side:" }),
       row(...SIDES.map(([side, text]) => page.button(text, () => act("Adding the view", { do: "projected", drawing: at.drawing, view: v.id, side }))))]),
-      ...(v.error || v.kind === "detail" ? [] : [row(page.button("Show a part of it larger", () => { part = { view: v.id, from: null }; why = ""; page.redraw(); }))]),
+      ...(v.error || v.kind === "detail" ? [] : [row(page.button("Show a part of it larger", () => { part = { view: v.id, from: null }; why = ""; page.redraw(); }), ...(v.kind === "section" ? [] : [page.button("Cut through it", () => { part = { view: v.id, from: null, cut: true }; why = ""; page.redraw(); }), page.button("Cut with corners", () => begin_("section"))]), page.button("Square to an edge", () => begin_("auxiliary")))]),
+      ...(v.error || v.left_out_marks === undefined ? [] : [
+        tick("Centre marks on its holes", v.left_out_marks !== null, on => act("Changing the view", { do: "automatic_marks", drawing: at.drawing, view: v.id, on })),
+        ...(v.left_out_marks !== null ? [row(page.button("Leave out a mark", () => begin_("leave_out_mark")), ...(v.left_out_marks ? [page.button("All marks back", () => act("Bringing the marks back", { do: "restore_marks", drawing: at.drawing, view: v.id }))] : []))] : []),
+      ]),
     ];
   }
+
+  /** What a click on the paper goes to while something is put there. */
+  function ofHand() {
+    const h = HANDS[hand.kind], n = h.line ? hand.line.length : hand.picks.length, put = (key, text, dim) => page.field(text, note[key], v => { note[key] = v; }, dim);
+    return [
+      el("h4", { textContent: h.title }),
+      ...(hand.kind === "note" ? [words("New text", note.text, v => { note.text = v; }), tick("With a line to a part of a view", note.leader, v => { note.leader = v; hand.picks = []; hand.view = null; marks(); page.redraw(); }), put("cap", "Height of the text, in mm", "Empty: as the sheet's"), put("wrap", "Width of the text, in mm", "Empty: as long as its lines"), aligned(note.align, v => { note.align = v; })] : []),
+      ...(h.line ? [tick("Look to the left of the line", slice.left, left => { slice.left = left; })] : []),
+      el("p", { id: "drawings-hand", role: "status", textContent: h.ask(n) }),
+      row(...(h.done && n >= (h.line ? 2 : 1) ? [page.button(h.done, () => handDone(), true)] : []), page.button("Leave it", handOff)),
+    ];
+  }
+  const aligned = (value, given) => pick("Lines begin", value, [["left", "At the left"], ["centre", "In the middle"], ["right", "At the right"]], given);
+  const words = (text, value, given) => { const id = "drawings-" + text.toLowerCase().replace(/\W+/g, "-"); return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: text }), el("textarea", { id, rows: 3, value, oninput: e => given(e.target.value) })); };
+
+  function ofThing(x) {
+    if (x.what === "dimension") return ofDimension(x);
+    const on = { drawing: at.drawing, [x.what]: x.id }, drag = text => el("p", { className: "dim", textContent: text });
+    if (x.what === "centre") {
+      let over = "2";
+      return [el("h4", { textContent: x.kind === "center_line" || /line/.test(x.kind) ? "Centre line" : "Centre mark" }), page.field("Past the outline, in mm", over, v => { over = v; }),
+        row(page.button("Set the length", () => { if (!(+over >= 0)) { why = "This is a number of millimetres."; return page.redraw(); } act("Changing the mark", { do: "set_centre", ...on, overshoot: +over }); }), page.button("Remove the mark", () => act("Removing the mark", { do: "remove_centre", ...on })))];
+    }
+    if (x.what === "note") {
+      let text = x.text;
+      return [el("h4", { textContent: "Note" }), words("Text of the note", text, v => { text = v; }), ...(x.fields ? [drag("Its text holds values of the design. Another text takes their place.")] : []),
+        row(page.button("Change the note", () => act("Changing the note", { do: "set_note", ...on, text })), page.button("Remove the note", () => act("Removing the note", { do: "remove_note", ...on }))), drag("Drag it to put it elsewhere.")];
+    }
+    if (x.what === "balloon") return [el("h4", { textContent: `Balloon ${x.item ?? ""}` }), row(page.button("Remove the balloon", () => act("Removing the balloon", { do: "remove_balloon", ...on }))), drag("Drag it to put it elsewhere.")];
+    let typed = cell?.value ?? "";
+    return [
+      el("h4", { textContent: x.kind === "parts_list" ? "Parts list" : "Table of revisions" }),
+      ...(x.kind === "parts_list" ? [pick("It lists", bill.levels, LEVELS, v => { bill.levels = v; act("Changing the parts list", { do: "set_parts_list", ...on, levels: v }); })] : []),
+      ...(cell ? [page.field("Text of the cell", typed, v => { typed = v; }), row(page.button("Set the text", () => act("Changing the table", { do: "set_cell", ...on, row: cell.row, column: cell.column, text: typed })), page.button("Its own value", () => act("Changing the table", { do: "set_cell", ...on, row: cell.row, column: cell.column })))] : [drag("Click a cell to type another text into it.")]),
+      row(page.button("Remove the table", () => act("Removing the table", { do: "remove_table", ...on }))), drag("Drag it to put it elsewhere."),
+    ];
+  }
+
+  /** What can be put on the sheet beside its views. */
+  function ofMarks() {
+    const b = (kind, text) => page.button(text, () => begin_(kind));
+    return [
+      el("h4", { textContent: "Add to the sheet" }),
+      row(b("note", "Note"), ...(sheet?.views.length ? [b("centres", "Centre marks"), b("centre_line", "Centre line")] : [])),
+      row(page.button("Parts list", () => act("Adding the parts list", { do: "parts_list", drawing: at.drawing, sheet: at.sheet, levels: bill.levels })), ...(sheet?.views.length && sheet.tables?.some(t => t.kind === "parts_list") ? [b("balloon", "Balloon")] : [])),
+    ];
+  }
+  function ofRevisions() {
+    const all = sheet?.revisions || [], ask = (key, text) => page.field(text, change[key], v => { change[key] = v; });
+    const inner = el("details", { id: "drawings-revisions", open: revising, ontoggle: e => { revising = e.target.open; } }, el("summary", { textContent: all.length ? `Revisions (${all.length})` : "Revisions" }),
+      ...(all.length ? [el("ul", { className: "list" }, ...all.map(r => el("li", {}, el("span", { textContent: [r.number, r.description, r.date].filter(Boolean).join(" · ") }), row(page.button("Remove it", () => act("Removing the revision", { do: "remove_revision", drawing: at.drawing, revision: r.id }))))))] : []),
+      ask("description", "What changed"), ask("designer", "Changed by"), ask("checker", "Checked by"), ask("date", "Date"),
+      row(page.button("Add the revision", () => act("Adding the revision", { do: "revision", drawing: at.drawing, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v)) }).then(() => { if (!why) { change.description = ""; page.redraw(); } })),
+        ...(all.length && !sheet.tables?.some(t => t.kind === "revision_table") ? [page.button("Show them in a table", () => act("Adding the table", { do: "revision_table", drawing: at.drawing, sheet: at.sheet }))] : [])));
+    return [inner];
+  }
+  let revising = false;
 
   function newDetail() {
     return [
@@ -360,6 +518,15 @@ export default page => {
       pick("Outline", enlarge.shape, [["circle", "Circle"], ["rectangle", "Rectangle"]], v => { enlarge.shape = v; page.redraw(); }),
       page.field("Scale of the detail", enlarge.scale, v => { enlarge.scale = v; }, "Such as 5:1; empty: twice the view's"),
       row(page.button("Without the detail", partOff)),
+    ];
+  }
+
+  function newSection() {
+    return [
+      el("h4", { textContent: "New section" }),
+      el("p", { id: "drawings-section", role: "status", textContent: "Drag the cutting line across the view, from one side of the part to the other." }),
+      tick("Look to the left of the line", slice.left, left => { slice.left = left; }),
+      row(page.button("Without the section", partOff)),
     ];
   }
 
@@ -379,7 +546,7 @@ export default page => {
   }
 
   function newDimension() {
-    if (!dim) return [row(page.button("Add a dimension", () => { dim = { view: null, picks: [] }; view = pickedDim = null; why = ""; marks(); page.redraw(); }))];
+    if (!dim) return [row(page.button("Add a dimension", () => { dim = { view: null, picks: [] }; view = picked = hand = null; why = ""; marks(); page.redraw(); }))];
     const says = [
       "Click a line, a circle or a corner of a view.",
       ["edge", "circle"].includes(dim.picks[0]?.kind) ? "Click where the dimension goes, or a second line or corner to measure to." : "Click the second corner, centre or line.",
@@ -399,16 +566,19 @@ export default page => {
   function ofSheet(d) {
     const on = { drawing: at.drawing, sheet: at.sheet }, now = d.sheets.find(s => s.id === at.sheet);
     const left = sheet ? [...sheet.missing, ...sheet.views.filter(v => v.error).map(v => `${called(v)}: ${v.error}`)] : [];
-    const write = kind => Promise.resolve(shown).catch(() => {}).then(() => long(d => d.file(kind, page.state.name || "drawing", "drawing_file", kind, JSON.stringify(on)))).then(() => { why = ""; }, e => { why = e.message; }).then(page.redraw);
+    let named = now?.name || "";
+    const write = (kind, what = on) => Promise.resolve(shown).catch(() => {}).then(() => long(d => d.file(kind, page.state.name || "drawing", "drawing_file", kind, JSON.stringify(what)))).then(() => { why = ""; }, e => { why = e.message; }).then(page.redraw);
     return [
-      ...(d.sheets.length > 1 ? [pick("Sheet", at.sheet, d.sheets.map(s => [s.id, s.name]), id => { at = { drawing: d.id, sheet: id }; view = part = null; refresh(); })] : []),
+      ...(d.sheets.length > 1 ? [pick("Sheet", at.sheet, d.sheets.map(s => [s.id, s.name]), id => { at = { drawing: d.id, sheet: id }; view = part = hand = null; refresh(); })] : []),
       ...(slow ? [el("p", { id: "drawings-slow", className: "warn", role: "status", textContent: working() }), row(page.button("Stop drawing", stop))] : []),
       ...(stopped ? [el("p", { className: "warn", textContent: "The drawing was stopped: what is shown may be older than the design." }), row(page.button("Draw it now", () => { stopped = false; refresh(); }, true))] : []),
       ...(noLetters ? [bad(noLetters)] : []),
       ...(left.length ? [el("div", { id: "drawings-missing", className: "warn" }, el("p", { textContent: "This sheet holds more than is drawn here:" }), el("ul", {}, ...left.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length ? [pick("View", view || "", [["", "None chosen"], ...sheet.views.map(v => [v.id, called(v)])], id => { view = id || null; marks(); page.redraw(); })] : []),
-      ...(sheet?.views.length && !part ? newDimension() : []),
-      ...(dim ? [] : part ? newDetail() : chosenDim() ? ofDimension(chosenDim()) : chosen() ? ofView(chosen()) : [el("p", { className: "dim", textContent: now?.views ? "Click a view to change it, drag it to move it. The wheel zooms, a double click fits the sheet." : "The sheet is empty: add a view of the design." })]),
+      ...(sheet?.left_out?.length ? [el("div", { id: "drawings-left-out", className: "warn" }, el("p", { textContent: "By its own design the sheet is without:" }), el("ul", {}, ...sheet.left_out.map(textContent => el("li", { textContent }))))] : []),
+      ...(sheet?.views.length && !part && !hand ? newDimension() : []),
+      ...(hand ? ofHand() : dim ? [] : part ? part.cut ? newSection() : newDetail() : thing() ? ofThing(thing()) : chosen() ? ofView(chosen()) : [el("p", { className: "dim", textContent: now?.views ? "Click a view to change it, drag it to move it. The wheel zooms, a double click fits the sheet." : "The sheet is empty: add a view of the design." })]),
+      ...(hand || dim || part ? [] : ofMarks()),
       el("h4", { textContent: "Add a view" }),
       pick("Seen from", next.direction, DIRECTIONS, v => { next.direction = v; }),
       page.field("Scale", next.scale, v => { next.scale = v; }, "Such as 1:2; empty: one that fits"),
@@ -419,15 +589,19 @@ export default page => {
         page.button("Front, top, side and isometric", () => act("Adding the views", { do: "standard", ...on, ...(next.scale ? { scale: next.scale } : {}) })),
       ),
       el("h4", { textContent: "The sheet" }),
-      row(page.button("Save as SVG", () => write("svg")), page.button("Save as DXF", () => write("dxf"))),
+      row(page.button("Save as SVG", () => write("svg")), page.button("Save as DXF", () => write("dxf")), page.button("Save as PDF", () => write("pdf")), ...(d.sheets.length > 1 ? [page.button("All sheets as PDF", () => write("pdf", { drawing: d.id }))] : [])),
+      ...ofRevisions(),
+      ...(d.sheets.length > 1 ? [page.field("Name of the sheet", named, v => { named = v; }), row(page.button("Rename the sheet", () => act("Renaming the sheet", { do: "rename_sheet", ...on, name: named })),
+        ...(d.sheets[0] !== now ? [page.button("Earlier", () => { const ids = d.sheets.map(s => s.id), i = ids.indexOf(at.sheet); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; act("Moving the sheet", { do: "order_sheets", drawing: d.id, sheets: ids }); })] : []), page.button("Delete the sheet", () => { const other = d.sheets.find(s => s !== now); act("Deleting the sheet", { do: "remove_sheet", ...on }).then(() => { if (!why) { at = { drawing: d.id, sheet: other.id }; refresh(); } }); }))] : []),
       row(page.button("Add a sheet", () => act("Adding a sheet", { do: "sheet", drawing: d.id, paper: fresh.paper, portrait: fresh.way === "portrait", border: fresh.frame, title_block: fresh.frame })), page.button("Delete the drawing", () => act("Deleting the drawing", { do: "delete", drawing: d.id }))),
-      row(page.button("Other drawings", () => { at = sheet = view = part = null; why = ""; show(); page.redraw(); })),
+      row(page.button("Other drawings", () => { at = sheet = view = part = hand = null; why = ""; show(); page.redraw(); })),
     ];
   }
 
   const me = {
-    menu: { title: "Drawings", icon: "drawings", items: () => [["drawings", "Technical drawings", "Sheets with views of the design, as SVG and DXF", start]] },
+    menu: { title: "Drawings", icon: "drawings", items: () => [["drawings", "Technical drawings", "Sheets with views of the design, as SVG, DXF and PDF", start]] },
     icons: { drawings: '<path d="M3 4h18v16H3z"/><path d="M6 14h6v-5H6zM15 9h3v5h-3zM13 17h8"/>' },
+    exports: () => (page.state?.bodies.length ? [["drawings", "Parts list as CSV", "What the design is made of, how often and of what", () => page.file("Listing the parts", "csv", "bom_file", JSON.stringify({ levels: bill.levels, mass: true })).catch(e => page.fail(e.message, "The parts could not be listed"))]] : []),
     render: () => {
       const d = drawing();
       return [
@@ -440,11 +614,11 @@ export default page => {
       ];
     },
     changed: opened => {
-      if (opened) { list = []; at = sheet = view = null; why = ""; place = null; stopped = false; dim = pickedDim = part = null; release(); }
+      if (opened) { list = []; at = sheet = view = null; why = ""; place = null; stopped = false; dim = picked = cell = hand = part = null; release(); }
       if (open && !acting) refresh();
     },
-    back: () => dimOff() || (!!part && (partOff(), true)),
-    closed: () => { open = false; dim = part = null; turn++; drag = null; release(); show(); },
+    back: () => dimOff() || handOff() || (!!part && (partOff(), true)),
+    closed: () => { open = false; dim = part = hand = null; turn++; drag = null; release(); show(); },
   };
   function start() { page.open(me); open = true; refresh(); }
   return me;

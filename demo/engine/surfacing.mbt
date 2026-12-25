@@ -167,6 +167,21 @@ fn surface_fields(
             fields["stitch"] = true
           }
         }
+        "lines" => {
+          let sketch = sketch_in(s, typed(given, "sketch"))
+          fields["curves"] = { "sketch": Json::number(sketch.id.to_double()) }
+        }
+        "sheet" => {
+          let (other, _, _) = pick_on(
+            s,
+            given.get("cutter"),
+            "the surface to cut with",
+          )
+          guard other.key != body.key else {
+            raise Unfit("Pick two different surfaces.")
+          }
+          fields["tool_body"] = Json::string(other.name)
+        }
         _ =>
           match given.get("tool") {
             Some(Object({ "body": _, .. })) as picked => {
@@ -467,10 +482,20 @@ fn surface_form(
             "no"
           },
         )
-      } else if fields.get("curves") is Some(_) {
-        raise not_here("It is cut by the lines of a sketch.")
-      } else if fields.get("tool_body") is Some(_) {
-        raise not_here("It is cut by a whole surface.")
+      } else if fields.get("curves") is Some(curves) {
+        let curves = object_of(Some(curves))
+        if list_of(curves.get("curves")) is [_, ..] ||
+          curves.get("direction") is Some(_) ||
+          curves.get("face_normal") is Some(True) {
+          raise not_here(
+            "It is cut by some lines of a sketch, or not straight.",
+          )
+        }
+        put("by", "lines")
+        sketch("sketch", curves.get("sketch"))
+      } else if fields.get("tool_body") is Some(cutter) {
+        put("by", "sheet")
+        place("cutter", some_face(s, text_of(Some(cutter))))
       } else {
         put("by", "one")
         if fields.get("tool") is Some(tool) {

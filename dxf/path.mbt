@@ -1,18 +1,23 @@
-// Ported from solidcore-sweep/src/prism/arc_conversion.rs (`polylines`, `can_pack` and what they
-// need): a stroke's lines and arcs as DXF shapes, an arc in a polyline as a bulge where the
-// written numbers still give that arc.
+// Ported from solidcore-sweep/src/prism/arc_conversion.rs (`polylines`, `exact`, `can_pack` and
+// what they need): a path as DXF shapes, an arc in a polyline as a bulge where the written
+// numbers still give that arc.
 
 ///|
 /// A polyline's vertex: `bulge` is tan(sweep / 4) of the edge leaving it.
-priv struct DxfVertex {
+#derive(Eq, @debug.Debug)
+pub(all) struct Vertex {
   mut at : Vec2
   bulge : Double
 }
 
 ///|
-/// What a sheet's file holds.
-priv enum DxfShape {
-  Polyline(vertices~ : Array[DxfVertex], closed~ : Bool)
+/// What a file holds, in its unit.
+#derive(Eq, @debug.Debug)
+pub(all) enum Shape {
+  Line(Vec2, Vec2)
+  Polyline(vertices~ : Array[Vertex], closed~ : Bool)
+  /// A polyline whose vertices name only a bulge that isn't zero.
+  Plain(vertices~ : Array[Vertex], closed~ : Bool)
   Circle(c~ : Vec2, r~ : Double)
   /// Its ends in degrees, counter-clockwise.
   Arc(c~ : Vec2, r~ : Double, a0~ : Double, a1~ : Double)
@@ -20,10 +25,33 @@ priv enum DxfShape {
   Ellipse(c~ : Vec2, major~ : Vec2, ratio~ : Double, t0~ : Double, t1~ : Double)
   /// A Bezier curve of any degree, its middle weight when it isn't 1.
   Spline(controls~ : Array[Vec2], weight~ : Double?)
+  /// Centred on `at`, its baseline at `angle` degrees.
+  Text(at~ : Vec2, height~ : Double, angle~ : Double, text~ : String)
 }
 
 ///|
-fn dxf_require(holds : Bool, why : String) -> Unit raise DrawingError {
+/// The shape with every length multiplied by `k`.
+pub fn Shape::scaled(self : Shape, k : Double) -> Shape {
+  let grown = (vertices : Array[Vertex]) => {
+    vertices.map(v => { at: v.at.scale(k), bulge: v.bulge, })
+  }
+  match self {
+    Line(a, b) => Line(a.scale(k), b.scale(k))
+    Polyline(vertices~, closed~) => Polyline(vertices=grown(vertices), closed~)
+    Plain(vertices~, closed~) => Plain(vertices=grown(vertices), closed~)
+    Circle(c~, r~) => Circle(c=c.scale(k), r=r * k)
+    Arc(c~, r~, a0~, a1~) => Arc(c=c.scale(k), r=r * k, a0~, a1~)
+    Ellipse(c~, major~, ratio~, t0~, t1~) =>
+      Ellipse(c=c.scale(k), major=major.scale(k), ratio~, t0~, t1~)
+    Spline(controls~, weight~) =>
+      Spline(controls=controls.map(p => p.scale(k)), weight~)
+    Text(at~, height~, angle~, text~) =>
+      Text(at=at.scale(k), height=height * k, angle~, text~)
+  }
+}
+
+///|
+fn path_require(holds : Bool, why : String) -> Unit raise DxfError {
   if !holds {
     raise Invalid("DXF path: \{why}")
   }
@@ -91,9 +119,9 @@ fn path_circle(segs : Array[Seg2]) -> (Vec2, Double)? {
 
 ///|
 /// The run of edges being gathered.
-priv struct DxfRun {
-  shapes : Array[DxfShape]
-  mut vertices : Array[DxfVertex]
+priv struct Run {
+  shapes : Array[Shape]
+  mut vertices : Array[Vertex]
   mut end : Vec2?
   /// From here on the vertices are zero-length edges, which stand at the run's end.
   mut idle_from : Int32
@@ -105,7 +133,7 @@ priv struct DxfRun {
 }
 
 ///|
-fn DxfRun::settle(self : DxfRun) -> Unit {
+fn Run::settle(self : Run) -> Unit {
   if self.idle_moved && self.end is Some(end) {
     for i in self.idle_from..<self.vertices.length() {
       self.vertices[i].at = end
@@ -115,7 +143,7 @@ fn DxfRun::settle(self : DxfRun) -> Unit {
 }
 
 ///|
-fn DxfRun::edge(self : DxfRun, a : Vec2, b : Vec2, bulge : Double) -> Unit {
+fn Run::edge(self : Run, a : Vec2, b : Vec2, bulge : Double) -> Unit {
   if self.end is Some(end) && end != a {
     self.flush(false)
     self.whole = false
@@ -134,7 +162,7 @@ fn DxfRun::edge(self : DxfRun, a : Vec2, b : Vec2, bulge : Double) -> Unit {
 }
 
 ///|
-fn DxfRun::flush(self : DxfRun, closed : Bool) -> Unit {
+fn Run::flush(self : Run, closed : Bool) -> Unit {
   guard self.end is Some(end) else { return }
   self.settle()
   if !closed {
@@ -147,7 +175,7 @@ fn DxfRun::flush(self : DxfRun, closed : Bool) -> Unit {
 }
 
 ///|
-fn DxfRun::extend_lead(self : DxfRun, a : Vec2, b : Vec2) -> Unit {
+fn Run::extend_lead(self : Run, a : Vec2, b : Vec2) -> Unit {
   self.lead = match self.lead {
     None => Some((a, b))
     Some((start, end)) if end == a => Some((start, b))
@@ -160,7 +188,7 @@ fn DxfRun::extend_lead(self : DxfRun, a : Vec2, b : Vec2) -> Unit {
 
 ///|
 /// A piece written as one point: it adds no vertex, the run goes on from its end.
-fn DxfRun::pass(self : DxfRun, a : Vec2, b : Vec2) -> Unit {
+fn Run::pass(self : Run, a : Vec2, b : Vec2) -> Unit {
   match self.end {
     Some(end) if end == a => {
       let idle = self.vertices.length() - self.idle_from
@@ -183,7 +211,7 @@ fn DxfRun::pass(self : DxfRun, a : Vec2, b : Vec2) -> Unit {
 
 ///|
 /// A shape of its own.
-fn DxfRun::own(self : DxfRun, shape : DxfShape) -> Unit {
+fn Run::own(self : Run, shape : Shape) -> Unit {
   self.flush(false)
   self.whole = false
   self.shapes.push(shape)
@@ -191,13 +219,13 @@ fn DxfRun::own(self : DxfRun, shape : DxfShape) -> Unit {
 
 ///|
 /// An arc as a shape of its own.
-fn DxfRun::arc(
-  self : DxfRun,
+fn Run::arc(
+  self : Run,
   c : Vec2,
   r : Double,
   start : Double,
   sweep : Double,
-) -> Unit raise DrawingError {
+) -> Unit raise DxfError {
   if sweep.abs() == TAU {
     self.own(Circle(c~, r~))
     return
@@ -209,7 +237,7 @@ fn DxfRun::arc(
   }
   let degrees = (a : Double) => rem_euclid(a * (180.0 / PI), 360.0)
   let (a0, a1) = (degrees(a0), degrees(a1))
-  dxf_require(
+  path_require(
     rem_euclid(written_number(a0), 360.0) !=
     rem_euclid(written_number(a1), 360.0),
     "arc endpoints collapse in the DXF angular representation",
@@ -239,7 +267,7 @@ fn ellipse_writes(
 
 ///|
 /// A Bezier curve as the shape it is: a part of an ellipse, or a spline.
-fn curve_shape(seg : Seg2) -> DxfShape raise DrawingError {
+fn curve_shape(seg : Seg2) -> Shape raise DxfError {
   let turn = (t : Double) => {
     let r = rem_euclid(t, TAU)
     if r > TAU - 1.0e-12 {
@@ -250,7 +278,7 @@ fn curve_shape(seg : Seg2) -> DxfShape raise DrawingError {
   }
   let (controls, weight) = match seg {
     Conic(a~, apex~, b~, w~) => {
-      dxf_require(
+      path_require(
         finite(w) && w > 0.0,
         "conic weight must be finite and positive",
       )
@@ -267,7 +295,7 @@ fn curve_shape(seg : Seg2) -> DxfShape raise DrawingError {
           return Ellipse(c=e.centre, major=e.major, ratio=e.ratio, t0~, t1~)
         }
       }
-      dxf_require(
+      path_require(
         grid_steps(w, NUMBER_STEPS) > 0L,
         "conic weight is not positive at DXF writer precision",
       )
@@ -296,16 +324,12 @@ fn written_number(v : Double) -> Double {
 }
 
 ///|
-/// A stroke's or a fill's lines and arcs as shapes.
-fn dxf_shapes(
-  segs : Array[Seg2],
-  closed : Bool,
-) -> Array[DxfShape] raise DrawingError {
-  dxf_require(segs.length() <= 200_000, "input piece budget exceeded")
-  if closed && path_circle(segs) is Some((c, r)) {
-    return [Circle(c~, r~)]
+/// The circle or the ellipse a closed path is.
+fn whole_shape(segs : Array[Seg2]) -> Shape? {
+  if path_circle(segs) is Some((c, r)) {
+    return Some(Circle(c~, r~))
   }
-  if closed && segs.iter().all(seg => seg is Conic(..)) && !segs.is_empty() {
+  if segs.iter().all(seg => seg is Conic(..)) && !segs.is_empty() {
     let whole : (Vec2, Vec2, Double)? = Some(path_ellipse(segs)) catch {
       _ => None
     }
@@ -328,11 +352,24 @@ fn dxf_shapes(
         major
       }
       if ellipse_writes(c, major, ratio, 0.0, TAU) {
-        return [Ellipse(c~, major~, ratio~, t0=0.0, t1=TAU)]
+        return Some(Ellipse(c~, major~, ratio~, t0=0.0, t1=TAU))
       }
     }
   }
-  let run : DxfRun = {
+  None
+}
+
+///|
+/// A path's lines and arcs run together as polylines; its other curves are shapes of their own.
+pub fn polylines(
+  segs : Array[Seg2],
+  closed : Bool,
+) -> Array[Shape] raise DxfError {
+  path_require(segs.length() <= 200_000, "input piece budget exceeded")
+  if closed && whole_shape(segs) is Some(shape) {
+    return [shape]
+  }
+  let run : Run = {
     shapes: [],
     vertices: [],
     end: None,
@@ -351,7 +388,7 @@ fn dxf_shapes(
     match seg {
       Line(a~, b~) => run.edge(a, b, 0.0)
       Arc(center~, radius~, start~, sweep~) => {
-        dxf_require(
+        path_require(
           radius > 0.0 && sweep != 0.0 && sweep.abs() <= TAU,
           "an arc has a radius and turns at most once",
         )
@@ -451,7 +488,7 @@ fn bulge_arc(from : Vec2, bulge : Double, to : Vec2) -> Seg2? {
 
 ///|
 /// Points that hold a polyline's edge: its ends and where its arc is furthest along an axis.
-fn bulged_edge_points(from : DxfVertex, to : Vec2, out : Array[Vec2]) -> Unit {
+fn bulged_edge_points(from : Vertex, to : Vec2, out : Array[Vec2]) -> Unit {
   out.push(from.at)
   out.push(to)
   guard bulge_arc(from.at, from.bulge, to)
@@ -475,224 +512,6 @@ fn bulged_edge_points(from : DxfVertex, to : Vec2, out : Array[Vec2]) -> Unit {
       out.push(center + offset)
     }
   }
-}
-
-///|
-/// A number known to lie between two.
-priv struct Span {
-  lo : Double
-  hi : Double
-}
-
-///|
-fn Span::exact(v : Double) -> Span {
-  { lo: v, hi: v, }
-}
-
-///|
-fn Span::equals(self : Span, v : Double) -> Bool {
-  self.lo == v && self.hi == v
-}
-
-///|
-fn Span::checked(lo : Double, hi : Double) -> Span? {
-  if finite(lo) && finite(hi) && lo <= hi {
-    Some({ lo, hi, })
-  } else {
-    None
-  }
-}
-
-///|
-fn Span::around(v : Double) -> Span? {
-  Span::checked(@numerics.next_down(v), @numerics.next_up(v))
-}
-
-///|
-fn Span::negated(self : Span) -> Span {
-  { lo: -self.hi, hi: -self.lo, }
-}
-
-///|
-/// `value` with the sign of what its rounding left.
-fn Span::rounded(value : Double, left : Double, exact_zero : Bool) -> Span? {
-  if !finite(value) || !finite(left) {
-    return None
-  }
-  if left == 0.0 && !exact_zero {
-    return Span::around(value)
-  }
-  Span::checked(
-    if left < 0.0 {
-      @numerics.next_down(value)
-    } else {
-      value
-    },
-    if left > 0.0 {
-      @numerics.next_up(value)
-    } else {
-      value
-    },
-  )
-}
-
-///|
-fn sum_span(a : Double, b : Double) -> Span? {
-  let sum = a + b
-  let virtual_b = sum - a
-  let virtual_a = sum - virtual_b
-  let left = a - virtual_a + (b - virtual_b)
-  if !finite(sum) || !finite(left) {
-    return Span::around(sum)
-  }
-  Span::rounded(sum, left, true)
-}
-
-///|
-/// Whether a number's size is a normal double's.
-fn is_normal(v : Double) -> Bool {
-  finite(v) && v.abs() >= 2.2250738585072014e-308
-}
-
-///|
-fn power_of_two(v : Double) -> Bool {
-  is_normal(v) && (v.reinterpret_as_uint64() & 0xfffffffffffffUL) == 0UL
-}
-
-///|
-fn product_span(a : Double, b : Double) -> Span? {
-  let product = a * b
-  if !finite(product) {
-    return None
-  }
-  if a == 0.0 ||
-    b == 0.0 ||
-    a.abs() == 1.0 ||
-    b.abs() == 1.0 ||
-    (
-      is_normal(product) &&
-      ((power_of_two(a) && is_normal(b)) || (power_of_two(b) && is_normal(a)))
-    ) {
-    return Some(Span::exact(product))
-  }
-  Span::rounded(product, @det.fma(a, b, -product), false)
-}
-
-///|
-fn quotient_span(a : Double, divisor : Double) -> Span? {
-  let quotient = a / divisor
-  if !finite(quotient) {
-    return None
-  }
-  if a == 0.0 ||
-    divisor == 1.0 ||
-    a.abs() == divisor ||
-    (power_of_two(divisor) && is_normal(a) && is_normal(quotient)) {
-    return Some(Span::exact(quotient))
-  }
-  Span::rounded(quotient, @det.fma(-quotient, divisor, a), false)
-}
-
-///|
-priv suberror NoSpan
-
-///|
-fn Span::add(self : Span, other : Span) -> Span raise NoSpan {
-  if self.equals(0.0) {
-    return other
-  }
-  if other.equals(0.0) {
-    return self
-  }
-  guard sum_span(self.lo, other.lo) is Some(lo) &&
-    sum_span(self.hi, other.hi) is Some(hi) &&
-    Span::checked(lo.lo, hi.hi) is Some(s) else {
-    raise NoSpan
-  }
-  s
-}
-
-///|
-fn Span::sub(self : Span, other : Span) -> Span raise NoSpan {
-  self.add(other.negated())
-}
-
-///|
-fn Span::mul(self : Span, other : Span) -> Span raise NoSpan {
-  if self.equals(0.0) || other.equals(0.0) {
-    return Span::exact(0.0)
-  }
-  if self.equals(1.0) {
-    return other
-  }
-  if other.equals(1.0) {
-    return self
-  }
-  if self.equals(-1.0) {
-    return other.negated()
-  }
-  if other.equals(-1.0) {
-    return self.negated()
-  }
-  let mut lo = @double.infinity
-  let mut hi = @double.neg_infinity
-  for
-    pair in [
-      (self.lo, other.lo),
-      (self.lo, other.hi),
-      (self.hi, other.lo),
-      (self.hi, other.hi),
-    ] {
-    guard product_span(pair.0, pair.1) is Some(p) else { raise NoSpan }
-    lo = fmin(lo, p.lo)
-    hi = fmax(hi, p.hi)
-  }
-  guard Span::checked(lo, hi) is Some(s) else { raise NoSpan }
-  s
-}
-
-///|
-fn Span::over(self : Span, divisor : Double) -> Span raise NoSpan {
-  guard finite(divisor) &&
-    divisor > 0.0 &&
-    quotient_span(self.lo, divisor) is Some(lo) &&
-    quotient_span(self.hi, divisor) is Some(hi) &&
-    Span::checked(lo.lo, hi.hi) is Some(s) else {
-    raise NoSpan
-  }
-  s
-}
-
-///|
-fn Span::fits(self : Span, bound : Double) -> Bool {
-  is_normal(bound) && bound > 0.0 && self.lo >= -bound && self.hi <= bound
-}
-
-///|
-/// Sums and products of limits, rounded down.
-fn lower_add(a : Double, b : Double) -> Double {
-  if a == 0.0 {
-    b
-  } else if b == 0.0 {
-    a
-  } else {
-    @numerics.next_down(a + b)
-  }
-}
-
-///|
-fn lower_mul(a : Double, b : Double) -> Double {
-  if a == 0.0 || b == 0.0 {
-    0.0
-  } else {
-    @numerics.next_down(a * b)
-  }
-}
-
-///|
-fn gamma_lower(operations : Double) -> Double {
-  let nu = lower_mul(operations, 1.1102230246251565e-16)
-  @numerics.next_down(nu / @numerics.next_up(1.0 - nu))
 }
 
 ///|
@@ -806,4 +625,200 @@ fn can_pack(
     _ => false
   }
   fits && bulge_arc(a, bulge, z) is Some(_)
+}
+
+///|
+/// A piece of a path as a shape of its own; `index` counts from 0.
+fn exact(seg : Seg2, index : Int32, total : Int32) -> Shape raise DxfError {
+  let refuse = (why : String) => {
+    Invalid("DXF path: piece \{index + 1} of \{total}: \{why}")
+  }
+  let writes = (p : Vec2) => p.x.abs() <= MAX_LENGTH && p.y.abs() <= MAX_LENGTH
+  match seg {
+    Line(a~, b~) => {
+      guard a.is_finite() && b.is_finite() else {
+        raise refuse("non-finite coordinate")
+      }
+      guard writes(a) && writes(b) else {
+        raise refuse("line endpoint cannot be encoded")
+      }
+      guard a == b || !written_alike(a, b) else {
+        raise refuse("line endpoints collapse at DXF writer precision")
+      }
+      Line(a, b)
+    }
+    Arc(center~, radius~, start~, sweep~) => {
+      guard center.is_finite() &&
+        finite(radius) &&
+        finite(start) &&
+        finite(sweep) else {
+        raise refuse("non-finite circular arc")
+      }
+      guard radius > 0.0 else { raise refuse("arc radius must be positive") }
+      guard sweep != 0.0 else { raise refuse("arc sweep must be nonzero") }
+      guard sweep.abs() <= TAU else {
+        raise refuse("arc sweep exceeds one turn")
+      }
+      guard writes(center) else { raise refuse("arc centre cannot be encoded") }
+      guard radius <= MAX_LENGTH && grid_steps(radius, LENGTH_STEPS) > 0L else {
+        raise refuse("arc radius is not positive at DXF writer precision")
+      }
+      if sweep.abs() == TAU {
+        return Circle(c=center, r=radius)
+      }
+      let (a0, a1) = if sweep > 0.0 {
+        (start, start + sweep)
+      } else {
+        (start + sweep, start)
+      }
+      let degrees = (a : Double) => rem_euclid(a * (180.0 / PI), 360.0)
+      let (a0, a1) = (degrees(a0), degrees(a1))
+      guard degrees_hold(start, sweep, a0, a1) else {
+        raise refuse("arc degree endpoints exceed the angular rounding budget")
+      }
+      guard rem_euclid(written_number(a0), 360.0) !=
+        rem_euclid(written_number(a1), 360.0) else {
+        raise refuse("arc endpoints collapse in the DXF angular representation")
+      }
+      Arc(c=center, r=radius, a0~, a1~)
+    }
+    _ => {
+      let held = controls_of(seg)
+      guard held.iter().all(p => p.is_finite()) else {
+        raise refuse("non-finite coordinate")
+      }
+      let shape = curve_shape(seg) catch {
+        Invalid(why) => raise refuse(why.replace(old="DXF path: ", new=""))
+      }
+      if shape is Spline(controls~, ..) {
+        guard controls.iter().all(writes) else {
+          raise refuse("spline control cannot be encoded")
+        }
+        guard controls.iter().all(p => p == controls[0]) ||
+          !controls.iter().all(p => written_alike(p, controls[0])) else {
+          raise refuse("spline controls collapse at DXF writer precision")
+        }
+      }
+      shape
+    }
+  }
+}
+
+///|
+/// Whether an arc's ends in degrees are its ends in radians, up to the rounding of the
+/// conversion: an angle of many turns loses more.
+fn degrees_hold(
+  start : Double,
+  sweep : Double,
+  d0 : Double,
+  d1 : Double,
+) -> Bool {
+  try {
+    // π, off by at most 2^-105.
+    let pi = Wide::checked(PI, 1.2246467991473532e-16, 2.465190328815662e-32)
+    let turn = Wide::exact(360.0)
+    let scale = Wide::exact(180.0).over(pi)
+    let up = @numerics.next_up
+    let gamma = {
+      let nu = up(2.0 * 1.1102230246251565e-16)
+      up(nu / @numerics.next_down(1.0 - nu))
+    }
+    let budget = up(up(up(gamma) * 360.0) + (up(360.0) - 360.0) * 0.5)
+    let first = Wide::exact(start)
+    let last = first.plus(Wide::exact(sweep))
+    let ends = if sweep > 0.0 {
+      [(first, start, d0), (last, start + sweep, d1)]
+    } else {
+      [(last, start + sweep, d0), (first, start, d1)]
+    }
+    for end in ends {
+      let (angle, rounded, degrees) = end
+      let turns = ((rounded * (180.0 / PI) - degrees) / 360.0).round()
+      let left = angle
+        .times(scale)
+        .minus(Wide::exact(turns).times(turn))
+        .minus(Wide::exact(degrees))
+      if !left.fits(budget) {
+        return false
+      }
+    }
+    let span = Wide::exact(d1).minus(Wide::exact(d0))
+    let span = if d1 < d0 { span.plus(turn) } else { span }
+    Wide::exact(sweep.abs()).times(scale).minus(span).fits(up(budget + budget))
+  } catch {
+    _ => false
+  }
+}
+
+///|
+/// How a path is written.
+#derive(Eq, @debug.Debug)
+pub(all) enum Style {
+  /// Every piece as it is.
+  Exact
+  /// Lines and arcs run together, other curves as they are.
+  Joined
+  /// Lines and arcs only, other curves as chains of them within `tolerance` mm: proved when
+  /// `certify`, else checked at samples.
+  Arcs(tolerance~ : Double, certify~ : Bool)
+}
+
+///|
+/// A path as the shapes of a file, in millimetres. A closed one that is a circle or, but for
+/// `Arcs`, an ellipse is that.
+pub fn path_shapes(
+  segs : Array[Seg2],
+  closed~ : Bool,
+  style : Style,
+) -> Array[Shape] raise DxfError {
+  if style is Joined {
+    return polylines(segs, closed)
+  }
+  path_require(segs.length() <= 200_000, "input piece budget exceeded")
+  if closed {
+    match style {
+      Arcs(..) =>
+        if path_circle(segs) is Some((c, r)) {
+          return [Circle(c~, r~)]
+        }
+      _ => if whole_shape(segs) is Some(shape) { return [shape] }
+    }
+  }
+  if style is Arcs(tolerance~, certify~) &&
+    !segs.iter().all(seg => seg is (Line(..) | Arc(..))) {
+    path_require(
+      finite(tolerance) && tolerance >= 1.0e-9,
+      "arc tolerance must be finite and at least 1e-9 mm",
+    )
+    return fitted_shapes(segs, tolerance, certify)
+  }
+  segs.mapi((i, seg) => exact(seg, i, segs.length()))
+}
+
+///|
+/// Every piece as lines and arcs.
+fn fitted_shapes(
+  segs : Array[Seg2],
+  tolerance : Double,
+  certify : Bool,
+) -> Array[Shape] raise DxfError {
+  let out = []
+  for i, seg in segs {
+    let refuse = (why : String) => {
+      Invalid("DXF path: piece \{i + 1} of \{segs.length()}: \{why}")
+    }
+    guard fit_arcs(seg, tolerance, certify~) is Some(pieces) else {
+      raise refuse("curve could not be fitted within the arc fitting budget")
+    }
+    if pieces.is_empty() {
+      raise refuse("fitting produced no pieces")
+    }
+    if out.length() + pieces.length() > MAX_FIT_PIECES * 8 {
+      raise refuse("path arc fitting budget exceeded")
+    }
+    for piece in pieces {
+      out.push(exact(piece, i, segs.length()))
+    }
+  }
+  out
 }

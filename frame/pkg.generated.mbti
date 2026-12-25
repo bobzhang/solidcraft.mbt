@@ -19,6 +19,12 @@ pub const LAST : Int32 = 2147483647
 
 pub const MAX_GAP : Double = 1000.0
 
+pub const MAX_HOLES_PER_RUN : Int32 = 60
+
+pub const MAX_JOINT_MEMBERS : Int32 = 6
+
+pub const MAX_JOINT_REACH : Double = 1500.0
+
 pub const MAX_MEMBERS : Int32 = 1000
 
 pub const MAX_PLATE_HOLES : Int32 = 64
@@ -31,7 +37,11 @@ pub const MAX_SIZE_NAME : Int32 = 64
 
 pub const MIN_INTERIOR_DEG : Double = 5.0
 
+pub const MIN_JOINT_MEMBERS : Int32 = 2
+
 pub const MIN_SINE : Double = 1.0e-3
+
+pub const OFF_SQUARE : String = "not supported yet: a member turned off square to the plate"
 
 pub const PLATE_TOL : Double = 1.0e-6
 
@@ -48,6 +58,8 @@ pub fn auto_ends(Array[Member], Array[@values.Region2], (Int32, @values.Vec3) ->
 pub fn away(Array[Member], (Int32, Bool)) -> @values.Vec3?
 
 pub fn box_corners(Array[@values.Region2]) -> Array[Array[@values.Vec2]]
+
+pub fn canonical_regions(Array[@values.Region2], Double) -> Array[@values.Region2]
 
 pub fn cap_chamfered(@values.Loop2, Double) -> @values.Loop2 raise FrameError
 
@@ -99,11 +111,23 @@ pub fn first_runs_through(Array[Member], Corner, (Int32) -> Double, @values.Vec3
 
 pub fn group_axes(@values.Vec3, @values.Vec3, Double) -> (@values.Vec3, @values.Vec3)?
 
+pub fn gusset_plan(GussetSupport, GussetSupport, GussetSizes, GussetSide) -> GussetPlan raise FrameError
+
+pub fn gusset_same_plane(@values.Plane, @values.Plane, Double, Double) -> Unit raise FrameError
+
 pub fn inside_corner_arcs(@values.Loop2) -> Array[Bool]
 
 pub fn interior(Array[Member], Corner) -> Double
 
 pub fn is_open(Array[@values.Region2]) -> Bool
+
+pub fn is_unmet(String) -> Bool
+
+pub fn joint_axes(@values.Plane, (@values.Vec3, @values.Vec3)) -> JointAxes raise FrameError
+
+pub fn joint_frame(@values.Plane, Array[(@values.Vec3, @values.Vec3)]) -> @values.Plane raise FrameError
+
+pub fn joint_layout(@values.Plane, Array[JointAxes], Array[JointBody], JointSettings) -> JointLayout raise FrameError
 
 pub fn joints(Array[Member], DrawnLines, Plan?, Plan?) -> @set.Set[(Int32, Int32)]
 
@@ -141,6 +165,8 @@ pub fn planned(Array[Member], Array[(@values.Vec3, @values.Vec3)?], Array[Int32]
 
 pub fn plans(CornerType, Array[Member], DrawnLines, Array[Override]) -> (Plan?, Plan?) raise FrameError
 
+pub fn plate_samples(PlateNums, Array[HoleAt], Int32) -> PlateSamples
+
 pub fn profile_bounds(Array[@values.Region2]) -> (@values.Vec2, @values.Vec2)?
 
 pub fn profile_dimensions(String) -> (Array[String], Array[String])?
@@ -168,6 +194,8 @@ pub fn section_plane((@values.Vec3, @values.Vec3), @values.Vec2, @values.Vec3) -
 pub fn section_reach(Array[@values.Region2], @values.Vec2) -> Double
 
 pub fn seg_dist(@values.Vec2, @values.Vec2, @values.Vec2, @values.Vec2) -> Double
+
+pub fn seg_extent(@values.Seg2, @values.Vec2) -> (Double, Double) raise FrameError
 
 pub fn segment_length(Array[Member]) -> (Int32) -> Double
 
@@ -405,11 +433,51 @@ pub(all) struct Fit {
   coped : Bool?
 }
 
+pub(all) struct GussetContact {
+  region : @values.Region2
+  maximum_uncovered : Double
+}
+
+pub(all) struct GussetPlan {
+  plane : @values.Plane
+  profile : @values.Region2
+  start : Double
+  end : Double
+  contacts : (GussetContact, GussetContact)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GussetSide {
+  Center
+  Positive
+  Negative
+}
+
+pub(all) struct GussetSizes {
+  leg1 : Double
+  leg2 : Double
+  thickness : Double
+  relief : Double
+  clip : Double
+  offset : Double
+}
+
+pub(all) struct GussetSupport {
+  plane : @values.Plane
+  regions : Array[@values.Region2]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct HoleAt {
   x : Double
   y : Double
   vertical : Bool
+}
+
+#derive(@debug.Debug)
+pub(all) enum HoleLines {
+  One
+  Two(gauge~ : Double, staggered~ : Bool)
 }
 
 #derive(Eq, @debug.Debug)
@@ -418,6 +486,74 @@ pub(all) enum Joint {
   Mitred
   Butted
   Free
+}
+
+pub struct JointAxes {
+  dir : @values.Vec2
+  through : Bool
+  frame : @values.Plane
+}
+
+pub(all) struct JointBody {
+  lo : @values.Vec3
+  hi : @values.Vec3
+  width : Double
+  height : Double
+  outer_radius : Double
+  reach : Double
+}
+
+#derive(@debug.Debug)
+pub(all) struct JointHoles {
+  d0 : Double
+  edge : Double
+  pitch : Double
+  end_clear : Double
+  lines : HoleLines
+}
+
+pub struct JointLayout {
+  frame : @values.Plane
+  plates : Array[JointSlab]
+  circles : Array[@values.Region2]
+  packers : Array[JointPacker]
+  far_packers : Array[JointPacker]
+  thin : Array[(Int32, Double)]
+  far_thin : Array[(Int32, Double)]
+  notes : Array[JointNote]
+  short : Array[Int32]
+  bare : Array[Int32]
+  reaches : Array[Double]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JointNote {
+  ArcRefused
+  CutbackLimited
+}
+
+pub struct JointPacker {
+  on : Int32
+  pieces : Array[@values.Region2]
+  from : Double
+  to : Double
+}
+
+pub(all) struct JointSettings {
+  arc : Bool
+  setback : Double
+  cutback : Double
+  thickness : Double
+  both : Bool
+  holes : JointHoles?
+  fit_holes : Int32?
+}
+
+pub struct JointSlab {
+  plane : @values.Plane
+  region : @values.Region2
+  from : Double
+  to : Double
 }
 
 #derive(Eq, @debug.Debug)
@@ -527,6 +663,14 @@ pub(all) struct PlateNums {
   bottom : Double
   hole_top : Double
   hole_bottom : Double
+}
+
+pub(all) struct PlateSamples {
+  points : Array[@values.Vec2]
+  holes : Array[(Int32, Int32)]
+  plate : (Int32, Int32)
+  outline : Array[@values.Vec2]
+  lines : Array[(@values.Vec2, @values.Vec2)]
 }
 
 type PointGrid

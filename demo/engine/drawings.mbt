@@ -87,7 +87,10 @@ pub fn drawing_keep(text : String) -> String {
     guard kept_drawings(s) == from else {
       raise Unfit("The drawings were changed meanwhile. Do it once more.")
     }
-    @drawing.keep_drawings(s.model.design, @drawing.drawings_in(to))
+    let now = @drawing.drawings_in(to)
+    let before = @drawing.drawings_of(s.model.design)
+    @drawing.keep_drawings(s.model.design, now)
+    number_new_lists(s, before, now)
   })
 }
 
@@ -399,6 +402,24 @@ pub fn drawing_do(text : String) -> String {
             ids,
           ),
         )
+      "section" => {
+        let line = asked_line(asked)
+        told(
+          d.add_section_along(
+            view(),
+            match line.length() {
+              2 => Full
+              3 => Half
+              _ => Offset
+            },
+            line,
+            asked.get("left") is Some(True),
+            asked_point(asked),
+            bodies_to_draw(s),
+            ids,
+          ),
+        )
+      }
       "move" => {
         guard asked_point(asked) is Some(at) else {
           raise Unfit("That is no place on the sheet.")
@@ -449,12 +470,17 @@ pub fn drawing_do(text : String) -> String {
         )
       "remove_dimension" => d.remove_dimension(asked_id(asked, "dimension"))
       "remove" => d.remove_view(view())
-      _ => raise Unfit("There is no such change of a drawing.")
+      _ =>
+        match marked(s, d, what, asked, ids, made) {
+          Some(next) => next
+          None => raise Unfit("There is no such change of a drawing.")
+        }
     }
     @drawing.keep_drawings(
       s.model.design,
       all.map(o => if o.id == d.id { next } else { o }),
     )
+    number_new_lists(s, [d], [next])
   })
   if error != "" {
     made.clear()
@@ -468,6 +494,20 @@ pub fn drawing_do(text : String) -> String {
 fn asked_picks(asked : Map[String, Json]) -> Array[@values.Vec2] raise Unfit {
   guard asked.get("picks") is Some(Array(items)) else {
     raise Unfit("Nothing was picked.")
+  }
+  items.map(item => {
+    guard asked_point(Map([("at", item)])) is Some(at) else {
+      raise Unfit("That is no place on the sheet.")
+    }
+    at
+  })
+}
+
+///|
+/// The ends and corners of a cutting line, `line`, on the sheet.
+fn asked_line(asked : Map[String, Json]) -> Array[@values.Vec2] raise Unfit {
+  guard asked.get("line") is Some(Array(items)) && items.length() >= 2 else {
+    raise Unfit("The cutting line needs two ends.")
   }
   items.map(item => {
     guard asked_point(Map([("at", item)])) is Some(at) else {
@@ -603,7 +643,8 @@ fn asked_picture(
 /// A sheet to look at: `{svg, size, views: [{id, name, kind, scale, at, box, error}], missing}`,
 /// or `{error}`. A view's `box` is `[left, bottom, right, top]` in millimetres from the lower left
 /// corner of the paper; one that can't be drawn has `error` and is not in the picture. `missing`
-/// names what else the sheet holds that isn't in the picture: the page must show it.
+/// names what else the sheet holds that isn't in the picture, and `left_out` what the design itself
+/// leaves off it: the page must show both. `written_on` tells the rest of the answer.
 #export_name("drawing_show")
 pub fn drawing_show(text : String) -> String {
   guard session.val is Some(s) else {
@@ -630,6 +671,10 @@ pub fn drawing_show(text : String) -> String {
         },
         "hidden": Json::boolean(seen is Some({ hidden: true, .. })),
         "tangent": Json::boolean(seen is Some({ tangent_edges: true, .. })),
+        "left_out_marks": match (d.automatic_marks(v.id) catch { _ => None }) {
+          Some(n) => whole(n)
+          None => Json::null()
+        },
         "at": on_paper(v.centre),
         "box": box,
         "error": Json::string(
@@ -640,37 +685,43 @@ pub fn drawing_show(text : String) -> String {
         ),
       })
     })
-    Json::object({
-      "svg": Json::string(picture.scene.to_svg()),
-      "size": on_paper(picture.scene.size),
-      "views": Json::array(views),
-      "dimensions": Json::array(
-        picture.dimensions.map(d => {
-          let b = d.box
-          Json::object({
-            "id": id_text(d.id),
-            "view": id_text(d.view),
-            "decimals": number(Some(d.decimals.to_double())),
-            "text": Json::string(d.text),
-            "box": Json::array(
-              [b.min.x, b.min.y, b.max.x, b.max.y].map(x => number(Some(x))),
-            ),
-          })
-        }),
-      ),
-      "missing": Json::array(
-        [
-          ..picture.missing,
-          ..if picture.views.is_empty() {
-            []
-          } else {
-            perforated(s.shown.filter(b => b.visible)).map(name => {
-              "the holes of the perforation of \{name}"
+    let out : Map[String, Json] = Map([])
+    written_on(d, picture, out)
+    for
+      key, value in {
+        "svg": Json::string(picture.scene.to_svg()),
+        "size": on_paper(picture.scene.size),
+        "views": Json::array(views),
+        "dimensions": Json::array(
+          picture.dimensions.map(d => {
+            let b = d.box
+            Json::object({
+              "id": id_text(d.id),
+              "view": id_text(d.view),
+              "decimals": number(Some(d.decimals.to_double())),
+              "text": Json::string(d.text),
+              "box": Json::array(
+                [b.min.x, b.min.y, b.max.x, b.max.y].map(x => number(Some(x))),
+              ),
             })
-          },
-        ].map(w => Json::string(w)),
-      ),
-    })
+          }),
+        ),
+        "missing": Json::array(
+          [
+            ..picture.missing,
+            ..if picture.views.is_empty() {
+              []
+            } else {
+              perforated(s.shown.filter(b => b.visible)).map(name => {
+                "the holes of the perforation of \{name}"
+              })
+            },
+          ].map(w => Json::string(w)),
+        ),
+      } {
+      out[key] = value
+    }
+    Json::object(out)
   } catch {
     e => Json::object({ "error": Json::string(reason(e)) })
   }
@@ -678,13 +729,18 @@ pub fn drawing_show(text : String) -> String {
 }
 
 ///|
-/// Put a sheet as a file in the memory, `kind` being "svg" or "dxf": what went wrong, or "";
+/// Put a sheet as a file in the memory, `kind` being "svg", "dxf" or "pdf", which holds every sheet
+/// of the drawing when the request names none: what went wrong, or "";
 /// `exported` then has the length. Refused while anything on the sheet can't be drawn.
 #export_name("drawing_file")
 pub fn drawing_file(kind : String, text : String) -> String {
   exported_size.val = 0
   guard session.val is Some(s) else { return "No design is open." }
   try {
+    if kind == "pdf" {
+      put(asked_pdf(s, text))
+      return ""
+    }
     let (_, picture) = asked_picture(s, text)
     let file = match kind {
       "svg" => picture.to_svg()

@@ -559,6 +559,50 @@ fn Run::picked_faces(
 }
 
 ///|
+/// The faces the picks with a name mean, by their places among the body's; `None` where the point
+/// alone tells: without a name, or with that of another body's face, which the point is on.
+/// A name no face has now is refused (`with_named_face_points`).
+fn Run::named_picks(
+  self : Run,
+  f : Feature,
+  body : Int32,
+  points : Array[@values.Vec3],
+  names : Array[String],
+) -> Array[Int32?] raise Failure {
+  let finder = FaceFinder::new(self, f)
+  points.mapi((k, p) => {
+    let stored = names.get(k).unwrap_or("")
+    if stored == "" {
+      return None
+    }
+    let name = face_written_now(stored)
+    let lost = () => {
+      Failure::NotCovered("finding the face `\{elided(stored)}` again")
+    }
+    match finder.locate(Some(body), name, p) {
+      At(b, i) if b == body => Some(i)
+      At(b, i) => {
+        // The original moves a point that is off the face onto it first.
+        if finder.on(b, finder.halves(b, i), p, saved_reach).is_empty() {
+          raise lost()
+        }
+        None
+      }
+      Several => raise lost()
+      Gone => {
+        if self.suppressed_makers(f, name) {
+          raise Failure::NotCovered("a face of a suppressed step")
+        }
+        if finder.unsure(name) {
+          raise lost()
+        }
+        raise reselect(f, stored)
+      }
+    }
+  })
+}
+
+///|
 /// The body a pick without one took in designs of before format 92 (`v92/box-pick-first-body`):
 /// of those whose boxes are nearest the point, the first. None for the steps of newer ones.
 fn Run::first_box(

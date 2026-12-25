@@ -1,11 +1,12 @@
 // Not a port (see error.mbt), but it answers the original's
 // `complete_merged_face_seam` (solidcore-kernel/src/boolean/merge): when a face of the
 // second body on the same cylinder or cone as one of the first's may become one with it, the
-// first's seam has to run on over it. So it is drawn there beforehand; where the two don't
-// join after all, it goes again as any edge with one face on both sides.
+// first's seam has to run on over it; and the second's over the first's, when only the second's
+// goes all the way round. So it is drawn there beforehand; where the two don't join after all,
+// it goes again as any edge with one face on both sides.
 
 ///|
-/// The first body's seam where it runs on over a face of the second.
+/// One body's seam where it runs on over a face of the other.
 priv struct RunOn {
   face : Int32
   crv : Crv
@@ -19,7 +20,7 @@ priv struct RunOn {
 fn Work::run_seams_on(self : Work) -> Unit {
   let eps = self.eps
   for f in self.faces {
-    if f.op != 0 || !(f.srf is (Cylinder(_, ..) | Cone(_, ..))) {
+    if !(f.srf is (Cylinder(_, ..) | Cone(_, ..))) {
       continue
     }
     guard f.srf.axis() is Some(a) else { continue }
@@ -27,8 +28,17 @@ fn Work::run_seams_on(self : Work) -> Unit {
     if hi - lo <= TAU - 1.0e-9 {
       continue
     }
-    for j in self.split..<self.faces.length() {
-      let g = self.faces[j]
+    for j, g in self.faces {
+      if g.op == f.op {
+        continue
+      }
+      if f.op == 1 {
+        // the first body's face gives way only when it is less than a turn
+        let (lo, hi) = g.map.angles().0
+        if hi - lo > TAU - 1.0e-9 {
+          continue
+        }
+      }
       if !g.box.meets(f.box, eps) || !g.srf.turns() {
         continue
       }
@@ -37,7 +47,7 @@ fn Work::run_seams_on(self : Work) -> Unit {
         is Some(_) else {
         continue
       }
-      // the heights the face spans, along the first's axis
+      // the heights the face spans, along the seam's axis
       let half = 0.5 * g.box.diagonal() + 1.0
       let at = (g.box.center() - a.o).dot(a.z)
       let mut z0 = at - half

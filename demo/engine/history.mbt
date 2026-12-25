@@ -502,6 +502,10 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
   let turned = (name : String) => {
     match object_of(fields.get(name)) {
       { "type": String("world"), "axis": String(axis), .. } => put("axis", axis)
+      { "type": String("sketch_axis"), "axis": String(axis), .. } =>
+        put("axis", axis.to_lower())
+      { "type": String("construction"), "feature": id, .. } =>
+        put("axis", "c:\{id_said(Some(id))}")
       { "type": String("sketch_line"), "curve": curve, .. } if kind == "revolve" => {
         put("axis", "line")
         values["line"] = curve
@@ -680,36 +684,55 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
       }
     }
     "hole" => {
-      if !fields.contains("position") {
+      let at_points = object_of(fields.get("points"))
+      if at_points.get("single") is Some(True) {
         raise not_here(
-          "This hole is at points of a sketch, which the tool can't yet.",
+          "This hole follows one point of a sketch into a face, which the tool can't yet.",
         )
       }
-      let facing = vec(fields.get("direction")).map(way => way.scale(-1.0))
-      match
-        face_again(
-          s,
-          match fields.get("participants") {
-            Some(Array([String(name)])) if name != "*" => name
-            _ => ""
+      if at_points.is_empty() {
+        put("where", "face")
+        let facing = vec(fields.get("direction")).map(way => way.scale(-1.0))
+        match
+          face_again(
+            s,
+            match fields.get("participants") {
+              Some(Array([String(name)])) if name != "*" => name
+              _ => ""
+            },
+            fields.get("position"),
+            text_of(face_names.get(0)),
+            flat=true,
+            facing?,
+          ) {
+          Some(found) => form.picks["face"] = found
+          None => form.lost.push("face")
+        }
+      } else {
+        put("where", "points")
+        put("path_sketch", id_said(at_points.get("sketch")))
+        values["sites"] = Json::array(list_of(at_points.get("ids")))
+        put(
+          "way",
+          if at_points.get("flip") is Some(True) {
+            "other"
+          } else {
+            "one"
           },
-          fields.get("position"),
-          text_of(face_names.get(0)),
-          flat=true,
-          facing?,
-        ) {
-        Some(found) => form.picks["face"] = found
-        None => form.lost.push("face")
+        )
       }
       take(["diameter", "depth"])
       let shape = object_of(fields.get("hole"))
       let named = text_of(shape.get("type"))
-      if named is ("simple" | "counterbore" | "countersink") {
+      if named is ("simple" | "drilled" | "counterbore" | "countersink") {
         put("shape", named)
       } else {
         choice("shape", "")
       }
-      for name in ["cb_diameter", "cb_depth", "cs_diameter", "cs_angle"] {
+      for
+        name in [
+          "tip_angle", "cb_diameter", "cb_depth", "cs_diameter", "cs_angle",
+        ] {
         if shape.contains(name) {
           put(name, text_of(shape.get(name)))
         }
@@ -1024,25 +1047,85 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
       } else {
         let pattern = object_of(fields.get("pattern"))
         let own = (name : String) => text_of(pattern.get(name))
+        if !list_of(pattern.get("skip_members")).is_empty() {
+          raise not_here("Parts of its copies are left out.")
+        }
+        let sided = (name : String, alignment : String, reversed : String) => {
+          choice(
+            name,
+            match (own(alignment), pattern.get(reversed) is Some(True)) {
+              ("" | "right", false) | ("left", true) => "one"
+              ("left", false) | ("right" | "", true) => "other"
+              ("center", false) => "both"
+              _ => ""
+            },
+          )
+        }
         match own("type") {
           "circular" => {
             put("shape", "circular")
-            choice("axis", axis_name(pattern.get("axis")))
+            match pattern.get("axis_feature") {
+              Some(Number(_) as id) => put("axis", "c:\{id_said(Some(id))}")
+              _ if pattern.contains("axis_ref") => choice("axis", "")
+              _ => choice("axis", axis_name(pattern.get("axis")))
+            }
             put("count", own("count"))
             put("angle", own("angle"))
+            sided("side", "alignment", "reversed")
+            put("without", copies_said(pattern.get("skip"), 1))
           }
           "rectangular" => {
             put("shape", "rectangular")
-            choice("axis", axis_name(pattern.get("dir1")))
-            put("count", own("count1"))
-            put("spacing", own("spacing1"))
+            let row = (n : String, last : String) => {
+              choice("axis\{last}", axis_name(pattern.get("dir\{n}")))
+              let set = (key : String) => {
+                put("\{key}\{last}", own("\{key}\{n}"))
+              }
+              set("count")
+              set("spacing")
+              match own("distance\{n}") {
+                "" | "count_spacing" => put("by\{last}", "each")
+                "count_extent" => {
+                  put("by\{last}", "whole")
+                  set("extent")
+                }
+                "spacing_extent" => {
+                  put("by\{last}", "fill")
+                  set("extent")
+                }
+                "count_list" => {
+                  put("by\{last}", "gaps")
+                  put(
+                    "gaps\{last}",
+                    list_of(pattern.get("spacing_list\{n}"))
+                    .map(gap => text_of(Some(gap)))
+                    .join(", "),
+                  )
+                }
+                _ =>
+                  raise not_here(
+                    "The tool has no row measured over its whole length yet.",
+                  )
+              }
+            }
+            if pattern.contains("reference1") || pattern.contains("reference2") {
+              raise not_here("The tool has no row up to an object yet.")
+            }
+            row("1", "")
+            sided("side", "alignment", "reversed")
             if pattern.contains("count2") {
-              choice("axis2", axis_name(pattern.get("dir2")))
-              put("count2", own("count2"))
-              put("spacing2", own("spacing2"))
+              row("2", "2")
+              sided("side2", "alignment2", "reversed2")
             } else {
               put("count2", "1")
             }
+            let across = if pattern.contains("count2") {
+              let n = value_as(s, own("count2"), Unitless) catch { _ => 1.0 }
+              n.to_int()
+            } else {
+              1
+            }
+            put("without", copies_said(pattern.get("skip"), across))
           }
           "path" => {
             if pattern.contains("path_body") ||
@@ -1093,7 +1176,8 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
     "sketch" => raise Unfit("Open the sketch to change it.")
     _ =>
       if !surface_form(s, kind, fields, form) &&
-        !fitting_form(s, kind, fields, form) {
+        !fitting_form(s, kind, fields, form) &&
+        !frame_form(s, kind, fields, form) {
         raise not_here("There is no tool for this kind of step yet.")
       }
   }
@@ -1230,6 +1314,9 @@ fn fields_of_choice(kind : String, name : String) -> Array[Array[String]] {
     ("move", "axis") => [["rotate_axis"]]
     ("pattern", "axis") => [["pattern", "axis"], ["pattern", "dir1"]]
     ("pattern", "axis2") => [["pattern", "dir2"]]
+    ("pattern", "side") => [["pattern", "alignment"], ["pattern", "reversed"]]
+    ("pattern", "side2") =>
+      [["pattern", "alignment2"], ["pattern", "reversed2"]]
     ("draft", "plane") => [["neutral"], ["pull"]]
     ("split", "plane") => [["plane"]]
     ("scale", "about") => [["about"], ["origin"]]
@@ -1367,10 +1454,16 @@ fn fields_of_pick(name : String) -> Array[String] {
     "keep" => ["keep", "body"]
     "keep_with" => ["keep_with", "with"]
     "tool" => ["tool", "plane", "face_names"]
+    "cutter" => ["tool_body"]
     "from" | "to" | "edge" => [name]
     "over" => ["covering", "body"]
     "up_to" => ["extent", "face_names"]
     "under" => ["covered"]
+    "members" => ["members"]
+    "others" | "cut_at" | "until" => ["to"]
+    "cap_ends" => ["ends"]
+    "coped" => ["member"]
+    "mates" => ["tools"]
     "a" | "b" => [name, "face_names"]
     _ => ["plane", "def"]
   }
@@ -1511,6 +1604,9 @@ fn remake(s : Session, index : Int32, text : String) -> Unit raise {
       }
     _ => ()
   }
+  if kind == "frame_member" {
+    name_members(s, id, { kind, title: "", fields, inputs: 0, bodies: 0, })
+  }
   // It names all the bodies it makes, as when it was added; a name it had keeps its place.
   let made = bodies_after()
   let names = list_of(design.feature_fields(id).get("body_names"))
@@ -1529,7 +1625,12 @@ fn remake(s : Session, index : Int32, text : String) -> Unit raise {
       fields.get("new_body") is Some(True)
     ) {
     let names = names.copy()
-    for i, name in made {
+    let slots = if kind == "pattern" {
+      in_slots(made, values, picks)
+    } else {
+      made
+    }
+    for i, name in slots {
       if i < names.length() {
         names[i] = Json::string(name)
       } else {

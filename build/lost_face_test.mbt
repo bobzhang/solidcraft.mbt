@@ -35,13 +35,13 @@ test "a sketch on a face that is gone" {
       #| []; Pad []
     ),
   )
-  // A name of none, with the top still where the sketch was put.
+  // A name of none, with the top still where the sketch was put: SolidCraft 0.70.0 refuses it.
   inspect(
     pad_on(
       "\"plane\":{\"origin\":[0,0,10],\{up}},\"at\":[15,10,10],\"name\":\"F7:+z\"",
     ),
     content=(
-      #| []; Pad []
+      #|Sketch1: the reference `F7:+z` no longer exists as it was picked; reselect it []; sketch `Sketch1` failed: Sketch1: the reference `F7:+z` no longer exists as it was picked; reselect it []
     ),
   )
   // And with nothing there.

@@ -247,8 +247,12 @@ fn corners(model : @build.Model) -> Array[(Double, Double)] {
 
 ///|
 test "copies of components stand where their pattern puts them" {
-  // Stored where they no longer belong: both are moved, and the row is copied.
+  // Stored where they no longer belong: shown there until the design changes, which moves both
+  // and copies the row.
   let model = @build.Model::open(parts("3", "10,11"))
+  all_made(model)
+  assert_eq(corners(model), [(5.0, 0.0), (77.0, 0.0), (88.0, 0.0)])
+  model.update()
   all_made(model)
   let shown = model.bodies()
   assert_eq(corners(model), [
@@ -267,18 +271,25 @@ test "copies of components stand where their pattern puts them" {
   assert_eq(model.bodies().length(), 3)
   model.set_marker(1)
   assert_eq(corners(model), [(5.0, 0.0)])
+  // The file has them there, and the same ones.
+  model.set_marker(3)
+  let again = @build.Model::open(model.save())
+  assert_eq(corners(again), corners(model))
+  assert_eq(again.bodies().map(b => b.path), shown.map(b => b.path))
   // Fewer than were stored.
   let model = @build.Model::open(parts("2", "10,11"))
+  model.update()
   assert_eq(corners(model), [(5.0, 0.0), (15.0, 0.0), (5.0, 10.0), (15.0, 10.0)])
   // One that can't be worked out keeps what it had, marked, and so does its copy.
   let model = @build.Model::open(parts("none", "10,11"))
+  model.update()
   assert_true(model.features()[1].outcome is Failed(_))
   assert_eq(corners(model), [(5.0, 0.0), (77.0, 0.0), (88.0, 0.0)])
   assert_eq(model.bodies().map(b => b.not_final is Some(_)), [false, true, true])
 }
 
 ///|
-test "a copy that a joint may hold elsewhere is marked" {
+test "a copy that a joint may hold elsewhere stays there, marked after a change" {
   let joined = (x : Int32, joint : String) => {
     let text = @utf8.decode_lossy(parts("3", "10,11"))
       .replace(old="[77,0,0,1]", new="[\{x},0,0,1]")
@@ -287,12 +298,14 @@ test "a copy that a joint may hold elsewhere is marked" {
     let model = @build.Model::open(
       @utf8.encode(text.replace(old="\"features\":[{", new="\{assembly}:[{")),
     )
-    model.bodies()[:3].map(b => b.not_final is Some(_))
+    assert_true(model.bodies().all(b => b.not_final is None))
+    model.update()
+    let shown = model.bodies()[1]
+    (corners(model)[1].0, shown.not_final is Some(_))
   }
-  // The joint put the second one away from the row.
-  assert_eq(joined(77, ""), [false, true, false])
-  assert_eq(joined(15, ""), [false, false, false])
-  assert_eq(joined(77, ",\"suppressed\":true"), [false, false, false])
+  assert_eq(joined(77, ""), (77.0, true))
+  assert_eq(joined(15, ""), (15.0, false))
+  assert_eq(joined(77, ",\"suppressed\":true"), (15.0, false))
 }
 
 ///|
@@ -353,6 +366,7 @@ test "placed copies are called after their occurrences" {
   // `Plate (Plate:2)` in the app's own large assembly. New copies take the next number that
   // is free: 4, then 1 as 5 is taken, then 6.
   let model = @build.Model::open(parts("3", "10,11", first="Part"))
+  model.update()
   assert_eq(model.bodies().map(b => b.title), [
     "Body1", "Body1 (Part:2)", "Body1 (Part:5)", "Body1 (Part:4)", "Body1 (Part:1)",
     "Body1 (Part:6)",

@@ -47,6 +47,19 @@ fn Drawing::with_fields(
   for change in changes {
     record[change.0] = change.1
   }
+  // Dimensions keep the standard they are written in when the first sheet's paper is another now.
+  if given(record, "gdt_standard") is None &&
+    record.get("dimensions") is Some(Array([_, ..])) &&
+    record.get("sheets") is Some(Array([first, ..])) {
+    let asme = self.is_asme()
+    if read_sheet(first).paper.is_iso_a() == asme {
+      record["gdt_standard"] = if asme {
+        "asme_y14_5_2018"
+      } else {
+        "iso1101_2017_iso5459_2024"
+      }
+    }
+  }
   try Drawing::read(Json::object(record)) catch {
     Invalid(why) =>
       raise Invalid(
@@ -637,8 +650,8 @@ pub fn Drawing::set_view(
 }
 
 ///|
-/// The drawing without view `id`, the views made from it and their dimensions. Refused while something this port
-/// can't take away with them is on one of them.
+/// The drawing without view `id`, the views made from it and what is on them.
+/// Refused while something this port can't take away with them is on one of them.
 pub fn Drawing::remove_view(
   self : Drawing,
   id : UInt64,
@@ -657,10 +670,14 @@ pub fn Drawing::remove_view(
     }
   }
   let names = [..gone.iter()].map(encode_id)
+  // The lists whose records go with their view.
+  let with_view = [
+    "dimensions", "balloons", "centre_marks", "centre_lines", "centre_circles",
+  ]
   for key, value in self.record {
-    if key != "views" && key != "dimensions" && value is Array(items) {
+    if key != "views" && !with_view.contains(key) && value is Array(items) {
       for item in items {
-        if mentions(item, names) {
+        if mentions(item, names) && key != "notes" {
           raise NotYet(
             "deleting a view with something on it (\{key.replace_all(old="_", new=" ")})",
           )
@@ -671,16 +688,28 @@ pub fn Drawing::remove_view(
   let kept = self
     .stored("views")
     .filter(item => !(stored_id(item) is Some(id) && gone.contains(id)))
-  let dimensions = self
-    .stored("dimensions")
-    .filter(item => {
-      !(item is Object({ "view": String(view), .. }) &&
-      decode_id(view) is Some(view) &&
-      gone.contains(view))
-    })
   let changes = [("views", Json::array(kept))]
-  if self.record.contains("dimensions") {
-    changes.push(("dimensions", Json::array(dimensions)))
+  for key in with_view {
+    if self.record.contains(key) {
+      let items = self
+        .stored(key)
+        .filter(item => {
+          !(item is Object({ "view": String(view), .. }) &&
+          decode_id(view) is Some(view) &&
+          gone.contains(view))
+        })
+      changes.push((key, Json::array(items)))
+    }
+  }
+  if self.record.contains("notes") {
+    let items = self
+      .stored("notes")
+      .filter(item => {
+        !(item is Object({ "anchor": anchor, .. }) &&
+        (read_note_place(anchor) catch { _ => Sheet(0UL) }) is View(view) &&
+        gone.contains(view))
+      })
+    changes.push(("notes", Json::array(items)))
   }
   self.with_fields(changes)
 }
@@ -804,4 +833,116 @@ fn Room::beside_block(self : Room) -> Array[Vec2] {
   .off_block()
   .filter(r => r.size().x > 0.0 && r.size().y > 0.0)
   .map(r => r.center())
+}
+
+///|
+/// The drawing without sheet `id` and what is on it. Refused for the only sheet, while a view on
+/// another sheet is made from one of its views, and while something this port can't take away
+/// with it is on it.
+pub fn Drawing::remove_sheet(
+  self : Drawing,
+  id : UInt64,
+) -> Drawing raise DrawingError {
+  guard self.sheet(id) is Some(sheet) else {
+    raise Invalid("no sheet \{encode_id(id)}")
+  }
+  require(self.sheets.length() > 1, "a drawing keeps at least one sheet")
+  let own = self.views.filter(v => v.sheet == id).map(v => v.id)
+  let elsewhere = self.views.filter(v => {
+    v.sheet != id && v.kind.parent() is Some(parent) && own.contains(parent)
+  })
+  require(
+    elsewhere.is_empty(),
+    "sheet `\{sheet.name}`'s views have views projected or cut from them on other sheets: move or delete those first",
+  )
+  let mut next = self
+  for view in own {
+    // One may have gone with its parent.
+    if next.view(view) is Some(_) {
+      next = next.remove_view(view)
+    }
+  }
+  let name = encode_id(id)
+  for table in next.stored("tables") {
+    if table is Object({ "sheet": String(on), .. }) &&
+      on == name &&
+      stored_id(table) is Some(table) {
+      next = next.remove_table(table)
+    }
+  }
+  if given(next.record, "revisions") is Some(_) {
+    next = next.changed_revisions((_, tags) => {
+      tags.retain(tag => {
+        !(tag is Object({ "sheet": String(on), .. }) && on == name)
+      })
+    })
+  }
+  let notes = next
+    .stored("notes")
+    .filter(note => {
+      !(note is Object({ "anchor": anchor, .. }) &&
+      (read_note_place(anchor) catch { _ => View(0UL) }) is Sheet(on) &&
+      on == id)
+    })
+  for key, value in next.record {
+    if key != "sheets" && key != "notes" && value is Array(items) {
+      if items.any(item => mentions(item, [name])) {
+        raise NotYet(
+          "deleting a sheet with something on it (\{key.replace_all(old="_", new=" ")})",
+        )
+      }
+    }
+  }
+  let changes = [
+    (
+      "sheets",
+      Json::array(next.stored("sheets").filter(s => stored_id(s) != Some(id))),
+    ),
+  ]
+  if next.record.contains("notes") {
+    changes.push(("notes", Json::array(notes)))
+  }
+  next.with_fields(changes)
+}
+
+///|
+/// The drawing with sheet `id` named `name`.
+pub fn Drawing::rename_sheet(
+  self : Drawing,
+  id : UInt64,
+  name : String,
+) -> Drawing raise DrawingError {
+  require(self.sheet(id) is Some(_), "no sheet \{encode_id(id)}")
+  let sheets = self
+    .stored("sheets")
+    .map(sheet => {
+      match sheet {
+        Object(fields) if stored_id(sheet) == Some(id) => {
+          let fields = fields.copy()
+          fields["name"] = Json::string(name)
+          Json::object(fields)
+        }
+        _ => sheet
+      }
+    })
+  self.with_fields([("sheets", Json::array(sheets))])
+}
+
+///|
+/// The drawing with its sheets in the order of `order`, which names every one once.
+pub fn Drawing::order_sheets(
+  self : Drawing,
+  order : Array[UInt64],
+) -> Drawing raise DrawingError {
+  let sheets = self.stored("sheets")
+  let ordered = order.filter_map(id => {
+    sheets.iter().find_first(sheet => stored_id(sheet) == Some(id))
+  })
+  require(
+    ordered.length() == order.length() &&
+    order.length() == sheets.length() &&
+    Set::from_array(order).length() == order.length(),
+    "`sheets` must list every sheet's id once",
+  )
+  self.with_fields([("sheets", Json::array(ordered))])
 }

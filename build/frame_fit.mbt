@@ -32,6 +32,8 @@ priv struct Stock {
   /// The members of which rounding decided where they are cut off (`SIDE_HANGS_ON_ROUNDING`), as they
   /// are fitted.
   doubts : Array[String]
+  /// The members cut lengthwise into pieces of which none lies before the other (`ORDER_HANGS_ON_ROUNDING`).
+  tied : Array[String]
 }
 
 ///|
@@ -772,6 +774,11 @@ fn boxes_apart(a : @brep.Brep, b : @brep.Brep) -> Bool raise Failure {
 }
 
 ///|
+/// Pieces split off along a member have their middles at the same place on its line. The original goes
+/// by the last digit of its kernel's corners, or the kernel's own order; ours by its own.
+const ORDER_HANGS_ON_ROUNDING : String = "It may differ: the member is cut lengthwise into pieces side by side, and rounding decides which of them has which name."
+
+///|
 const SIDE_HANGS_ON_ROUNDING : String = "It may differ: a side of the member it meets lies at just 60° to it, and rounding decides whether it is cut off there."
 
 ///|
@@ -1453,6 +1460,12 @@ fn Stock::resolve_overlaps(
         })
         // The first from the drawn start keeps the piece's own start; each other starts at this member.
         along.sort_by((p, q) => p.0.compare(q.0))
+        let near = 1.0e-7 * s.a.dist(s.b)
+        for k in 1..<along.length() {
+          if along[k].0 - along[k - 1].0 <= near && !self.tied.contains(s.id) {
+            self.tied.push(s.id)
+          }
+        }
         for k, t in along {
           next.push((if k == 0 { start } else { c }, t.1))
         }

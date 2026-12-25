@@ -1,0 +1,144 @@
+// Ported from crates/engine/src/cmd/interference.rs (`inspect.interference`).
+
+///|
+/// The bodies that overlap.
+pub struct Interference {
+  overlaps : Array[Overlap]
+  /// Why each of `overlaps` is meant to be there, as the design says; none where it isn't.
+  intended : Array[String?]
+  /// What is not known: nothing found does not mean that these are clear.
+  unchecked : Array[Unchecked]
+  bodies : Int32
+  /// The pairs that could meet, and how many of them share too little to count.
+  pairs : Int32
+  below : Int32
+  /// The pairs beyond those one call looks at.
+  left_out : Int32
+  /// Why nothing was compared.
+  note : String?
+}
+
+///|
+/// The volumes that bodies share, in the order of the bodies. Bodies that only touch share none.
+pub fn interference(
+  model : @build.Model,
+  among~ : Among = Among::all(),
+) -> Interference raise Refused {
+  let scene = Scene::of(model, among)
+  let (all, close, left_out) = scene.pairs(0.0)
+  let combines = combined(model)
+  let overlaps = []
+  let intended = []
+  let mut below = 0
+  for pair in close {
+    let (a, b) = (scene.parts[pair.0], scene.parts[pair.1])
+    if !may_overlap(a, b) {
+      continue
+    }
+    let unknown = (why : String) => {
+      scene.unchecked.push({
+        a: a.title,
+        b: Some(b.title),
+        why,
+        distance: None,
+      })
+    }
+    if a.sheet || b.sheet {
+      // Those whose surfaces are apart after all are clear.
+      if a.nearest(b, a.solid.slack(b.solid))
+        is Some((d, _, _, true)) &&
+        d > 1.0e-6 {
+        continue
+      }
+      unknown(OPEN)
+      continue
+    }
+    match shared(a, b) {
+      Err(why) => unknown(why)
+      Ok(None) => ()
+      Ok(Some(overlap)) => {
+        let size = a.size.fmax(1.0)
+        if overlap.volume > 1.0e-9 * size * size * size {
+          overlaps.push(overlap)
+          intended.push(
+            match scene.meant(a, b) {
+              Some(reason) => Some("declared (\{reason})")
+              None => combines(a.title, b.title)
+            },
+          )
+        } else if overlap.volume > 0.0 {
+          below += 1
+        }
+      }
+    }
+  }
+  {
+    overlaps,
+    intended,
+    unchecked: scene.unchecked,
+    bodies: scene.parts.length(),
+    pairs: close.length(),
+    below,
+    left_out,
+    note: none_compared(all),
+  }
+}
+
+///|
+fn none_compared(all : Int32) -> String? {
+  if all > 0 {
+    None
+  } else {
+    Some(
+      "There are no two bodies to compare, so nothing was checked: that nothing was found does not mean that the bodies are clear.",
+    )
+  }
+}
+
+///|
+/// The Combine that takes two bodies, wherever it is in the timeline.
+fn combined(
+  model : @build.Model,
+) -> ((String, String) -> String?) raise Refused {
+  let taken = []
+  if written(model).get("features") is Some(Array(features)) {
+    for f in features {
+      guard f
+        is Object(
+          {
+            "type": "combine",
+            "name": String(name),
+            "target": String(target),
+            "tools": Array(tools),
+            ..
+          } as fields,
+        ) &&
+        !(fields.get("suppressed") is Some(True)) else {
+        continue
+      }
+      let bodies = [target]
+      for tool in tools {
+        if tool is String(tool) {
+          bodies.push(tool)
+        }
+      }
+      taken.push((name, bodies))
+    }
+  }
+  let names = Map([])
+  for b in model.bodies() {
+    names[b.title] = b.name
+  }
+  (a, b) => {
+    let has = (bodies : Array[String], title : String) => {
+      bodies.contains(title) ||
+      (names.get(title) is Some(name) && bodies.contains(name))
+    }
+    for combine in taken {
+      if has(combine.1, a) && has(combine.1, b) {
+        return Some("combined by \{combine.0}")
+      }
+    }
+    None
+  }
+}

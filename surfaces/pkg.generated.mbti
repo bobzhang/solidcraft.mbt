@@ -12,6 +12,8 @@ import {
 // Values
 pub const CROWN_HANGS_ON_ROUNDING : String = "the slope of the crown hangs on rounding"
 
+pub const MAX_NET_POINTS : Int32 = 65536
+
 pub fn bevel_seams(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, BevelSide, Bool, Bool) -> SeamBevel raise SurfacesError
 
 pub fn bevel_seams_on_solid(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, BevelSide, Bool, Bool) -> SeamBevel raise SurfacesError
@@ -62,6 +64,10 @@ pub fn round_seam(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bo
 
 pub fn round_seam_on_solid(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
 
+pub fn ruled_surface(@brep.Brep, Array[@values.Vec3], Ruled, Array[Array[@values.Vec3]?]) -> Made raise SurfacesError
+
+pub fn sheet_from_net((Int32, Int32), Array[Array[@values.Vec3]], knots? : (Array[Double], Array[Double]), weights? : Array[Array[Double]]) -> NetSheet raise SurfacesError
+
 pub fn split_faces(@brep.Brep, Array[Int32], @faces.SplitTool) -> @faces.Split raise SurfacesError
 
 pub fn stitch(Array[@brep.Brep], Double) -> Made raise SurfacesError
@@ -69,6 +75,8 @@ pub fn stitch(Array[@brep.Brep], Double) -> Made raise SurfacesError
 pub fn thicken(@brep.Brep, Double, Bool) -> Made raise SurfacesError
 
 pub fn trim(@brep.Brep, TrimTool, Keep) -> Made raise SurfacesError
+
+pub fn untrim(@brep.Brep, Array[Int32], Array[@values.Vec3]?, UntrimOuter, Bool, Double) -> Made raise SurfacesError
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -151,6 +159,16 @@ pub(all) struct MidSpec {
   stitch : Bool
 }
 
+pub struct NetRefusal {
+  code : String
+  words : String
+}
+
+pub(all) enum NetSheet {
+  Sheet(Made)
+  Refusal(NetRefusal)
+}
+
 #derive(Eq)
 pub(all) enum OffsetCorners {
   Extended
@@ -176,6 +194,27 @@ pub(all) struct PatchStation {
   bend_change : @values.Vec3
 }
 
+pub(all) struct Ruled {
+  distance : Double
+  mode : RuledMode
+  flip : Bool
+  corners : RuledCorners
+  face : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuledCorners {
+  Mitre
+  Round
+}
+
+pub(all) enum RuledMode {
+  Normal
+  Tangent
+  Angle(Double, @values.Vec3?)
+  Direction(@values.Vec3)
+}
+
 pub(all) struct SeamBevel {
   sewn : Made
   both : Made
@@ -197,6 +236,13 @@ pub(all) enum TrimTool {
   Face(@brep.Brep, Int32)
   Sheet(@brep.Brep)
   Curves(@values.Plane, Array[Array[@values.Seg2]], @values.Vec3?)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum UntrimOuter {
+  Kept
+  Span
+  Full
 }
 
 // Type aliases

@@ -96,6 +96,8 @@ priv struct PlannedCap {
   cut : (@values.Region2, Double, Double)?
   /// The member's component to the cap's.
   by : Placement
+  /// Whether it is the end of the member's line, not its start.
+  at_end : Bool
 }
 
 ///|
@@ -321,7 +323,7 @@ fn Run::planned_cap(
   let ahead = facing > 0.0
   if !inward {
     let cap = if ahead { (0.0, t) } else { (-t, 0.0) }
-    return { body, plane, region, cap, cut: None, by, }
+    return { body, plane, region, cap, cut: None, by, at_end: ahead, }
   }
   if t >= len - 1.0e-3 {
     raise Invalid(
@@ -343,7 +345,7 @@ fn Run::planned_cap(
     holes: [],
   }
   let (cap, a, b) = if ahead { ((-t, 0.0), -t, m) } else { ((0.0, t), -m, t) }
-  { body, plane, region, cap, cut: Some((slab, a, b)), by, }
+  { body, plane, region, cap, cut: Some((slab, a, b)), by, at_end: ahead, }
 }
 
 ///|
@@ -390,7 +392,7 @@ fn numbered_prism(
   lo : Double,
   hi : Double,
 ) -> Operand raise Failure {
-  let brep = prism_of(plane, region, lo, hi).brep
+  let brep = prism_of(plane, whole_arcs(region).0, lo, hi).brep
   {
     brep,
     names: numbered_names(brep, f.id),
@@ -481,5 +483,6 @@ fn Run::frame_end_cap_step(self : Run, f : Feature) -> Unit raise Failure {
     let tool = numbered_prism(f, p.plane, p.region, p.cap.0, p.cap.1)
     let name = self.cap_name(f, k, p.body)
     self.apply_operands(f, [tool], "new_body", [], _ => name) |> ignore
+    self.on_ends.push((p.body, p.at_end, name))
   }
 }

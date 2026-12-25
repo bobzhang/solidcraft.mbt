@@ -119,30 +119,44 @@ fn turned_surface(
       }
       let center = ring.frame.origin
       let center_dist = axis_distance(base, axis, center)
-      if center_dist <= fmax(tol, axis_tol) {
+      let own = if center_dist <= fmax(tol, axis_tol) {
         turned_sphere(c, ring, base, axis, degrees, tol, axis_tol)
       } else {
         turned_torus(c, ring, base, axis, degrees, tol, axis_tol)
       }
-    }
-    Free(curve) => {
-      // the frame's x points to the start, or past it where the curve starts on the axis
-      let span = curve.span()
-      let off = (t : Double) => {
-        radial_of(base, axis, curve.evaluate(span.at(t)), axis_tol)
+      // an arc whose centre lies past the axis turns into no torus of the record's
+      match own {
+        Some(f) => Some(f)
+        None => turned_curve(c, base, axis, degrees, axis_tol)
       }
-      guard (match off(0.0) {
-          Some(x) => Some(x)
-          None => off(0.45)
-        })
-        is Some(x) else {
-        return None
-      }
-      let origin = base + times(axis, axial_of(base, axis, start))
-      let frame : Placement = { origin, x, y: axis.cross(x), }
-      turned_face(Swept, frame, degrees, c).map(f => (f, false))
     }
+    Free(_) => turned_curve(c, base, axis, degrees, axis_tol)
   }
+}
+
+///|
+/// The free surface a curve turns into.
+fn turned_curve(
+  c : EdgeCurve,
+  base : Vec3,
+  axis : Vec3,
+  degrees : Double,
+  axis_tol : Double,
+) -> (Turned, Bool)? {
+  // the frame's x points to the start, or past it where the curve starts on the axis
+  let off = (t : Double) => {
+    radial_of(base, axis, c.eval(c.span().at(t)), axis_tol)
+  }
+  guard (match off(0.0) {
+      Some(x) => Some(x)
+      None => off(0.45)
+    })
+    is Some(x) else {
+    return None
+  }
+  let origin = base + times(axis, axial_of(base, axis, c.ends().0))
+  let frame : Placement = { origin, x, y: axis.cross(x), }
+  turned_face(Swept, frame, degrees, c).map(f => (f, false))
 }
 
 ///|

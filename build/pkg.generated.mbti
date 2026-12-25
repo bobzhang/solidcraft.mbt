@@ -4,21 +4,43 @@ package "bobzhang/solidcraft/build"
 import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/frame",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/limits",
+  "bobzhang/solidcraft/sheetmetal",
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub const MAX_TEMPLATE_SEGMENTS : Int32 = 65536
+
 pub fn evaluate(@design.Design) -> Array[FeatureResult] raise @design.DesignError
+
+pub fn mass_per_metre(Double, Double) -> Double raise ProfileError
 
 pub fn split_lines(@brep.Brep, Array[FaceName]) -> Array[Array[@values.Vec3]]
 
 // Errors
 #derive(Eq, @debug.Debug)
 type Failure
+
+pub(all) suberror LinkError {
+  CantLink(String)
+  NotLinkedYet(String)
+}
+
+pub(all) suberror ProfileError {
+  ProfileError(String)
+}
+pub fn ProfileError::message(Self) -> String
+
+pub(all) suberror TemplateError {
+  TemplateError(String)
+}
+pub fn TemplateError::message(Self) -> String
 
 // Types and methods
 pub struct Body {
@@ -49,6 +71,25 @@ pub(all) enum Constructed {
   Point(@values.Vec3)
 }
 
+pub struct CopeTemplate {
+  profile : Array[(Double, Double)]
+  outer_diameter : Double
+  circumference : Double
+  origin : @values.Vec3
+  axis : @values.Vec3
+  seam_direction : @values.Vec3
+  dxf : String
+}
+
+pub struct CutLine {
+  section : String
+  length : Double?
+  bent : Bool
+  start : EndCut
+  end : EndCut
+  bodies : Array[String]
+}
+
 pub struct EdgeRound {
   center : @values.Vec3
   axis : @values.Vec3
@@ -56,6 +97,14 @@ pub struct EdgeRound {
   start : @values.Vec3
   end : @values.Vec3
   angle : Double
+}
+
+#derive(Eq)
+pub(all) enum EndCut {
+  Square
+  Mitred(Double)
+  Shaped
+  Coped
 }
 
 #derive(Eq, @debug.Debug)
@@ -80,6 +129,22 @@ pub struct FeatureResult {
 }
 pub fn FeatureResult::reason(Self) -> String?
 
+pub(all) struct FlatDrawing {
+  sheet : @sheetmetal.FlatDrawing
+  pockets : Array[FlatPocket]
+  rule : String
+  angle_display : String
+  unfolded : Bool
+  labels : Array[@values.Region2]
+  left_out : Array[String]
+}
+
+pub(all) struct FlatPocket {
+  region : @values.Region2
+  z0 : Double
+  z1 : Double
+}
+
 pub struct Holes {
   count : Int32
   volume : Double
@@ -95,6 +160,27 @@ pub(all) enum JointPick {
   Elsewhere(UInt64, @joints.Pick)
 }
 
+pub struct MemberEnd {
+  at : @values.Vec3
+  cut : EndCut
+  parts : Array[String]
+  // private fields
+}
+
+pub struct MemberInfo {
+  body : String
+  feature : UInt64
+  line : String
+  component : UInt64
+  profile : @json.Json
+  section : String
+  length : Double?
+  bent : Bool
+  start : MemberEnd
+  end : MemberEnd
+  // private fields
+}
+
 pub struct Model {
   design : @design.Design
   // private fields
@@ -107,20 +193,32 @@ pub fn Model::constrain(Self, @joints.NewConstraint) -> @joints.Edited raise @jo
 pub fn Model::constraint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError
 pub fn Model::construction_spot(Self, UInt64) -> @values.Vec3?
 pub fn Model::constructions(Self) -> Array[(UInt64, Constructed)]
+pub fn Model::cope_template(Self, String, Bool, seam? : Double, tolerance? : Double) -> CopeTemplate raise TemplateError
 pub fn Model::couple_joints(Self, UInt64, UInt64, @joints.NewCoupling, reverse? : Bool, replace? : Int32) -> @joints.Linked raise @joints.JointError
 pub fn Model::create_joint(Self, @joints.NewJoint) -> @joints.Edited raise @joints.JointError
 pub fn Model::create_joint_as_built(Self, @joints.Kind, UInt64, UInt64, at? : @joints.Origin, name? : String, limits? : Array[(String, String)?]) -> @joints.Edited raise @joints.JointError
+pub fn Model::cut_list(Self) -> Array[CutLine]
+pub fn Model::delete_joint_origins(Self, Array[String]) -> Unit raise @joints.JointError
 pub fn Model::delete_joints(Self, Array[UInt64]) -> @joints.Placed raise @joints.JointError
 pub fn Model::delete_link(Self, Int32) -> @joints.Placed raise @joints.JointError
 pub fn Model::drag_frame(Self, @joints.Drag, @values.Vec3) -> @joints.Reached raise @joints.JointError
+pub fn Model::draw_profile(Self, @sketch.Sketch, @json.Json, at? : @values.Vec2, anchor? : @frame.Anchor, angle? : Double, fixed? : Bool) -> Array[Int32] raise ProfileError
 pub fn Model::drive_joint(Self, UInt64, @joints.Drive) -> @joints.Moved raise @joints.JointError
 pub fn Model::edit_constraint(Self, UInt64, @joints.ConstraintChange) -> @joints.Edited raise @joints.JointError
 pub fn Model::edit_joint(Self, UInt64, @joints.Change) -> @joints.Edited raise @joints.JointError
+pub fn Model::end_plate_start(Self, Array[@json.Json], except? : UInt64, component? : UInt64) -> PlateStart
 pub fn Model::features(Self) -> ArrayView[FeatureResult]
+pub fn Model::flat_drawing(Self, String) -> Result[FlatDrawing, String]
+pub fn Model::frame_end_refusal(Self, @json.Json, plate~ : Bool, component? : UInt64) -> String?
+pub fn Model::frame_joint_origin(Self, String, Bool) -> Unit raise @joints.JointError
+pub fn Model::frame_member_info(Self, String) -> MemberInfo?
+pub fn Model::frame_member_of(Self, String) -> (UInt64, String)?
+pub fn Model::frame_names(Self, UInt64) -> Map[String, String]
 pub fn Model::group_rigidly(Self, Array[UInt64]) -> @joints.Grouped raise @joints.JointError
 pub fn Model::inputs(Self, Int32) -> Array[(String, String)]
 pub fn Model::joint_limits(Self, @limits.Ask) -> @limits.Limits raise @joints.JointError
 pub fn Model::joint_origin(Self, @joints.Setting, UInt64, PartPick, either_way? : Bool) -> @joints.Origin raise @joints.JointError
+pub fn Model::joint_origins(Self) -> Array[@joints.NamedOrigin] raise @joints.JointError
 pub fn Model::joint_setting(Self) -> @joints.Setting raise @joints.JointError
 pub fn Model::joint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError
 pub fn Model::joints(Self) -> @joints.Assembly raise @joints.JointError
@@ -128,11 +226,15 @@ pub fn Model::let_go(Self, @joints.Drag) -> @joints.Reached raise @joints.JointE
 pub fn Model::limit_joint(Self, UInt64, Int32, (String, String)?) -> @joints.Edited raise @joints.JointError
 pub fn Model::link_joints(Self, (UInt64, Int32), (UInt64, Int32), Double, offset? : String, replace? : Int32) -> @joints.Linked raise @joints.JointError
 pub fn Model::marker(Self) -> Int32
+pub fn Model::members_at(Self, String, Bool) -> Array[String]
+pub fn Model::name_joint_origin(Self, @joints.Origin, name? : String, export_frame? : Bool) -> String raise @joints.JointError
+pub fn Model::new_frame_names(Self, UInt64) -> Map[String, String]
 pub fn Model::of(@design.Design) -> Self raise @design.DesignError
 pub fn Model::open(Bytes) -> Self raise @design.DesignError
 pub fn Model::own_bodies(Self) -> ArrayView[Body]
 pub fn Model::own_parameters(Self, Int32) -> Array[(String, String)]
 pub fn Model::parts_known(Self) -> Bool
+pub fn Model::profile_section(Self, @json.Json) -> (@frame.Section, @frame.Profile, String) raise ProfileError
 pub fn Model::reach_point(Self, @joints.Target, carry? : @joints.Carry) -> @joints.Reached raise @joints.JointError
 pub fn Model::round_size(Self, UInt64, @values.Vec3) -> @joints.Size raise @joints.JointError
 pub fn Model::save(Self) -> Bytes raise @design.DesignError
@@ -140,6 +242,7 @@ pub fn Model::set_marker(Self, Int32) -> Unit
 pub fn Model::set_parameter(Self, String, String) -> @design.Followed raise @design.DesignError
 pub fn Model::sketch_now(Self, UInt64) -> @sketch.Sketch?
 pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
+pub fn Model::source_bodies(Self, String, parts~ : Bool) -> Array[SourceBody] raise LinkError
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
 pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64]) -> @joints.Drag raise @joints.JointError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
@@ -196,6 +299,16 @@ pub fn Placement::point(Self, @values.Vec3) -> @values.Vec3
 pub fn Placement::times(Self, Self) -> Self
 pub fn Placement::vector(Self, @values.Vec3) -> @values.Vec3
 
+pub struct PlateStart {
+  variant : @json.Json?
+  mark : String
+  fitted : Array[Int32]
+  left_out : Array[(Int32, String)]
+  // private fields
+}
+pub fn PlateStart::plate(Self, Double) -> (String, String, String, String)?
+pub fn PlateStart::sections(Self, Double) -> Array[Array[Array[@values.Vec2]]]
+
 pub struct Prism {
   plane : @values.Plane
   region : @values.Region2
@@ -239,6 +352,16 @@ pub struct SketchPlane {
   stored : Bool
   left : Bool
   loose : Bool
+}
+
+pub struct SourceBody {
+  name : String
+  own : String
+  component : UInt64
+  brep : @brep.Brep
+  faces : Array[String]
+  surface : Bool
+  back : Placement
 }
 
 // Type aliases

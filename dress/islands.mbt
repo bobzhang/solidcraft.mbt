@@ -354,38 +354,20 @@ fn blend_past_islands(
       let e = at(draft.edges, c.1)
       e.ends.0 == e.ends.1
     })
-  let mut stopped = false
-  let mut hung = false
+  let mut hanging : Array[Bool] = islands.map(_ => false)
+  if convex && cuts.iter().any(c => c.2 is Flat(_, _)) {
+    hanging = draft.hang_over(cuts, islands)
+  }
   let mut solid = made.body
-  for i in islands {
+  for n, i in islands {
     let island = i.island
     let boss = draft.island_body(island, true)
     let (v, _) = boss.measure()
     let is_boss = v > 0.0
-    // under a boss with flat sides, and under any along a curved edge, the original cuts a chamfer
-    // straight through and leaves the rest of the boss hanging over it; under a round one along a
-    // straight edge it stops at the wall
     let mut hangs = false
     if is_boss && convex && i.reach is Over {
       if cuts.iter().any(c => c.2 is Flat(_, _)) {
-        let (face, rim) = at(island.rims, 0)
-        let mut flat = false
-        let mut bent = false
-        for q in at(at(draft.faces, face).loops, rim) {
-          match at(draft.edges, q.edge).curve {
-            Line(..) => flat = true
-            _ => bent = true
-          }
-        }
-        guard !(flat && bent) && island.rims.length() == 1 else {
-          raise NotCovered("a chamfer that ends within a boss of several walls")
-        }
-        hangs = flat || !straight
-        hung = hung || hangs
-        stopped = stopped || !hangs
-        guard !(hung && stopped) else {
-          raise NotCovered("a chamfer that ends within bosses of two kinds")
-        }
+        hangs = at(hanging, n)
       } else if !straight {
         // else the original leaves some of the edge between them, or beyond the one, as it was
         guard one_on_a_rim else {
@@ -496,6 +478,259 @@ fn blend_past_islands(
 }
 
 ///|
+/// How the original ends a chamfer within a boss that stands alone beside the edge.
+priv enum Under {
+  /// Cut straight through, with the rest of the boss hanging over it: one of which the chamfer ends
+  /// within a flat side, and any beside a curved edge but the next one.
+  Hangs
+  /// Carried down, by its round wall alone, beside a curved edge.
+  Down
+  /// Carried down: a round one beside a straight edge. Whether its wall, as it was made, went deep
+  /// enough into the body for the chamfer to end on it, where that is known.
+  Stops(Bool?)
+  /// Refused, beside a straight edge: one with both kinds of wall of which it reaches the round one
+  /// alone.
+  TooNear
+}
+
+///|
+/// Which of the bosses that a chamfer ends within hang over it; the others are carried down. The
+/// original ends its chamfer on a round boss's wall as far as the wall's own surface goes, which
+/// is as deep as the boss was sunk into the body before they were joined, and leaves one with
+/// flat sides hanging. Where one round wall is too short for that, it builds the chamfer another
+/// way, which carries all of them down. (Asked of SolidCraft's app with two and three bosses of
+/// each kind.)
+fn Draft::hang_over(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  islands : Array[Beside],
+) -> Array[Bool] raise DressError {
+  let ways : Array[Under?] = []
+  let mut inside = false
+  for i in islands {
+    let (v, _) = self.island_body(i.island, true).measure()
+    ways.push(
+      match i.reach {
+        Over if v > 0.0 => Some(self.under_boss(cuts, i))
+        r => {
+          inside = inside || (v > 0.0 && r is Inside)
+          None
+        }
+      },
+    )
+  }
+  let two_kinds = () => {
+    NotCovered("a chamfer that ends within bosses of two kinds")
+  }
+  let over = ways.filter(w => w is Some(_)).length()
+  let any = (way : (Under) -> Bool) => {
+    ways.iter().any(w => w is Some(w) && way(w))
+  }
+  let hangs = any(w => w is Hangs)
+  let short = any(w => w is Stops(Some(false)))
+  let unlike = any(w => w is Down) || (any(w => w is TooNear) && inside)
+  if (over > 1 && unlike) || (hangs && !short && any(w => w is Stops(None))) {
+    raise two_kinds()
+  }
+  // one that hangs beside one that the chamfer takes the whole foot of is refused too
+  if any(w => w is TooNear) || (hangs && !short && inside) {
+    raise self.bosses_too_near(cuts, islands).unwrap_or(two_kinds())
+  }
+  ways.map(w => w is Some(Hangs) && !short)
+}
+
+///|
+fn Draft::under_boss(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  beside : Beside,
+) -> Under raise DressError {
+  let unknown = () => {
+    NotCovered("a chamfer that ends within a boss of several walls")
+  }
+  let { island, width, depth, .. } = beside
+  let (face, rim) = at(island.rims, 0)
+  let mut flat = false
+  let mut bent = false
+  let mut reached = false
+  let mut crossed = false
+  let mut close = false
+  for q in at(at(self.faces, face).loops, rim) {
+    let e = at(self.edges, q.edge)
+    match e.curve {
+      Line(..) => {
+        flat = true
+        for c in cuts {
+          let c = at(self.edges, c.1)
+          let a = c.nearest(at(self.vertices, e.ends.0).point)
+          let b = c.nearest(at(self.vertices, e.ends.1).point)
+          let slack = 1.0e-3 * width
+          guard (a - width).abs() > slack && (b - width).abs() > slack else {
+            close = true
+            continue
+          }
+          reached = reached || fmin(a, b) < width
+          crossed = crossed || (a < width) != (b < width)
+        }
+      }
+      _ => bent = true
+    }
+  }
+  guard island.rims.length() == 1 && !(flat && bent && close) else {
+    raise unknown()
+  }
+  let straight = cuts
+    .iter()
+    .all(c => self.edges.get(c.1) is Some({ curve: Line(..), .. }))
+  if flat && bent && !reached {
+    if straight {
+      return TooNear
+    }
+    // of its rim's corners there can only be the round wall's seam within the band: with it the
+    // boss hangs over the chamfer, without it it is carried down
+    let mut seam = false
+    for q in at(at(self.faces, face).loops, rim) {
+      let v = at(self.vertices, q.start(self)).point
+      for c in cuts {
+        let d = at(self.edges, c.1).nearest(v) - width
+        guard d.abs() > 1.0e-3 * width else { raise unknown() }
+        seam = seam || d < 0.0
+      }
+    }
+    return if seam { Hangs } else { Down }
+  }
+  if crossed || (flat && !bent) || !straight {
+    Hangs
+  } else {
+    Stops(self.long_enough(cuts, face, rim, width, depth))
+  }
+}
+
+///|
+/// Whether the surface of a round boss's wall, whatever of it is the face, goes as deep as a
+/// chamfer beside a straight edge that ends on it.
+fn Draft::long_enough(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  face : Int32,
+  rim : Int32,
+  width : Double,
+  depth : Double,
+) -> Bool? raise DressError {
+  let (o, n) = self.flat_face(face)
+  let own = at(at(self.faces, face).loops, rim)
+  guard own
+    .iter()
+    .all(q => self.edges.get(q.edge) is Some({ curve: Circle(..), .. })) else {
+    return None
+  }
+  let mut deep = 0.0
+  let mut low = 0.0
+  for q in own {
+    let e = at(self.edges, q.edge)
+    guard e.curve is Circle(frame~, radius~) else { return None }
+    for c in cuts {
+      let near = at(self.edges, c.1).nearest(frame.origin) - radius
+      deep = fmax(deep, depth * (width - near) / width)
+    }
+    for i, f in self.faces {
+      guard i != face &&
+        f.loops.iter().any(l => l.iter().any(u => u.edge == q.edge)) else {
+        continue
+      }
+      guard f.nurbs is Some(RationalSpline(homogeneous~, ..)) else {
+        return None
+      }
+      let mut own = 0.0
+      for row in homogeneous {
+        for p in row {
+          own = fmin(own, (p.xyz().scale(1.0 / p.w) - o).dot(n))
+        }
+      }
+      low = if low == 0.0 { own } else { fmax(low, own) }
+    }
+  }
+  guard (deep + low).abs() > 1.0e-6 else { return None }
+  Some(deep < -low)
+}
+
+///|
+/// The original's refusal of a chamfer of a straight edge that ends within the round part of a
+/// boss which has flat sides too, or within a flat side of one boss and past all of another: with
+/// the largest that builds. `None` where that is not known.
+fn Draft::bosses_too_near(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  islands : Array[Beside],
+) -> DressError? raise DressError {
+  guard cuts is [(_, edge, Flat(a, b))] && a == b else { return None }
+  let edge = at(self.edges, edge)
+  guard edge.curve is Line(start~, end~) else { return None }
+  let along = unit_of(end - start)
+  // of each boss: where it begins and ends, its flat sides, and whether it has round ones
+  let bosses = []
+  for i in islands {
+    let (face, rim) = at(i.island.rims, 0)
+    let mut near = @double.infinity
+    let mut far = 0.0
+    let flats : Array[Double] = []
+    let mut bent = false
+    for q in at(at(self.faces, face).loops, rim) {
+      let e = at(self.edges, q.edge)
+      let x = edge.nearest(at(self.vertices, e.ends.0).point)
+      let y = edge.nearest(at(self.vertices, e.ends.1).point)
+      near = fmin(near, fmin(x, y))
+      far = fmax(far, fmax(x, y))
+      match e.curve {
+        Line(..) => flats.push(fmin(x, y))
+        Circle(frame~, radius~) => {
+          bent = true
+          let out = start - frame.origin
+          let out = unit_of(out - along.scale(out.dot(along))).scale(radius)
+          for p in [frame.origin + out, frame.origin - out] {
+            if e.nearest(p) < 1.0e-9 {
+              near = fmin(near, edge.nearest(p))
+              far = fmax(far, edge.nearest(p))
+            }
+          }
+        }
+        _ => return None
+      }
+    }
+    bosses.push((near, far, flats, bent))
+  }
+  let fits = (d : Double) => {
+    let mut hangs = false
+    let mut inside = false
+    for b in bosses {
+      let (near, far, flats, bent) = b
+      if d <= near + 1.0e-9 {
+        continue
+      }
+      if d >= far {
+        inside = true
+      } else if !flats.is_empty() {
+        if bent && flats.iter().all(x => x >= d) {
+          return false
+        }
+        hangs = true
+      }
+    }
+    !(hangs && inside)
+  }
+  guard !fits(a) &&
+    largest_that_fits(a, None, d => if fits(d) { Ok(()) } else { Err(None) })
+    is Some((largest, _)) else {
+    return None
+  }
+  Some(
+    Refused(
+      "the chamfer is larger than the faces beside its edges allow; the largest distance that fits is \{trimmed_mm(largest)} mm",
+    ),
+  )
+}
+
+///|
 /// How an island lies to the blend beside it, on the body `blended` without it; refused
 /// where the original loses it.
 fn Draft::lies_beside(
@@ -578,14 +813,25 @@ fn Draft::lies_beside(
     let along = unit_of(along)
     let mut least = @double.infinity
     let mut most = -@double.infinity
+    let slack = 1.0e-3 * width
+    // (what is on that line beyond the band, or at the rim's far side, isn't across it)
+    let mut across = false
+    for i, p in points {
+      let q = at(points, (i + 1) % points.length())
+      let (x, y) = ((p - start).dot(along), (q - start).dot(along))
+      if (x <= slack && y >= -slack) || (y <= slack && x >= -slack) {
+        let part = if x == y { 0.0 } else { fmax(0.0, fmin(1.0, x / (x - y))) }
+        let there = p + (q - p).scale(part)
+        across = across || (there - start).len() <= 1.1 * width
+      }
+    }
     for p in points {
-      if (p - start).len() <= 1.1 * (width + (far - near)) {
+      if across && (p - start).len() <= 1.1 * (width + (far - near)) {
         let x = (p - start).dot(along)
         least = fmin(least, x)
         most = fmax(most, x)
       }
     }
-    let slack = 1.0e-3 * width
     if least < slack && most > -slack {
       guard least < -slack &&
         most > slack &&
@@ -593,6 +839,10 @@ fn Draft::lies_beside(
         v < 0.0 &&
         reach is Inside else {
         raise NotCovered("a hole or a boss across the seam of a rim's blend")
+      }
+      // (the app builds one of which the line only cuts a corner off, 0.03 of the width deep)
+      guard fmin(-least, most) > 0.1 * width else {
+        raise NotCovered("a hole beside the seam of a rim's blend")
       }
       raise self.lost_in_band(rim, what, style)
     }
@@ -623,6 +873,7 @@ fn blend_or_past(
     (Bool, (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError),
   ],
   around~ : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError = blend,
+  last? : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError,
 ) -> Dressed raise DressError {
   let cuts = Draft::hollow(body).with_pieces(cuts)
   let blend = (b, c) => {
@@ -639,6 +890,21 @@ fn blend_or_past(
     e =>
       // part of a rim, that ends at another boss
       blend_around(body, cuts, around) catch {
+        _ if last is Some(last) => {
+          let ends = (b, c) => {
+            last(b, c) catch {
+              _ => blend_around(b, c, last)
+            }
+          }
+          ends(body, cuts) catch {
+            _ =>
+              if e.is_too_large() || e.is_hidden() {
+                past_or(e, body, cuts, style, past)
+              } else {
+                raise e
+              }
+          }
+        }
         _ =>
           if e.is_too_large() || e.is_hidden() {
             past_or(e, body, cuts, style, past)
@@ -662,7 +928,9 @@ fn past_or(
 ) -> Dressed raise DressError {
   for i, p in past {
     return blend_past_islands(body, cuts, style, p.0, p.1) catch {
-      Refused(why) if why.contains("inside its band at") || ends_within(why) =>
+      Refused(why) if why.contains("inside its band at") ||
+        ends_within(why) ||
+        why.contains("; the largest distance that fits is ") =>
         raise Refused(why)
       NotCovered(why) if why.contains(CROSSED) => continue
       _ => if i == 0 { continue } else { raise e }
@@ -743,6 +1011,7 @@ fn blend_all(
   }
   let before = (b, c) => {
     before(b, c) catch {
+      Refused(why) if past_the_seam(why) => raise Refused(why)
       e if !styled && (e.is_at_a_valley() || e.is_too_large()) =>
         blend_valley(b, c, warning, before) catch {
           _ => raise e
@@ -756,12 +1025,16 @@ fn blend_all(
   }
   let blend = (b, c) => {
     before(b, c) catch {
+      Refused(why) if past_the_seam(why) => raise Refused(why)
       e if !styled && (e.is_too_large() || e.is_hidden() || e.is_a_corner()) =>
         blend_to_walls(b, c, warning) catch {
           _ =>
             blend_to_ends(b, c, warning) catch {
               Refused(why) => raise Refused(why)
-              _ => blend_seam_away(b, c, warning, before) catch { _ => raise e }
+              _ =>
+                blend_seam_away(b, c, warning, before, further=false) catch {
+                  _ => raise e
+                }
             }
         }
       // (an end that is laid wrong round a wall's seam may be built by what the blend takes off)
@@ -777,7 +1050,34 @@ fn blend_all(
       e => raise e
     }
   }
-  let made = blend_or_past(body, cuts, style, blend, past)
+  let blend = (b, c) => {
+    blend(b, c) catch {
+      Refused(why) => raise Refused(why)
+      e if !styled => blend_rim_past(b, c, warning) catch { _ => raise e }
+      e => raise e
+    }
+  }
+  // with the seams of more walls than one elsewhere, after all else
+  let seams = (b, c) => {
+    blend(b, c) catch {
+      Refused(why) => raise Refused(why)
+      e if !styled &&
+        (
+          e.is_too_large() ||
+          e.is_hidden() ||
+          e.is_a_corner() ||
+          e.is_a_short_arc()
+        ) =>
+        blend_seam_away(b, c, warning, before) catch {
+          _ =>
+            blend_seam_away(b, c, warning, before, ends_first=true) catch {
+              _ => raise e
+            }
+        }
+      e => raise e
+    }
+  }
+  let made = blend_or_past(body, cuts, style, blend, past, last=seams)
   if curvature {
     return rings_apart(body, cuts, made)
   }

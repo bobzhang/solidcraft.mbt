@@ -57,15 +57,24 @@ fn body_silhouettes(
       size = size.fmax((m.hi - m.lo).len())
       bound = bound.fmax(m.bound)
     }
+    let curves = silhouettes(
+      members.map(m => (m.surface, m.trim)),
+      def.faces[set.0].analytic,
+      dl,
+    )
     {
       face: set.0,
       size,
       bound,
-      curves: silhouettes(
-        members.map(m => (m.surface, m.trim)),
-        def.faces[set.0].analytic,
-        dl,
-      ),
+      curves: curves.map(sil => {
+        guard sil.curve is Line(a~, b~) && !def.outline_clips.is_empty() else {
+          return sil
+        }
+        let ranges = def.outline_clips.fold(init=sil.ranges, (ranges, clip) => {
+          clip.remaining(a, b, ranges)
+        })
+        { ..sil, ranges, }
+      }),
     }
   })
 }

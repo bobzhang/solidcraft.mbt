@@ -132,14 +132,21 @@ const MOST_AT_A_CORNER : Int32 = 16
 
 ///|
 /// A pick as the plane something else is measured from. A flat face is followed as a sketch on
-/// it is; `centred`, the plane lies about the middle of the face.
-fn plane_ref(s : Session, picked : Json?, centred~ : Bool) -> Json raise Unfit {
+/// it is; `centred`, the plane lies about the middle of the face; `sure` as `face_plane` has it.
+fn plane_ref(
+  s : Session,
+  picked : Json?,
+  centred~ : Bool,
+  sure~ : Bool = false,
+) -> Json raise Unfit {
   match picked {
     Some(Object({ "face": Number(index, ..), .. })) => {
       let (b, _) = built_on(s, picked)
-      let (plane, kept) = face_plane(s, {
-        "face": picked.unwrap_or(Json::null()),
-      })
+      let (plane, kept) = face_plane(
+        s,
+        { "face": picked.unwrap_or(Json::null()) },
+        sure~,
+      )
       guard centred && b.face_middle(index.to_int()) is Some(middle) else {
         return kept
       }

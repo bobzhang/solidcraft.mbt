@@ -1,0 +1,62 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/sheetfile"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/dxf",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn bend_count(@build.FlatDrawing) -> Int32
+
+pub fn bend_table(String, @build.FlatDrawing) -> String
+
+pub fn export_dxf(String, @build.FlatDrawing, Options) -> Written raise Refused
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+pub fn Refused::message(Self) -> String
+pub impl Show for Refused
+
+// Types and methods
+pub(all) struct Options {
+  inches : Bool
+  arcs : Bool
+  etch : Bool
+  bend_notes : Double?
+  bend_lines : Bool
+  markings : Bool
+  one_layer : Bool
+  profile : Profile?
+}
+pub fn Options::new() -> Self
+pub fn Options::read(@json.Json) -> Self raise Refused
+
+pub struct Profile {
+  name : String
+  note : String
+  roles : Array[Role]
+}
+pub fn Profile::read(@json.Json) -> Self raise Refused
+
+pub struct Role {
+  key : String
+  on : Bool
+  layer : String
+  color : Int32
+  linetype : @dxf.Linetype
+}
+
+pub struct Written {
+  text : String
+  warning : String?
+}
+
+// Type aliases
+
+// Traits

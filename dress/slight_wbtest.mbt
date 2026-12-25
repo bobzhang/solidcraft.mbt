@@ -24,6 +24,10 @@ test "blends of two straight edges with a slight turn part along a mitre" {
   let radians = 3.141592653589793 / 180.0
   for
     row in [
+      (
+        0.01, 1.0, 1915.6381496029, 982.969270025, 1909.9301863132, 979.266818396,
+      ),
+      (0.1, 1.0, 1915.0098249706, 982.812246189, 1909.3018595292, 979.109793164),
       (1.0, 1.0, 1908.72577, 981.24697, 1903.01759, 977.54437),
       (1.0, -1.0, 1922.68983, 984.73798, 1916.98165, 981.03539),
       (1.9, 1.0, 1902.43801, 979.69015, 1896.72926, 975.98719),
@@ -44,8 +48,8 @@ test "blends of two straight edges with a slight turn part along a mitre" {
 
 ///|
 test "a turn slighter than was asked of the app is not covered" {
-  let picks = EdgePicks::at([v3(5.0, 0.005, 8.0), v3(15.0, 0.005, 8.0)])
-  let made = Some(fillet(bent_block(0.01), picks, 1.0)) catch {
+  let picks = EdgePicks::at([v3(5.0, 0.0002, 8.0), v3(15.0, 0.0002, 8.0)])
+  let made = Some(fillet(bent_block(0.0004), picks, 1.0)) catch {
     NotCovered(_) => None
     e => raise e
   }
