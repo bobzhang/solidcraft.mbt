@@ -231,8 +231,9 @@ fn stopped_words(stopped : @motion.Stopped, into : Map[String, Json]) -> Unit {
 /// - `trace`: `occurrence` and `point`, with `study`, or `joint`, `from`, `to` and maybe `index`;
 ///   `samples` (2 to 500). Answers `{occurrence, points, notes}`;
 /// - `interference`: `study`, maybe `occurrences` and `against` (ids or names), `samples` (2 to
-///   1000). Answers `{study, steps, clear, pairs, samples, collisions: [{a, b, steps: [[from, to]],
-///   volume, deepest}], intended: [[a, b, why]], unchecked?, notes}`;
+///   1000), `depth` (true: also how deep). Answers `{study, steps, clear, pairs, samples,
+///   collisions: [{a, b, steps: [[from, to]], volume, depth, deepest}], intended: [[a, b, why]],
+///   unchecked?, notes}`; `depth` in mm, null when not asked for or not known;
 /// - `export`: `study`, maybe `samples` (2 to 10000). Answers `{study, steps, samples, csv, notes}`.
 /// In place of `study`, `draft` has the fields that `study` takes with `save`: one that isn't kept yet.
 /// Where a loop can't close further, plots and traces end, with `stopped_at` and
@@ -343,6 +344,7 @@ pub fn study_look(text : String) -> String {
             "b": Json::string(c.b),
             "steps": Json::array(c.steps.map(s => number_list([s.0, s.1]))),
             "volume": Json::number(c.volume),
+            "depth": c.depth.map_or(Json::null(), d => Json::number(d)),
             "deepest": Json::number(c.deepest),
           }),
         )

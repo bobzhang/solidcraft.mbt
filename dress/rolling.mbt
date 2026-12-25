@@ -34,6 +34,11 @@ priv struct Rolling {
   /// Sections from the middle on to both ends, near which others are sought: so a contact that
   /// ends at a wall's seam ends at the side of it that the edge does.
   marks : Array[(Double, Rolled)]
+  /// Where a section has its ball: by the edge, square to it there; or by a cubic near the ball's
+  /// way, over this part of the cubic, for an edge that bends too tightly for that.
+  guide : (Array[@values.Vec3], (Double, Double))?
+  /// Of an open chain: fitted in pieces that end where its edge's own do.
+  in_open : Bool
   found : Map[Int64, Rolled]
 }
 
@@ -139,6 +144,7 @@ fn Wall::foot_near(
     }
   }
   let mut uv = uv
+  let mut last = @double.infinity
   for _ in 0..<100 {
     let (s, su, sv) = self.at(uv)
     let r = p - s
@@ -180,9 +186,14 @@ fn Wall::foot_near(
     )
     let step = su.scale(next.x - uv.x) + sv.scale(next.y - uv.y)
     uv = next
-    if step.len() < 1.0e-14 * (1.0 + p.len()) {
+    last = step.len()
+    if last < 1.0e-14 * (1.0 + p.len()) {
       return uv
     }
+  }
+  // near the origin the wall's own points carry less than that: as near as it gets
+  if last < 1.0e-12 * (1.0 + p.len()) {
+    return uv
   }
   raise NotCovered("a round that its wall is too bent for")
 }
@@ -294,8 +305,10 @@ fn Rolling::place(self : Rolling, s : Double) -> @values.Vec3 raise DressError {
     guard past_spline(curve, t) is Some(from) else {
       return curve_at(curve, t).0
     }
-    // on past its end straight, from where `station` finds both faces again
     let (p, d) = curve_at(curve, from)
+    // (sections by the ball's way stay at the end)
+    guard self.guide is None else { return p }
+    // on past its end straight, from where `station` finds both faces again
     return p + d.scale(t - from)
   }
   let s = s + self.shift
@@ -373,7 +386,8 @@ fn Rolling::station(self : Rolling, s : Double) -> Rolled raise DressError {
   }
   let mut e = self.place(s)
   // how far off its faces it may be before it is laid on both
-  let near_by = if self.lengths.is_empty() &&
+  let near_by = if self.guide is None &&
+    self.lengths.is_empty() &&
     self.pieces.get(0) is Some((curve, (a, b))) &&
     past_spline(curve, a + (b - a) * s) is Some(_) {
     self.radius
@@ -432,7 +446,14 @@ fn Rolling::station(self : Rolling, s : Double) -> Rolled raise DressError {
   }
   let side = if self.convex { -1.0 } else { 1.0 }
   let off = side * self.radius
-  let mut c = e + meet_of((na, nb, along), (off, off, 0.0))
+  let (stand, along, start) = match self.guide {
+    None => (e, along, e + meet_of((na, nb, along), (off, off, 0.0)))
+    Some((net, (from, to))) => {
+      let (p, d) = cubic_at(net, from + (to - from) * s)
+      (p, unit_of(d), p)
+    }
+  }
+  let mut c = start
   let mut pa = mark.map(l => l.on.0).unwrap_or(ea)
   let mut pb = mark.map(l => l.on.1).unwrap_or(eb)
   let mut near = @double.infinity
@@ -442,7 +463,11 @@ fn Rolling::station(self : Rolling, s : Double) -> Rolled raise DressError {
     pb = self.b.foot_near(c, pb)
     let (p, n) = self.a.outward(pa)
     let (q, m) = self.b.outward(pb)
-    let miss = (off - (c - p).dot(n), off - (c - q).dot(m), -(c - e).dot(along))
+    let miss = (
+      off - (c - p).dot(n),
+      off - (c - q).dot(m),
+      -(c - stand).dot(along),
+    )
     let size = fmax(miss.0.abs(), fmax(miss.1.abs(), miss.2.abs()))
     if size < 1.0e-9 {
       let lean = n.dot(m)
@@ -472,9 +497,78 @@ fn Rolling::station(self : Rolling, s : Double) -> Rolled raise DressError {
 }
 
 ///|
+/// A cubic by its four control points, at any parameter also past its ends, and its slope.
+fn cubic_at(
+  net : Array[@values.Vec3],
+  t : Double,
+) -> (@values.Vec3, @values.Vec3) raise DressError {
+  let mix = (a : @values.Vec3, b : @values.Vec3) => a + (b - a).scale(t)
+  let (a, b, c) = (
+    mix(at(net, 0), at(net, 1)),
+    mix(at(net, 1), at(net, 2)),
+    mix(at(net, 2), at(net, 3)),
+  )
+  let (a, b) = (mix(a, b), mix(b, c))
+  (mix(a, b), (b - a).scale(3.0))
+}
+
+///|
+/// The ball's centre at a section, and which way it goes on from there.
+fn Rolling::ball(
+  self : Rolling,
+  k : Rolled,
+) -> (@values.Vec3, @values.Vec3) raise DressError {
+  let off = if self.convex { -self.radius } else { self.radius }
+  let (_, n) = self.a.outward(k.on.0)
+  let (_, m) = self.b.outward(k.on.1)
+  (k.p + n.scale(off), unit_of(n.cross(m)))
+}
+
+///|
+/// The same round with its sections by the ball's own way, for an edge that bends too tightly
+/// for sections square to it: these would cross each other before they reach the ball.
+fn Rolling::guided(self : Rolling) -> Rolling raise DressError {
+  let ends = (s : Double) => {
+    let k = self.station(s)
+    let (c, d) = self.ball(k)
+    let h = 1.0e-3
+    let on = self.place(s + h) - self.place(s - h)
+    (c, if d.dot(on) < 0.0 { -d } else { d })
+  }
+  let (a, da) = ends(0.0)
+  let (b, db) = ends(1.0)
+  let turn = @det.atan2(da.cross(db).len(), da.dot(db))
+  guard turn < 2.6 else { raise too_large() }
+  // (as for an arc of so much turn)
+  let chord = (b - a).len()
+  let hold = if turn < 1.0e-3 {
+    chord / 3.0
+  } else {
+    chord *
+    2.0 /
+    3.0 *
+    @det.sin(0.25 * turn) /
+    @det.cos(0.25 * turn) /
+    @det.sin(0.5 * turn)
+  }
+  let net = [a, a + da.scale(hold), b - db.scale(hold), b]
+  { ..self, guide: Some((net, (0.0, 1.0))), marks: [], found: Map([]), }
+}
+
+///|
 /// The marks set.
 fn Rolling::march(self : Rolling) -> Unit raise DressError {
   let steps = 32 * self.pieces.length()
+  if self.guide is Some(_) {
+    // from the end that is known
+    for i in 0..<=(2 * steps) {
+      let s = i.to_double() / (2 * steps).to_double()
+      let made = self.station(s)
+      self.marks.push((s, made))
+    }
+    self.found.clear()
+    return
+  }
   self.marks.push((0.5, self.station(0.5)))
   for way in [-1.0, 1.0] {
     for i in 1..<=steps {
@@ -498,13 +592,19 @@ fn Rolling::laid(
     return plane_pcurve(f.face.surface, edge)
   }
   let breaks = self.crossings(first)
+  let stops = self
+    .stops()
+    .filter(s => !breaks.iter().any(b => (b - s).abs() < 2.0e-3))
+  breaks.append(stops)
+  breaks.sort()
+  let short = self.in_open
   let of = (s : Double) => {
     let k = self.station(s)
     let uv = if first { k.on.0 } else { k.on.1 }
     v3(uv.x, uv.y, 0.0)
   }
   let mut pieces = LEVEL_PIECES * self.pieces.length()
-  let mut made = fitted(of, breaks~, pieces~)
+  let mut made = fitted(of, breaks~, pieces~, short~)
   for _ in 0..<3 {
     let mut off = 0.0
     let known = distinct(made.0)
@@ -519,17 +619,40 @@ fn Rolling::laid(
       break
     }
     pieces *= 2
-    made = fitted(of, breaks~, pieces~)
+    made = fitted(of, breaks~, pieces~, short~)
   }
   Spline(knots=made.0, points=made.1.map(p => v2(p.x, p.y)))
+}
+
+///|
+/// Where the way along the edge isn't smooth: between the pieces of a rational spline, and where
+/// the edge stops while the ball rolls on, of sections by the ball's way.
+fn Rolling::stops(self : Rolling) -> Array[Double] raise DressError {
+  guard self.in_open else { return [] }
+  let (curve, (a, b)) = at(self.pieces, 0)
+  let inner = match curve {
+    RationalSpline(knots~, ..) => distinct(knots)
+    Spline(knots~, ..) if self.guide is Some(_) =>
+      [at(knots, 0), at(knots, knots.length() - 1)]
+    _ => []
+  }
+  let out : Array[Double] = []
+  for t in inner {
+    let s = (t - a) / (b - a)
+    if s > 2.0e-3 && s < 1.0 - 2.0e-3 && s - out.last().unwrap_or(0.0) > 2.0e-3 {
+      out.push(s)
+    }
+  }
+  out
 }
 
 ///|
 /// The splines of the round, as `Canal::ribs` makes them.
 fn Rolling::ribs(self : Rolling) -> Ribs raise DressError {
   let mut pieces = LEVEL_PIECES * self.pieces.length()
+  let breaks = self.stops()
   let fit = (f : (Rolled) -> @values.Vec3) => {
-    fitted(s => f(self.station(s)), pieces~)
+    fitted(s => f(self.station(s)), pieces~, breaks~, short=!breaks.is_empty())
   }
   let mut tried = (fit(k => k.p), fit(k => k.q))
   for _ in 0..<3 {
@@ -695,6 +818,14 @@ fn Rolling::between(
     gauss(from, to, rule=gauss_4, (s, ws) => {
       gauss(0.0, 1.0, (x, wx) => {
         let (g0, g1, onward) = ribs.growth(Round(self.radius), s, x)
+        let onward = match self.guide {
+          None => onward
+          Some((net, (from, to))) => {
+            let (_, d) = cubic_at(net, from + (to - from) * s)
+            let (_, (_, along, _)) = ribs.slopes(Round(self.radius), s, x)
+            along.dot(d)
+          }
+        }
         if onward > 0.0 {
           signs = (true, signs.1)
         } else {
@@ -824,7 +955,13 @@ fn blend_rolling(
   let tolerance = BLEND_TOLERANCE * draft.tolerance
   let chain = draft.closed_chain(picked, chained) catch {
     NotCovered(why) if why == CURVED_CHAIN =>
-      return blend_rolling_open(body, picked, radius, warning, chained)
+      return blend_rolling_open(body, picked, radius, warning, chained, false) catch {
+        NotCovered(why) =>
+          blend_rolling_open(body, picked, radius, warning, chained, true) catch {
+            _ => raise NotCovered(why)
+          }
+        e => raise e
+      }
     e => raise e
   }
   if chain_faces(draft, chain) is Some((a, b)) {
@@ -855,6 +992,8 @@ fn blend_rolling(
       lengths: [],
       shift: 0.0,
       marks: [],
+      guide: None,
+      in_open: false,
       found: Map([]),
     })
   }

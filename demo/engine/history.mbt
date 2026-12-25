@@ -1176,7 +1176,8 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
       def_form(s, kind, fields, form)
     "sketch" => raise Unfit("Open the sketch to change it.")
     _ =>
-      if !surface_form(s, kind, fields, form) &&
+      if !shaping_form(s, kind, fields, form) &&
+        !surface_form(s, kind, fields, form) &&
         !fitting_form(s, kind, fields, form) &&
         !frame_form(s, kind, fields, form) {
         raise not_here("There is no tool for this kind of step yet.")
@@ -1184,6 +1185,8 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
   }
   if kind
     is ("box"
+    | "wedge"
+    | "solid_sweep"
     | "cylinder"
     | "cone"
     | "sphere"

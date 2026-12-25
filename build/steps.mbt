@@ -1028,6 +1028,7 @@ fn Run::each_moved(
       }
       self.add_copy(f, body, self.unique_name(base), motions[k], 1, f.component)
     } else {
+      self.carries.push((self.at, self.bodies[i].name, motions[k]))
       self.change(i, shapes[k])
       if f.kind != "scale" {
         self.move_threads(i, motions[k])
