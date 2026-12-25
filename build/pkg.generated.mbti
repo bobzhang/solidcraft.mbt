@@ -58,6 +58,8 @@ pub struct Body {
   sheet : Bool
   // private fields
 }
+pub fn Body::cut_edge(Self, @values.Plane, Int32) -> Result[Array[@values.Vec2], String]
+pub fn Body::cut_outline(Self, @values.Plane, face? : Int32) -> Result[Array[(Int32, CutPiece)], String]
 pub fn Body::edge_names(Self) -> Array[String]
 pub fn Body::is_surface(Self) -> Bool
 pub fn Body::named_edges(Self) -> NamedEdges?
@@ -91,6 +93,13 @@ pub struct CutLine {
   start : EndCut
   end : EndCut
   bodies : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CutPiece {
+  Straight(@values.Vec2, @values.Vec2)
+  Ring(@values.Vec2, Double)
+  Bow(@values.Vec2, @values.Vec2, @values.Vec2)
 }
 
 pub struct EdgeRound {
@@ -188,6 +197,7 @@ pub struct Model {
   design : @design.Design
   // private fields
 }
+pub fn Model::bend_axes(Self, String) -> Result[Array[@sheetmetal.BendAxis], String]
 pub fn Model::bodies(Self) -> Array[Shown]
 pub fn Model::cam_edges(Self, UInt64, Array[@values.Vec3]) -> @joints.CamProfile raise @joints.JointError
 pub fn Model::cam_sketch(Self, UInt64, index? : Int32) -> @joints.CamProfile raise @joints.JointError
@@ -216,6 +226,7 @@ pub fn Model::edit_joint(Self, UInt64, @joints.Change) -> @joints.Edited raise @
 pub fn Model::end_plate_start(Self, Array[@json.Json], except? : UInt64, component? : UInt64) -> PlateStart
 pub fn Model::features(Self) -> ArrayView[FeatureResult]
 pub fn Model::flat_drawing(Self, String) -> Result[FlatDrawing, String]
+pub fn Model::flat_makers(Self, String) -> Result[@sheetmetal.FlatMakers, String]
 pub fn Model::frame_end_refusal(Self, @json.Json, plate~ : Bool, component? : UInt64) -> String?
 pub fn Model::frame_joint_origin(Self, String, Bool) -> Unit raise @joints.JointError
 pub fn Model::frame_member_info(Self, String) -> MemberInfo?

@@ -18,7 +18,7 @@ export default page => {
   const { el } = page;
   let list = [], at = null, sheet = null, view = null, why = "", letters = null, noLetters = "", turn = 0, open = false, slow = 0;
   let second = null, busy = false, told = "", stopped = false, acting = false, shown = null; // the engine that draws, and what goes on
-  let picture = null, place = null, frames = null, drag = null;
+  let picture = null, place = null, frames = null, drag = null; let finger = false; // whether the last click was a tap
   const fresh = { name: "", paper: "a3", way: "landscape", projection: "third", frame: true };
   let picked = null, cell = null; // the chosen dimension, note, mark, balloon or table, and the cell of a table
   let hand = null; // what is being put on the sheet by clicks: { kind of HANDS, view, picks, line: [[x, y], …] }
@@ -47,6 +47,19 @@ export default page => {
     return new Uint8Array(await r.arrayBuffer());
   })).then(files => { noLetters = ""; return files; }).catch(e => { letters = null; noLetters = `The letters of the drawing could not be loaded: ${e.message || e}`; }));
 
+  /** What of the view `v` is at `p`, and where: a finger is not as sure as a mouse, so around it is looked too. */
+  const pickAt = (v, p, around = [6, 12]) => long(async d => {
+    const since = Date.now(), ask = async at_ => ({ at: at_, ...(await d.call("drawing_pick", JSON.stringify({ drawing: at.drawing, view: v.id, at: at_ }))) }), good = f => ["corner", "centre", "circle", "edge", "curve"].indexOf(f.kind);
+    const first = await ask(p);
+    if (first.error || first.kind || !finger) return first;
+    for (const far of around) {
+      const ring = [];
+      for (let i = 0; i < 8 && Date.now() - since < 1500; i++) ring.push(await ask([p[0] + (far * Math.cos(i * Math.PI / 4)) / place.k, p[1] + (far * Math.sin(i * Math.PI / 4)) / place.k]));
+      const best = ring.filter(f => f.kind).sort((a, b) => good(a) - good(b))[0];
+      if (best) return best;
+    }
+    return first;
+  });
   /** Work for the second engine, on the design as it is now. What it still did for an older one is ended. The panel says how long it takes. */
   async function long(work) {
     if (busy) release();
@@ -168,7 +181,7 @@ export default page => {
     if (!v || v.error) return;
     why = "";
     let found;
-    try { found = await long(d => d.call("drawing_pick", JSON.stringify({ drawing: at.drawing, view: v.id, at: p }))); } catch (e) { found = { error: e.message || String(e) }; }
+    try { ({ at: p, ...found } = await pickAt(v, p, dim.picks.length ? [6] : undefined)); } catch (e) { found = { error: e.message || String(e) }; }
     if (dim !== mine || !open) return;
     if (found.error) why = found.error;
     else if (found.kind) { dim.view = v.id; dim.picks.push({ at: p, ...found }); }
@@ -215,8 +228,8 @@ export default page => {
     } catch (e) { why = e.message; if (!h.place) hand.picks = []; marks(); return page.redraw(); }
     hand = null;
     const fine = await (dimension ? act(h.what, { do: kind, drawing: at.drawing, view: on, dimension, at: p, ...more }) : act(h.what, { do: kind, drawing: at.drawing, ...(on ? { view: on } : { sheet: at.sheet }), ...(h.line ? { line, left: slice.left } : {}), ...(picks.length ? { picks: picks.map(q => q.at) } : {}), ...(p ? { at: p } : {}), ...more }));
-    // Refused: what was picked stays, to be put right.
-    if (fine === false && h.place && open && !hand && !dim && !part) { hand = was; view = null; marks(); page.redraw(); }
+    // Refused: what was picked stays, to be put right. A balloon needs another part, not another place.
+    if (fine === false && h.place && kind !== "balloon" && open && !hand && !dim && !part) { hand = was; view = null; marks(); page.redraw(); }
   }
   async function handClick(p) {
     const h = HANDS[hand.kind], mine = hand;
@@ -243,7 +256,7 @@ export default page => {
     if (!v || v.error) return;
     why = "";
     let found;
-    try { found = await long(d => d.call("drawing_pick", JSON.stringify({ drawing: at.drawing, view: v.id, at: p }))); } catch (e) { found = { error: e.message || String(e) }; }
+    try { ({ at: p, ...found } = await pickAt(v, p)); } catch (e) { found = { error: e.message || String(e) }; }
     if (hand !== mine || !open) return;
     if (found.error || !found.kind) why = found.error || "There is no line there.";
     else { hand.view = v.id; hand.picks.push({ at: p, ...found }); if (!h.place && !h.many && hand.picks.length === h.picks) return handDone(); }
@@ -294,19 +307,23 @@ export default page => {
     const desk = el("div", { id: "drawings-desk" }, paper);
     desk.style.cssText = "position:absolute;inset:0;overflow:hidden;touch-action:none";
     page.cover(desk);
-    // Between the panels at the sides, where that leaves room.
+    // Between the panels at the sides, where that leaves room; else above them, as on a phone.
     const fit = () => {
       const r = desk.getBoundingClientRect();
-      let from = 0, to = r.width;
+      let from = 0, to = r.width, below = r.height;
       for (const p of document.querySelectorAll(".panel")) {
         const q = p.getBoundingClientRect();
         if (!q.width || q.height < 80) continue;
         if (q.left - r.left < r.width / 3) from = Math.max(from, q.right - r.left);
         else if (r.right - q.right < r.width / 3) to = Math.min(to, q.left - r.left);
       }
-      if (to - from < 260) { from = 0; to = r.width; }
-      const k = Math.max(0.05, Math.min((to - from - 32) / w, (r.height - 40) / h));
-      return { of: at.sheet, k, x: from + (to - from - w * k) / 2, y: (r.height - h * k) / 2, fitted: true, paper, desk };
+      if (to - from < 260) {
+        const side = document.querySelector("#side")?.getBoundingClientRect();
+        from = 0; to = r.width;
+        if (side?.height && side.top - r.top > 160) below = side.top - r.top;
+      }
+      const k = Math.max(0.05, Math.min((to - from - 32) / w, (below - (below < r.height ? 16 : 40)) / h));
+      return { of: at.sheet, k, x: from + (to - from - w * k) / 2, y: (below - h * k) / 2, fitted: true, paper, desk };
     };
     place = before ? { ...before, paper, desk } : fit();
     if (place.fitted) place = fit();
@@ -318,8 +335,37 @@ export default page => {
       settle();
     };
     desk.ondblclick = () => { place = fit(); settle(); };
+    // Two fingers zoom and slide the sheet. While something is to be clicked, one finger slides it, and a tap is the click.
+    const fingers = new Map();
+    let pinch = null, tap = null;
+    const held = () => { const [a, b] = fingers.values(), r = desk.getBoundingClientRect(); return { far: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2 - r.left, y: (a[1] + b[1]) / 2 - r.top }; };
+    const touched = e => {
+      if (e.pointerType !== "touch") return false;
+      if (e.type === "pointerdown") {
+        fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        if (fingers.size === 2) { drag = tap = null; if (part) part.from = null; pinch = { ...held(), k: place.k, left: place.x, top: place.y }; marks(); }
+        else if (fingers.size === 1 && (dim || hand)) { desk.setPointerCapture(e.pointerId); tap = { x: e.clientX, y: e.clientY, from: [place.x, place.y], moved: false }; }
+      } else if (e.type === "pointermove") {
+        if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pinch && fingers.size === 2) {
+          const now = held(), k = Math.min(60, Math.max(0.1, (pinch.k * now.far) / pinch.far)), f = k / pinch.k;
+          Object.assign(place, { k, x: now.x - (pinch.x - pinch.left) * f, y: now.y - (pinch.y - pinch.top) * f, fitted: false });
+          settle();
+        } else if (tap && (tap.moved ||= Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8)) { Object.assign(place, { x: tap.from[0] + e.clientX - tap.x, y: tap.from[1] + e.clientY - tap.y, fitted: false }); settle(); }
+      } else {
+        const done = e.type === "pointerup" && tap && !tap.moved, was = pinch || tap;
+        fingers.delete(e.pointerId);
+        tap = null;
+        if (!fingers.size) pinch = null;
+        if (done) finger = true;
+        if (done) dim ? dimClick(spot(e)) : hand && handClick(spot(e));
+        return !!was;
+      }
+      return !!(pinch || tap);
+    };
     desk.onpointerdown = e => {
-      if (e.button > 1) return;
+      if (touched(e) || e.button > 1) return;
+      finger = false;
       const p = spot(e);
       if (dim && !e.button) return void dimClick(p);
       if (hand && !e.button) return void handClick(p);
@@ -333,6 +379,7 @@ export default page => {
       if (onView !== view || onThing !== picked || onCell?.row !== cell?.row || onCell?.column !== cell?.column) { view = onView; picked = onThing; cell = onCell; why = ""; marks(); page.redraw(); }
     };
     desk.onpointermove = e => {
+      if (touched(e)) return;
       if (part?.from) { part.to = spot(e); return marks(); }
       if (!drag) { desk.style.cursor = dim || hand || part ? "crosshair" : over(spot(e)) ? "move" : "default"; return; }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -342,8 +389,9 @@ export default page => {
       Object.assign(place, { x: drag.from[0] + dx, y: drag.from[1] + dy, fitted: false });
       settle();
     };
-    desk.onpointercancel = () => { drag = null; if (part) part.from = null; marks(); };
+    desk.onpointercancel = e => { if (touched(e)) return; drag = null; if (part) part.from = null; marks(); };
     desk.onpointerup = e => {
+      if (touched(e)) return;
       if (part?.from) {
         part.to = spot(e);
         if (Math.hypot(part.to[0] - part.from[0], part.to[1] - part.from[1]) * place.k >= 4) return partDone();
@@ -436,7 +484,7 @@ export default page => {
   const spot = e => { const r = place.paper.getBoundingClientRect(); return [(e.clientX - r.left) / place.k, sheet.size[1] - (e.clientY - r.top) / place.k]; };
   const size = ([l, b, r, t]) => (r - l) * (t - b);
   /** What is there, the smallest; only a view when asked so. */
-  const over = ([x, y], views = false) => { const near = 4 / place.k; return [...sheet.views, ...(views ? [] : things())].filter(v => v.box && x >= v.box[0] - near && x <= v.box[2] + near && y >= v.box[1] - near && y <= v.box[3] + near).sort((a, b) => size(a.box) - size(b.box))[0]; };
+  const over = ([x, y], views = false) => { const near = (views && finger ? 12 : 4) / place.k; return [...sheet.views, ...(views ? [] : things())].filter(v => v.box && x >= v.box[0] - near && x <= v.box[2] + near && y >= v.box[1] - near && y <= v.box[3] + near).sort((a, b) => size(a.box) - size(b.box))[0]; };
 
   // ---- the panel
 
@@ -666,7 +714,7 @@ export default page => {
       ...(sheet?.views.length ? [pick("View", view || "", [["", "None chosen"], ...sheet.views.map(v => [v.id, called(v)])], id => { view = id || null; marks(); page.redraw(); })] : []),
       ...(sheet?.left_out?.length ? [el("div", { id: "drawings-left-out", className: "warn" }, el("p", { textContent: "By its own design the sheet is without:" }), el("ul", {}, ...sheet.left_out.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length && !part && !hand ? newDimension() : []),
-      ...(hand ? ofHand() : dim ? [] : part ? part.cut ? newSection() : newDetail() : thing() ? ofThing(thing()) : chosen() ? ofView(chosen()) : [el("p", { className: "dim", textContent: now?.views ? "Click a view to change it, drag it to move it. The wheel zooms, a double click fits the sheet." : "The sheet is empty: add a view of the design." })]),
+      ...(hand ? ofHand() : dim ? [] : part ? part.cut ? newSection() : newDetail() : thing() ? ofThing(thing()) : chosen() ? ofView(chosen()) : [el("p", { className: "dim", textContent: now?.views ? (matchMedia("(pointer: coarse)").matches ? "Tap a view to change it, drag it to move it. Two fingers zoom, a double tap fits the sheet." : "Click a view to change it, drag it to move it. The wheel zooms, a double click fits the sheet.") : "The sheet is empty: add a view of the design." })]),
       ...(hand || dim || part ? [] : ofMarks()),
       el("h4", { textContent: "Add a view" }),
       pick("Seen from", next.direction, DIRECTIONS, v => { next.direction = v; }),
