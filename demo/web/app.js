@@ -403,8 +403,12 @@ function menuOf(from, items) {
   m.replaceChildren(...items.map(item => { if (typeof item === "string") return el("h4", { textContent: item }); const [picture, title, tip, act] = item, b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
   m.dataset.from = from.id;
   m.classList.toggle("wide", items.length > 11);
+  m.classList.remove("widest");
+  m.style.maxHeight = "none";
   m.showPopover();
   const at = from.getBoundingClientRect();
+  // What two columns can't show at once gets a third where there is room for it.
+  if (m.offsetHeight > innerHeight - at.bottom - 14) m.classList.add("widest");
   m.style.left = "8px"; // it is as wide as it needs before it moves under its button
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.style.top = at.bottom + 6 + "px";
