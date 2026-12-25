@@ -61,12 +61,11 @@ pub fn Sheet::jog(
     b.is_finite() else {
     raise Broken("a jog's length that is no number")
   }
+  let line = self.fold_setup(a, b, angle, radius, flip)
+  let notes = self.side_notes(line, fixed, stays, false)
   let stays = match stays {
     Some(s) => s
-    None => {
-      let f = self.fold_setup(a, b, angle, radius, flip)
-      self.fold_side_of(f, "start", fixed, false, pockets)
-    }
+    None => self.fold_side_of(line, "start", fixed, false, pockets)
   }
   guard angle > 1.0e-6 && angle <= PI - 1.0e-6 else {
     raise Refused("the fold angle must be between 0 and 180°")
@@ -149,7 +148,7 @@ pub fn Sheet::jog(
       "not supported yet: a jog whose second bend splits the sheet into separate tabs",
     )
   }
-  (second.built(feature, []), on)
+  (second.built(feature, notes), on)
 }
 
 ///|

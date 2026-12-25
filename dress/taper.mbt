@@ -74,7 +74,9 @@ pub fn fillet_tapered(
     d => return d
   }
   let draft = Draft::hollow(body)
-  let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, _) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   guard edges is [(pick, edge)] && at(draft.edges, edge).curve is Line(..) else {
     raise why

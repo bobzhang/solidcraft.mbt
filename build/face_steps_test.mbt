@@ -396,5 +396,9 @@ test "a fillet rounds the edges of a face it picks" {
   let gone = round(
     "\"edges\":[],\"faces\":[[5,10,30]],\"face_names\":[\"F1:nowhere\"]",
   )
-  assert_eq(reason(gone, 1), "fillet face no longer exists")
+  // as the app says it
+  assert_eq(
+    reason(gone, 1),
+    "Fillet2: the reference `F1:nowhere` no longer exists as it was picked; reselect it",
+  )
 }

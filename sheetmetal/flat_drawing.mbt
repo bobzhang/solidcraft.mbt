@@ -89,7 +89,7 @@ pub fn Sheet::flat_drawing(self : Sheet) -> FlatDrawing raise SheetError {
   let flat = sheet.flat()
   let pattern = self.flat_pattern()
   let read = sheet.reader(flat)
-  let back = at(flat.places, self.laid).inverse()
+  let back = self.flat_frame(flat.places)
   let point = (p : @values.Vec2) => {
     let q = back.point(p)
     v2(q.x, -q.y)

@@ -5,7 +5,7 @@ A port, in progress, of the headless core of
 program written in Rust. It is an independent project, not SolidCraft itself.
 
 **This is a part of it.** SolidCraft is about 4.8 million lines of Rust without its
-tests; what is here is about 493,000 lines. It opens SolidCraft's design files, solves
+tests; what is here is about 516,000 lines. It opens SolidCraft's design files, solves
 their sketches, follows their parameters and rebuilds their bodies with the common
 modelling features, and there is a [demo](#the-demo) that does so in a browser. What it
 can't build it names, and leaves out: see [Rebuilding bodies](#rebuilding-the-bodies-of-a-design).
@@ -56,9 +56,13 @@ garbage collection and built-in strings.
   the list out or in as a table.
 - **Section.** Cut the picture open along X, Y or Z and slide the cut through; cut faces are
   hatched. The design stays as it is.
-- **Looks.** A colour and an opacity for each body, saved in the design.
+- **Looks.** A colour, an opacity and a material for each body, saved in the design.
 - **Measure.** Lengths, areas and radii of faces and edges, and how far two are apart, exactly
   where they are flat or round.
+- **Inspect.** Mass, centre and moments of bodies; bodies that overlap or stand too close; two bodies compared;
+  the smallest radius, curvature, draft angles and overhangs shown in colours; kept views and notes.
+- **Unsaved work.** Kept in your own browser for 30 days and offered again after a crash; it can be turned
+  off, and what it kept can be deleted.
 - **History.** Go back to any step, or play them all; edit, rename, suppress or delete a
   step, change what it is made on, move it, copy it, put steps into folders, ask what needs
   a step, and undo.
@@ -302,25 +306,25 @@ vertices.
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 40,771 of them. 36,566 came out the same. The others:
+feature each, were built here and in the app: 47,342 of them. 40,736 came out the same. The others:
 
-- 2,178 where this port refuses a step
-- 189 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 907 where both SolidCraft and this port refuse a step
-- 501 differ in the number of edges or corners
-- 237 where the app refuses a step and this port builds it
-- 62 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
-- 17 where which piece of a cut body has which name is in doubt, and the body says so
-- 19 where a step fails here and not in the app
+- 3,701 where this port refuses a step
+- 194 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 1,665 where both SolidCraft and this port refuse a step
+- 520 differ in the number of edges or corners
+- 276 where the app refuses a step and this port builds it
+- 107 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 16 where which piece of a cut body has which name is in doubt, and the body says so
+- 32 where a step fails here and not in the app
 - 93 where the released app shows two walls closer than a thousandth of the part as one, by an older rule than its source has
 - 2 where the bodies are not the same ones
 
 Volumes and areas can't show a shape that is mirrored or in the wrong place. So where the volumes agree, the
-centre of mass and the outer box were compared too, for 52,163 bodies that carry no note. All agree but 140.
-Seven of these are known cases where the app refuses a step that is built here or its own numbers are off. In 12 the app's box is
-larger by a skin of no thickness, and one is a sliver. The other 120 are sheets in the right shape at the wrong place,
-nearly all from designs made to provoke this: 118 folded on their middle line, or hats laid flat (see the limits
-below), one plate with holes and such a fold, and one hexagon whose unfolding step says that it may lie elsewhere.
+centre of mass and the outer box were compared too, for 57,877 bodies that carry no note. All agree but 28.
+Seven of these are known cases where the app refuses a step that is built here or its own numbers are off. In 12 the
+app's box is larger by a skin of no thickness, one is a sliver, and one centre is off by four millionths of the size.
+Seven are sheets in the right shape at the wrong place: six folded exactly in the middle (see the limits below) and
+one hexagon whose unfolding step says that it may lie elsewhere.
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
@@ -338,31 +342,39 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - A round along a curved edge that ends within a boss is refused, unless it runs round a whole rim
   and no other boss or hole stands within 2.5 of its radii: between several, SolidCraft leaves some
   of the edge as it was, by no rule that could be found.
-- Mirrored components, and parts placed with Move by an expression such as a parameter, don't follow a
-  change made here yet. They say that they may stand elsewhere; SolidCraft puts them right at the next
-  change there.
+- A mirrored part whose plane is a construction plane on a face that has moved, and, in designs with
+  captured positions, mirrored parts and parts moved by a typed parameter, can stand elsewhere after a
+  change. They say so; SolidCraft puts them right at the next change there.
 - Two kinds of shell are refused, because SolidCraft cuts them in a way this port doesn't yet: a pocket
   that ends nearer to an opened face than the wall is thick, and walls outwards or to both sides where
   part of the body rises above an opened face. Versions up to 17 built them with a wrong volume and
   didn't say so: check older parts of these kinds.
-- A pocket hollowed close to a slanted wall can come out too large by a fraction of a cubic millimetre
-  (0.4 mm³ in the one design known), and the body doesn't say so.
 - A surface swept along arcs or splines now thickens to the side SolidCraft chooses. Versions up to 17
   sometimes took the other side: check older parts. A sweep whose profile isn't drawn at the start of
   its path is refused where the path begins with an arc or has a sharp corner there.
+- An edge picked at a point that a later cut has taken away, such as a notch in the middle of a rounded edge, is
+  refused where another edge is as near: pick the edge again. Versions up to 18 could round the wrong one and
+  didn't say so: check older parts of this kind.
+- A sketch that holds where it goes through a body (Intersect), a body's whole outline or an included shape doesn't
+  follow when that body is changed here. A note says so while the design is open, but not after it is saved and
+  opened again. SolidCraft puts it right. This will be mended in the next version.
+- A surface swept from a profile that leans on a path with a corner is refused where SolidCraft leaves the
+  sheet open at the corner. Versions up to 18 closed it, with an area up to 4 % off, and didn't say so.
+- A face picked exactly on a round rim, for Offset Face and the like, can be another than SolidCraft takes when
+  its name is lost: click inside the face. This will be mended in the next version.
+- **Check holes in flat patterns and their DXF files before cutting.** Where a countersink is deeper than the
+  sheet, the hole in the flat is drawn as wide as the drill, too small: 4 instead of 5 mm in one example. A cut
+  that just touches where a bend begins can be missing from the flat. The flat only says that a recess isn't
+  shown. The folded part is right. This will be mended in the next version.
+- Sweeps along a spline: a profile with smooth joins, such as a rounded rectangle, gives one wall all round where
+  SolidCraft has one for each side, and a surface from a circle drawn in pieces has more walls than there. Shape and
+  size are right, but check later steps that pick such a wall or its edges. This will be mended in the next version.
+- Where the line of a fold or a jog halves a sheet exactly, the other half can stay in place than in SolidCraft, and
+  nothing says so: 6 of 120 designs made to provoke this. Set a fixed point on the step.
 - Combine refuses a tool that belongs to another placement of the same part; SolidCraft makes the cut.
-- A contour flange with two walls in one plane (a hat) can lie shifted along its own plane when unfolded,
-  with a fixed point too, and doesn't say so. Its shape, volume and area are right. This will be mended in
-  the next version.
-- When the line of a fold or jog halves a sheet evenly, the other half than in SolidCraft can stay in place;
-  the body has the right shape in the wrong place and doesn't say so. Choose the side that stays with a
-  fixed point. This will be mended in the next version.
-- Files of a perforated sheet (STEP, STL, 3MF, OBJ) lack its holes; the page says so.
-- When a cut parts a perforated sheet, the volume and area shown, and the mass in a parts list, leave out
-  the holes of the loose piece. This will be mended in the next version.
-- STEP files with threads cut as real grooves often have to be repaired by the program that opens them.
-  This will be mended in the next version.
-- Colours of single faces and of materials are not shown yet; the design file keeps them.
+- STEP, STL, 3MF and OBJ files of a perforated sheet lack its holes, unless the perforation is cut into the bent
+  part too (a choice of the step). The page says so. The flat pattern's DXF always has them.
+- A body that has both a colour and a material from its file is shown in the file's colour.
 - Colours of an imported STEP file are not shown, and the STEP files written here have no colours of
   single faces.
 - Six steps (dome, parting draft, replace face, convert to sheet metal, surface fillet and chamfer)

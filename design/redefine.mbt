@@ -232,6 +232,38 @@ fn input_key(
 }
 
 ///|
+/// The key of a gap that a frame's corner has of its own: its lines, in whatever order they are named.
+const CORNER_KEY = "frame.member.corner."
+
+///|
+/// The keys of the gaps that corners of a frame have of their own, in the order of the inputs: they
+/// come before the gap of the whole frame.
+fn corner_keys(
+  kind : String,
+  fields : Map[String, Json],
+) -> Array[String] raise DesignError {
+  guard kind == "frame_member" else { return [] }
+  let out = []
+  for corner in list_at(fields, "corners") {
+    guard corner is Object(corner) && corner.get("gap") is Some(String(_)) else {
+      continue
+    }
+    let lines = list_at(corner, "members").map(m => {
+      match m {
+        String(line) => line
+        Object(m) => text_at(m, "line")
+        _ => ""
+      }
+    })
+    lines.sort()
+    out.push(
+      CORNER_KEY + Json::array(lines.map(l => Json::string(l))).stringify(),
+    )
+  }
+  out
+}
+
+///|
 fn value_inputs(
   fields : Map[String, Json],
 ) -> Array[@inputs.Input] raise DesignError {
@@ -272,16 +304,24 @@ fn free_input_names(table : Table, count : Int32) -> Array[String] {
 
 ///|
 /// The names of the inputs of `made`: an input the old definition had too keeps its name, the
-/// others get free ones.
+/// others get free ones, `in_turn` with none left out between them.
 fn matching_names(
   table : Table,
   old : Map[String, Json],
   made : Map[String, Json],
   kind : String,
+  in_turn~ : Bool,
 ) -> Array[String] raise DesignError {
   let keyed = (fields : Map[String, Json]) => {
+    let corners = corner_keys(kind, fields)
+    let mut gaps = 0
     value_inputs(fields).mapi((i, input) => {
-      (input_key(kind, fields, i, input.label), input.label, input.kind)
+      let mut key = input_key(kind, fields, i, input.label)
+      if input.label == "Gap" && corners.get(gaps) is Some(corner) {
+        key = corner
+        gaps += 1
+      }
+      (key, input.label, input.kind)
     })
   }
   let before = keyed(old)
@@ -300,7 +340,14 @@ fn matching_names(
       if out[i] == "" {
         let same = left.search_by(old => {
           old.0.2 == input.2 &&
-          (if exact { old.0.0 == input.0 } else { old.0.1 == input.1 })
+          (if exact {
+            old.0.0 == input.0
+          } else {
+            // The gap of a corner that is gone goes to no other.
+            old.0.1 == input.1 &&
+            !old.0.0.has_prefix(CORNER_KEY) &&
+            !input.0.has_prefix(CORNER_KEY)
+          })
         })
         if same is Some(k) {
           out[i] = left.remove(k).1
@@ -309,7 +356,17 @@ fn matching_names(
     }
   }
   let free = free_input_names(table, after.length())
-  out.mapi((i, name) => if name == "" { free[i] } else { name })
+  let mut used = 0
+  out.mapi((i, name) => {
+    if name != "" {
+      name
+    } else if in_turn {
+      used += 1
+      free[used - 1]
+    } else {
+      free[i]
+    }
+  })
 }
 
 ///|
@@ -378,7 +435,7 @@ fn names_by_source(old : Map[String, Json], made : Map[String, Json]) -> Unit {
 /// where it is, with its name, its bodies' names and the names of the inputs it still has.
 /// Refused for a definition of another kind and for one built on the feature itself. Whether the
 /// feature works as it is now shows when the design is built. `give` names those of its own fields,
-/// such as `body_names`, that `made` has anew.
+/// such as `body_names`, that `made` has anew; with `param_names` new inputs take the next free names.
 pub fn Design::redefine_feature(
   self : Design,
   id : UInt64,
@@ -413,7 +470,13 @@ pub fn Design::redefine_feature(
       "\{name} can't be built on itself: pick another plane or face",
     )
   }
-  let names = matching_names(table, old, fields, made.kind)
+  let names = matching_names(
+    table,
+    old,
+    fields,
+    made.kind,
+    in_turn=give.contains("param_names"),
+  )
   if names.is_empty() {
     fields.remove("param_names")
   } else {
