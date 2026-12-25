@@ -29,20 +29,26 @@ pub fn inspect(asked : String) -> String {
       "interference" => interference(s.model, fields)
       "clearance" => clearance(s.model, fields)
       "free_occurrences" => free_occurrences(s.model, fields)
+      "sweep_clearance" => sweep_clearance(s.model, fields)
       "fastener_rationalize" => fastener_rationalize(s.model, fields)
       "continuity" => continuity(s, fields)
       "minimum_radius" => minimum_radius(s, fields)
       "isocurve" => isocurve(s, fields)
       "control_net" => control_nets(s, fields)
+      "control_net_check" => control_net_check(s, fields)
       "curvature_comb" => curvature_comb(s, fields)
       "hole_stacks" => hole_stacks(s.model, fields)
+      "holes" => hole_table(s.model, fields)
+      "face_kernel_info" => face_kernel_info(s, fields)
+      "surface_types" => surface_types(s)
       "compare" => compare(s, fields)
       "threads" => threads_listed(s.model, fields)
       "overhang" => overhang(s.model, fields)
       "thickness" => thickness(s.model, fields)
       "machinability" => machinability(s.model, fields)
       "socket_reach" => socket_reach(s.model, fields)
-      "tolerance_stack" => tolerance_stack(s.model, fields)
+      "tolerance_stack" => tolerance_stack(s, fields)
+      "drawn_lengths" => drawn_lengths(s)
       "parameter_sweep" => parameter_sweep(s.model, fields)
       "parameter_variants" => parameter_variants(s.model, fields)
       "silhouette" => silhouette(s, fields)
@@ -214,10 +220,15 @@ fn unchecked_json(list : Array[@inspect.Unchecked]) -> Json {
 
 ///|
 fn interference(model : @build.Model, fields : Map[String, Json]) -> Json raise {
-  let found = @inspect.interference(model, among=asked_bodies(fields), threads={
-    ignore: flag_in(fields, "ignore_threads"),
-    from_drill: flag_in(fields, "threads_from_drill"),
-  })
+  let found = @inspect.interference(
+    model,
+    among=asked_bodies(fields),
+    threads={
+      ignore: flag_in(fields, "ignore_threads"),
+      from_drill: flag_in(fields, "threads_from_drill"),
+    },
+    envelopes=flag_in(fields, "envelopes"),
+  )
   let overlaps = []
   for i, o in found.overlaps {
     let item = overlap_json(o)
@@ -382,10 +393,33 @@ fn threading_json(found : @inspect.Threading) -> Json {
 }
 
 ///|
+/// The pairs of bodies from which measuring them all is said to take long.
+const MANY_PAIRS : Int32 = 1000
+
+///|
+/// With `estimate` only how many `pairs` there are to measure, at least, and `slow`, a sentence
+/// where those are many.
 fn clearance(model : @build.Model, fields : Map[String, Json]) -> Json raise {
   let nearest = number_or(fields, "nearest", 0.0)
   guard nearest >= 0.0 && nearest <= 1000.0 else {
     raise Unfit("`nearest` must be a number from 0 to 1000")
+  }
+  if flag_in(fields, "estimate") {
+    let pairs = @inspect.clearance_pairs(
+      model,
+      among=asked_bodies(fields),
+      gap=number_or(fields, "clearance", 0.0),
+      nearest=nearest.to_int(),
+    )
+    let answer : Map[String, Json] = {
+      "pairs": Json::number(pairs.to_double()),
+    }
+    if pairs >= MANY_PAIRS {
+      answer["slow"] = Json::string(
+        "At least \{pairs} pairs of bodies have to be measured: that can take minutes. You can stop it.",
+      )
+    }
+    return Json::object(answer)
   }
   let found = @inspect.clearance(
     model,
@@ -395,6 +429,7 @@ fn clearance(model : @build.Model, fields : Map[String, Json]) -> Json raise {
     touching=number_or(fields, "tolerance", 1.0e-6),
     nearest=nearest.to_int(),
     ignore_threads=flag_in(fields, "ignore_threads"),
+    envelopes=flag_in(fields, "envelopes"),
   )
   let answer : Map[String, Json] = {
     "overlaps": Json::array(

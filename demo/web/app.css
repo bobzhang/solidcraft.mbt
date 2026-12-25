@@ -118,3 +118,7 @@ li.keyrow{grid-template-columns:1fr auto;align-items:center;margin:0}li.keyrow b
 /* The buttons that choose much at once; on a phone they stay one row each. */
 #many-edges,#many-bodies,#kept-row{margin:8px 0}
 @media(max-width:560px){#many-edges,#many-bodies,#kept-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:6px 0}#many-edges>*,#many-bodies>*,#kept-row>*{flex:none;padding:5px 9px;white-space:nowrap}}
+#bom-table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+#bom-table th,#bom-table td{text-align:left;vertical-align:top;padding:4px 6px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#bom-table tbody tr{cursor:pointer}
+#bom-table tr.on{background:var(--tool)}

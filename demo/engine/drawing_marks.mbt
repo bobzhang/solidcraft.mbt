@@ -515,6 +515,46 @@ fn written_on(
 }
 
 ///|
+/// The revision tags of a sheet: `id`, `box` and `text`, what is typed in place of the revision.
+fn revision_tags(d : @drawing.Drawing, sheet : UInt64) -> Array[Json] {
+  guard d.to_json()
+    is Object({ "revisions": Object({ "tags": Array(tags), .. }), .. }) else {
+    return []
+  }
+  tags.filter_map(tag => {
+    guard tag
+      is Object(
+        {
+          "id": own,
+          "sheet": on,
+          "at": Array([Number(x, ..), Number(y, ..)]),
+          "size_mm": Number(size, ..),
+          "text"? : text,
+          ..
+        },
+      ) &&
+      on == id_text(sheet) else {
+      return None
+    }
+    // A triangle with equal sides about its centre.
+    let high = size * 0.8660254037844386
+    Some(
+      Json::object({
+        "id": own,
+        "box": box_json({
+          min: @values.vec2(x - size / 2.0, y - high / 3.0),
+          max: @values.vec2(x + size / 2.0, y + high * 2.0 / 3.0),
+        }),
+        "text": match text {
+          Some(String(_) as text) => text
+          _ => Json::null()
+        },
+      }),
+    )
+  })
+}
+
+///|
 /// What the JSON `{levels, group, fold, mass, purchased_contents, suppressed_parts, component}`
 /// asks for; what it leaves out is as usual.
 fn asked_bom(asked : Map[String, Json]) -> @bom.Request raise Unfit {

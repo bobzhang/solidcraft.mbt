@@ -164,6 +164,7 @@ pub fn Design::take_into_row(Self, key? : RowKey) -> (Array[String], Array[Strin
 pub fn Design::take_root(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::take_steps(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::units(Self) -> String raise DesignError
+pub fn Design::wires_wait(Self, Int32) -> Bool raise DesignError
 pub fn Design::words(Self, String) -> String raise DesignError
 pub fn Design::write_joints(Self, @json.Json?, ArrayView[(UInt64, Array[Array[Double]])], deleted? : ArrayView[UInt64]) -> Unit raise DesignError
 pub fn Design::write_missing_occurrences(Self) -> Unit raise DesignError

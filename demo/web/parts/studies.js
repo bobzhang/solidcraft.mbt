@@ -151,14 +151,14 @@ export default page => {
 
   // ---- looked for in the motion
   function leaveLook() { helper?.end(); helper = null; found = null; if (following) { following = false; } page.mark({}); }
-  async function meet() {
+  async function meet(depth = false) {
     leaveLook(); found = { what: "meet", busy: true }; page.redraw();
     const h = (helper = page.helper()), of = page.state;
     try {
       await h.design("drawing_design");
-      const got = await h.call("study_look", JSON.stringify({ act: "interference", draft: asked() }));
+      const got = await h.call("study_look", JSON.stringify({ act: "interference", draft: asked(), ...(depth ? { depth } : {}) }));
       if (helper !== h || of !== page.state) return;
-      found = got.error ? { what: "meet", why: got.error } : { what: "meet", got };
+      found = got.error ? { what: "meet", why: got.error } : { what: "meet", got, depth };
     } catch (e) { if (helper !== h) return; found = { what: "meet", why: e.message }; }
     h.end(); helper = null; page.redraw();
   }
@@ -259,7 +259,7 @@ export default page => {
     if (what === "meet" && found.busy) return [p("Looking at every step for parts that go into each other. You can go on working meanwhile."), page.button("Stop", () => { leaveLook(); page.redraw(); })];
     if (what === "meet") return [
       el("h4", { textContent: "Parts that go into each other" }),
-      ...(got.collisions.length ? [el("ul", { className: "list" }, ...got.collisions.map(c => el("li", {}, el("button", { className: "link", textContent: `${c.a} and ${c.b}`, title: "Show where they are deepest in each other", onclick: () => { stop(); to(c.deepest); page.redraw(); } }), el("div", { className: "dim", textContent: `${c.steps.map(([a, b]) => (a === b ? `step ${round(a)}` : `steps ${round(a)} to ${round(b)}`)).join(", ")}; up to ${page.volume(c.volume)}` }))))] : [p(got.clear ? `None, at ${got.samples} places along the steps.` : "None was found, but not all could be looked at.", got.clear ? "" : "warn")]),
+      ...(got.collisions.length ? [el("ul", { className: "list" }, ...got.collisions.map(c => el("li", {}, el("button", { className: "link", textContent: `${c.a} and ${c.b}`, title: "Show where they are deepest in each other", onclick: () => { stop(); to(c.deepest); page.redraw(); } }), el("div", { className: "dim", textContent: `${c.steps.map(([a, b]) => (a === b ? `step ${round(a)}` : `steps ${round(a)} to ${round(b)}`)).join(", ")}; up to ${page.volume(c.volume)}${!found.depth ? "" : c.depth == null ? ", how deep is not known" : `, ${c.depth < 0.01 ? "under 0.01" : +c.depth.toFixed(2)} mm deep`}` })))), ...(found.depth ? [] : [page.button("How deep?", () => meet(true))])] : [p(got.clear ? `None, at ${got.samples} places along the steps.` : "None was found, but not all could be looked at.", got.clear ? "" : "warn")]),
       ...(got.unchecked?.length ? [p(`Not looked at: ${got.unchecked.slice(0, 6).join("; ")}${got.unchecked.length > 6 ? ` and ${got.unchecked.length - 6} more` : ""}.`, "warn")] : []),
       ...(got.intended?.length ? [p(`Meant to touch, and left out: ${got.intended.map(([a, b]) => `${a} and ${b}`).join(", ")}.`)] : []), ...ended(got).map(t => p(t, "warn")), close];
     if (what === "chart") return found.busy ? [p("Reading the motion…")] : [el("h4", { textContent: "Along the steps" }), ...chartOf(got), ...ended(got).map(t => p(t, "warn")), close];

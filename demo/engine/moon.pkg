@@ -37,6 +37,9 @@ import {
   "bobzhang/solidcraft/motion",
   "moonbitlang/core/encoding/utf8",
   "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/viewfile",
+  "bobzhang/solidcraft/robot",
+  "bobzhang/solidcraft/zip",
   "moonbitlang/core/json",
 }
 

@@ -66,6 +66,7 @@ fn reason(error : Error) -> String {
     @sketchedit.Refused(why) => sentence(why)
     @timeline.Refused(why) => sentence(why)
     @inspect.Refused(why) => sentence(why)
+    @viewfile.Refused(why) => sentence(why)
     @build.TemplateError(why) => sentence(why)
     @build.ProfileError(why) => sentence(why)
     e => sentence(e.to_string())
@@ -298,6 +299,9 @@ pub fn delete_step(index : Int32) -> String {
   changed(s => {
     let step = step_at(s, index)
     if @components.delete_pattern(s.model, step) is None {
+      // The bodies that stay keep the names they have.
+      let leaving = s.model.design.copy().delete_feature(step)
+      s.model.keep_names(leaving~) |> ignore
       s.model.design.delete_feature(step) |> ignore
     }
   })
@@ -307,7 +311,13 @@ pub fn delete_step(index : Int32) -> String {
 /// Leave a step out of the model, or take it back in.
 #export_name("suppress")
 pub fn suppress(index : Int32, suppressed : Bool) -> String {
-  changed(s => s.model.design.suppress_feature(step_at(s, index), suppressed))
+  changed(s => {
+    let step = step_at(s, index)
+    if suppressed {
+      s.model.keep_names(leaving=[step]) |> ignore
+    }
+    s.model.design.suppress_feature(step, suppressed)
+  })
 }
 
 ///|
@@ -543,6 +553,12 @@ pub fn state() -> String {
     }
     Json::object(out)
   })
+  let waiting = []
+  for i, sketch in model.design.sketches {
+    if (model.design.wires_wait(i) catch { _ => false }) {
+      waiting.push(sketch.id)
+    }
+  }
   let features = Array::from_iter(model.features().iter()).map(f => {
     let (status, what) = match f.outcome {
       Sketch(..) => ("ok", "Sketch")
@@ -564,6 +580,8 @@ pub fn state() -> String {
       out["note"] = Json::string(sentence(why))
     } else if !f.notes.is_empty() {
       out["note"] = Json::string(sentence(f.notes.join("; ")))
+    } else if waiting.contains(f.id) {
+      out["note"] = "The 3D curves of this sketch stay as they were saved, since they are held to a plane of the model that this port doesn't follow yet."
     }
     Json::object(out)
   })
@@ -789,8 +807,24 @@ fn measured(b : @build.Shown) -> String {
         out["centre"] = at(found.centre)
       }
     }
+    if !b.sheet && !out.contains("unmeasured") {
+      let volume = found.volume -
+        (if b.holes is Some(h) { h.volume } else { 0.0 })
+      if !fair_volume(volume, found.area) {
+        out["volume"] = Json::null()
+        out["faulty"] = Json::string(
+          "This body's volume can't be worked out; its shape is probably faulty.",
+        )
+      }
+    }
   } catch {
     e => out["unmeasured"] = Json::string(sentence(e.message()))
   }
   Json::object(out).stringify()
+}
+
+///|
+/// Whether a closed body of this area can have this volume: more than nothing, beyond rounding.
+fn fair_volume(volume : Double, area : Double) -> Bool {
+  !volume.is_nan() && !volume.is_inf() && volume > 1.0e-12 * area * area.sqrt()
 }

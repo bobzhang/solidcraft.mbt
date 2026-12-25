@@ -22,6 +22,25 @@ export default ({ page, act, row, pick, on, sheet, say, redraw }) => {
       x.click();
     });
   }
+  /** Another program's sheet format, once it was read: what came of it, and what to do with it. */
+  let format = null;
+  const fromSvg = where => file("From another program's SVG…", ".svg,image/svg+xml", async (bytes, name) => {
+    say(""); format = null;
+    const called = name.replace(/\.svg$/i, "");
+    try { const got = await page.bytes("drawing_import", [bytes], called); if (got.error) throw new Error(got.error); format = { ...got, bytes, name: called, where }; } catch (e) { return say(e.message); }
+    redraw();
+    document.querySelector("#drawings-format")?.scrollIntoView({ block: "nearest" });
+  });
+  function ofFormat(where, use) {
+    if (format?.where !== where) return [];
+    const f = format, own = f.fields.filter(x => !x.takes), n = (k, one, many = one + "s") => `${k} ${k === 1 ? one : many}`;
+    return [el("div", { id: "drawings-format", role: "status" },
+      el("p", {}, el("b", { textContent: f.name }), `: ${f.paper}, ${f.size.map(x => +x.toFixed(1)).join(" × ")} mm, ${n(f.curves, "line")} and ${n(f.texts, "text")}.`),
+      ...(f.fields.length > own.length ? [dim(`Filled in from the drawing: ${f.fields.filter(x => x.takes).map(x => x.name).join(", ")}.`)] : []),
+      ...(own.length ? [dim(`Keep the text they have: ${own.map(x => x.name).join(", ")}.`)] : []),
+      ...(f.left_out.length ? [el("p", { className: "warn", textContent: `Left out: ${f.left_out.map(x => `${x.count} ${x.what}`).join(", ")}.` })] : []),
+      row(use, page.button("Keep it as a template file", () => page.file("Writing the template", "scdwgt", "drawing_file", "imported", "{}").catch(e => say(e.message))), page.button("Without it", () => { format = null; redraw(); })))];
+  }
   const fold = (key, title, ...inner) => el("details", { id: "drawings-fold-" + key, open: !!open[key], ontoggle: e => { open[key] = e.target.open; } }, el("summary", { textContent: title }), ...inner);
   const dim = textContent => el("p", { className: "dim", textContent });
 
@@ -59,7 +78,8 @@ export default ({ page, act, row, pick, on, sheet, say, redraw }) => {
     });
     return fold("template", "Template", dim("Paper, border and title block of a template for the sheets there are. Views and dimensions stay where they are."),
       ...(names().length ? [pick("Template", chosen || names()[0][0], names(), v => { chosen = v; })] : []),
-      row(...(names().length ? [page.button("Use the template", () => use({ template: chosen || names()[0][0] }))] : []), file("From a file…", TEMPLATES, bytes => use({}, bytes)), page.button("Save as a template", () => write("template", { drawing: d }, "scdwgt"))));
+      row(...(names().length ? [page.button("Use the template", () => use({ template: chosen || names()[0][0] }))] : []), file("From a file…", TEMPLATES, bytes => use({}, bytes)), fromSvg("sheet"), page.button("Save as a template", () => write("template", { drawing: d }, "scdwgt"))),
+      ...ofFormat("sheet", page.button("Use it for the drawing", () => { const { bytes, name } = format; use({ format: name }, bytes); }, true)));
   }
 
   return {
@@ -69,7 +89,8 @@ export default ({ page, act, row, pick, on, sheet, say, redraw }) => {
     start: name => {
       load();
       return [...(names().length ? [pick("Start from", from, [["", "The paper chosen here"], ...names()], v => { from = v; redraw(); })] : []),
-        row(file("From a template file…", TEMPLATES, bytes => act("Making the drawing", { do: "new", ...(name() ? { name: name() } : {}) }, bytes)))];
+        row(file("From a template file…", TEMPLATES, bytes => act("Making the drawing", { do: "new", ...(name() ? { name: name() } : {}) }, bytes)), fromSvg("start")),
+        ...ofFormat("start", page.button("Make a drawing with it", () => { const f = format; act("Making the drawing", { do: "new", format: f.name, ...(name() ? { name: name() } : {}) }, f.bytes); }, true))];
     },
   };
 };

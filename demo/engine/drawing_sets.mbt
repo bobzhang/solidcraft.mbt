@@ -58,6 +58,10 @@ fn asked_template(
   file : Bytes?,
 ) -> @drawing.Drawing raise {
   if file is Some(bytes) {
+    // Another program's sheet format goes by the name of its file.
+    if asked_text(asked, "format") is Some(name) {
+      return @drawing.import_template(bytes, name).template
+    }
     return @drawing.read_template(bytes)
   }
   let name = asked_text(asked, "template").unwrap_or("")

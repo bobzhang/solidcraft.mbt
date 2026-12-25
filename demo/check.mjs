@@ -476,6 +476,23 @@ if (!names.length) {
   console.log(wrong.length ? `going back and what is kept: not so: ${wrong.join("; ")}` : "going back to an earlier state can be undone, and kept selections and groups are in the file");
   if (wrong.length) failed++;
 }
+// Pictures on planes and on faces: they are in the saved file with every byte, and an undo takes them out again.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, fresh = async () => (await WebAssembly.instantiate(module, {})).exports;
+  let e = await fresh(); const put = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); return bytes.length; }, bytes = n => Buffer.from(new Uint8Array(e.memory.buffer, 0, n));
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAIAAAAiz+n/AAAAsElEQVR4nO3YsQ2AMBAEQcpxEVRCxVRCHaSEjiy8Guni1WvCP8Z1z+85x/yUvzt2PHrHMmjQrTJo0K0yaNCtMmjQrTJo0K0yaNCtMuhV0D+5I18GDbpVBg26VQYNulUGDbpVBg26VQYNulUGDbpV9o9eVAYNulUGDbpVBg26VQYNulUGDbpVBg26VQYNulX2j15UBg26VQYNulUGDbpVBg26VQYNulUGDbpVBg26VX4BP6BDXWt7p9oAAAAASUVORK5CYII=", "base64"), act = (x, file) => e.canvas_do(file ? put(file) : 0, JSON.stringify(x)), all = () => JSON.parse(e.canvases()), kept = c => e.canvas_picture(c.id) === "" && bytes(e.exported()).equals(png);
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "seen", units: "mm", next_id: 2, params: [], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: ["Plate"] }] }));
+  check("it opens", e.open(put(text), "seen") === ""); const plain = (e.state(), bytes(e.save()));
+  check("a picture", act({ do: "insert", plane: "XZ", offset: "3", width: 30, center: [4, 5] }, png) === ""); check("its look", act({ do: "edit", canvas: all()[0].id, name: "Plan", angle: 15, opacity: 0.4, flip: true }) === "");
+  const body = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name.endsWith("+z")); check("a label", act({ do: "insert", decal: true, face: { body, face, point: [10, 5, 5] }, width: 6 }, png) === "");
+  const before = all(), file = bytes(e.save()); check("no picture", act({ do: "insert", plane: "XY" }, Buffer.from("no picture")) !== "" && all().length === 2);
+  e = await fresh(); check("it opens again", e.open(put(file), "seen.sc") === ""); e.state(); check("as they were", JSON.stringify(all()) === JSON.stringify(before) && all().length === 2 && all().every(kept)); check("the same file", bytes(e.save()).equals(file));
+  check("after a change of the design", e.suppress(0, true) === "" && all().length === 2 && all().every(kept)); e.undo();
+  check("deleted", act({ do: "delete", canvas: all()[0].id }) === "" && all().length === 1); e.undo(); check("there again", JSON.stringify(all()) === JSON.stringify(before) && all().every(kept));
+  e = await fresh(); e.open(put(text), "seen"); e.state(); act({ do: "insert", plane: "XY" }, png); e.undo(); check("undone", bytes(e.save()).equals(plain));
+  console.log(wrong.length ? `pictures on planes: not so: ${wrong.join("; ")}` : "pictures on planes and faces are in the file with every byte, and can be undone");
+  if (wrong.length) failed++;
+}
 if (!names.length) {
   const wrong = await (await import("./check-stops.mjs")).stopping();
   console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");
