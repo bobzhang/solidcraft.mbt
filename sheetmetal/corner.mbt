@@ -367,7 +367,7 @@ fn Sheet::close_corners(
     self.joints.push({
       a: { panel: f, origin: ef.0, dir: (ef.1 - ef.0).scale(1.0 / h), },
       b: { panel: w, origin: ew.0, dir: (ew.1 - ew.0).scale(1.0 / h), },
-      kind: Ripped({ a: ef, b: ew, turn, lap: Mitre(gap), }),
+      kind: Ripped({ a: ef, b: ew, turn, lap: Mitre(gap), role: None, bowed: None, }),
     })
   }
   open

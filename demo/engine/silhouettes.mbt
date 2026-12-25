@@ -1,10 +1,12 @@
 ///|
-/// `view` (front, back, left, right, top, bottom or iso; front) or `camera` (`{"target": [x, y,
-/// z], "yaw", "pitch", "distance", "fov"}`, in radians), `bodies` (titles; the visible ones) and
-/// `rows` (240). The answer has the names the original's has; `mask` lists for each row from the
-/// top the covered stretches `[from, to]`, and `perforations_left_out` the bodies whose
+/// The outline asked for with `view` (front, back, left, right, top, bottom or iso; front) or
+/// `camera` (`{"target": [x, y, z], "yaw", "pitch", "distance", "fov"}`, in radians), `bodies`
+/// (titles; the visible ones) and `rows` (240); how many bodies it is of, and those whose
 /// perforations are not seen through.
-fn silhouette(s : Session, fields : Map[String, Json]) -> Json raise {
+fn outlined(
+  s : Session,
+  fields : Map[String, Json],
+) -> (@inspect.Silhouette, Int32, Array[Json]) raise {
   let view = fields.get("view")
   let camera = fields.get("camera")
   if view is Some(_) && camera is Some(_) {
@@ -72,6 +74,15 @@ fn silhouette(s : Session, fields : Map[String, Json]) -> Json raise {
     eye,
     rows=rows.clamp(min=16.0, max=1024.0).to_int(),
   )
+  (found, meshes.length(), plain)
+}
+
+///|
+/// What bodies cover in a view; see `outlined` for what it takes. The answer has the names the
+/// original's has; `mask` lists for each row from the top the covered stretches `[from, to]`, and
+/// `perforations_left_out` the bodies whose perforations are not seen through.
+fn silhouette(s : Session, fields : Map[String, Json]) -> Json raise {
+  let (found, bodies, plain) = outlined(s, fields)
   let short = (x : Double) => {
     Json::number(
       if x.abs() < 1.0e12 {
@@ -106,7 +117,7 @@ fn silhouette(s : Session, fields : Map[String, Json]) -> Json raise {
         "parallel"
       },
     ),
-    "bodies": whole(meshes.length()),
+    "bodies": whole(bodies),
     "triangles": whole(found.triangles),
     "mask": Json::array(
       found.rows.map(row => {

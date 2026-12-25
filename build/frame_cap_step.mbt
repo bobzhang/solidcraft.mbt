@@ -177,6 +177,24 @@ fn Run::supported_faces(
     }
   }
   let sure = (hits : Array[FoundFace]) => !hits.is_empty() && hits.all(known)
+  // A face that is whole again never stands for the piece of it that was picked
+  // (`lineage_face_indices` of `crates/doc/src/config_certificates.rs`).
+  if held_target(fields) is Some(target) &&
+    target.get("certificate") is Some(Object(certificate)) &&
+    text_in(certificate, "kind") is Some("lineage") &&
+    text_in(target, "name") is Some(name) &&
+    name.has_suffix("]") &&
+    self.find(body) is Some(i) {
+    let names = self.bodies[i].shape.faces
+    let stem = strip_piece(name)
+    let whole = names.filter(n => strip_piece(n.name) == stem)
+    if !whole.is_empty() &&
+      whole.all(n => n.name == stem) &&
+      names.all(n => n.verified && !n.aliases.contains(name)) {
+      let why = "face `\{name}` on `\{body}` no longer exists"
+      raise if what.is_empty() { Unknown(why) } else { Invalid("\{what}unknown \{why}") }
+    }
+  }
   let hits = self.held_faces(f, fields, saved)
   if sure(hits) {
     return hits
@@ -360,7 +378,7 @@ fn Run::cap_name(
     return self.new_name(f, k)
   }
   let base = "\{member_} End Cap"
-  let reserved = self.document.reserved_body_names
+  let reserved = self.reserved
   let tries = self.bodies.length() +
     reserved.length() +
     f.body_names.length() +

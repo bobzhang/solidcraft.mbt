@@ -141,7 +141,7 @@ fn attempt(
   let center = work.boxes[0].center()
   let (volume, _) = work.measure(sheets, center)
   let (sheets, touched) = work.merge_faces(work.imprint(sheets))
-  work.merge_edges(sheets, touched)
+  work.merge_edges(sheets, touched, op)
   let hulls = work.hulls(sheets)
   if !sheets.iter().any(s => work.faces[s.face].srf is Other(_)) {
     work.check_volume(
@@ -158,6 +158,16 @@ fn attempt(
     note: if op is Union && work.rests_on_stretch(parts) {
       Some(
         "a flat stretch of a curved wall lies on a flat face; SolidCraft may refuse this join or keep the bodies apart",
+      )
+    } else if op is Union && work.hangs_by_a_hair(parts) {
+      Some(
+        "these bodies only just touch, a few millionths of a millimetre deep; whether SolidCraft joins them or keeps them apart can differ",
+      )
+    } else if !(op is Union) &&
+      parts.iter().any(p => p.side is Inside) &&
+      work.hangs_by_a_hair(parts) {
+      Some(
+        "these bodies dip into each other by only a few millionths of a millimetre; SolidCraft may count that as a touch",
       )
     } else {
       None

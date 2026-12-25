@@ -144,6 +144,7 @@ pub(all) struct FlatDrawing {
   regions : Array[@values.Region2]
   bends : Array[BendLine]
   bend_count : Int32
+  rolls : Array[(@values.Vec2, @values.Vec2)]
   holes : Array[FlatHoles]
   beads : Array[FlatBead]
   slits : Array[(@values.Vec2, @values.Vec2)]
@@ -287,6 +288,7 @@ pub fn Sheet::bead(Self, @values.Plane, Array[(String, @values.Vec3, @values.Vec
 pub fn Sheet::bend_axes(Self) -> Array[BendAxis] raise SheetError
 pub fn Sheet::bend_between(Self, (Array[String], Array[String])) -> Int32?
 pub fn Sheet::body(Self, feature~ : String) -> Made raise SheetError
+pub fn Sheet::chart(Self, Int32) -> @geom.Rigid3 raise SheetError
 pub fn Sheet::charts(Self) -> Array[@geom.Rigid3] raise SheetError
 pub fn Sheet::corner_join(Self, Int32, Int32, Join, Double?, feature~ : String) -> Made raise SheetError
 pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String, slack? : Double) -> Made raise SheetError

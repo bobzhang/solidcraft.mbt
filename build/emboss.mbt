@@ -96,7 +96,12 @@ fn Run::emboss_step(self : Run, f : Feature) -> Unit raise Failure {
         table.level(picked.faces[0], face_written_now(name)) is Some(level) else {
         raise NotCovered("finding the face `\{elided(name)}` again")
       }
-      if !(level is Exact || name.contains("#") || self.plain_names(f)) {
+      // Before a copy could split a wall, its name meant the piece the pick lies on.
+      if !(level is Exact || name.contains("#")) &&
+        !(
+          self.plain_names(f) &&
+          FaceFinder::new(self, f).on(i, picked.faces, at, saved_reach) is [_, ..]
+        ) {
         raise reselect(f, name)
       }
       let by = self.seen_from(f, self.bodies[i])

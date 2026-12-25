@@ -527,6 +527,11 @@ pub fn Sheet::read_back(
   names : Array[String],
   feature~ : String,
 ) -> Made raise SheetError {
+  let rolled = self.panels.any(p => p.wound is Some(_))
+  if rolled && !self.unfolded {
+    let flat = self.settle().0.flat()
+    return self.read_across(flat, flat.pieces(), now, names, feature)
+  }
   self.read_panels(now, names, feature~) catch {
     NotCovered(NOT_SQUARE) as e => {
       if self.unfolded {
@@ -668,34 +673,8 @@ fn Sheet::read_panels(
         }
       }
     }
-    // the two sides of the panel as they are now, in its chart
-    let side = (surface : Bool) => {
-      let regions = []
-      let edges : Array[(@values.Seg2, Int32)] = []
-      let inverse = place.inverse()
-      let way = if surface { place.z } else { -place.z }
-      let depth = if surface { 0.0 } else { t }
-      for f in flanks {
-        guard f is Some(f) && f.place.z.dot(way) > 1.0 - 1.0e-12 else {
-          continue
-        }
-        let o = inverse.point(f.place.shift)
-        guard (o.z - depth).abs() <= AGREES else { continue }
-        let x = inverse.vector(f.place.x)
-        let y = inverse.vector(f.place.y)
-        let onto = (p : @values.Vec2) => {
-          v2(o.x + x.x * p.x + y.x * p.y, o.y + x.y * p.x + y.y * p.y)
-        }
-        let turn = @det.atan2(x.y, x.x)
-        regions.push(charted(f.region, onto, turn, !surface))
-        for e in f.beyond {
-          edges.push((charted_seg(e.0, onto, turn, !surface), e.1))
-        }
-      }
-      (regions, edges)
-    }
-    let (top, edges) = side(true)
-    let (bottom, edges_below) = side(false)
+    let (top, edges) = side_of(flanks, place, t, true)
+    let (bottom, edges_below) = side_of(flanks, place, t, false)
     let inverse = place.inverse()
     let before = slack
     let gone = took(
@@ -817,6 +796,71 @@ fn Sheet::read_panels(
 }
 
 ///|
+/// One of the two sides of a flat panel at `place` as the flat faces of its body are now, in its
+/// chart: the regions, and the walls behind their edges.
+fn side_of(
+  flanks : Array[Flank?],
+  place : @geom.Rigid3,
+  t : Double,
+  surface : Bool,
+) -> (Array[@values.Region2], Array[(@values.Seg2, Int32)]) {
+  let regions = []
+  let edges : Array[(@values.Seg2, Int32)] = []
+  let inverse = place.inverse()
+  let way = if surface { place.z } else { -place.z }
+  let depth = if surface { 0.0 } else { t }
+  for f in flanks {
+    guard f is Some(f) && f.place.z.dot(way) > 1.0 - 1.0e-12 else { continue }
+    let o = inverse.point(f.place.shift)
+    guard (o.z - depth).abs() <= AGREES else { continue }
+    let x = inverse.vector(f.place.x)
+    let y = inverse.vector(f.place.y)
+    let onto = (p : @values.Vec2) => {
+      v2(o.x + x.x * p.x + y.x * p.y, o.y + x.y * p.x + y.y * p.y)
+    }
+    let turn = @det.atan2(x.y, x.x)
+    regions.push(charted(f.region, onto, turn, !surface))
+    for e in f.beyond {
+      edges.push((charted_seg(e.0, onto, turn, !surface), e.1))
+    }
+  }
+  (regions, edges)
+}
+
+///|
+/// What went square through flat panel `i`, in the flat, and the walls behind its edges.
+fn Sheet::gone_square(
+  self : Sheet,
+  i : Int32,
+  flat : Flat,
+  pieces : Array[(Piece, @values.Region2)],
+  now : @brep.Brep,
+) -> (Array[@values.Region2], Array[(@values.Seg2, Int32)]) raise SheetError {
+  let t = self.rule.thickness
+  let place = at(self.places(), i)
+  let laid = at(flat.places, i)
+  let flanks = flanks_of(now)
+  let was = []
+  for p in pieces {
+    if p.0 == OfPanel(i) || (p.0 is TabOf(panel~, ..) && panel == i) {
+      was.push(carried(laid.inverse(), p.1))
+    }
+  }
+  let (top, edges) = side_of(flanks, place, t, true)
+  let (bottom, edges_below) = side_of(flanks, place, t, false)
+  let gone = union_all(minus(was, top))
+  let under = minus(was, bottom)
+  guard area_of(minus(gone, under)) <= AGREES &&
+    area_of(minus(under, gone)) <= AGREES else {
+    raise NotCovered(NOT_SQUARE)
+  }
+  (
+    gone.map(r => carried(laid, r)),
+    [..edges, ..edges_below].map(e => (carried_seg(laid, e.0), e.1)),
+  )
+}
+
+///|
 fn carried_seg(place : @geom.Rigid2, s : @values.Seg2) -> @values.Seg2 {
   let one : @values.Loop2 = { segs: [s], }
   carried(place, { outer: one, holes: [], }).outer.segs[0]
@@ -873,15 +917,28 @@ fn Sheet::cut_flat(
 }
 
 ///|
-/// Where the flat pattern's own coordinates lie: those of the panel it is laid out from.
-pub fn Sheet::flat_origin(self : Sheet) -> @geom.Rigid3 raise SheetError {
-  self.laid_place()
-}
-
-///|
 /// Where each panel's chart is now: folded, or unfolded in the flat. x and y run along the panel's
 /// surface, z into the material.
 pub fn Sheet::charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
+  self.refuse_wound()
+  self.all_charts()
+}
+
+///|
+/// Where the chart of flat panel `i` is now: see `charts`.
+pub fn Sheet::chart(
+  self : Sheet,
+  i : Int32,
+) -> @geom.Rigid3 raise SheetError {
+  if at(self.panels, i).wound is Some(_) {
+    self.refuse_wound()
+  }
+  at(self.all_charts(), i)
+}
+
+///|
+/// `charts`, a rolled panel's touching it where it starts.
+fn Sheet::all_charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
   let places = self.places()
   if !self.unfolded {
     return places
@@ -938,7 +995,10 @@ pub fn Sheet::pocket_in(
   let flat = self.settle().0.flat()
   let pieces = flat.pieces()
   let flanks = flanks_of(chip)
-  for i, place in self.charts() {
+  for i, place in self.all_charts() {
+    if !self.unfolded && at(self.panels, i).wound is Some(_) {
+      continue
+    }
     let inverse = place.inverse()
     if !chip.vertices.all(v => {
         let z = inverse.point(v.point).z
@@ -1048,6 +1108,7 @@ pub(all) enum Pick {
 ///|
 /// What `p` picks of the folded sheet.
 pub fn Sheet::pick(self : Sheet, p : @values.Vec3) -> Pick raise SheetError {
+  self.refuse_wound()
   let found = self.free_edge_at(p) catch {
     Refused(_) => return BendLine
     NotCovered(_) => return Free
@@ -1060,4 +1121,10 @@ pub fn Sheet::pick(self : Sheet, p : @values.Vec3) -> Pick raise SheetError {
   } else {
     Nothing
   }
+}
+
+///|
+/// Where the flat pattern's own coordinates lie: those of the panel it is laid out from.
+pub fn Sheet::flat_origin(self : Sheet) -> @geom.Rigid3 raise SheetError {
+  self.laid_place()
 }

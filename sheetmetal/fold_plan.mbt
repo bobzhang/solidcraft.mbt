@@ -706,6 +706,7 @@ fn Sheet::plan_within(
         continue
       }
       match joint.kind {
+        RunsOn(_, _) => raise NotCovered("a fold beside a roll")
         Ripped(rip) => {
           let e = if on_a { rip.a } else { rip.b }
           let (s, x) = (side(e.0), side(e.1))
@@ -931,6 +932,7 @@ fn Sheet::apply_fold(
       region: m.region,
       made: Parted(i, feature, place),
       placed: false,
+      wound: None,
     })
     out.joints.push({
       a: {
@@ -1022,6 +1024,7 @@ pub fn Sheet::fold(
   pockets~ : Array[Footprint] = [],
   feature~ : String,
 ) -> (Made, Array[Int32]) raise SheetError {
+  self.refuse_wound()
   guard !self.unfolded else {
     raise Refused("refold the sheet before folding it")
   }

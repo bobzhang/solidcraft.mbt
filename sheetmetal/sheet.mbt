@@ -54,6 +54,9 @@ priv struct Bend {
   far : (Double, Double)
   relief : (Relief, Relief)
   k_factor : Double?
+  /// The name of the panel it is, before and after the face's role, where it is a roll: a drawn
+  /// arc of the sheet, that runs on into both its panels, and no bend.
+  roll : (String, String)?
   /// Where a panel (0 the first, 1 the second) keeps what runs on in the bend's band past an end
   /// (0 or 1) though nothing of it lies beyond the band there: a cut took that later.
   keeps : Array[(Int32, Int32)]
@@ -66,12 +69,19 @@ priv struct Rip {
   b : (@values.Vec2, @values.Vec2)
   turn : Double
   lap : Lap
+  /// The role of the walls along it, where it is an edge of a converted body: `side(F1:+x|F1:+y)`.
+  role : String?
+  /// Where it runs along a curve; the ends and the turn are then those of its start.
+  bowed : Bowed?
 }
 
 ///|
 priv enum Kind {
   Bent(Bend)
   Ripped(Rip)
+  /// A roll and what runs on smoothly from it: how far, and where the second panel's chart lies in
+  /// the first's when the sheet is folded.
+  RunsOn(Double, @geom.Rigid3)
 }
 
 ///|
@@ -107,6 +117,28 @@ priv struct Panel {
   made : Source
   /// It has a place of its own: its maker put it there, and no fold turned it since.
   placed : Bool
+  /// Where it is rolled, a tube or a part of one: the arc it is wound on.
+  wound : Wound?
+}
+
+///|
+/// What a rolled panel is wound on. Its outline is kept laid flat on its neutral surface.
+priv enum Coiled {
+  /// A cylinder, given as a bend is: it starts at the anchor of the joint's first panel, and its
+  /// two panels are the rolled one. The outline runs along the axis and round it.
+  Drum(Joint, Bend)
+  /// A cone. The outline lies about its apex.
+  Cone(Funnel)
+}
+
+///|
+priv struct Wound {
+  form : Coiled
+  /// How much longer than on the sheet's surface an arc is laid flat; on a cone 1.
+  stretch : Double
+  /// Whether its outline isn't a whole tube's, cone's or part of a tube's: which of its edges it
+  /// starts with decides to which side it is laid flat.
+  cut : Bool
 }
 
 ///|
@@ -301,10 +333,11 @@ fn lifted(p : @values.Vec2, z : Double) -> @values.Vec3 {
 /// bends from panel 0 or from the first of another piece.
 fn Sheet::places(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
   self.spread([(0, self.place), ..self.roots], (from, j, forward) => {
-    guard j.kind is Bent(bend) else {
-      raise Broken("a panel hanging from a rip")
+    let b_in_a = match j.kind {
+      Bent(bend) => step_across(j, bend, self.rule)
+      RunsOn(_, b_in_a) => b_in_a
+      Ripped(_) => raise Broken("a panel hanging from a rip")
     }
-    let b_in_a = step_across(j, bend, self.rule)
     let step = if forward { b_in_a } else { b_in_a.inverse() }
     step.then(from)
   })
@@ -349,7 +382,9 @@ fn Sheet::flat_frame(
   let reach = self.panels.fold(init=1.0, (r, p) => fmax(r, size_of(p.region)))
   let level = []
   for k, place in self.places() {
-    if at(piece, k) == at(piece, self.laid) && at(self.panels, k).placed {
+    if at(piece, k) == at(piece, self.laid) &&
+      at(self.panels, k).placed &&
+      at(self.panels, k).wound is None {
       let m = place.then(back)
       if m.z.dist(@values.vec3_z) <= 1.0e-9 && m.shift.z.abs() <= 1.0e-9 * reach {
         level.push((k, m))
@@ -422,10 +457,12 @@ fn Sheet::flat_layout(
     firsts.push((r.0, @geom.rigid2_identity))
   }
   let places = self.spread(firsts, (from, j, forward) => {
-    guard j.kind is Bent(bend) else {
-      raise Broken("a panel hanging from a rip")
+    let off = match j.kind {
+      Bent(bend) =>
+        bend.allowance(self.rule) - 2.0 * bend.setback(self.rule)
+      RunsOn(_, _) => 0.0
+      Ripped(_) => raise Broken("a panel hanging from a rip")
     }
-    let off = bend.allowance(self.rule) - 2.0 * bend.setback(self.rule)
     let to = j.a.origin - j.a.dir.left().scale(off)
     // turn the second anchor's direction onto the first's
     let dir = v2(j.b.dir.dot2(j.a.dir), j.b.dir.cross2(j.a.dir))
@@ -513,7 +550,9 @@ fn Sheet::beside_each_other(
     }
     let anchored = []
     for k, p in piece {
-      if p == first && at(self.panels, k).placed {
+      if p == first &&
+        at(self.panels, k).placed &&
+        at(self.panels, k).wound is None {
         let m = at(folded, k).then(back)
         if m.z.dist(@values.vec3_z) <= 1.0e-9 &&
           m.shift.z.abs() <= 1.0e-9 * reach {
@@ -591,7 +630,7 @@ fn[P] Sheet::spread(
     head += 1
     guard at(found, i) is Some(from) else { continue }
     for j in self.joints {
-      guard j.kind is Bent(_) else { continue }
+      guard j.kind is (Bent(_) | RunsOn(_, _)) else { continue }
       let (other, forward) = if j.a.panel == i {
         (j.b.panel, true)
       } else if j.b.panel == i {

@@ -8,7 +8,7 @@
 extend @values.Vec2 with @geom.Vec2Geom::{dist, dot, len}
 
 ///|
-extend @values.Vec3 with @geom.Vec3Geom::{len}
+extend @values.Vec3 with @geom.Vec3Geom::{cross, len, normalized}
 
 ///|
 extend @values.Plane with @geom.PlaneGeom::{normal}

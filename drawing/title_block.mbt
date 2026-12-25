@@ -22,7 +22,7 @@ let symbol_sizes : ReadOnlyArray[Double] = [
 ///|
 /// Where a field's value comes from.
 #derive(Eq, @debug.Debug)
-pub enum FieldSource {
+pub(all) enum FieldSource {
   Component
   Drawing
   Sheet
@@ -47,7 +47,7 @@ fn FieldSource::name(self : FieldSource) -> String {
 ///|
 /// One part of a cell's content.
 #derive(Eq, @debug.Debug)
-pub enum CellPart {
+pub(all) enum CellPart {
   Words(String)
   Field(FieldSource, String)
 }
@@ -60,8 +60,8 @@ pub struct TextCell {
   cap : Double
   align : TextAlign
   wrap : Bool
-  /// It shows a picture in place of its text.
-  logo : Bool
+  /// The picture it shows in place of its text.
+  image : UInt64?
   mass_unit : String
 }
 
@@ -187,7 +187,7 @@ fn read_cell_kind(json : Json) -> CellKind raise DrawingError {
           Some(json) => as_bool(json, "wrap")
           None => false
         },
-        logo: given(inner, "image") is Some(_),
+        image: given(inner, "image").map(as_id),
         mass_unit: match given(inner, "mass_unit") {
           Some(String("kg" | "g" | "auto" | "both" as unit)) => unit
           None => "kg"

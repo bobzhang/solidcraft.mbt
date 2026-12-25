@@ -96,6 +96,8 @@ pub struct Shown {
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   /// What those colours are called in a file: the face and the name.
   face_color_names : Array[(Int32, String)]
+  /// Why one of those colours may belong on another face, or a colour is missing.
+  face_looks_doubt : String?
   /// The features that made and changed it, by their places in the timeline.
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
@@ -210,6 +212,30 @@ fn Model::work_out(
   }
   self.write_poses()
   run.take_pose(self.marker)
+}
+
+///|
+/// The design as it stands just before the step `id` (`state_before`), worked out from what the model
+/// keeps; the model itself stays as it is. The run of the whole design when it has no such step.
+fn Model::run_before(self : Model, id : UInt64) -> Run {
+  let last = self.run
+  guard last.document.features.search_by(f => f.id == id) is Some(at) else {
+    return last
+  }
+  // (copied, as working out empties what it was given)
+  let run = Run::new(
+    self.design,
+    Some({
+      ..last,
+      kept: last.kept.copy(),
+      sketches: last.sketches.copy(),
+      saved_over: last.saved_over.copy(),
+    }),
+  ) catch {
+    _ => return last
+  }
+  run.evaluate(upto=at) |> ignore
+  run
 }
 
 ///|
@@ -398,6 +424,7 @@ fn Run::new(
     doubts: [],
     sources: Map([]),
     moves: [],
+    carries: [],
     families: [],
     cutters: [],
     extra: 0,
@@ -411,6 +438,7 @@ fn Run::new(
     poses: [],
     posed_from: 0,
     astray: false,
+    reserved: Set::from_iter(document.reserved_body_names.iter()),
     behind: Map([]),
     filed: None,
     settled_at: Map([]),
@@ -419,11 +447,15 @@ fn Run::new(
 }
 
 ///|
-fn Run::evaluate(self : Run) -> Array[FeatureResult] {
+/// Works out the steps, or only the first `upto` of them.
+fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
   let results = []
   let mut after : Array[Body] = []
   self.start_poses()
   for i, f in self.document.features {
+    if upto is Some(n) && i >= n {
+      break
+    }
     self.at = i
     self.touched = []
     self.notes = []
@@ -433,6 +465,12 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
     self.bodies = after.copy()
     let counter = self.counter
     let outcome = if f.suppressed {
+      for n in f.body_names {
+        let n = n.trim().to_owned()
+        if !n.is_empty() {
+          self.reserved.insert(n)
+        }
+      }
       Suppressed
     } else {
       self.depth = self.depth_after()
@@ -451,6 +489,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
         self.follow_sheets(f, after)
         self.follow_sides(f)
         self.follow_threads(f, after)
+        self.note_level_names(after)
         outcome
       } catch {
         e => {
@@ -519,7 +558,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
     if !same_bodies(bodies, after) {
       after = bodies
     }
-    if !self.touched.is_empty() {
+    if !self.touched.is_empty() && !f.makes_envelope() {
       self.feature_bodies[f.id] = self.touched
     }
     results.push({
@@ -538,7 +577,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
       after,
     })
   }
-  self.take_pose(self.document.marker)
+  self.take_pose(upto.unwrap_or(self.document.marker))
   self.place_components(results)
   self.before.clear()
   self.sketches_before.clear()
@@ -587,8 +626,9 @@ let keep_to_their_bodies : Array[String] = [
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
   "tab_slot", "surface_trim", "surface_fillet", "surface_chamfer", "surface_extend",
   "stitch", "unstitch", "repair", "mesh_convert", "mesh_reduce", "surface_match",
-  "surface_network", "reverse_normal", "surface_untrim", "surface_ruled", "frame_member_turn",
-  "frame_trim", "frame_end_cap", "frame_cope", "frame_end_plate",
+  "surface_network", "reverse_normal", "surface_untrim", "surface_ruled", "surface_rebuild",
+  "surface_fair", "edit_face", "frame_member_turn", "frame_trim", "frame_end_cap",
+  "frame_cope", "frame_end_plate",
 ]
 
 ///|

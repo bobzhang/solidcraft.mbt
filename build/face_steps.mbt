@@ -244,11 +244,17 @@ fn FaceFinder::among(
   if found.is_empty() {
     return self.resuffixed(stems, name, p)
   }
-  // The halves of a round wall are one face to the original.
+  // The halves of a round wall are one face to the original, and have one name; what a cut parted
+  // are two.
   let found = {
     let once : Array[(Int32, Int32)] = []
     for x in found {
-      if !once.any(y => y.0 == x.0 && self.halves(y.0, y.1).contains(x.1)) {
+      let name = self.table(x.0).faces[x.1].name
+      if !once.any(y => {
+          y.0 == x.0 &&
+          self.table(y.0).faces[y.1].name == name &&
+          self.halves(y.0, y.1).contains(x.1)
+        }) {
         once.push(x)
       }
     }

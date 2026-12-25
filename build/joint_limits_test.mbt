@@ -13,10 +13,12 @@ priv enum PartPiece {
 }
 
 ///|
-/// A design of parts, each of one body and where it is drawn, the first ones grounded.
+/// A design of parts, each of one body, or of one for each piece, and where it is drawn, the first
+/// ones grounded.
 fn parts_design(
   parts : Array[(String, Array[PartPiece])],
   grounded~ : Array[String] = [],
+  separate~ : Bool = false,
 ) -> @build.Model raise {
   let features : Array[Json] = []
   let components : Array[Json] = []
@@ -31,7 +33,7 @@ fn parts_design(
       let id = features.length() + 1
       let operation = match piece {
         Round(cut=true, ..) => "cut"
-        _ => if i == 0 { "new_body" } else { "join" }
+        _ => if i == 0 || separate { "new_body" } else { "join" }
       }
       let feature : Map[String, Json] = {
         "id": Json::number(id.to_double()),
@@ -41,6 +43,8 @@ fn parts_design(
       }
       if i == 0 {
         feature["body_names"] = Json::array([Json::string("Body\{k + 1}")])
+      } else if separate {
+        feature["body_names"] = Json::array([Json::string("Body\{k + 1}.\{i}")])
       }
       match piece {
         Block(corner~, size=(l, w, h)) => {
@@ -289,11 +293,98 @@ test "the rocker of a four-bar linkage stops at its toggles" {
 }
 
 ///|
+test "arms meet behind pins already in each other" {
+  let post = (40.0, 10.0)
+  let model = parts_design(
+    [
+      (
+        "Post",
+        [
+          Block(corner=(post.0, post.1, 0), size=(10, 10, 20)),
+          Round(at=(0, 0, 0), radius=5, height=20, cut=false),
+        ],
+      ),
+      (
+        "Arm",
+        [
+          Block(corner=(10, -2, 0), size=(50, 4, 20)),
+          Round(at=(0, 0, 0), radius=3, height=20, cut=false),
+        ],
+      ),
+    ],
+    grounded=["Post"],
+    separate=true,
+  )
+  let swing = joined_as_built(model, Revolute, 51, 52, (0, 0, 0), (0, 0, 1))
+  let found = model.joint_limits({
+    ..@limits.Ask::of(swing),
+    refine: Some(0.001),
+  })
+  // Where the arm's sides, 2 mm from its middle, come to the block's corners.
+  let mut max = 360.0
+  let mut min = -360.0
+  for corner in [(40.0, 10.0), (50.0, 10.0), (40.0, 20.0), (50.0, 20.0)] {
+    let (x, y) = corner
+    let at = @det.atan2(y, x)
+    let half = @det.asin(2.0 / (x * x + y * y).sqrt())
+    let turn = 180.0 / 3.141592653589793
+    if (at - half) * turn < max {
+      max = (at - half) * turn
+    }
+    if (at + half) * turn - 360.0 > min {
+      min = (at + half) * turn - 360.0
+    }
+  }
+  let v = found.values[0]
+  ends_near(v.max, max, 0.05)
+  ends_near(v.min, min, 0.05)
+  assert_true(
+    stopped_by(v.min_by, "Arm:1", "Post:1") &&
+    stopped_by(v.max_by, "Arm:1", "Post:1"),
+  )
+  // The pins are 2 mm in each other all round.
+  guard found.overlapping is [(_, _, deep)] else { fail("no overlap") }
+  assert_true((deep - 2.0).abs() < 1.0e-3)
+}
+
+///|
+test "parts in each other slide on until they go deeper" {
+  let model = parts_design(
+    [
+      ("Low", [Block(corner=(0, 0, 0), size=(10, 10, 10))]),
+      ("High", [Block(corner=(5, 0, 8), size=(10, 10, 10))]),
+    ],
+    grounded=["Low"],
+  )
+  let along = joined_as_built(model, Slider, 51, 52, (0, 0, 0), (1, 0, 0))
+  let found = model.joint_limits(@limits.Ask::of(along))
+  guard found.overlapping is [(_, _, deep)] else { fail("no overlap") }
+  assert_true((deep - 2.0).abs() < 1.0e-4)
+  assert_eq((found.values[0].min_by, found.values[0].max_by), (Range, Range))
+  let model = parts_design(
+    [
+      ("Low", [Block(corner=(0, 0, 0), size=(10, 10, 10))]),
+      ("High", [Block(corner=(5, 0, 8), size=(10, 10, 10))]),
+    ],
+    grounded=["Low"],
+  )
+  let up = joined_as_built(model, Slider, 51, 52, (0, 0, 0), (0, 0, 1))
+  let v = model.joint_limits(@limits.Ask::of(up)).values[0]
+  let (down, by, open) = if v.min_by is Contact(..) {
+    (v.min, v.min_by, v.max_by)
+  } else {
+    (v.max, v.max_by, v.min_by)
+  }
+  ends_near(down, 0, 0.011)
+  assert_true(stopped_by(by, "High:1", "Low:1"))
+  assert_eq(open, Range)
+}
+
+///|
 test "what can't be searched is refused" {
   let model = parts_design([
     swinging_door,
     ("Block", [Block(corner=(60, 30, 0), size=(20, 20, 50))]),
-    ("Deep", [Block(corner=(50, -5, 10), size=(10, 20, 10))]),
   ])
   let hinge = joined_as_built(model, Revolute, 0, 51, (0, 0, 0), (0, 0, 1))
   let ask = @limits.Ask::of(hinge)
@@ -319,10 +410,6 @@ test "what can't be searched is refused" {
   assert_eq(
     refused({ ..ask, against: Some([52]), }),
     "`against` checks the `occurrences` against other parts: list them too",
-  )
-  assert_eq(
-    refused(ask),
-    "the limits of parts that are already in each other: Deep:1 and Door:1",
   )
   let lock = joined_as_built(model, Rigid, 0, 52, (0, 0, 0), (0, 0, 1))
   assert_eq(refused(@limits.Ask::of(lock)), "a rigid joint does not move")

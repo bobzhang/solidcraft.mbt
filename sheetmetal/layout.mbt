@@ -55,6 +55,8 @@ priv struct Flat {
   zones : Array[Zone]
   trims : Array[(Int32, @values.Region2)]
   cuts : Array[@values.Region2]
+  /// The edges rips made of panels' outlines: the panel, the edge and the rip's joint.
+  ripped : Array[(Int32, @values.Seg2, Int32)]
   /// The corners' reliefs, by their two bends.
   reliefs : Array[(@values.Region2, (Int32, Int32))]
   /// The bend ends a panel overhangs with nothing of it past the bend's band to hold the overhang,
@@ -81,23 +83,43 @@ fn Sheet::flat(self : Sheet) -> Flat raise SheetError {
     panels.push(carried(at(places, i), p.region))
   }
   let sides : Array[Array[RipSide]] = self.panels.map(_ => [])
-  for j in self.joints {
+  let bows : Array[Array[(Int32, BowedSide)]] = self.panels.map(_ => [])
+  for n, j in self.joints {
     guard j.kind is Ripped(rip) else { continue }
     let (ca, cb) = rip.lap.cuts(rip.turn, t)
+    let (ca, cb) = (
+      ca * at(self.panels, j.a.panel).stretch(),
+      cb * at(self.panels, j.b.panel).stretch(),
+    )
     let (pa, pb) = (at(places, j.a.panel), at(places, j.b.panel))
+    if rip.bowed is Some(bowed) {
+      for x in [(j.a.panel, bowed.a, pa), (j.b.panel, bowed.b, pb)] {
+        if !x.1.cut.is_empty() {
+          at(bows, x.0).push((n, x.1.at(x.2)))
+        }
+      }
+      continue
+    }
     // each runs with its panel's material on the left
     let (a0, a1) = (pa.point(rip.a.0), pa.point(rip.a.1))
     let (b0, b1) = (pb.point(rip.b.1), pb.point(rip.b.0))
     if ca != 0.0 {
-      at(sides, j.a.panel).push(RipSide::of(a0, a1, ca))
+      at(sides, j.a.panel).push(
+        RipSide::of(n, a0, a1, ca, at(self.panels, j.a.panel), pa),
+      )
     }
     if cb != 0.0 {
-      at(sides, j.b.panel).push(RipSide::of(b0, b1, cb))
+      at(sides, j.b.panel).push(
+        RipSide::of(n, b0, b1, cb, at(self.panels, j.b.panel), pb),
+      )
     }
   }
+  let ripped : Array[(Int32, @values.Seg2, Int32)] = []
   for i, s in sides {
-    if !s.is_empty() {
-      put(panels, i, cut_by_rips(at(panels, i), s))
+    if !s.is_empty() || !at(bows, i).is_empty() {
+      let made : Array[(@values.Seg2, Int32)] = []
+      put(panels, i, cut_by_rips(at(panels, i), s, at(bows, i), made))
+      ripped.append(made.map(m => (i, m.0, m.1)))
     }
   }
   let out : Flat = {
@@ -106,6 +128,7 @@ fn Sheet::flat(self : Sheet) -> Flat raise SheetError {
     zones: [],
     trims: [],
     cuts: [],
+    ripped,
     reliefs: [],
     overhangs: [],
   }
@@ -742,19 +765,33 @@ fn gap_span(
 /// One side of a rip in the flat: the panel's edge with its material on the left, and the line
 /// it is cut back to.
 priv struct RipSide {
+  joint : Int32
   start : @values.Vec2
   way : @values.Vec2
   length : Double
-  cut : Double
+  /// The line's ends, beside the edge's.
+  cut : (@values.Vec2, @values.Vec2)
 }
 
 ///|
 fn RipSide::of(
+  joint : Int32,
   a : @values.Vec2,
   b : @values.Vec2,
   cut : Double,
+  panel : Panel,
+  place : @geom.Rigid2,
 ) -> RipSide raise SheetError {
-  { start: a, way: way2(a, b), length: a.dist2(b), cut, }
+  let way = way2(a, b)
+  let ends = match panel.wound {
+    Some({ form: Cone(c), .. }) =>
+      { ..c, back: place.inverse(), }.cut_back((a, b), cut)
+    _ => {
+      let off = way.left().scale(cut)
+      (a + off, b + off)
+    }
+  }
+  { joint, start: a, way, length: a.dist2(b), cut: ends, }
 }
 
 ///|
@@ -799,10 +836,12 @@ fn RipSide::stretches(
 
 ///|
 /// A panel cut back by the rips along its edges, those of its holes too: `cut_by_rips` of
-/// flat/layout.rs, for straight rips.
+/// flat/layout.rs. `bows`: the rips along curves, with their joints. `made` gets the edges the rips made, each with its joint.
 fn cut_by_rips(
   region : @values.Region2,
   sides : Array[RipSide],
+  bows : Array[(Int32, BowedSide)],
+  made : Array[(@values.Seg2, Int32)],
 ) -> @values.Region2 raise SheetError {
   let mut far = 1.0
   for s in region.outer.segs {
@@ -810,12 +849,35 @@ fn cut_by_rips(
   }
   let loops = [region.outer.ccw().segs] +
     region.holes.map(h => h.ccw().segs.rev().map(s => s.turned_back()))
-  let on : Array[Array[(Double, Double, @values.Seg2)]] = loops.map(_ => [])
+  let on : Array[Array[(Double, Double, Array[@values.Seg2], Int32)]] = loops.map(_ => {
+    []
+  })
+  for b in bows {
+    let (joint, side) = b
+    let lost = () => NotCovered("a rip that lies on no edge of its panel")
+    let mut found = None
+    for l, segs in loops {
+      if found is None &&
+        place_on(segs, side.ends.0, EDGE_TOL) is Some(s) &&
+        place_on(segs, side.ends.1, EDGE_TOL) is Some(e) &&
+        place_on(segs, side.middle, MIDDLE_TOL) is Some(m) {
+        found = Some((l, s, e, m))
+      }
+    }
+    guard found is Some((l, s, e, m)) else { raise lost() }
+    let n = at(loops, l).length().to_double()
+    let past = (x : Double) => {
+      let x = x - n * (x / n).floor()
+      if n - x < 1.0e-9 { 0.0 } else { x }
+    }
+    if past(e - s) > 0.0 && past(m - s) > past(e - s) {
+      raise lost()
+    }
+    at(on, l).push((s, e, side.cut, joint))
+  }
   for side in sides {
     let mut any = false
-    let inner = (s : Double) => {
-      side.start + side.way.scale(s) + side.way.left().scale(side.cut)
-    }
+    let inner = (s : Double) => side.cut.0.lerp2(side.cut.1, s / side.length)
     for l, segs in loops {
       for run in side.stretches(segs) {
         any = true
@@ -826,7 +888,12 @@ fn cut_by_rips(
           k.to_double() + (s - d) / g.length()
         }
         at(on, l).push(
-          (place(k, s0), place(m, s1), Line(a=inner(s0), b=inner(s1))),
+          (
+            place(k, s0),
+            place(m, s1),
+            [Line(a=inner(s0), b=inner(s1))],
+            side.joint,
+          ),
         )
       }
     }
@@ -839,7 +906,9 @@ fn cut_by_rips(
     if rips.is_empty() {
       continue
     }
-    let new : @values.Loop2 = { segs: cut_loop(at(loops, l), rips, far), }
+    let edges = cut_loop(at(loops, l), rips, far)
+    made.append(edges.filter(e => e.1 >= 0))
+    let new : @values.Loop2 = { segs: edges.map(e => e.0), }
     out = if l == 0 {
       { ..out, outer: new, }
     } else {
@@ -853,21 +922,21 @@ fn cut_by_rips(
 
 ///|
 /// A loop with stretches of it replaced by the edges it is cut back to, joined to what lies
-/// between them.
+/// between them. Each edge comes with the joint of the rip that made it, -1 where none did.
 fn cut_loop(
   segs : Array[@values.Seg2],
-  rips : Array[(Double, Double, @values.Seg2)],
+  rips : Array[(Double, Double, Array[@values.Seg2], Int32)],
   far : Double,
-) -> Array[@values.Seg2] raise SheetError {
+) -> Array[(@values.Seg2, Int32)] raise SheetError {
   let n = segs.length()
   rips.sort_by((x, y) => x.0.compare(y.0))
-  let stretches : Array[Array[@values.Seg2]] = []
+  let stretches : Array[Array[(@values.Seg2, Int32)]] = []
   for i, r in rips {
-    stretches.push([r.2])
+    stretches.push(r.2.map(s => (s, r.3)))
     let next = at(rips, (i + 1) % rips.length()).0
     let rest = portion(segs, r.1, next, n)
     if !rest.is_empty() {
-      stretches.push(rest)
+      stretches.push(rest.map(s => (s, -1)))
     }
   }
   let count = stretches.length()
@@ -879,17 +948,48 @@ fn cut_loop(
   }
   let hair = 1.0e-8
   let all = stretches
-    .fold(init=[], (all : Array[@values.Seg2], s) => all + s)
-    .filter(s => s.length() > hair)
+    .fold(init=[], (all : Array[(@values.Seg2, Int32)], s) => all + s)
+    .filter(s => s.0.length() > hair)
   let m = all.length()
   for i in 0..<m {
-    let end = at(all, i).end()
+    let end = at(all, i).0.end()
     let k = (i + 1) % m
-    if at(all, k) is Line(a~, b~) && a.dist2(end) <= hair {
-      put(all, k, Line(a=end, b~))
+    if at(all, k) is (Line(a~, b~), from) && a.dist2(end) <= hair {
+      put(all, k, (Line(a=end, b~), from))
     }
   }
   all
+}
+
+///|
+/// How near the middle of a curved rip's edge lies to the outline: `MIDDLE_TOL`.
+const MIDDLE_TOL : Double = 1.0e-3
+
+///|
+/// Where `p` lies on a loop, within `tol`: an edge's number and how far along it.
+fn place_on(
+  segs : Array[@values.Seg2],
+  p : @values.Vec2,
+  tol : Double,
+) -> Double? {
+  let mut best : (Double, Double)? = None
+  for k, s in segs {
+    let t = s.closest_param(p)
+    let d = s.point_at(t).dist2(p)
+    if d <= tol && !(best is Some(b) && d >= b.1) {
+      best = Some((k.to_double() + t, d))
+    }
+  }
+  best.map(b => b.0)
+}
+
+///|
+fn BowedSide::at(self : BowedSide, place : @geom.Rigid2) -> BowedSide {
+  {
+    ends: (place.point(self.ends.0), place.point(self.ends.1)),
+    middle: place.point(self.middle),
+    cut: self.cut.map(s => carried_seg(place, s)),
+  }
 }
 
 ///|
@@ -904,7 +1004,7 @@ fn portion(
   let turn = to - from
   let turn = turn - total * (turn / total).floor()
   let hair = 1.0e-9
-  let turn = if turn <= hair { 0.0 } else { turn }
+  let turn = if turn <= hair || turn >= total - hair { 0.0 } else { turn }
   let out = []
   let mut x = from - total * (from / total).floor()
   let end = x + turn
@@ -925,13 +1025,18 @@ fn portion(
 /// Makes the end of `a` and the start of `b` meet: cut where they cross, else run on until they
 /// do: `join` of flat/layout.rs.
 fn join(
-  a : Array[@values.Seg2],
-  b : Array[@values.Seg2],
+  a : Array[(@values.Seg2, Int32)],
+  b : Array[(@values.Seg2, Int32)],
   far : Double,
   twice : Bool,
 ) -> Unit raise SheetError {
   guard (a.last(), b.get(0), a.get(0), b.last())
-    is (Some(last), Some(first), Some(head), Some(tail)) else {
+    is (
+      Some((last, from_a)),
+      Some((first, from_b)),
+      Some((head, _)),
+      Some((tail, _)),
+    ) else {
     return
   }
   let (pa, pb) = (last.end(), first.start())
@@ -939,6 +1044,8 @@ fn join(
   if gap <= EDGE_TOL {
     return
   }
+  // An edge the join adds is the rip's that made the corner.
+  let made = (x : Int32, y : Int32) => if x >= 0 { x } else { y }
   let (a_far, b_far) = (head.start(), tail.end())
   let sum = (x : @values.Vec2) => x.dist2(pa) + x.dist2(pb)
   let near = (x : @values.Vec2, limit : Double) => {
@@ -950,7 +1057,7 @@ fn join(
   let mut best : (Int32, Int32, @values.Vec2)? = None
   for i, s in a {
     for k, t in b {
-      for x in meetings(s, t) {
+      for x in meetings(s.0, t.0) {
         if near(x, 50.0) &&
           (!twice || sum(x) <= x.dist2(a_far) + x.dist2(b_far)) &&
           (best is None || (best is Some((_, _, y)) && sum(x) < sum(y))) {
@@ -973,14 +1080,14 @@ fn join(
   }
   if best is Some((i, k, x)) {
     a.truncate(i + 1)
-    a[i] = end_at(a[i], x)
+    a[i] = (end_at(a[i].0, x), a[i].1)
     let rest = b[k:].to_owned()
     b.clear()
     b.append(rest)
-    b[0] = start_at(b[0], x)
+    b[0] = (start_at(b[0].0, x), b[0].1)
     return
   }
-  let link = () => a.push(Line(a=pa, b=pb))
+  let link = () => a.push((Line(a=pa, b=pb), made(from_a, from_b)))
   guard (last.end_tangent().unit2(), first.start_tangent().unit2())
     is (Some(ta), Some(tb)) else {
     link()
@@ -996,13 +1103,13 @@ fn join(
     out
   }
   if nearest(meetings(Line(a=pa, b=pa + ta.scale(far)), first)) is Some(x) {
-    a.push(Line(a=pa, b=x))
-    b[0] = start_at(first, x)
+    a.push((Line(a=pa, b=x), made(from_a, from_b)))
+    b[0] = (start_at(first, x), from_b)
     return
   }
   if nearest(meetings(last, Line(a=pb - tb.scale(far), b=pb))) is Some(x) {
-    a[a.length() - 1] = end_at(last, x)
-    b.insert(0, Line(a=x, b=pb))
+    a[a.length() - 1] = (end_at(last, x), from_a)
+    b.insert(0, (Line(a=x, b=pb), made(from_b, from_a)))
     return
   }
   let across = ta.cross2(tb)
@@ -1011,8 +1118,8 @@ fn join(
     let v = (pb - pa).cross2(ta) / across
     if u > 0.0 && v > 0.0 && u <= 4.0 * gap && v <= 4.0 * gap {
       let x = pa + ta.scale(u)
-      a.push(Line(a=pa, b=x))
-      b.insert(0, Line(a=x, b=pb))
+      a.push((Line(a=pa, b=x), made(from_a, from_b)))
+      b.insert(0, (Line(a=x, b=pb), made(from_b, from_a)))
       return
     }
   }

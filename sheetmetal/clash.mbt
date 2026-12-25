@@ -95,6 +95,7 @@ fn Lay::flat_point(
       let v = phi * bend.neutral(rule) - bend.setback(rule)
       (frame.at(d.dot2(joint.a.dir), v), depth)
     }
+    Conical(c) => c.flat_point(p)
   }
 }
 
@@ -167,7 +168,7 @@ fn Lump::runs_into(
           }
         }
       }
-      Round(_, _, _, _) => {
+      Round(_, _, _, _) | Conical(_) => {
         let n = fmin(a.dist(b) / t * 4.0 + 2.0, LOOKS.to_double()).to_int()
         for i in 0..<=n {
           if inside(a.lerp(b, i.to_double() / n.to_double())) {

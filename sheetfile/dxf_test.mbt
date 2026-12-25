@@ -88,6 +88,7 @@ fn plate() -> @build.FlatDrawing {
       ],
       holes: [{ diameter: 3.0, centres: [at(80.0, 10.0), at(86.0, 10.0)], }],
       bend_count: 2,
+      rolls: [],
       beads: [
         {
           start: at(70.0, 30.0),
