@@ -442,6 +442,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   study as an animation, and simulating motion with forces. Round parts stop where they touch; SolidCraft stops them
   up to about 0.05 mm or 0.6 degrees earlier.
 - Pictures placed in a design (canvases and decals) are kept when it is saved, but not shown yet.
+- Giving a colour to the second or a further copy of a component does nothing, and nothing says so. Choose the first copy
+  instead: its colour is for all of them.
+- Drawings that are set to follow the model only when they are updated (`"updates": "deferred"` in the file) are drawn
+  here from the model as it is now, and nothing says so. SolidCraft keeps showing the last update.
 - Drawings: sketches, fills and symbols on a sheet are shown but can't be added or changed yet. Left out are pictures
   and logos, templates, shaded views, and views of meshes, of linked designs and of designs with threads that are
   noted but not cut.
