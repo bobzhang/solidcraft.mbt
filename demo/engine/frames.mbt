@@ -423,6 +423,8 @@ fn frame_fields(
       fields["angle"] = text("angle")
     }
     "frame_plate" => plate_fields(s, given, fields)
+    "frame_end_plate" => end_plate_fields(s, given, fields)
+    "frame_gusset" => gusset_fields(s, given, fields)
     _ => return false
   }
   true
@@ -696,6 +698,63 @@ fn frame_form(
         given(name)
       }
     }
+    "frame_gusset" => {
+      let supports = list_of(fields.get("supports"))
+      for i, name in ["support1", "support2"] {
+        let plane = object_of(supports.get(i)).get("plane")
+        let found = ref_again(s, plane)
+        values[name] = found.unwrap_or(Json::null())
+        if found is None {
+          form.lost.push(name)
+        }
+      }
+      for name in ["leg1", "leg2", "thickness", "relief", "clip", "offset"] {
+        given(name)
+      }
+      put("placement", text_or(fields.get("placement"), "center"))
+    }
+    "frame_end_plate" => {
+      if fields.contains("face") || fields.contains("mating") {
+        raise not_here("It has a face plate, or drills what it is bolted to.")
+      }
+      all("plate_ends", list_of(fields.get("ends")), end => {
+        ref_again(s, object_of(Some(end)).get("plane"))
+      })
+      let plate = object_of(fields.get("plate"))
+      let chamfer = object_of(plate.get("chamfer"))
+      if plate.contains("edge_limit") ||
+        ["top", "bottom", "hole_top", "hole_bottom"]
+        .iter()
+        .any(name => !(text_or(chamfer.get(name), "0 mm") is ("0 mm" | "0"))) {
+        raise not_here("Its edges or its holes are chamfered.")
+      }
+      let corner = text_of(chamfer.get("corner"))
+      put("corner_cut", if corner == "0 mm" { "" } else { corner })
+      put("size", "typed")
+      for name in ["x0", "x1", "y0", "y1", "thickness"] {
+        put(name, text_of(plate.get(name)))
+      }
+      put("hole", text_of(plate.get("hole")))
+      given("bolt")
+      let slot = text_of(fields.get("slot"))
+      put("slot", if slot == "0 mm" { "" } else { slot })
+      let holes = list_of(fields.get("holes")).map(h => object_of(Some(h)))
+      let upright = holes.filter(h => h.get("vertical") is Some(True)).length()
+      if upright > 0 && upright < holes.length() {
+        raise not_here("Its slots run both ways.")
+      }
+      put("slots_run", if upright > 0 { "y" } else { "x" })
+      put("holes", if holes.is_empty() { "none" } else { "typed" })
+      put(
+        "spots",
+        holes
+        .map(h => "\{text_of(h.get("x"))}, \{text_of(h.get("y"))}")
+        .join("; "),
+      )
+      put("direction", text_or(fields.get("direction"), "outward"))
+      given("mark")
+      put("was", text_of(fields.get("mark")))
+    }
     _ => return false
   }
   true
@@ -736,6 +795,9 @@ fn pin_members(s : Session, cap : @design.NewFeature) -> Unit raise {
   if cap.fields.get("member") is Some(Object(_) as found) {
     members.push(Some(found))
   }
+  for support in list_of(cap.fields.get("supports")) {
+    members.push(object_of(Some(support)).get("member"))
+  }
   for found in members {
     guard object_of(found).get("feature") is Some(Number(step, ..)) else {
       continue
@@ -769,4 +831,426 @@ fn pin_members(s : Session, cap : @design.NewFeature) -> Unit raise {
   if changed {
     s.model.update()
   }
+}
+
+///|
+/// The fields of an Endplate Connector: one plate for every end picked, by default as large as
+/// their sections and `beyond` all round.
+fn end_plate_fields(
+  s : Session,
+  given : Map[String, Json],
+  fields : Map[String, Json],
+) -> Unit raise Unfit {
+  guard given.get("plate_ends") is Some(Array([_, ..] as faces)) else {
+    raise Unfit("Click the ends that get a plate.")
+  }
+  let ends = ends_picked(s, faces).map(face => {
+    let end : Map[String, Json] = {
+      "plane": plane_ref(s, Some(face), centred=false, sure=true),
+      "member": member_picked(s, face),
+    }
+    end
+  })
+  let was = typed(given, "was")
+  let mut except : UInt64? = None
+  let marks : Array[String] = []
+  for f in s.model.features() {
+    guard f.kind == "frame_end_plate" else { continue }
+    let mark = text_of(s.model.design.feature_fields(f.id).get("mark")) catch {
+      e => raise Unfit(reason(e))
+    }
+    if was != "" && mark == was && except is None {
+      except = Some(f.id)
+    } else {
+      marks.push(mark)
+    }
+  }
+  let kept = match except {
+    Some(id) =>
+      s.model.design.feature_fields(id) catch {
+        e => raise Unfit(reason(e))
+      }
+    None => Map([])
+  }
+  let same = {
+    let had = list_of(kept.get("ends"))
+    had.length() == ends.length() &&
+    had
+    .iter()
+    .zip(ends.iter())
+    .all(pair => {
+      let was = fields_of(Some(pair.0))
+      was.get("plane") == pair.1.get("plane") &&
+      was.get("member") == pair.1.get("member")
+    })
+  }
+  let by_hand = typed(given, "size") == "typed"
+  // The connector's own cut hides the ends it is on: they are looked at in the design without it.
+  let start : @build.PlateStart? = if same && by_hand {
+    None
+  } else {
+    let model = match except {
+      Some(id) =>
+        try {
+          let design = s.model.design.copy()
+          design.suppress_feature(id, true)
+          @build.Model::of(design)
+        } catch {
+          e => raise Unfit(reason(e))
+        }
+      None => s.model
+    }
+    let start = model.end_plate_start(
+      ends.map(end => Json::object(end)),
+      except?,
+      component=s.active.component,
+    )
+    if start.left_out is [(i, why), ..] {
+      raise Unfit(
+        if ends.length() == 1 {
+          sentence(why)
+        } else {
+          "End \{i + 1} can't be on this one: \{why}."
+        },
+      )
+    }
+    Some(start)
+  }
+  let variant = match start {
+    Some({ variant: Some(variant), .. }) => variant
+    None if kept.get("variant") is Some(variant) => variant
+    _ => raise Unfit("These ends take no plate.")
+  }
+  let mark = match typed(given, "mark") {
+    "" =>
+      match start {
+        Some(start) if was == "" => start.mark
+        _ => was
+      }
+    mark => mark
+  }
+  if marks.contains(mark) {
+    raise Unfit("Another connector is already called \{mark}.")
+  }
+  let or_none = (name : String) => {
+    if no_length(s, typed(given, name)) {
+      Json::string("0 mm")
+    } else {
+      Json::string(typed(given, name))
+    }
+  }
+  let inward = typed(given, "direction") != "outward"
+  let size = (name : String) => {
+    value_as(s, typed(given, name), Length) catch {
+      e => raise Unfit(reason(e))
+    }
+  }
+  let plate : Map[String, Json] = Map([])
+  if by_hand {
+    for name in ["x0", "x1", "y0", "y1"] {
+      plate[name] = Json::string(typed(given, name))
+    }
+  } else {
+    let beyond = size("beyond")
+    let far = 1.0e300
+    let mut x0 = far
+    let mut x1 = -far
+    let mut y0 = far
+    let mut y1 = -far
+    let depth = if inward { size("thickness") } else { 0.0 }
+    let sections = match start {
+      Some(start) => start.sections(depth)
+      None => []
+    }
+    for section in sections {
+      if section is [outer, ..] {
+        for q in outer {
+          x0 = least_of(x0, q.x)
+          y0 = least_of(y0, q.y)
+          x1 = -least_of(-x1, -q.x)
+          y1 = -least_of(-y1, -q.y)
+        }
+      }
+    }
+    if !(x0 <= x1 && y0 <= y1) {
+      raise Unfit("The section of these ends can't be worked out.")
+    }
+    for
+      side in [
+        ("x0", x0 - beyond),
+        ("x1", x1 + beyond),
+        ("y0", y0 - beyond),
+        ("y1", y1 + beyond),
+      ] {
+      let mm = @values.round_half_away(side.1 * 1.0e4) / 1.0e4 + 0.0
+      plate[side.0] = Json::string("\{mm} mm")
+    }
+  }
+  plate["thickness"] = Json::string(typed(given, "thickness"))
+  if typed(given, "hole") != "" {
+    plate["hole"] = Json::string(typed(given, "hole"))
+  }
+  plate["chamfer"] = {
+    "corner": or_none("corner_cut"),
+    "top": "0 mm",
+    "bottom": "0 mm",
+    "hole_top": "0 mm",
+    "hole_bottom": "0 mm",
+  }
+  let upright = typed(given, "slots_run") == "y"
+  let hole = (x : String, y : String) => {
+    Json::object({
+      "x": Json::string(x),
+      "y": Json::string(y),
+      "vertical": Json::boolean(upright),
+    })
+  }
+  let holes = []
+  match typed(given, "holes") {
+    "rectangle" => {
+      let (x, y) = (typed(given, "pitch_x"), typed(given, "pitch_y"))
+      if x == "" || y == "" {
+        raise Unfit("Say how far apart the holes are.")
+      }
+      for way in [("-", "-"), ("", "-"), ("", ""), ("-", "")] {
+        holes.push(hole("\{way.0}(\{x}) / 2", "\{way.1}(\{y}) / 2"))
+      }
+    }
+    "typed" =>
+      for spot in typed(given, "spots").split(";") {
+        let spot = spot.trim().to_owned()
+        guard spot != "" else { continue }
+        guard spot.split(",").map(p => p.trim().to_owned()).collect() is [x, y] &&
+          x != "" &&
+          y != "" else {
+          raise Unfit("Holes are typed as x, y; x, y from the member's middle.")
+        }
+        holes.push(hole(x, y))
+      }
+    _ => ()
+  }
+  fields["mark"] = Json::string(mark)
+  fields["variant"] = variant
+  let mut number = 0
+  let numbers : Map[String, Double] = Map([])
+  for end in list_of(kept.get("ends")) {
+    if end is Object({ "number": Number(n, ..), .. } as end) {
+      numbers[end_key(end)] = n
+      if n.to_int() > number {
+        number = n.to_int()
+      }
+    }
+  }
+  fields["ends"] = Json::array(
+    ends.map(end => {
+      // An end keeps the number its plate is called by.
+      let key = end_key(end)
+      let own = match numbers.get(key) {
+        Some(n) => {
+          numbers.remove(key)
+          n
+        }
+        None => {
+          number += 1
+          number.to_double()
+        }
+      }
+      end["number"] = Json::number(own)
+      Json::object(end)
+    }),
+  )
+  fields["plate"] = Json::object(plate)
+  fields["holes"] = Json::array(holes)
+  fields["bolt"] = Json::string(typed(given, "bolt"))
+  fields["slot"] = or_none("slot")
+  fields["direction"] = if inward { "inward" } else { "outward" }
+}
+
+///|
+/// The members of the design cut alike, for a list to saw them by; lengths in mm. SolidCraft has
+/// no such list.
+#export_name("frame_cuts")
+pub fn frame_cuts() -> String {
+  guard session.val is Some(s) else { return "[]" }
+  let end = (cut : @build.EndCut) => {
+    match cut {
+      Square => Json::string("square")
+      Mitred(angle) => Json::number(angle)
+      Shaped => Json::string("shaped")
+      Coped => Json::string("coped")
+    }
+  }
+  Json::array(
+    s.model
+    .cut_list()
+    .map(line => {
+      let out : Map[String, Json] = {
+        "section": Json::string(line.section),
+        "bent": Json::boolean(line.bent),
+        "start": end(line.start),
+        "end": end(line.end),
+        "bodies": Json::array(line.bodies.map(b => Json::string(b))),
+      }
+      if line.length is Some(length) {
+        out["length"] = Json::number(length)
+      }
+      Json::object(out)
+    }),
+  ).stringify()
+}
+
+///|
+/// The cut of a coped tube laid flat, as a DXF to print at its size and wrap round the tube:
+/// `{"dxf", "around"}` with how long the paper is, or `{"error"}`.
+#export_name("cope_sheet")
+pub fn cope_sheet(body : String, at_end : Bool, seam : Double) -> String {
+  let answer : Json = try {
+    guard session.val is Some(s) else { raise Unfit("No design is open.") }
+    let made = s.model.cope_template(
+      body,
+      at_end,
+      seam=seam * 3.141592653589793 / 180.0,
+    )
+    { "dxf": made.dxf, "around": made.circumference }
+  } catch {
+    e => { "error": Json::string(reason(e)) }
+  }
+  answer.stringify()
+}
+
+///|
+/// What tells an end of a member from others: the member and the name of the face there.
+fn end_key(end : Map[String, Json]) -> String {
+  let face = fields_of(end.get("plane")).get("name").unwrap_or(Json::null())
+  "\{end.get("member").unwrap_or(Json::null()).stringify()} \{face.stringify()}"
+}
+
+///|
+/// A profile as the library takes it: the name of a standard size, or a kind with its dimensions,
+/// a bare number of them in the design's unit.
+fn profile_of(s : Session, given : Map[String, Json]) -> Json raise Unfit {
+  if typed(given, "section") == "size" {
+    let name = typed(given, "size")
+    if name == "" {
+      raise Unfit("Choose a size.")
+    }
+    return { "size": Json::string(name) }
+  }
+  let own = Map([])
+  for name, value in given {
+    own[name] = match value {
+      String(text) if name.has_prefix("s_") && text.trim() != "" =>
+        Json::string(in_units(s, text))
+      _ => value
+    }
+  }
+  guard section_of(own) is Object({ "profile": profile, .. }) else {
+    raise Unfit("Choose a section.")
+  }
+  profile
+}
+
+///|
+/// What the section of a profile is: `{"name", "dimensions", "area", "centroid", "ixx", "iyy",
+/// "ixy", "width", "height", "mass"}` in mm and, with a `density` in kg/m³, kilograms a metre;
+/// or `{"error"}`.
+#export_name("profile_figures")
+pub fn profile_figures(text : String) -> String {
+  let answer : Json = try {
+    guard session.val is Some(s) else { raise Unfit("No design is open.") }
+    guard @json.parse(text) is Object(asked) else {
+      raise Unfit("Choose a section.")
+    }
+    let (section, profile, name) = s.model.profile_section(profile_of(s, asked))
+    let out : Map[String, Json] = {
+      "name": Json::string(name),
+      "dimensions": Json::object(
+        Map::from_array(
+          dimensions_of(profile).to_array().map(e => (e.0, Json::number(e.1))),
+        ),
+      ),
+      "area": Json::number(section.area),
+      "centroid": Json::array([
+        Json::number(section.centroid.x),
+        Json::number(section.centroid.y),
+      ]),
+      "ixx": Json::number(section.ixx),
+      "iyy": Json::number(section.iyy),
+      "ixy": Json::number(section.ixy),
+      "width": Json::number(section.width),
+      "height": Json::number(section.height),
+    }
+    if asked.get("density") is Some(Number(density, ..)) {
+      out["mass"] = Json::number(@build.mass_per_metre(section.area, density))
+    }
+    Json::object(out)
+  } catch {
+    e => { "error": Json::string(reason(e)) }
+  }
+  answer.stringify()
+}
+
+///|
+/// Draw the profile asked for into the sketch, its `anchor` where the click was.
+fn insert_profile(
+  s : Session,
+  k : Sketching,
+  asked : Map[String, Json],
+) -> Unit raise {
+  guard asked.get("at") is Some(Object(at)) else {
+    raise Unfit("That is not a place on the sketch.")
+  }
+  guard @frame.Anchor::named(typed(asked, "anchor")) is Some(anchor) else {
+    raise Unfit("Choose which point of the section goes there.")
+  }
+  let turn = typed(asked, "angle").trim().to_owned()
+  s.model.draw_profile(
+    k.sketch,
+    profile_of(s, asked),
+    at=@values.vec2(number_of(at, "x"), number_of(at, "y")),
+    anchor~,
+    angle=if turn == "" { 0.0 } else { typed_value(s, turn, true) },
+    fixed=asked.get("fixed") is Some(True),
+  )
+  |> ignore
+}
+
+///|
+/// The fields of a Gusset: a plate in the corner between two flat faces.
+fn gusset_fields(
+  s : Session,
+  given : Map[String, Json],
+  fields : Map[String, Json],
+) -> Unit raise Unfit {
+  let supports = []
+  for name in ["support1", "support2"] {
+    let picked = given.get(name)
+    let (b, _) = body_of(s, picked)
+    let member_ = if s.model.frame_member_of(b.name) is Some(_) {
+      member_picked(s, picked.unwrap_or(Json::null()))
+    } else {
+      Json::null()
+    }
+    supports.push(
+      Json::object({
+        "plane": plane_ref(s, picked, centred=false, sure=true),
+        "member": member_,
+      }),
+    )
+  }
+  fields["supports"] = Json::array(supports)
+  for name in ["leg1", "leg2", "thickness"] {
+    fields[name] = Json::string(typed(given, name))
+  }
+  for name in ["relief", "clip", "offset"] {
+    let text = typed(given, name)
+    fields[name] = Json::string(if text == "" { "0 mm" } else { text })
+  }
+  fields["placement"] = Json::string(
+    match typed(given, "placement") {
+      "positive" => "positive"
+      "negative" => "negative"
+      _ => "center"
+    },
+  )
 }

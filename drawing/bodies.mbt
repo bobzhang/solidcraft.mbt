@@ -4,6 +4,12 @@
 ///|
 /// The bodies a design's views draw, their geometry shared between places and views.
 pub struct Bodies {
+  priv model : @build.Model
+  /// The flat patterns of its flat pattern views, as each is turned.
+  priv flats : Map[String, FlatLines]
+  priv flat_places : Map[String, FlatFeatures]
+  /// Whether it stands for a flat pattern view, on which nothing points at the model.
+  priv unfolded : Bool
   bodies : Array[ViewBody]
   /// The views already worked out, by what they depend on.
   priv drawn : Map[String, Result[ViewPicture, DrawingError]]
@@ -108,6 +114,10 @@ pub fn Bodies::of(
     })
   }
   {
+    model,
+    flats: Map([]),
+    flat_places: Map([]),
+    unfolded: false,
     bodies,
     drawn: Map([]),
     parts,

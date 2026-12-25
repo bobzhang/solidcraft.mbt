@@ -58,6 +58,7 @@ pub fn Solid::box(Self) -> (@values.Vec3, @values.Vec3)
 pub fn Solid::has(Self, @values.Vec3) -> Bool
 pub fn Solid::holds(Self, Self) -> Bool
 pub fn Solid::mesh_gap(Self, Self, Double) -> Double?
+pub fn Solid::moved(Self, @brep.Brep, (@values.Vec3) -> @values.Vec3) -> Self
 pub fn Solid::near_faces(Self, Self, Double) -> Array[NearFaces]
 pub fn Solid::nearest(Self, Self, Double) -> (Double, @values.Vec3, @values.Vec3, Bool)?
 pub fn Solid::of(@brep.Brep) -> Self raise MeasureError

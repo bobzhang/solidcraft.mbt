@@ -89,10 +89,13 @@ pub fn Design::drawings(self : Design) -> Array[Json] raise DesignError {
 }
 
 ///|
-/// Give the design other drawings in place of all it has. Each has its id in `id`.
+/// Give the design other drawings in place of all it has. Each has its id in `id`. `files` are what
+/// their images name, `blobs/<SHA-256>.<extension>`; the design keeps them, and saves those a
+/// drawing names then. A plain design with any is saved as a package.
 pub fn Design::set_drawings(
   self : Design,
   drawings : Array[Json],
+  files~ : Array[(String, Bytes)] = [],
 ) -> Unit raise DesignError {
   check_drawing_count(drawings.length())
   // What can't be read isn't replaced: it would be lost.
@@ -108,6 +111,9 @@ pub fn Design::set_drawings(
     seen.insert(id)
   }
   self.settle()
+  for file in files {
+    self.files[file.0] = file.1
+  }
   if self.archive is Some(_) {
     self.drawn = Some(drawings.copy())
     self.edited = true
@@ -126,7 +132,17 @@ pub fn Design::set_drawings(
 fn Design::drawing_parts(
   self : Design,
 ) -> Array[(String, Bytes)]? raise DesignError {
-  guard self.drawn is Some(drawings) else { return None }
+  match self.drawn {
+    Some(drawings) => Some(entries_of(drawings))
+    None => None
+  }
+}
+
+///|
+/// A file of a package for each drawing.
+fn entries_of(
+  drawings : Array[Json],
+) -> Array[(String, Bytes)] raise DesignError {
   let parts = []
   for drawing in drawings {
     guard drawing is Object({ "id": String(id), .. }) else { continue }
@@ -136,5 +152,99 @@ fn Design::drawing_parts(
     }
     parts.push(("\{DRAWINGS}\{id}.json", bytes))
   }
-  Some(parts)
+  parts
+}
+
+///|
+/// The files that the images of drawings name.
+fn images_of(drawings : ArrayView[Json]) -> Set[String] {
+  let out = Set([])
+  for drawing in drawings {
+    guard drawing is Object(fields) else { continue }
+    for key in ["image_files", "images"] {
+      guard fields.get(key) is Some(Array(images)) else { continue }
+      for image in images {
+        if image is Object({ "part": String(part), .. }) {
+          out.insert(part)
+        }
+      }
+    }
+  }
+  out
+}
+
+///|
+/// The files given that the drawings name.
+fn Design::new_files(self : Design) -> Map[String, Bytes] {
+  let out = Map([])
+  if self.drawn is Some(drawings) {
+    for name in images_of(drawings) {
+      if self.files.get(name) is Some(bytes) {
+        out[name] = bytes
+      }
+    }
+  }
+  out
+}
+
+///|
+/// The files of the package that its own drawings had as images, and that nothing names now, in
+/// any field: `text` is the design's.
+fn Design::dropped_files(
+  self : Design,
+  archive : @zip.Archive,
+  text : String,
+) -> Set[String] raise DesignError {
+  guard self.drawn is Some(drawings) else { return Set([]) }
+  let before = []
+  for entry in archive.entries {
+    if entry.name.has_prefix(DRAWINGS) {
+      before.push(parse(text_part(archive, entry.name, MAX_DRAWING)))
+    }
+  }
+  let kept = drawings.map(d => d.stringify())
+  let gone = Set([])
+  for name in images_of(before) {
+    if name.has_prefix("blobs/") &&
+      !text.contains(name) &&
+      !kept.any(d => d.contains(name)) {
+      gone.insert(name)
+    }
+  }
+  gone
+}
+
+///|
+/// A plain design's file: its text, or a package when its drawings have images whose files it was
+/// given, which a plain design can't hold.
+fn Design::packed(
+  self : Design,
+  text : String,
+  document : Bytes,
+) -> Bytes raise DesignError {
+  if self.files.is_empty() {
+    return document
+  }
+  let plain = self.with_text(text)
+  let drawings = plain.inline_drawings()
+  let named = images_of(drawings)
+  if named.is_empty() {
+    return document
+  }
+  let edits = plain.edits()
+  edits.thin_object([], name => name == "drawings")
+  let parts : Array[(String, Bytes)] = [
+    ("container.json", b"{\"format\":\"solidcraft-container/1\"}"),
+    ("document.json", @utf8.encode(plain.with_edits(edits).text)),
+  ]
+  parts.append(entries_of(drawings))
+  for name in named {
+    guard self.files.get(name) is Some(bytes) else {
+      raise Invalid("a drawing's image has lost its file `\{name}`")
+    }
+    parts.push((name, bytes))
+  }
+  @zip.write(parts.map(part => (part.0, part.1[:]))) catch {
+    e => raise Invalid(e.to_string())
+  }
 }

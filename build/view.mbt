@@ -138,17 +138,13 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
       _ => []
     }
   })
-  let face_looks : Map[String, Array[(String, (Int32, Int32, Int32), Double)]] = Map([],
-  )
+  let face_looks : Map[String, Array[FacePaint]] = Map([])
   for item in list_in(looks, "faces") {
-    if item
-      is Object(
-        { "body": String(body), "name": String(name), "look": look, .. },
-      ) &&
-      look_in(Some(look)) is Some((color, opacity)) {
+    if item is Object({ "body": String(body), .. } as fields) &&
+      FacePaint::read(fields) is Some(paint) {
       match face_looks.get(body) {
-        Some(list) => list.push((name, color, opacity))
-        None => face_looks[body] = [(name, color, opacity)]
+        Some(list) => list.push(paint)
+        None => face_looks[body] = [paint]
       }
     }
   }
@@ -156,17 +152,34 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   let names = WorldNames::new(document, self.own_bodies())
   let out = []
   for body in self.own_bodies() {
-    let look = match look_in(body_looks.get(body.name)) {
+    let look = match Paint::given(body_looks.get(body.name)) {
       Some(look) => Some(look)
-      None => look_in(component_looks.get(body.component.to_string()))
+      None =>
+        match Paint::given(component_looks.get(body.component.to_string())) {
+          Some(look) => Some(look)
+          None => body.file_look.bind(l => l.body)
+        }
     }
-    let on_faces = []
-    if face_looks.get(body.name) is Some(list) {
-      for i, face in body.shape.faces {
-        for entry in list {
-          if entry.0 == face.name || face.synonyms.contains(entry.0) {
-            on_faces.push((i, entry.1, entry.2))
-          }
+    let on_faces : Array[(Int32, Paint)] = []
+    let unsure = []
+    for paint in face_looks.get(body.name).unwrap_or([]) {
+      let (faces, sure) = document.painted(body.shape, paint)
+      if !sure {
+        unsure.push(paint.name.unwrap_or("a face"))
+      }
+      // A later colour takes the place of an earlier one.
+      on_faces.retain(x => !faces.contains(x.0))
+      for i in faces {
+        on_faces.push((i, paint.paint))
+      }
+    }
+    // A look given to the body takes the place of all colours from its file, one given to a face
+    // that of the face's.
+    if body.file_look is Some(from_file) && !body_looks.contains(body.name) {
+      let given = Set::from_iter(on_faces.iter().map(x => x.0))
+      for entry in from_file.on(body.shape.faces) {
+        if !given.contains(entry.0) {
+          on_faces.push(entry)
         }
       }
     }
@@ -229,21 +242,31 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
           _ => None
         },
         visible: !hidden.contains(body.name) && !outside,
-        color: match look {
-          Some((color, _)) => Some(color)
-          None => None
-        },
+        color: look.map(l => l.color),
+        color_name: look.bind(l => l.name),
         opacity: match look {
-          Some((_, opacity)) => opacity
+          Some(l) => l.opacity
           None => 1.0
         },
-        face_looks: on_faces,
+        face_looks: on_faces.map(x => (x.0, x.1.color, x.1.opacity)),
+        face_color_names: on_faces.filter_map(x => {
+          x.1.name.map(name => (x.0, name))
+        }),
+        face_looks_doubt: if unsure.is_empty() {
+          None
+        } else {
+          Some(
+            "The colour given to \{unsure.map(n => "`\{elided(n)}`").join(", ")} may belong on another face.",
+          )
+        },
         features: body.changed,
         not_final: if why.is_empty() {
           None
         } else {
           Some(why.join(" "))
         },
+        threads: body.threads.map(t => t.moved(stands).unwrap_or(t)),
+        threads_doubt: body.threads_doubt,
         name_note: body.name_note,
       })
     }

@@ -61,6 +61,7 @@ fn dressed_names(
     synonyms: [],
     aliases: [],
     verified,
+    level: false,
   }
   let blends = edge_names(source, target.faces).mapi((i, name) => {
     named(
@@ -151,6 +152,166 @@ fn edge_ref(json : Json) -> @dress.EdgeRef? {
     return None
   }
   Some({ dir, min, max, })
+}
+
+///|
+/// The numbers of the steps that made the faces of an edge name, copies included, without those
+/// that only tell a face's pieces apart (`edge_maker_ids`).
+fn edge_makers(name : String) -> Set[UInt64] {
+  let out : Set[UInt64] = Set([])
+  let chars = name.to_array()
+  let mut deep = 0
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    i += 1
+    if c == '#' && chars.get(i) == Some('[') {
+      deep += 1
+      i += 1
+    } else if deep > 0 {
+      if c == '[' {
+        deep += 1
+      } else if c == ']' {
+        deep -= 1
+      }
+    } else if c == 'F' {
+      let digits = StringBuilder()
+      while chars.get(i) is Some('0'..<='9' as d) {
+        digits.write_char(d)
+        i += 1
+      }
+      let id = @string.parse_uint64(digits.to_string()) catch { _ => 0 }
+      if id > 0 {
+        out.insert(id)
+      }
+    }
+  }
+  out
+}
+
+///|
+/// The names of the suppressed features before `f` that made faces of an edge
+/// (`suppressed_edge_makers`).
+fn Run::left_out_makers(
+  self : Run,
+  f : Feature,
+  name : String,
+) -> Array[String] {
+  let ids = edge_makers(name)
+  let out = []
+  for g in self.document.features {
+    if g.id == f.id {
+      break
+    }
+    if g.suppressed && ids.contains(g.id) {
+      out.push(g.name)
+    }
+  }
+  out
+}
+
+///|
+/// The picks of a blend whose edges went with a suppressed step, and the names of those steps:
+/// they are skipped.
+fn Run::left_out_picks(
+  self : Run,
+  f : Feature,
+  picks : @dress.EdgePicks,
+) -> (Set[Int32], Array[String]) raise Failure {
+  let out : Set[Int32] = Set([])
+  let makers : Array[String] = []
+  let none = (out, makers)
+  let mut some = false
+  for g in self.document.features {
+    if g.id == f.id {
+      break
+    }
+    some = some || g.suppressed
+  }
+  if !some || self.unsure {
+    return none
+  }
+  let trusted = (i : Int32) => {
+    match (picks.names.get(i), picks.refs.get(i)) {
+      (None | Some(""), _) => None
+      (Some(_), Some(r)) if !in_ref_box(r, picks.points[i]) => None
+      (name, _) => name
+    }
+  }
+  let skip = (i : Int32, by : Array[String]) => {
+    out.insert(i)
+    for m in by {
+      if !makers.contains(m) {
+        makers.push(m)
+      }
+    }
+  }
+  let count = picks.points.length()
+  let body = match text_in(f.fields, "body") {
+    Some(name) =>
+      match self.find(name) {
+        Some(i) => Some(i)
+        None => {
+          // the feature that made the body the step names is itself left out
+          for g in self.document.features {
+            if g.id == f.id {
+              break
+            }
+            if g.suppressed &&
+              g
+              .names("body_names")
+              .any(n => n.trim().to_owned() == name.trim().to_owned()) {
+              for i in 0..<count {
+                skip(i, [g.name])
+              }
+              if count == 0 {
+                makers.push(g.name)
+              }
+              return (out, makers)
+            }
+          }
+          let by = Array::makei(count, i => {
+            trusted(i).map_or([], name => self.left_out_makers(f, name))
+          })
+          if !by.is_empty() && by.all(m => !m.is_empty()) {
+            for i, m in by {
+              skip(i, m)
+            }
+          }
+          return (out, makers)
+        }
+      }
+    None => if self.bodies.length() == 1 { Some(0) } else { None }
+  }
+  for i in 0..<count {
+    guard trusted(i) is Some(name) else { continue }
+    let by = self.left_out_makers(f, name)
+    if by.is_empty() {
+      continue
+    }
+    let lost = match body {
+      Some(b) =>
+        match EdgeTable::of(self.bodies[b].shape, makers=self.makers()) {
+          Some(table) => table.locate(name, picks.points[i]) is Gone
+          None => false
+        }
+      None => {
+        let mut lost = true
+        for b in self.bodies {
+          match EdgeTable::of(b.shape, makers=self.makers()) {
+            Some(table) =>
+              lost = lost && table.locate(name, picks.points[i]) is Gone
+            None => lost = false
+          }
+        }
+        lost
+      }
+    }
+    if lost {
+      skip(i, by)
+    }
+  }
+  (out, makers)
 }
 
 ///|
@@ -382,10 +543,39 @@ fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
     refs.push(r)
   }
   let picks : @dress.EdgePicks = { points, refs, names: f.names("edge_names"), }
+  let (left_out, makers) = self.left_out_picks(f, picks)
+  let suppressed = {
+    let list = makers.map(n => "`\{n}`").join(", ")
+    "\{list} \{if makers.length() == 1 { "is" } else { "are" }} suppressed"
+  }
+  let keep = Array::makei(points.length(), i => i).filter(i => {
+    !left_out.contains(i)
+  })
+  if !makers.is_empty() && keep.is_empty() && by_face.is_empty() {
+    raise Invalid("nothing to blend: \{suppressed}")
+  }
+  let points = keep.map(i => points[i])
+  let refs = if refs.length() == picks.points.length() {
+    keep.map(i => refs[i])
+  } else {
+    refs
+  }
+  let picks : @dress.EdgePicks = {
+    points,
+    refs,
+    names: if picks.names.length() == picks.points.length() {
+      keep.map(i => picks.names[i])
+    } else {
+      picks.names
+    },
+  }
   let (on, notes) = if points.is_empty() {
     ([], [])
   } else {
     self.blend_bodies(f, picks)
+  }
+  if !left_out.is_empty() {
+    notes.push("\{left_out.length()} edge reference(s) skipped: \{suppressed}")
   }
   let from = on.map(i => self.bodies[i].shape)
   self.sources[f.id] = Blend({
@@ -1079,6 +1269,7 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let (i, picks) = self.shelled_body(f, picks)
   let found = self.named_picks(f, i, picks.points, picks.names)
+  let direction = f.text("direction", "")
   let finder = FaceFinder::new(self, f)
   for k, p in picks.points {
     if found.get(k) is Some(None) {
@@ -1099,7 +1290,6 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   guard target.shape.brep is Some(brep) else {
     raise NotCovered("`\{target.name}`, which this step works on,")
   }
-  let direction = f.text("direction", "")
   let shape = self.one(
     "shell|\{f.id}|\{target.shape.revision}|\{bits(thickness)}|\{direction}|\{tangent_chain}\{self.naming_key(target.name)}",
     () => {

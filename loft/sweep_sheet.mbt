@@ -493,12 +493,21 @@ fn solid_walls(
   backwards : Bool,
   one_curve : (@values.Seg2, @values.Seg2) -> Bool,
 ) -> Walls raise LoftError {
+  let on = runs_on([outline]).mapi((i, runs) => {
+    let one = (outline.segs.get(i), outline.segs.get(i + 1))
+      is (Some(a), Some(b)) &&
+      one_curve(a, b)
+    // the pieces that only close the outline have no walls
+    (runs || one) &&
+    own.get(i) is Some(Some(_)) &&
+    own.get(i + 1) is Some(Some(_))
+  })
   let made = @dress.sweep(
     plane,
     { outer: outline, holes: [], },
     path,
     folding=false,
-    parted=(a, b) => !one_curve(a, b),
+    parted=k => !on.get(k).unwrap_or(false),
   ) catch {
     Refused(m) | NotCovered(m) => raise Unsupported(m)
     Broken(m) => raise Failed(m)
@@ -507,7 +516,16 @@ fn solid_walls(
   let open = @surfaces.open_sheet(made.body, i => {
     match made.faces.get(i) {
       Some(Side(segment~, piece~)) if own.get(segment) is Some(Some(k)) => {
-        segments.push(if piece == 0 { [k] } else { [] })
+        let names = []
+        if piece == 0 {
+          names.push(k)
+          for i = segment; on.get(i).unwrap_or(false); i = i + 1 {
+            if own.get(i + 1) is Some(Some(k)) {
+              names.push(k)
+            }
+          }
+        }
+        segments.push(names)
         Some({
           origins: [Profile(segment=segments.length() - 1)],
           change: Generated,
