@@ -304,13 +304,15 @@ pub fn Setting::drive(
 ///|
 /// Moves joints to the values `want`, each of them all of its own (radians and mm), as far as
 /// the loops allow. Only the values `driven`, a joint and its place, are set by hand; the others
-/// around loops follow.
+/// around loops follow. A joint of parts nothing fixed reaches keeps its values, unless `loose`: then
+/// it takes them, as `measuring` does, and moves nothing either.
 pub fn Setting::drive_all(
   self : Setting,
   assembly : Assembly,
   want : Array[(UInt64, Array[Double])],
   driven : Array[(UInt64, Int32)],
   measuring~ : Bool = false,
+  loose~ : Bool = false,
 ) -> Driven raise JointError {
   let wanted = Map::from_array(want)
   let start = (id : UInt64) => assembly.joint(id).map_or([], j => j.values)
@@ -352,7 +354,7 @@ pub fn Setting::drive_all(
     let trial = { ..assembly, joints, }
     (trial, self.solve(trial, held~, count=false))
   }
-  let mut looked = measuring
+  let mut looked = measuring || loose
   let set = (t : Double) => {
     let (trial, solution) = place(t)
     if !looked {

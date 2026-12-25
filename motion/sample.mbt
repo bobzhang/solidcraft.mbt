@@ -57,7 +57,7 @@ fn Sampler::settle(
       .iter()
       .flat_map(b => (0 : Int32).until(b.1.length()).map(i => (b.0, i)))
       .to_array()
-    ignore(drive_to(self.model, (_, _) => before, driven))
+    ignore(drive_to(self.model, (_, _) => before, driven, sample=true))
   }
   self.state = state
 }
@@ -87,7 +87,7 @@ fn Study::sampled(
     let (by_loop, by_contact) = if self.keys.is_empty() {
       (None, None)
     } else {
-      let played = self.drive(sampler.model, step, through~)
+      let played = self.drive(sampler.model, step, through~, sample=true)
       if k == 0 {
         unmoved = played.unmoved
         stopped = { ..stopped, unmoved, }
@@ -576,7 +576,7 @@ pub fn placements(
   for k in 0..<n {
     let step = study.sample_step(k, n)
     sampler.settle(step)
-    let played = study.drive(sampler.model, step)
+    let played = study.drive(sampler.model, step, sample=true)
     if k == 0 {
       unmoved = played.unmoved
     }
@@ -701,6 +701,7 @@ pub fn trace(
             [(line.joint, values)]
           },
           [(line.joint, line.index)],
+          sample=true,
         )
         if k == 0 {
           unmoved = moved.unmoved

@@ -351,27 +351,30 @@ test "the pairs checked along a study: contact sets, the rest of the design, pai
     assert_true(done.pairs == 0 && done.clear, msg=pair)
   }
   assert_true(with_("\"exclude_pairs\":[[\"A\",0]]").pairs == 1)
-  debug_inspect([
-    said("\"contact_sets\":true,\"occurrences\":[\"A\"]"),
-    said("\"against\":\"*\""),
-    said("\"occurrences\":[],\"against\":\"*\""),
-    said("\"exclude_pairs\":\"A\""),
-    said("\"exclude_pairs\":[[\"A\"]]"),
-    said("\"exclude_pairs\":[[\"A\",\"A:1\"]]"),
-    said("\"exclude_pairs\":[[\"A\",\"Nobody\"]]"),
-    said("\"budget_s\":5"),
-  ], content=(
-    #|[
-    #|  "give `occurrences` or `contact_sets`, not both",
-    #|  "`against` checks the `occurrences` against other parts: list them too",
-    #|  "list the occurrences to check against the rest of the design",
-    #|  "`exclude_pairs` must list pairs: [[a, b]…]",
-    #|  "each of `exclude_pairs` is a pair: [a, b]",
-    #|  "each of `exclude_pairs` names two different occurrences",
-    #|  "`exclude_pairs`: \"Nobody\" names neither an occurrence nor a body in the check",
-    #|  "This port can't do that yet: `budget_s`",
-    #|]
-  ))
+  debug_inspect(
+    [
+      said("\"contact_sets\":true,\"occurrences\":[\"A\"]"),
+      said("\"against\":\"*\""),
+      said("\"occurrences\":[],\"against\":\"*\""),
+      said("\"exclude_pairs\":\"A\""),
+      said("\"exclude_pairs\":[[\"A\"]]"),
+      said("\"exclude_pairs\":[[\"A\",\"A:1\"]]"),
+      said("\"exclude_pairs\":[[\"A\",\"Nobody\"]]"),
+      said("\"budget_s\":5"),
+    ],
+    content=(
+      #|[
+      #|  "give `occurrences` or `contact_sets`, not both",
+      #|  "`against` checks the `occurrences` against other parts: list them too",
+      #|  "list the occurrences to check against the rest of the design",
+      #|  "`exclude_pairs` must list pairs: [[a, b]…]",
+      #|  "each of `exclude_pairs` is a pair: [a, b]",
+      #|  "each of `exclude_pairs` names two different occurrences",
+      #|  "`exclude_pairs`: \"Nobody\" names neither an occurrence nor a body in the check",
+      #|  "This port can't do that yet: `budget_s`",
+      #|]
+    ),
+  )
 }
 
 ///|
@@ -401,4 +404,49 @@ test "how the bodies move along a study, in one answer" {
       #|)
     ),
   )
+}
+
+///|
+/// The rail, and a second one that nothing grounds.
+fn loose_rail() -> @build.Model raise {
+  let text = @utf8.decode(rail().design.save())
+  let place = "\"transform\":[[1,0,0,0],[0,1,0,0],[0,0,1,0],"
+  let more = text
+    .replace(
+      old="\"occurrences\":[",
+      new="\"occurrences\":[{\"id\":22,\"component\":1,\"parent\":0,\"name\":\"A:2\",\{place}[0,50,0,1]]},{\"id\":23,\"component\":2,\"parent\":0,\"name\":\"B:2\",\{place}[20,50,0,1]]},",
+    )
+    .replace(
+      old="\"joints\":[",
+      new="\"joints\":[{\"id\":51,\"name\":\"Loose\",\"kind\":\"slider\",\"a\":{\"occurrence\":22,\"snap\":{\"type\":\"frame\",\"origin\":[10,5,5],\"z\":[1,0,0],\"x\":[0,1,0]}},\"b\":{\"occurrence\":23,\"snap\":{\"type\":\"frame\",\"origin\":[0,5,5],\"z\":[1,0,0],\"x\":[0,1,0]}},\"values\":[10]},",
+    )
+  @build.Model::open(@utf8.encode(more))
+}
+
+///|
+test "a chart shows the value wanted of a joint whose parts nothing grounds" {
+  let model = loose_rail()
+  ignore(
+    @motion.save(model, {
+      "name": "Push",
+      "steps": 2,
+      "keys": [{ "joint": 51, "points": [[0, 12], [2, 8]] }],
+    }),
+  )
+  let done = @motion.plot(model, { "study": "Push" })
+  debug_inspect((done.joints.map(s => s.value), done.stopped.unmoved), content=(
+    #|(
+    #|  [[12, 10, 8], [10, 10, 10]],
+    #|  [
+    #|    (
+    #|      51,
+    #|      "A:2 is not connected to anything grounded (ground it, or join it to a grounded part)",
+    #|    ),
+    #|  ],
+    #|)
+  ))
+  // Playing leaves the joint as it is.
+  let played = @motion.play(model, "Push", 2.0)
+  debug_inspect((played.values, played.unmoved.length()), content=(#|([(51, [10])], 1)
+  ))
 }

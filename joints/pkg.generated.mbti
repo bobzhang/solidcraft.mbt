@@ -516,7 +516,7 @@ pub fn Setting::create(Self, Assembly, UInt64, NewJoint) -> Edited raise JointEr
 pub fn Setting::delete(Self, Assembly, Array[UInt64]) -> Placed raise JointError
 pub fn Setting::drag_frame(Self, Assembly, Drag, @values.Vec3) -> Reached raise JointError
 pub fn Setting::drive(Self, Assembly, UInt64, Array[Double], Array[Int32], measuring? : Bool) -> Driven raise JointError
-pub fn Setting::drive_all(Self, Assembly, Array[(UInt64, Array[Double])], Array[(UInt64, Int32)], measuring? : Bool) -> Driven raise JointError
+pub fn Setting::drive_all(Self, Assembly, Array[(UInt64, Array[Double])], Array[(UInt64, Int32)], measuring? : Bool, loose? : Bool) -> Driven raise JointError
 pub fn Setting::drive_to(Self, Assembly, UInt64, Drive) -> Moved raise JointError
 pub fn Setting::edit(Self, Assembly, UInt64, Change) -> Edited raise JointError
 pub fn Setting::edit_constraint(Self, Assembly, UInt64, ConstraintChange) -> Edited raise JointError
