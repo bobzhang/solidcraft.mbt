@@ -440,10 +440,12 @@ fn arc_form(
   radius : Double,
   a : Double,
   sweep : Double,
+  arcs? : (Double) -> Int32 = quarter_arcs,
 ) -> Form raise SurfacesError {
   let (curve, _) = seg_curve(
     plane,
     Arc(center=centre, radius~, start=a, sweep~),
+    arcs~,
   )
   form_of(curve, (0.0, 1.0))
 }

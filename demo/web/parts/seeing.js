@@ -16,7 +16,9 @@ export default page => {
     const step = [5, 2, 1].map(m => m * 10 ** ten).find(v => v <= room), text = `${step.toFixed(Math.max(0, -ten))} ${page.state.units}${cam.fov > 0 ? " at the centre" : ""}`;
     bar.replaceChildren(el("span", { textContent: text }), el("i", { style: `width:${step / point}px` }));
     bar.setAttribute("aria-label", `Scale: ${text}`);
-    bar.style.left = (view.covered?.().left || 0) + 16 + "px";
+    const at = view.canvas.getBoundingClientRect(), all = view.canvas.parentElement.getBoundingClientRect();
+    bar.style.left = at.left - all.left + (view.covered?.().left || 0) + 16 + "px";
+    bar.style.bottom = all.bottom - at.bottom + 14 + "px";
   }
   function stop() { cancelAnimationFrame(turning); turning = 0; }
   function turn(now) {
@@ -42,7 +44,7 @@ export default page => {
   const need = act => () => (page.view ? act() : page.say("This needs the 3D view."));
   return {
     name: "seeing",
-    menu: { title: "Inspect", icon: "measure", items: () => [
+    menu: { title: "View", icon: "eye", items: () => [
       ["measure", ruled ? "Hide the scale bar" : "Scale bar", "A line in the view and the length it stands for", need(() => { ruled = !ruled; rule(page.view.cam); })],
       ["turn", "Turn slowly", "The view goes round the design until you click or press a key", need(() => { if (turning) return stop(); last = performance.now(); turning = requestAnimationFrame(turn); })],
       ["components", painted ? "Show the bodies' own colours" : "Colour by component", "Each component in a colour of its own; the design keeps its colours", need(() => { painted = !painted; if (painted) paint(); else page.colour(null); })],

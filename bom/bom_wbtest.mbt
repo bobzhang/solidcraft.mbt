@@ -855,3 +855,23 @@ test "numbers and fields as the files have them" {
   ])
   assert_eq(id_text(1), "0000000000001")
 }
+
+///|
+test "a closed body without a volume is faulty" {
+  let of = (volume : Double, area : Double) => {
+    let at = @values.vec3(0.0, 0.0, 0.0)
+    encloses({ volume, area, centre: at, min: at, max: at, })
+  }
+  assert_true(of(1.0, 6.0) && of(1.0e-9, 1.0))
+  for
+    one in [
+      (0.0, 591.0),
+      (-3.0, 20.0),
+      (@double.not_a_number, 6.0),
+      (1.0, @double.not_a_number),
+      (@double.infinity, 6.0),
+      (1.0e-9, 1.0e4),
+    ] {
+    assert_true(!of(one.0, one.1))
+  }
+}

@@ -324,13 +324,11 @@ pub fn Drawing::reads_asme(self : Drawing) -> Bool {
 }
 
 ///|
-/// The drawing reading in ASME Y14.5-2018, or in ISO 1101 and ISO 5459. Its sheets take the
-/// standard's border zones with it.
-pub fn Drawing::set_gdt_standard(
-  self : Drawing,
-  asme : Bool,
-) -> Drawing raise DrawingError {
-  let sheets = self
+/// The sheets with the border zones of the drawing's standard or profile, not those they were
+/// saved with.
+fn Drawing::sheets_with_own_zones(self : Drawing) -> Json {
+  Json::array(
+    self
     .stored("sheets")
     .map(sheet => {
       match sheet {
@@ -341,10 +339,20 @@ pub fn Drawing::set_gdt_standard(
         }
         _ => sheet
       }
-    })
+    }),
+  )
+}
+
+///|
+/// The drawing reading in ASME Y14.5-2018, or in ISO 1101 and ISO 5459. Its sheets take the
+/// standard's border zones with it.
+pub fn Drawing::set_gdt_standard(
+  self : Drawing,
+  asme : Bool,
+) -> Drawing raise DrawingError {
   self.with_fields([
     ("gdt_standard", gdt_standard_word(asme)),
-    ("sheets", Json::array(sheets)),
+    ("sheets", self.sheets_with_own_zones()),
   ])
 }
 
