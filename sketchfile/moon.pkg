@@ -9,6 +9,7 @@ import {
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
   "moonbitlang/core/double",
+  "moonbitlang/core/string",
 }
 
 import {

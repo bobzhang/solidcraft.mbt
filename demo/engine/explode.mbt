@@ -92,7 +92,7 @@ fn how_far(asked : Map[String, Json]) -> Double raise Unfit {
 
 ///|
 /// How far each body shown is moved, in their order, as `[x, y, z]`: by the view with the id
-/// `view`, or, where none is named, by the one `explode` would make with this `scale`.
+/// `view`, or, where none is named, by the one `explode` would make with this `scale` or `moves`.
 #export_name("exploded_at")
 pub fn exploded_at(text : String) -> String {
   let answer : Json = try {
@@ -102,7 +102,7 @@ pub fn exploded_at(text : String) -> String {
     }
     let moves = match asked.get("view") {
       Some(Number(id, ..)) => view_moves(s, id)
-      _ => ways_out(s, how_far(asked))
+      _ => moves_asked(s, asked)
     }
     let ways = Map([])
     for m in moves {
@@ -126,6 +126,48 @@ pub fn exploded_at(text : String) -> String {
     e => { "error": Json::string(reason(e)) }
   }
   answer.stringify()
+}
+
+///|
+/// The moves of a view to make: those given one by one, `"moves": [{"body", "way": [x, y, z]}]`,
+/// each for the part the body is of, or all parts apart by `scale`.
+fn moves_asked(
+  s : Session,
+  asked : Map[String, Json],
+) -> Array[(UInt64, @values.Vec3)] raise Unfit {
+  guard asked.get("moves") is Some(Array(list)) else {
+    return ways_out(s, how_far(asked))
+  }
+  let out = []
+  let taken : Set[UInt64] = Set([])
+  for m in list {
+    guard m
+      is Object(
+        {
+          "body": Number(i, ..),
+          "way": [Number(x, ..), Number(y, ..), Number(z, ..)],
+          ..
+        },
+      ) &&
+      s.shown.get(i.to_int()) is Some(b) else {
+      raise Unfit("Each part needs three lengths.")
+    }
+    guard b.path.last() is Some(part) else {
+      raise Unfit(
+        "\{b.title} is in no component: only parts can be moved apart.",
+      )
+    }
+    let way = @values.vec3(x, y, z)
+    if !(way.len() < FURTHEST_OUT) {
+      raise Unfit("That is too far.")
+    }
+    if taken.contains(part) {
+      raise Unfit("\{b.title} is of a part that has its way already.")
+    }
+    taken.insert(part)
+    out.push((part, way))
+  }
+  out
 }
 
 ///|
@@ -194,7 +236,7 @@ fn shifts_of(
 }
 
 ///|
-/// Keep an exploded view, `{"do": "create", "name", "scale"}`, or take one away,
+/// Keep an exploded view, `{"do": "create", "name", "scale" or "moves"}`, or take one away,
 /// `{"do": "delete", "id"}`.
 #export_name("explode")
 pub fn explode(text : String) -> String {
@@ -225,7 +267,10 @@ pub fn explode(text : String) -> String {
           raise Unfit("The design has too many exploded views.")
         }
         s.shown = s.model.bodies()
-        let moves = ways_out(s, how_far(asked))
+        let moves = moves_asked(s, asked)
+        if moves.is_empty() {
+          raise Unfit("No part is moved yet.")
+        }
         guard root.get("next_id") is Some(Number(id, ..)) else {
           raise Unfit("The design has no number for a new view.")
         }

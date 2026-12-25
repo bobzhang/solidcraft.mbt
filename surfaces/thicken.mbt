@@ -64,16 +64,65 @@ pub fn thicken(
   if closed {
     return thicken_turned(body, thickness, symmetric)
   }
-  let made = if net.faces.iter().any(NFace::on_net) {
-    thicken_skins(net, numbers, thickness, symmetric)
-  } else {
-    thicken_smooth(net, numbers, thickness, symmetric) catch {
-      NotCovered(_) => thicken_turned(body, thickness, symmetric)
-      e => raise e
+  let made = try {
+    if net.faces.iter().any(NFace::on_net) {
+      thicken_skins(net, numbers, thickness, symmetric)
+    } else {
+      thicken_smooth(net, numbers, thickness, symmetric) catch {
+        NotCovered(_) => thicken_turned(body, thickness, symmetric)
+        e => raise e
+      }
+    }
+  } catch {
+    NotCovered(_) if net.touches_in_a_point() => raise Refused(NOT_CLOSED)
+    e => raise e
+  }
+  let solid = Net::of(made.body, 0)
+  // Parts that share a corner alone share the wall's edge there: no closed solid (`thicken` of
+  // solidcore/crates/solidcore-ops/src/offset.rs takes no other).
+  if solid.uses().iter().any(n => n > 2) {
+    raise Refused(NOT_CLOSED)
+  }
+  solid.none_back_to_back()
+  made
+}
+
+///|
+const NOT_CLOSED : String = "SMLib thicken: operation: SMLib's result is not a closed solid"
+
+///|
+/// Whether parts of the sheet share a corner alone, all facing one way there: the walls of all of
+/// them meet in one edge.
+fn Net::touches_in_a_point(self : Net) -> Bool raise SurfacesError {
+  let count = self.uses()
+  let free = self.vertices.map(_ => 0)
+  for e, edge in self.edges {
+    if at(count, e) == 1 {
+      put(free, edge.ends.0, at(free, edge.ends.0) + 1)
+      put(free, edge.ends.1, at(free, edge.ends.1) + 1)
     }
   }
-  Net::of(made.body, 0).none_back_to_back()
-  made
+  for v, n in free {
+    if n <= 2 {
+      continue
+    }
+    let p = at(self.vertices, v).point
+    let ways = []
+    for f in self.faces {
+      if f.loops.any(l => {
+          l.any(u => {
+            self.edges.get(u.edge) is Some(e) &&
+            (e.ends.0 == v || e.ends.1 == v)
+          })
+        }) {
+        ways.push(f.facing(p) catch { _ => return false })
+      }
+    }
+    if ways is [first, .. rest] && rest.all(w => (w - first).len() <= 1.0e-9) {
+      return true
+    }
+  }
+  false
 }
 
 ///|
