@@ -218,6 +218,21 @@ fn Materials::seed(
 }
 
 ///|
+/// The same bodies with other materials given to them.
+pub fn Materials::with_assigned(
+  self : Materials,
+  assigned : Map[String, String],
+) -> Materials {
+  { ..self, assigned, }
+}
+
+///|
+/// The bodies a body has its material from while it has none of its own: those it is a copy of.
+pub fn Materials::copied_from(self : Materials, body : String) -> Array[String] {
+  self.sources(body)
+}
+
+///|
 /// The bodies a body is a copy of; more than one where copies of several were joined.
 fn Materials::sources(self : Materials, body : String) -> Array[String] {
   guard !body.is_empty() && self.makers.get(body) is Some((place, slot)) else {

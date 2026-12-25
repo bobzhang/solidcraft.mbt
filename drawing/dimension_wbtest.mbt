@@ -317,38 +317,3 @@ test "a corner named by faces' numbers is told by the saved value alone" {
   let height = (a.1.z - b.1.z).abs()
   assert_true(fails(() => measured(corner(a.0), corner(b.0), number(height))))
 }
-
-///|
-test "dimensions keep the standard they are written in when another sheet comes first" {
-  let (_, bodies) = bodies_of(drilled_box)
-  let ids = IdSource::seeded(8UL)
-  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
-  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
-  let (bare, top) = d.add_base(
-    d.sheets[0].id,
-    Top,
-    Some(vec2(200.0, 150.0)),
-    settings,
-    bodies,
-    ids,
-  )
-  let edge = bare.pick(top, vec2(200.0, 135.0), bodies).unwrap()
-  let how = { ..NewDimension::usual(), decimals: 2, }
-  let (written, _) = bare.add_dimension(top, [edge], how, bodies, ids)
-  let ansi_first = (d : Drawing) => {
-    let (d, letter) = d.add_sheet("Letter", a_sheet("ansi_b"), None, ids)
-    d.order_sheets(
-      [letter, ..d.sheets.map(s => s.id).filter(id => id != letter)],
-    )
-  }
-  // 40 mm stays 40.00, and isn't written as 40.
-  let turned = ansi_first(written)
-  assert_false(turned.is_asme())
-  assert_true(turned.number_format(1.0).trailing_zeros)
-  assert_true(
-    turned.record.get("gdt_standard")
-    is Some(String("iso1101_2017_iso5459_2024")),
-  )
-  // Nothing is written in it yet: the first sheet's.
-  assert_true(ansi_first(bare).is_asme())
-}

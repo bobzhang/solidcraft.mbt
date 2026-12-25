@@ -793,6 +793,40 @@ fn Srf::roundness(self : Srf, patches : Array[Coords]?) -> Double {
 }
 
 ///|
+/// How far a surface reaches along the unit direction `d`, when that has an end.
+fn Srf::extent(self : Srf, d : @values.Vec3) -> (Double, Double)? {
+  match self {
+    Sphere(a, r~) => Some((a.o.dot(d) - r, a.o.dot(d) + r))
+    Torus(a, big~, r~) => {
+      let l = big * a.z.cross(d).len() + r
+      Some((a.o.dot(d) - l, a.o.dot(d) + l))
+    }
+    Cylinder(a, r~) if a.z.dot(d).abs() < 1.0e-15 =>
+      Some((a.o.dot(d) - r, a.o.dot(d) + r))
+    _ => None
+  }
+}
+
+///|
+/// Whether a plane across a ring's axis parts the two: then they cross nowhere, and touch in
+/// points of it at the most, where the ring's top circle meets a circle or a line.
+fn parted(a : Srf, b : Srf) -> Bool {
+  if joint(a, b) is Some(_) {
+    return false
+  }
+  for s in [a, b] {
+    guard s is Torus(f, ..) else { continue }
+    if a.extent(f.z) is Some((a0, a1)) && b.extent(f.z) is Some((b0, b1)) {
+      let least = 1.0e-13 * (1.0 + dmax(a1.abs(), b1.abs()))
+      if a1 <= b0 + least || b1 <= a0 + least {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
 /// The crossing of two surfaces, one of them at least held as patches, traced from the
 /// points a search finds.
 fn searched(
@@ -804,6 +838,11 @@ fn searched(
   tips~ : Array[Node] = [],
   still~ : Array[(@values.Vec3, Double)] = [],
 ) -> Array[Section] raise BooleanError {
+  if parted(a, b) {
+    return []
+  }
+  let (tips, still) = (tips.copy(), still.copy())
+  tips_on(a, b, region, eps, tips, still)
   let (pa, pb) = (a.patches(region), b.patches(region))
   let (ra, rb) = (a.roundness(pa), b.roundness(pb))
   let small = clamp(0.1 * dmin(ra, rb), 1.0e-3, 1.0)
@@ -877,13 +916,23 @@ fn searched(
   })
   let seeds = known.filter(p => region.holds(p, eps))
   let n = seeds.length()
+  // (a cone's equation holds past its tip as well, where the cone is not)
+  let past = (s : Srf, p : @values.Vec3) => {
+    s is Cone(f, r0~, k~, ..) && r0 + k * f.in_frame(p).2 < -eps
+  }
   for p in found.seeds {
-    seeds.push(p)
+    if !past(a, p) && !past(b, p) {
+      seeds.push(p)
+    }
   }
   // a point found all but where the surfaces touch (a corner of a face, often) can't be
   // traced from: where the crossing crosses itself there, it leaves by that node's ways
   let nodes = tips +
-    found.nodes.filter(n => !tips.iter().any(t => t.p.dist(n.p) < 1.0e-3))
+    found.nodes.filter(n => {
+      !past(a, n.p) &&
+      !past(b, n.p) &&
+      !tips.iter().any(t => t.p.dist(n.p) < 1.0e-3)
+    })
   for p in seeds {
     if a.grad(p).cross(b.grad(p)).len() < 1.0e-3 &&
       !nodes.iter().any(n => n.p.dist(p) < 1.0e-3) &&

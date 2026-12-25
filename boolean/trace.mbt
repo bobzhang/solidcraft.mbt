@@ -42,14 +42,33 @@ fn span_bound(s : Srf, c : FixedArray[@values.Vec3]) -> Double {
       let x = square(i => l[i].0)
       let y = square(i => l[i].1)
       let w = square(i => r0 + k * l[i].2)
+      let form = Array::makei(7, i => x[i] + y[i] - w[i])
+      let wide = l.map(p => r0 + k * p.2)
+      if k != 0.0 && dmin(wide[0].abs(), wide[3].abs()) < 1.0e-9 {
+        // from the cone's tip, or to it: there the form and the width both hold the way from
+        // it as a factor, and what is left of them bounds the distance
+        let first = wide[0].abs() <= wide[3].abs()
+        let at = (n : Int32, i : Int32) => if first { i } else { n - i }
+        let mut rho = inf
+        for i in 1..<4 {
+          rho = dmin(wide[at(3, i)] * 3.0 / i.to_double(), rho)
+        }
+        if !(rho > 0.0) {
+          return inf
+        }
+        let rest = Array::makei(6, i => {
+          form[at(6, i + 1)] * 6.0 / (i + 1).to_double()
+        })
+        return most(rest) * cs / rho
+      }
       let mut rho = inf
-      for p in l {
-        rho = dmin(r0 + k * p.2, rho)
+      for x in wide {
+        rho = dmin(x, rho)
       }
       if !(rho > 0.0) {
         return inf
       }
-      most(Array::makei(7, i => x[i] + y[i] - w[i])) * cs / rho
+      most(form) * cs / rho
     }
     Sphere(a, r~) => {
       let l = c.map(p => a.in_frame(p))
@@ -722,7 +741,77 @@ fn traced(
   }
   // the branches through points where the curve crosses itself, from there
   let nodes = nodes_of(a, b, region, eps)
-  trace_all(a, b, region, region, known, seeds, nodes, eps)
+  let still = []
+  tips_on(a, b, region, eps, nodes, still)
+  trace_all(a, b, region, region, known, seeds, nodes, eps, still~)
+}
+
+///|
+/// Adds the cones' tips that lie on the other surface: to the nodes where the crossing goes
+/// through them, else to the places where the two only touch.
+fn tips_on(
+  a : Srf,
+  b : Srf,
+  region : Box,
+  eps : Double,
+  nodes : Array[Node],
+  still : Array[(@values.Vec3, Double)],
+) -> Unit {
+  for pair in [(a, b), (b, a)] {
+    if pair.0.tip_on(pair.1) is Some((n, clear)) && region.holds(n.p, eps) {
+      if n.ways.is_empty() {
+        still.push((n.p, clear))
+      } else {
+        nodes.push(n)
+      }
+    }
+  }
+}
+
+///|
+/// A cone's tip where it lies on the other surface, with the ways their crossing leaves it by:
+/// along the two rulings in the other's tangent plane, or none, when the plane passes the cone
+/// by. Then the two meet nowhere else within the distance that comes with it. `None` where the
+/// plane all but touches the cone, or the tip is only near.
+fn Srf::tip_on(self : Srf, o : Srf) -> (Node, Double)? {
+  guard self is Cone(a, r0~, k~, c~) && k.abs() > 1.0e-9 else { return None }
+  let p = along(a.o, -r0 / k, a.z)
+  if o.dist(p).abs() > 1.0e-9 {
+    return None
+  }
+  // how far the other may turn: it bends by less than 2 / rho within rho / 2
+  let rho = match o {
+    Cylinder(_, r~) | Sphere(_, r~) => r
+    Torus(_, big~, r~) => dmin(r, big - r)
+    Cone(b, c=l, ..) =>
+      match b.turn(p) {
+        Some((rho, _)) => rho / l
+        None => return None
+      }
+    _ => return None
+  }
+  if rho < 1.0e-6 {
+    return None
+  }
+  let w = if k > 0.0 { a.z } else { -a.z }
+  let s = k.abs() * c
+  let n = o.grad(p)
+  let up = n.dot(w)
+  let flat = along(n, -up, w)
+  let across = flat.len()
+  let margin = c * up.abs() - s * across
+  if margin > 1.0e-3 {
+    return Some(({ p, ways: [], }, 0.5 * dmin(margin, 1.0) * rho))
+  }
+  if margin > -1.0e-3 {
+    return None
+  }
+  let u = flat.scale(1.0 / across)
+  let v = w.cross(u)
+  let x = clamp(-c * up / (s * across), -1.0, 1.0)
+  let y = (1.0 - x * x).sqrt()
+  let way = (y : Double) => along(along(w.scale(c), s * x, u), s * y, v)
+  Some(({ p, ways: [way(y), way(-y)], }, 0.0))
 }
 
 ///|

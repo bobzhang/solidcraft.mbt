@@ -184,7 +184,7 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
     // where a touch is so flat that its middle is uncertain, a vertex there says where
     let mut at = (t, p)
     let mut least = 0.05
-    if e.crv is Spline(_) && self.touch_of(k, f, p) is Some(q) {
+    if !(e.crv is Line(_, _)) && self.touch_of(k, f, p) is Some(q) {
       at = (e.crv.nearest(q, e.t0, e.t1).0, q)
       least = 0.0
     }
@@ -277,6 +277,55 @@ fn Work::unsure(self : Work, e : Edg, t : Double, n : @values.Vec3) -> Double {
 }
 
 ///|
+/// Cuts the round edges of a face that touch each other between their ends, as the two rims do
+/// of a wall that narrows to nothing at one point. Whether there are any.
+fn Work::cut_own_touches(self : Work) -> Bool {
+  let mut any = false
+  for f in self.faces {
+    if f.srf is Other(_) {
+      continue
+    }
+    let round = []
+    for l in f.loops {
+      for u in l {
+        if !(self.edges[u.edge].crv is Line(_, _)) && !round.contains(u.edge) {
+          round.push(u.edge)
+        }
+      }
+    }
+    // (a face with hundreds of them isn't one that a hand drew)
+    if round.length() > 60 {
+      continue
+    }
+    for i, k in round {
+      let e = self.edges[k]
+      for m in round[i + 1:] {
+        let g = self.edges[m]
+        if !e.box.meets(g.box, self.eps) {
+          continue
+        }
+        guard curve_field(e.crv, e.t0, e.t1, self.across(f, g), 1, self.eps)
+          is At(ts) else {
+          continue
+        }
+        for t in ts {
+          let p = e.crv.at(t)
+          let (tg, d) = g.crv.nearest(p, g.t0, g.t1)
+          if d > self.eps || self.at_end(e, p) || self.at_end(g, p) {
+            continue
+          }
+          let v = self.vertex(p)
+          self.cut(k, t, v)
+          self.cut(m, tg, v)
+          any = true
+        }
+      }
+    }
+  }
+  any
+}
+
+///|
 /// Marks where the edge `k`, at `t`, goes through or touches the face `i`.
 fn Work::cross(
   self : Work,
@@ -312,6 +361,26 @@ fn Work::cross(
       }
     }
   }
+  if through {
+    return
+  }
+  // a touch is found after the rest: where it is on an edge of the other body too, which this
+  // one runs along, that is cut there as well
+  for j, g in self.faces {
+    if j == i ||
+      g.op != f.op ||
+      g.srf is Other(_) ||
+      !g.box.holds(p, self.eps) ||
+      g.srf.dist(p).abs() > self.eps {
+      continue
+    }
+    if self.place(g, p) is On(edges) {
+      let v = self.vertex(p)
+      for x in edges {
+        self.cut(x.0, x.1, v)
+      }
+    }
+  }
 }
 
 ///|
@@ -325,6 +394,60 @@ fn Work::cut(self : Work, edge : Int32, t : Double, v : Int32) -> Unit {
   let e = self.edges[edge]
   if v != e.v0 && v != e.v1 && !e.cuts.iter().any(c => c.1 == v) {
     e.cuts.push((t, v))
+  }
+}
+
+///|
+/// Cuts an edge where one of the other body is cut that runs along it there: each was cut by
+/// what meets it, and only pieces with the same ends are one arc.
+fn Work::share_cuts(self : Work) -> Unit {
+  let shared = []
+  for k, e in self.edges {
+    if e.cuts.is_empty() {
+      continue
+    }
+    let marks = [e.t0, ..e.cuts.map(c => c.0), e.t1]
+    marks.sort()
+    for c in e.cuts {
+      let (t, v) = c
+      let p = self.verts[v]
+      // half way to the next cut on either side
+      let beside = []
+      for i, m in marks {
+        if m == t {
+          if i > 0 {
+            beside.push(e.crv.at(t + (marks[i - 1] - t) * 0.5))
+          }
+          if i + 1 < marks.length() {
+            beside.push(e.crv.at(t + (marks[i + 1] - t) * 0.5))
+          }
+        }
+      }
+      for j, g in self.edges {
+        if j == k ||
+          g.op == e.op ||
+          !g.box.holds(p, self.eps) ||
+          v == g.v0 ||
+          v == g.v1 ||
+          g.cuts.iter().any(x => x.1 == v) ||
+          self.at_end(g, p) {
+          continue
+        }
+        let (at, d) = g.crv.nearest(p, g.t0, g.t1)
+        if d <= self.eps &&
+          beside
+          .iter()
+          .any(q => {
+            q.dist(p) > 10.0 * self.eps &&
+            g.crv.nearest(q, g.t0, g.t1).1 <= self.eps
+          }) {
+          shared.push((j, at, v))
+        }
+      }
+    }
+  }
+  for s in shared {
+    self.cut(s.0, s.1, s.2)
   }
 }
 
