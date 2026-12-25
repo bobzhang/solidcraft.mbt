@@ -309,6 +309,22 @@ fn Sheet::places(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
 }
 
 ///|
+/// Whether a panel's place comes before another's, by x, y and z, nought with a minus sign before
+/// nought without (`total_cmp`): of panels with as much material the flat lies in the first.
+fn lies_lower(a : @values.Vec3, b : @values.Vec3) -> Bool {
+  let before = (a : Double, b : Double) => {
+    if a == 0.0 && b == 0.0 {
+      (1.0 / b < 0.0).compare(1.0 / a < 0.0)
+    } else {
+      a.compare(b)
+    }
+  }
+  let x = before(a.x, b.x)
+  let y = before(a.y, b.y)
+  x < 0 || (x == 0 && (y < 0 || (y == 0 && before(a.z, b.z) < 0)))
+}
+
+///|
 /// Where the chart of the panel the flat is laid out from lies in it.
 fn Sheet::laid_place(self : Sheet) -> @geom.Rigid3 raise SheetError {
   match self.flat_place {

@@ -1396,16 +1396,7 @@ pub fn from_faces(
   for i in 1..<panels.length() {
     let (a, b) = (at(panels, i).region.area(), at(panels, laid).region.area())
     let (p, q) = (at(places, i).shift, at(places, laid).shift)
-    let first = if a != b {
-      a > b
-    } else if p.x != q.x {
-      p.x < q.x
-    } else if p.y != q.y {
-      p.y < q.y
-    } else {
-      p.z < q.z
-    }
-    if first {
+    if a > b || (a == b && lies_lower(p, q)) {
       laid = i
     }
   }
