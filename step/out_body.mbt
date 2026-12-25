@@ -104,8 +104,9 @@ priv struct Written {
   solids : Array[Int32]
   sheets : Array[Int32]
   closed_sheets : Array[Int32]
-  /// The ADVANCED_FACE of each record face, 0 where no shell lists it.
-  faces : Array[Int32]
+  /// The ADVANCED_FACEs of each record face: none where no shell lists it, one for each turn of
+  /// a thread's.
+  faces : Array[Array[Int32]]
 }
 
 ///|
@@ -138,7 +139,7 @@ fn Writer::body(
   record : @brep.Brep,
   name : String,
 ) -> Written raise StepError {
-  let b = analytic_rounds(record)
+  let (b, became) = at_each_turn(analytic_rounds(without_empty_spans(record)))
   let layout = layout(b)
   let met = Array::make(b.vertices.length(), 0)
   let meet = (v : Int32) => if v >= 0 && v < met.length() { met[v] += 1 }
@@ -199,11 +200,8 @@ fn Writer::body(
   }
   let sheets = model(layout.sheets, false)
   let closed_sheets = model(layout.closed_sheets, true)
-  let faces = w.faces.map(f => {
-    match f {
-      Some((id, _)) => id
-      None => 0
-    }
+  let faces = became.map(own => {
+    own.filter_map(f => w.faces[f].map(written => written.0))
   })
   { solids, sheets, closed_sheets, faces, }
 }

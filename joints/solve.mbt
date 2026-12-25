@@ -225,15 +225,22 @@ pub fn Setting::solve(
   held~ : Held = nothing_held(),
   count~ : Bool = true,
 ) -> Solution raise JointError {
-  self.check_origins(assembly)
-  match self.expand(assembly) {
+  let (setting, assembly) = self.active(assembly)
+  setting.check_origins(assembly)
+  match setting.expand(assembly) {
     Some(x) => {
-      let sol = self.solve_as_given(assembly, x.assembly, held, count, x.start)
-      x.fold(self, sol)
+      let sol = setting.solve_as_given(
+        assembly,
+        x.assembly,
+        held,
+        count,
+        x.start,
+      )
+      x.fold(setting, sol)
     }
     None =>
-      self.kept_dof(
-        self.solve_as_given(assembly, assembly, held, count, no_start),
+      setting.kept_dof(
+        setting.solve_as_given(assembly, assembly, held, count, no_start),
         [],
       )
   }

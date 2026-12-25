@@ -68,8 +68,30 @@ fn Draft::hollowed_filled(
   let mut full = body
   let mut from = Array::makei(self.faces.length(), i => i)
   let plugs = []
+  let holes : Array[TurnedHole] = []
   for pocket in pockets {
     let (faces, lids) = pocket
+    if faces.iter().any(i => at(self.faces, i).round_shape() is Some(Slope(..))) {
+      guard self.turned_hole(faces, lids) is Some(hole) else { return None }
+      let (plug, plug_from) = hole.solid(0.0, 0.0)
+      let (next, origins) = combined(full, plug, Union)
+      let old = from
+      from = origins.map(o => {
+        match o {
+          [(0, i), ..] => at(old, i)
+          [(_, i), ..] => {
+            guard at(plug_from, i) < 0 else {
+              raise NotCovered("walls between faces that don't close")
+            }
+            hole.lids.0
+          }
+          [] => raise Broken("faces of no origin")
+        }
+      })
+      full = next
+      holes.push(hole)
+      continue
+    }
     let own : Array[(Within, Array[Int32])] = []
     for i in faces {
       guard self.side_at(i, 2.0 * up) is Some(side) else { return None }
@@ -147,6 +169,19 @@ fn Draft::hollowed_filled(
       [] => -1
     }
   })
+  for hole in holes {
+    let (plug, plug_from) = hole.solid(into, up)
+    let (next, origins) = combined(tool, plug, Difference)
+    let old = tool_from
+    tool_from = origins.map(o => {
+      match o {
+        [(0, i), ..] => at(old, i)
+        [(_, i), ..] => at(plug_from, i)
+        [] => -1
+      }
+    })
+    tool = next
+  }
   for plug in plugs {
     let (own, n) = plug
     let (plug, plug_from) = common_to(
@@ -196,8 +231,8 @@ fn Draft::hollowed_filled(
 }
 
 ///|
-/// The body's pieces in the order of its own faces, which is the app's where the first is also
-/// the largest; other orders aren't known.
+/// The body's pieces in the order of its own faces. Which of them keeps the body's name is for
+/// the caller to say (`largest_piece` of crates/doc/src/lineage.rs).
 fn in_pieces(
   made : @brep.Brep,
   origins : Array[Array[(Int32, Int32)]],
@@ -236,12 +271,6 @@ fn in_pieces(
       b.1.compare(a.1)
     }
   })
-  let first = at(keyed, 0)
-  for k in keyed[1:] {
-    guard k.1 < first.1 else {
-      raise NotCovered("a shell that comes apart into unlike pieces")
-    }
-  }
   let order = keyed.map(k => k.2)
   if order == ids {
     return made
