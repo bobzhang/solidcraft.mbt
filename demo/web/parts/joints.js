@@ -211,6 +211,7 @@ export default page => {
       if (f.low != null) from.value = `${f.low} ${unit}`;
       if (f.high != null) to.value = `${f.high} ${unit}`;
       note.textContent = f.low_by === f.high_by && /^nothing/.test(f.low_by) ? `It meets nothing${v.turn ? " within a turn" : ""}.` : `${f.low ?? "Down"}: ${f.low_by}. ${f.high ?? "Up"}: ${f.high_by}. ${f.low != null && f.high != null ? "Limit keeps these." : "A limit needs both ends: give the other one."}`;
+      if (f.inside?.length) note.textContent += ` Already in each other here: ${f.inside.slice(0, 3).join("; ")}${f.inside.length > 3 ? ` and ${f.inside.length - 3} more` : ""}. They stop it only where they go deeper.`;
     };
     const goal = el("input", { type: "text", id: `joints-goal${i}`, placeholder: `as far as, in ${unit}`, value: goals[`${j.id} ${i}`] ?? "", oninput: () => { goals[`${j.id} ${i}`] = goal.value; }, title: "Where it is to go from where it is", spellcheck: false, style: "min-width:0;flex:1" });
     const met = el("p", { className: "dim", id: `joints-met${i}`, style: "margin:0", hidden: true });

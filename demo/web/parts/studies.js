@@ -15,6 +15,7 @@ export default page => {
   let frames = null, asks = 0, wait = 0; // the places of the parts along the steps
   let found = null; // what was looked for: { what: "meet" | "chart" | "path", … }
   let helper = null, chart = { joint: 0, show: "value" }, following = false;
+  let film = { ending: "gif", width: "800", height: "500" };
   let sets = null, make = null; // contact sets, and the one being made: { set, name, parts: [{ id, name }] }
 
   const p = (textContent, className = "dim", id = "") => el("p", { className, id, textContent });
@@ -75,9 +76,12 @@ export default page => {
     const own = v.base || { meshes: v.meshes, looks: v.looks };
     const k = frames ? Math.min(frames.step.length - 1, Math.round((step / total()) * Math.min(total(), 400))) : -1;
     if (k < 0 || following) { if (v.base) v.setTrial(null); return; }
+    pose(v, own, frames.bodies, frames.moves[k]);
+  }
+  function pose(v, own, bodies, moves) {
     const moved = new Map(own.meshes);
-    frames.bodies.forEach((i, n) => {
-      const m = own.meshes.get(i), M = frames.moves[k][n];
+    bodies.forEach((i, n) => {
+      const m = own.meshes.get(i), M = moves[n];
       if (!m) return;
       const T = m.turn || STAY, turn = [];
       for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) turn.push(M[r] * T[c] + M[4 + r] * T[4 + c] + M[8 + r] * T[8 + c] + (c === 3 ? M[12 + r] : 0));
@@ -147,16 +151,56 @@ export default page => {
 
   // ---- looked for in the motion
   function leaveLook() { helper?.end(); helper = null; found = null; if (following) { following = false; } page.mark({}); }
-  async function meet() {
+  async function meet(depth = false) {
     leaveLook(); found = { what: "meet", busy: true }; page.redraw();
     const h = (helper = page.helper()), of = page.state;
     try {
       await h.design("drawing_design");
-      const got = await h.call("study_look", JSON.stringify({ act: "interference", draft: asked() }));
+      const got = await h.call("study_look", JSON.stringify({ act: "interference", draft: asked(), ...(depth ? { depth } : {}) }));
       if (helper !== h || of !== page.state) return;
-      found = got.error ? { what: "meet", why: got.error } : { what: "meet", got };
+      found = got.error ? { what: "meet", why: got.error } : { what: "meet", got, depth };
     } catch (e) { if (helper !== h) return; found = { what: "meet", why: e.message }; }
     h.end(); helper = null; page.redraw();
+  }
+  /** The study as an animated picture: drawn by the view, written by the second engine. */
+  async function record() {
+    const width = +film.width, height = +film.height, { ending } = film;
+    if (![width, height].every(x => Number.isInteger(x) && x >= 16 && x <= 4096)) { found.why = "The width and the height are whole numbers from 16 to 4096."; return page.redraw(); }
+    stop(); leaveLook(); found = { what: "film", busy: "Reading the motion…" }; page.redraw();
+    const h = (helper = page.helper()), of = page.state, v = page.view, cam = v.cam, draft = asked();
+    const live = () => { if (helper !== h) throw new Error("It was stopped."); if (of !== page.state) throw new Error("The design was changed meanwhile, so nothing was saved."); };
+    const tells = text => { found.busy = text; const at = document.querySelector("#studies-film"); if (at) at.textContent = text; };
+    let error = "", stays = [], steps = false;
+    try {
+      await h.design("drawing_design");
+      const got = await h.call("film", JSON.stringify({ path: `Study.${ending}`, draft, fps: PER_SECOND, width, height }));
+      live(); if (got.error) throw new Error(got.error);
+      steps = got.by_step; stays = [...(got.notes || []), ...ended(got)];
+      const kept = new Map(), n = got.frames;
+      const shoot = async k => {
+        if (kept.has(k)) return kept.get(k);
+        if (steps) { const w = await page.preview("study_try", JSON.stringify({ draft, step: got.step[k] })); live(); if (w) throw new Error(w); }
+        else { await new Promise(done => setTimeout(done)); live(); pose(v, v.base || { meshes: v.meshes, looks: v.looks }, got.bodies, got.moves[k]); }
+        const px = v.picture(width, height, cam);
+        if (!px) throw new Error("The view can't draw just now.");
+        return px;
+      };
+      for (const [i, k] of got.count.entries()) {
+        tells(`Looking at the colours: frame ${i + 1} of ${got.count.length}`);
+        const px = await shoot(k);
+        if ((kept.size + 1) * px.length < 2e8) kept.set(k, px);
+        await h.bytes("film_count", [px]); live();
+      }
+      for (let k = 0; k < n; k++) { tells(`Drawing: frame ${k + 1} of ${n}`); await h.bytes("film_frame", [await shoot(k)]); live(); kept.delete(k); }
+      tells("Writing the file…");
+      await h.file(ending, d.name.trim() || "Motion Study", "film_end"); live();
+      told = `The animation is saved: ${n} frames, ${width} by ${height}.`; notes = stays; why = "";
+    } catch (e) { error = e.message; }
+    const mine = helper === h; h.end();
+    if (!mine) { if (on && d && steps && !d.switches.length) page.preview(); if (on && d) to(step); return; }
+    helper = null; found = error ? { what: "film", why: error } : null;
+    if (on && d) to(step); else page.preview();
+    page.redraw();
   }
   async function graph() {
     leaveLook(); found = { what: "chart", busy: true };
@@ -205,11 +249,17 @@ export default page => {
   function paneFound() {
     if (!found) return [];
     const { what, got } = found, close = page.button("Close", () => { leaveLook(); draw(); page.redraw(); });
+    if (what === "film" && !found.busy) return [
+      el("h4", { textContent: "As an animated picture" }), p("Seen as the view shows it now, with 24 steps a second."),
+      choice("Kind of file", "film-kind", [["gif", "GIF, 256 colours"], ["apng", "Animated PNG, all colours"]], film.ending, x => { film.ending = x; }),
+      page.field("Width of the picture, in pixels", film.width, x => { film.width = x; }), page.field("Height of the picture, in pixels", film.height, x => { film.height = x; }),
+      ...(found.why ? [p(found.why, "bad")] : []), el("div", { className: "acts" }, page.button("Save the animation", record, true), close)];
+    if (what === "film") return [el("p", { id: "studies-film", role: "status", textContent: found.busy }), p("Leave the design and the view as they are meanwhile."), page.button("Stop", () => { leaveLook(); page.redraw(); })];
     if (found.why) return [p(found.why, "bad"), close];
     if (what === "meet" && found.busy) return [p("Looking at every step for parts that go into each other. You can go on working meanwhile."), page.button("Stop", () => { leaveLook(); page.redraw(); })];
     if (what === "meet") return [
       el("h4", { textContent: "Parts that go into each other" }),
-      ...(got.collisions.length ? [el("ul", { className: "list" }, ...got.collisions.map(c => el("li", {}, el("button", { className: "link", textContent: `${c.a} and ${c.b}`, title: "Show where they are deepest in each other", onclick: () => { stop(); to(c.deepest); page.redraw(); } }), el("div", { className: "dim", textContent: `${c.steps.map(([a, b]) => (a === b ? `step ${round(a)}` : `steps ${round(a)} to ${round(b)}`)).join(", ")}; up to ${page.volume(c.volume)}` }))))] : [p(got.clear ? `None, at ${got.samples} places along the steps.` : "None was found, but not all could be looked at.", got.clear ? "" : "warn")]),
+      ...(got.collisions.length ? [el("ul", { className: "list" }, ...got.collisions.map(c => el("li", {}, el("button", { className: "link", textContent: `${c.a} and ${c.b}`, title: "Show where they are deepest in each other", onclick: () => { stop(); to(c.deepest); page.redraw(); } }), el("div", { className: "dim", textContent: `${c.steps.map(([a, b]) => (a === b ? `step ${round(a)}` : `steps ${round(a)} to ${round(b)}`)).join(", ")}; up to ${page.volume(c.volume)}${!found.depth ? "" : c.depth == null ? ", how deep is not known" : `, ${c.depth < 0.01 ? "under 0.01" : +c.depth.toFixed(2)} mm deep`}` })))), ...(found.depth ? [] : [page.button("How deep?", () => meet(true))])] : [p(got.clear ? `None, at ${got.samples} places along the steps.` : "None was found, but not all could be looked at.", got.clear ? "" : "warn")]),
       ...(got.unchecked?.length ? [p(`Not looked at: ${got.unchecked.slice(0, 6).join("; ")}${got.unchecked.length > 6 ? ` and ${got.unchecked.length - 6} more` : ""}.`, "warn")] : []),
       ...(got.intended?.length ? [p(`Meant to touch, and left out: ${got.intended.map(([a, b]) => `${a} and ${b}`).join(", ")}.`)] : []), ...ended(got).map(t => p(t, "warn")), close];
     if (what === "chart") return found.busy ? [p("Reading the motion…")] : [el("h4", { textContent: "Along the steps" }), ...chartOf(got), ...ended(got).map(t => p(t, "warn")), close];
@@ -285,6 +335,7 @@ export default page => {
       ...(d.switches.length ? [p(`This study also changes the design: ${d.switches.join(", ")}. That stays as it is here, and each step takes time to build.`)] : []),
       ...paneFound(),
       ...(moves && !found ? [el("div", { className: "acts" }, page.button("Do parts meet?", meet), page.button("Chart", graph), page.button("Way of a point", follow), page.button("As CSV", csv))] : []),
+      ...((moves || d.switches.length) && !found ? [page.button("Export animation…", () => { leaveLook(); draw(); found = { what: "film" }; page.redraw(); })] : []),
       ...(d.study != null && same() ? [page.button("Leave the parts as shown", leave)] : []),
       page.button(d.study != null ? "Keep the changes" : "Keep the study", keep, true), page.button("Back", () => { stop(); leaveLook(); d = null; frames = null; why = told = ""; notes = []; page.preview(); draw(); show("list"); read(); }),
     ];

@@ -1,0 +1,39 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/reduce"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_TRIANGLES : Int32 = 2_000_000
+
+pub fn reduce(ArrayView[@values.Vec3], ArrayView[(Int32, Int32, Int32)], Int32, normals? : ArrayView[FixedArray[@values.Vec3]]) -> Reduced raise Refused
+
+pub fn weld(Int32, (Int32) -> @values.Vec3) -> (Array[@values.Vec3], Array[(Int32, Int32, Int32)])
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Reduced {
+  points : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  normals : Array[FixedArray[@values.Vec3]]?
+  given : Int32
+  twice : Int32
+  flat : Int32
+  closed : Bool
+  stopped : Bool
+}
+pub fn Reduced::off(Self, ArrayView[@values.Vec3], ArrayView[(Int32, Int32, Int32)]) -> Double raise Refused
+pub fn Reduced::outward(Self) -> Self raise Refused
+
+// Type aliases
+
+// Traits

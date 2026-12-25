@@ -32,6 +32,12 @@ pub(all) struct Scene {
   /// How far two solids that aren't in each other are apart, and how far off that may be: 0 where it
   /// is exact.
   apart : (Int32, @joints.Mat, Int32, @joints.Mat) -> (Double, Double) raise @joints.JointError
+  /// How deep two solids are in each other, to an eighth of the length given first, where that is
+  /// more than the second; else that. And whether they are surely no deeper.
+  deep : (Int32, @joints.Mat, Int32, @joints.Mat, Double, Double) -> (
+    Double,
+    Bool,
+  ) raise @joints.JointError
   /// A solid's outlines as a flat part, none for another.
   outlines : (Int32) -> Array[@flats.Outline]
   /// What a solid is called where a path of occurrences places it.
@@ -447,6 +453,26 @@ fn Geometry::shared(
     raise NotCovered("the volume of two solids is not that of their meshes")
   }
   exact
+}
+
+///|
+/// How deep the bodies of a pair are in each other, where that is more than `over`; else `over`.
+/// And whether they are surely no deeper.
+fn Geometry::deep(
+  self : Geometry,
+  pair : Pair,
+  frames : Array[@joints.Mat],
+  touch : Double,
+  over : Double,
+) -> (Double, Bool) raise @joints.JointError {
+  (self.scene.deep)(
+    self.bodies[pair.a].solid,
+    frames[pair.a],
+    self.bodies[pair.b].solid,
+    frames[pair.b],
+    touch,
+    over,
+  )
 }
 
 ///|

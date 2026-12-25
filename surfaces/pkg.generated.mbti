@@ -5,6 +5,7 @@ import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/faces",
   "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/network",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
 }
@@ -30,19 +31,31 @@ pub fn boundary_surface(Array[BoundaryCurve], Array[BoundaryCurve]) -> Made rais
 
 pub fn crowned_sheet(@brep.Brep, Double) -> Made raise SurfacesError
 
+pub fn edit_net(@brep.Brep, Int32, Bool) -> Result[EditNet, NoNet] raise SurfacesError
+
 pub fn extend_sheet(@brep.Brep, Array[@values.Vec3], ExtendMode, ExtendLimit, neighbours? : Bool) -> Made raise SurfacesError
 
 pub fn extrude_sheet(@values.Plane, Array[Array[@values.Seg2]], Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool) -> Made raise SurfacesError
 
 pub fn face_on(@brep.Brep, @values.Vec3) -> Int32? raise SurfacesError
 
+pub fn faced_by_nets(@brep.Brep) -> @brep.Brep raise SurfacesError
+
 pub fn facing_inside(@brep.Brep, Int32) -> (@values.Vec3, @values.Vec3) raise SurfacesError
+
+pub fn fair_faces(@brep.Brep, Array[Int32], @network.FairOptions) -> (Made, @network.FairReport) raise SurfacesError
+
+pub fn field_face(@brep.Brep, Int32, @network.OffsetField, Bool) -> Made raise SurfacesError
 
 pub fn loft_blend(Array[BlendSection], (Int32, Int32), (Double, Double), in_space? : Bool) -> Made raise SurfacesError
 
 pub fn match_surface(@brep.Brep, Array[@values.Vec3], @brep.Brep, Array[@values.Vec3], Int32) -> Made raise SurfacesError
 
 pub fn midsurface(@brep.Brep, Array[(Int32, Int32)], MidSpec) -> Array[Made] raise SurfacesError
+
+pub fn moved_on_own_nets(@brep.Brep, @values.Vec3, (Int32) -> (@values.Vec3, @values.Vec3, @values.Vec3)?) -> @brep.Brep raise SurfacesError
+
+pub fn moves_flat_sector(@brep.Brep, Array[FaceRebuild]) -> Bool raise SurfacesError
 
 pub fn mutual_trim(@brep.Brep, @brep.Brep, Keep, Keep, Bool) -> (Made, Made) raise SurfacesError
 
@@ -58,9 +71,13 @@ pub fn patch(@values.Plane, @values.Region2) -> Made raise SurfacesError
 
 pub fn patch_edges(@brep.Brep, Array[@values.Vec3], PatchSpec) -> Made raise SurfacesError
 
+pub fn rebuild_faces(@brep.Brep, Array[FaceRebuild], Double, Bool) -> Rebuilt raise SurfacesError
+
 pub fn reverse_faces(@brep.Brep, Bool, (Int32) -> Bool) -> Made raise SurfacesError
 
 pub fn revolve_sheet(@values.Plane, Array[Array[@values.Seg2]], @values.Vec2, @values.Vec2, Double, Double, one_curve? : (@values.Seg2, @values.Seg2) -> Bool, own_sides? : Bool) -> Made raise SurfacesError
+
+pub fn rings_as_nets(@brep.Brep, (Int32) -> Bool, (Int32) -> (@values.Vec3, @values.Vec3, @values.Vec3)?) -> @brep.Brep raise SurfacesError
 
 pub fn round_seam(@brep.Brep, @brep.Brep, @values.Vec3, @values.Vec3, Double, Bool) -> SeamRound raise SurfacesError
 
@@ -77,6 +94,8 @@ pub fn stitch(Array[@brep.Brep], Double) -> Made raise SurfacesError
 pub fn thicken(@brep.Brep, Double, Bool) -> Made raise SurfacesError
 
 pub fn trim(@brep.Brep, TrimTool, Keep) -> Made raise SurfacesError
+
+pub fn turned_off_plane(@brep.Brep, @values.Vec3, @values.Vec3, Double, @values.Vec3) -> @brep.Brep raise SurfacesError
 
 pub fn untrim(@brep.Brep, Array[Int32], Array[@values.Vec3]?, UntrimOuter, Bool, Double) -> Made raise SurfacesError
 
@@ -125,6 +144,21 @@ pub(all) enum BoundarySource {
   Point(@values.Vec3)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum EdgeKind {
+  Free
+  Seam
+  Inner
+  Followed
+  Held
+}
+
+pub(all) struct EditNet {
+  net : @network.TensorNet
+  ties : Array[Array[(Int32, Int32)]]
+  same_sense : Bool?
+}
+
 pub(all) enum ExtendLimit {
   Distance(Double)
   Bounds
@@ -140,6 +174,19 @@ pub(all) enum ExtendMode {
   Tangent
   Curvature
   Law(Double)
+}
+
+pub(all) struct FaceRebuild {
+  face : Int32
+  degree : (Int32, Int32)
+  spans : (Int32, Int32)
+}
+
+pub(all) struct FaceRebuilt {
+  face : Int32
+  before : (Int32, Int32)
+  after : (Int32, Int32)
+  bound : Double
 }
 
 pub(all) enum Keep {
@@ -171,6 +218,12 @@ pub(all) enum NetSheet {
   Refusal(NetRefusal)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum NoNet {
+  NotSpline(String)
+  Trimmed
+}
+
 #derive(Eq)
 pub(all) enum OffsetCorners {
   Extended
@@ -194,6 +247,12 @@ pub(all) struct PatchStation {
   leave : @values.Vec3
   bend : @values.Vec3
   bend_change : @values.Vec3
+}
+
+pub(all) struct Rebuilt {
+  made : Made
+  faces : Array[FaceRebuilt]
+  edges : Array[(Int32, EdgeKind)]
 }
 
 pub(all) struct Ruled {
@@ -223,6 +282,7 @@ pub(all) struct SeamBevel {
   first : Made
   bevels : Array[Made]
   rough : Bool
+  over : Bool
 }
 
 pub(all) struct SeamRound {

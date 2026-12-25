@@ -1497,3 +1497,72 @@ fn Work::overlay(self : Work) -> Unit {
     }
   }
 }
+
+///|
+/// Cuts the edges that run on both of two round walls of one radius whose axes cross at a
+/// small angle, where the walls' crossing leaves them: a hole's rim, all on the pin in it when
+/// that leans about a line in the rim's plane. (Such an edge goes through nothing.)
+fn Work::cut_leans(self : Work) -> Unit raise BooleanError {
+  for i in 0..<self.split {
+    for j in self.split..<self.faces.length() {
+      let (f, g) = (self.faces[i], self.faces[j])
+      guard f.srf is Cylinder(p, r~) &&
+        g.srf is Cylinder(q, r=s) &&
+        (r - s).abs() <= 2.0e-6 &&
+        p.z.cross(q.z).len() < 0.1 &&
+        f.box.meets(g.box, self.eps) else {
+        continue
+      }
+      let mut found : Array[Section]? = None
+      for h in [f, g] {
+        let other = if h.op == f.op { g } else { f }
+        for l in h.loops {
+          for u in l {
+            let e = self.edges[u.edge]
+            guard e.box.meets(other.box, self.eps) &&
+              curve_surface(e.crv, e.t0, e.t1, other.srf, self.eps) is Along else {
+              continue
+            }
+            let lines = match found {
+              Some(x) => x
+              None => {
+                let here = f.box.common(g.box, 2.0 * self.eps)
+                sections(f.srf, g.srf, here, [], self.eps) catch {
+                  _ => []
+                }
+              }
+            }
+            found = Some(lines)
+            for line in lines {
+              guard line.crv is Conic(c) else { continue }
+              let flat = Srf::Plane(o=c.o, x=c.x, y=c.y, n=c.x.cross(c.y))
+              guard curve_surface(e.crv, e.t0, e.t1, flat, self.eps) is At(ts) else {
+                continue
+              }
+              for t in ts {
+                let p = e.crv.at(t)
+                if self.at_end(e, p) ||
+                  line.crv.nearest(p, line.t0, line.t1).1 > self.eps {
+                  continue
+                }
+                let at = self.place(other, p)
+                if at is Out {
+                  continue
+                }
+                let v = self.vertex(p)
+                self.cut(u.edge, t, v)
+                match at {
+                  On(edges) =>
+                    for x in edges {
+                      self.cut(x.0, x.1, v)
+                    }
+                  _ => if !other.inside.contains(v) { other.inside.push(v) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

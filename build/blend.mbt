@@ -61,6 +61,7 @@ fn dressed_names(
     synonyms: [],
     aliases: [],
     verified,
+    level: false,
   }
   let blends = edge_names(source, target.faces).mapi((i, name) => {
     named(
