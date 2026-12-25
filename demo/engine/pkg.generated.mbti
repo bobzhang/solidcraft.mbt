@@ -6,6 +6,8 @@ pub fn activate(String, String) -> String
 
 pub fn add(String) -> String
 
+pub fn body_folder(String) -> String
+
 pub fn bom_file(String) -> String
 
 pub fn bom_list(String) -> String
@@ -27,6 +29,8 @@ pub fn compute_all() -> String
 pub fn configurations() -> String
 
 pub fn configure(String) -> String
+
+pub fn curvatures(Int32) -> Int32
 
 pub fn delete_step(Int32) -> String
 
@@ -54,6 +58,12 @@ pub fn drawing_text() -> String
 
 pub fn drawings() -> String
 
+pub fn explode(String) -> String
+
+pub fn exploded_at(String) -> String
+
+pub fn exploded_views() -> String
+
 pub fn export_file(String, String) -> String
 
 pub fn exported() -> Int32
@@ -66,11 +76,15 @@ pub fn folders() -> String
 
 pub fn frame_sections() -> String
 
+pub fn height_map(Double, Double, Double) -> Int32
+
 pub fn hidden_constructions() -> String
 
 pub fn history(String) -> String
 
 pub fn inputs(Int32) -> String
+
+pub fn inspect(String) -> String
 
 pub fn joint_couple(String) -> String
 
@@ -116,6 +130,10 @@ pub fn joint_uncouple(Int32) -> String
 
 pub fn keep_view(String) -> String
 
+pub fn keepsake(String) -> String
+
+pub fn keepsakes() -> String
+
 pub fn lacks_of_export() -> String
 
 pub fn link_files(Int32, String) -> String
@@ -123,6 +141,10 @@ pub fn link_files(Int32, String) -> String
 pub fn links() -> String
 
 pub fn marker(Int32) -> Unit
+
+pub fn material(String) -> String
+
+pub fn materials() -> String
 
 pub fn measure(Int32) -> String
 
@@ -135,6 +157,8 @@ pub fn mesh(Int32) -> Int32
 pub fn open(Int32, String) -> String
 
 pub fn paint(String, Int32, Int32, Int32, Double) -> String
+
+pub fn paint_face(String) -> String
 
 pub fn param(String) -> String
 
@@ -153,6 +177,10 @@ pub fn reserve(Int32) -> Bool
 pub fn rough_mesh(Int32) -> Int32
 
 pub fn save() -> Int32
+
+pub fn saved_sections() -> String
+
+pub fn section(String) -> String
 
 pub fn set(String, String) -> String
 
@@ -209,6 +237,8 @@ pub fn undo_list(Int32) -> String
 pub fn untry() -> Unit
 
 pub fn used_file(String) -> String
+
+pub fn usual_radius() -> Double
 
 pub fn where_used(String, Bool) -> String
 

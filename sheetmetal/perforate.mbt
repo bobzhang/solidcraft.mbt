@@ -191,7 +191,7 @@ pub fn Sheet::perforated(self : Sheet) -> Perforated raise SheetError {
       .map(z => turn(z.region))
     let r = p.diameter / 2.0
     for c in grid(p, regions, zones) {
-      let c = at(flat.places, self.laid).point(v2(c.x, -c.y))
+      let c = self.flat_frame(flat.places).inverse().point(v2(c.x, -c.y))
       if self.unfolded {
         straight(self.laid, c, r)
         continue
@@ -398,7 +398,7 @@ fn Sheet::reader(
   self : Sheet,
   flat : Flat,
 ) -> ((@values.Region2) -> @values.Region2 raise SheetError) raise SheetError {
-  let back = at(flat.places, self.laid).inverse()
+  let back = self.flat_frame(flat.places)
   r => {
     let flip = (l : @values.Loop2) => {
       let segs = l.segs.map(turned_over_seg)

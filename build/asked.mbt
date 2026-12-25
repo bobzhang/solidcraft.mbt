@@ -17,3 +17,14 @@ pub fn Model::sketch_now(self : Model, id : UInt64) -> @sketch.Sketch? {
     _ => None
   }
 }
+
+///|
+/// Where Hole feature `id` drills now: each hole's start on the face it enters, with what the names
+/// of its faces have for its sketch point (`point:p2:`, "" at a position), and the way they go. None
+/// when it drilled nothing.
+pub fn Model::hole_starts(
+  self : Model,
+  id : UInt64,
+) -> (Array[(@values.Vec3, String)], @values.Vec3)? {
+  self.run.hole_starts.get(id).map(made => (made.0.copy(), made.1))
+}
