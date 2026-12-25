@@ -452,7 +452,7 @@ fn Tree::follow(
   }
   if !lost.is_empty() || !gone.is_empty() {
     let own = self.joint_list().filter(j => !recorded.contains(id_at(j, "id")))
-    self.remove_occurrences(gone) |> ignore
+    @design.remove_occurrences(self.root, gone) |> ignore
     if !lost.is_empty() {
       self.remove_components(lost, lost)
     }

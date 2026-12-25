@@ -26,11 +26,17 @@ pub fn copy_bodies(@build.Model, Active, Array[(String, Array[UInt64]?)], UInt64
 
 pub fn copy_occurrence(@build.Model, Active, UInt64, parent? : UInt64, by? : (Double, Double, Double), in_place? : Bool, path? : Array[UInt64], parent_path? : Array[UInt64]) -> UInt64 raise @timeline.Refused
 
+pub fn count_in_mass(@build.Model, Array[String], Bool) -> Unit raise @timeline.Refused
+
 pub fn create(@build.Model, Active, name? : String, parent? : UInt64, grounded? : Bool, virtual_part? : Bool) -> (UInt64, UInt64) raise @timeline.Refused
 
 pub fn cycle_color(@build.Model, UInt64) -> (Int32, Int32, Int32) raise @timeline.Refused
 
 pub fn delete(@build.Model, UInt64) -> Deleted raise @timeline.Refused
+
+pub fn delete_pattern(@build.Model, UInt64) -> Deleted? raise @timeline.Refused
+
+pub fn delete_placed(@build.Model, Array[UInt64], components? : Array[UInt64]) -> Deleted raise @timeline.Refused
 
 pub fn extract(@build.Model, UInt64, String) -> Extracted raise @timeline.Refused
 
@@ -50,6 +56,8 @@ pub fn links(@build.Model, (String) -> Bytes?) -> Array[LinkInfo] raise @timelin
 
 pub fn listed(@build.Model) -> Map[String, @json.Json] raise @timeline.Refused
 
+pub fn mirror(@build.Model, Array[UInt64], @json.Json, frame? : UInt64, opposite? : Bool, along? : Int32, follow? : Bool) -> Array[Mirrored] raise @timeline.Refused
+
 pub fn move_bodies(@build.Model, Active, Array[String], UInt64, path? : Array[UInt64], from_path? : Array[UInt64]) -> Unit raise @timeline.Refused
 
 pub fn move_features(@build.Model, Array[UInt64], UInt64) -> Array[String] raise @timeline.Refused
@@ -60,7 +68,11 @@ pub fn move_sketches(@build.Model, Array[UInt64], UInt64) -> Unit raise @timelin
 
 pub fn numbered_face_notes(@build.Model, UInt64) -> Array[String]
 
+pub fn paste_new(@build.Model, component? : UInt64, source? : UInt64, path? : Array[UInt64], parent? : UInt64, parent_path? : Array[UInt64], in_place? : Bool, by? : (Double, Double, Double)) -> Copied raise @timeline.Refused
+
 pub fn paths(@build.Model, UInt64) -> Array[(Array[UInt64], Array[String])] raise @timeline.Refused
+
+pub fn physical_override(@build.Model, UInt64) -> Map[String, @json.Json]? raise @timeline.Refused
 
 pub fn place_new(@build.Model, Active, Map[String, @json.Json], own? : Bool) -> Unit raise @timeline.Refused
 
@@ -79,6 +91,8 @@ pub fn set_bom_type(@build.Model, UInt64, String?) -> Unit raise @timeline.Refus
 pub fn set_color(@build.Model, UInt64, (Int32, Int32, Int32)?) -> Unit raise @timeline.Refused
 
 pub fn set_link_mode(@build.Model, UInt64, (String) -> Bytes raise, structure? : Bool, flexible? : Bool, occurrence? : UInt64) -> LinkUpdate raise @timeline.Refused
+
+pub fn set_physical_override(@build.Model, UInt64, Double?, com? : Array[Double], inertia? : Array[Double], has_mass~ : Bool) -> Unit raise @timeline.Refused
 
 pub fn set_properties(@build.Model, Active, UInt64, Map[String, @json.Json]) -> Array[String] raise @timeline.Refused
 
@@ -117,7 +131,21 @@ pub(all) struct CapturedJoint {
   exprs : Array[String?]
 }
 
+#derive(@debug.Debug)
+pub struct Copied {
+  component : UInt64
+  occurrence : UInt64
+  name : String
+  components : Int32
+  features : Array[UInt64]
+  bodies : Array[String]
+  notices : Array[String]
+}
+
 pub struct Deleted {
+  occurrences : Array[(UInt64, String)]
+  joints : Array[UInt64]
+  origins : Array[String]
   components : Array[UInt64]
   features : Array[UInt64]
   failing : Array[@timeline.Broken]
@@ -158,6 +186,16 @@ pub struct LinkUpdate {
   joints : Int32
   flexible : Array[UInt64]
   said : Array[String]
+}
+
+pub struct Mirrored {
+  source : UInt64
+  occurrence : UInt64
+  name : String
+  component : UInt64
+  axis : Int32
+  doubtful : Bool
+  feature : UInt64?
 }
 
 pub(all) struct Motion {

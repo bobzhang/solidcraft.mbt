@@ -311,6 +311,9 @@ fn Run::edges_of_faces(
         if finder.unsure(name) {
           raise NotCovered("finding the face `\{elided(name)}` again")
         }
+        if finder.locate(None, name, at) is Gone {
+          raise reselect(f, names[slot])
+        }
         raise Invalid("fillet face no longer exists")
       }
       _ =>
@@ -1060,6 +1063,12 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let (i, picks) = self.shelled_body(f, picks)
   let found = self.named_picks(f, i, picks.points, picks.names)
+  let finder = FaceFinder::new(self, f)
+  for k, p in picks.points {
+    if found.get(k) is Some(None) {
+      finder.single(i, p)
+    }
+  }
   let picks : @dress.FacePicks = {
     ..picks,
     names: found.map(one => {

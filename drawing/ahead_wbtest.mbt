@@ -13,6 +13,7 @@ test "drawing in steps gives the view that drawing at once gives" {
     rotation: 30.0,
     detail: None,
     cut: None,
+    breaks: None,
   }
   let steps = []
   while bodies.ahead(view~) is Some(step) {

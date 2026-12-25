@@ -603,6 +603,77 @@ fn Run::named_picks(
 }
 
 ///|
+/// For the steps that find their faces by the points alone: the names saved with them must still
+/// mean the faces the points are on (`with_named_face_points`). Trimming and extending a surface
+/// don't look at them.
+fn Run::check_face_names(self : Run, f : Feature) -> Unit raise Failure {
+  let names = f.names("face_names")
+  if names.all(n => n == "") {
+    return
+  }
+  // each pick, with the only body it may be on
+  let picks : Array[(@values.Vec3, String?)] = []
+  let add = (at : Json?, on : String?) => {
+    guard at is Some(at) && points_in(Some([at])) is Some([p]) else { return }
+    picks.push((p, on))
+  }
+  match f.kind {
+    "surface_fillet" | "surface_chamfer" =>
+      for side in ["a", "b"] {
+        let side = object_in(f.fields.get(side))
+        add(side.get("point"), text_in(side, "body"))
+      }
+    "surface_untrim" => {
+      let face = object_in(f.fields.get("face"))
+      add(face.get("point"), text_in(face, "body"))
+    }
+    _ => {
+      add(field(f.fields, "face"), None)
+      for list in ["faces", "exclude", "skip"] {
+        for at in list_in(f.fields, list) {
+          add(Some(at), None)
+        }
+      }
+    }
+  }
+  let finder = FaceFinder::new(self, f)
+  let owner = text_in(f.fields, "body").bind(name => self.find(name))
+  for k, pick in picks {
+    let stored = names.get(k).unwrap_or("")
+    if stored == "" {
+      continue
+    }
+    let name = face_written_now(stored)
+    let hit = match pick.1.bind(on => self.find(on)) {
+      Some(b) => finder.among([b], name, pick.0)
+      None => finder.locate(owner, name, pick.0)
+    }
+    match hit {
+      At(b, i) => {
+        // The original moves a point that is off the face onto it first: that changes nothing
+        // where no other face is nearer.
+        let away = face_distances(finder.table(b).brep, pick.0)
+        let least = away
+          .iter()
+          .fold(init=@double.infinity, (m, d) => fmin(m, d))
+        let own = finder
+          .halves(b, i)
+          .iter()
+          .filter_map(k => away.get(k))
+          .fold(init=@double.infinity, (m, d) => fmin(m, d))
+        if self.bodies[b].component == f.component &&
+          !(own <= least + saved_reach(finder.table(b).size)) {
+          raise NotCovered("finding the face `\{elided(stored)}` again")
+        }
+      }
+      Gone if !self.suppressed_makers(f, name) && !finder.unsure(name) =>
+        raise reselect(f, stored)
+      _ => raise NotCovered("finding the face `\{elided(stored)}` again")
+    }
+  }
+}
+
+///|
 /// The body a pick without one took in designs of before format 92 (`v92/box-pick-first-body`):
 /// of those whose boxes are nearest the point, the first. None for the steps of newer ones.
 fn Run::first_box(
@@ -752,6 +823,31 @@ fn FaceFinder::face_under(
     }
   }
   best
+}
+
+///|
+/// Refuses a pick as near to one face of the body as to another: SolidCraft takes one by its own
+/// rounding.
+fn FaceFinder::single(
+  self : FaceFinder,
+  body : Int32,
+  p : @values.Vec3,
+) -> Unit raise Failure {
+  let table = self.table(body)
+  let far = face_distances(table.brep, p)
+  let near = far.fold(init=@double.infinity, fmin)
+  let mut first : Array[Int32]? = None
+  for i, d in far {
+    if d - near <= 1.0e-9 * (1.0 + table.size) {
+      match first {
+        None => first = Some(self.halves(body, i))
+        Some(one) =>
+          if !one.contains(i) {
+            raise NotCovered("a face picked on an edge")
+          }
+      }
+    }
+  }
 }
 
 ///|

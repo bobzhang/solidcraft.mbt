@@ -64,6 +64,7 @@ fn reason(error : Error) -> String {
     @sketch.TooLarge => "The sketch is too large."
     @sketchedit.Refused(why) => sentence(why)
     @timeline.Refused(why) => sentence(why)
+    @inspect.Refused(why) => sentence(why)
     e => sentence(e.to_string())
   }
 }
@@ -266,10 +267,15 @@ pub fn params_csv() -> String {
 
 ///|
 /// Delete a step of the history, by its index, and what is made from it when it is a
-/// sketch.
+/// sketch; with a pattern of components the copies it made.
 #export_name("delete_step")
 pub fn delete_step(index : Int32) -> String {
-  changed(s => s.model.design.delete_feature(step_at(s, index)) |> ignore)
+  changed(s => {
+    let step = step_at(s, index)
+    if @components.delete_pattern(s.model, step) is None {
+      s.model.design.delete_feature(step) |> ignore
+    }
+  })
 }
 
 ///|
