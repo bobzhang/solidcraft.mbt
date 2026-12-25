@@ -16,11 +16,13 @@ pub(all) struct Part {
 /// The design around the joints, as its other parts know it.
 pub(all) struct Setting {
   parts : Array[Part]
-  /// Copies a component pattern places, each with the occurrence it follows.
+  /// Copies a component pattern places, each with the occurrence it follows. Only among those
+  /// that are placed now.
   copies : Map[UInt64, UInt64]
-  /// Mirror images, each with the occurrence it follows.
+  /// Mirror images, each with the occurrence it follows. Only among those that are placed now.
   images : Map[UInt64, UInt64]
-  /// Copies a suppressed or shortened pattern no longer places.
+  /// The occurrences that aren't placed now: copies of a pattern that is suppressed or after the
+  /// marker, those a configuration leaves out, and what only these hold.
   inactive : Array[UInt64]
   /// What links keep of the designs they link to.
   trees : Array[LinkTree]
@@ -181,6 +183,17 @@ fn Index::solved_world(
 /// An occurrence's placement in the world.
 pub fn Setting::world(self : Setting, occurrence : UInt64) -> Mat {
   Index::of(self).world(occurrence)
+}
+
+///|
+/// Every occurrence's placement in the world.
+pub fn Setting::worlds(self : Setting) -> Map[UInt64, Mat] {
+  let index = Index::of(self)
+  let out : Map[UInt64, Mat] = Map([])
+  for p in self.parts {
+    out[p.id] = index.world(p.id)
+  }
+  out
 }
 
 ///|

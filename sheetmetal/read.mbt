@@ -855,7 +855,7 @@ pub fn Sheet::charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
   }
   let flats = self.flat_places()
   let laid = self.laid_place()
-  let back = at(flats, self.laid).inverse()
+  let back = self.flat_frame(flats)
   let origin = v2(0.0, 0.0)
   flats.map(f => {
     let to = (p : @values.Vec2) => {

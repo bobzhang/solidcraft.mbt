@@ -217,12 +217,14 @@ priv struct Branch {
 ///|
 priv struct Tree {
   tris : Array[Tri]
+  /// The face each triangle is of.
+  faces : Array[Int32]
   branches : Array[Branch]
 }
 
 ///|
 fn Tree::of(mesh : @tess.BodyMesh) -> Tree {
-  let own = triangles(mesh)
+  let (own, faces) = triangles(mesh)
   let middles = own.map(t => (t.a + t.b + t.c).scale(1.0 / 3.0))
   let order = Array::makei(own.length(), i => i)
   let empty : Branch = { box: no_box, a: 0, b: 0, leaf: true, }
@@ -270,22 +272,24 @@ fn Tree::of(mesh : @tess.BodyMesh) -> Tree {
     work.push((next, lo, half))
     work.push((next + 1, half, hi))
   }
-  { tris: order.map(i => own[i]), branches, }
+  { tris: order.map(i => own[i]), faces: order.map(i => faces[i]), branches, }
 }
 
 ///|
-/// The mesh's triangles, but for any with a corner that isn't a place.
-fn triangles(mesh : @tess.BodyMesh) -> Array[Tri] {
+/// The mesh's triangles and their faces, but for any with a corner that isn't a place.
+fn triangles(mesh : @tess.BodyMesh) -> (Array[Tri], Array[Int32]) {
   let out = []
-  for t in mesh.triangles {
+  let faces = []
+  for i, t in mesh.triangles {
     let a = mesh.positions[t.0]
     let b = mesh.positions[t.1]
     let c = mesh.positions[t.2]
     if a.is_finite() && b.is_finite() && c.is_finite() {
       out.push({ a, b, c, })
+      faces.push(mesh.face_of_triangle[i])
     }
   }
-  out
+  (out, faces)
 }
 
 ///|
@@ -337,6 +341,45 @@ fn Tree::distance(
 }
 
 ///|
+/// The faces whose triangles come within `slack` of the nearest to `p`, in order: how far each is
+/// and its point nearest `p`.
+fn Tree::near(
+  self : Tree,
+  p : @values.Vec3,
+  slack : Double,
+) -> Array[(Int32, Double, @values.Vec3)] {
+  let stack = []
+  let most = self.distance(p, 1.0 / 0.0, stack) + slack
+  let found : Map[Int32, (Double, @values.Vec3)] = Map([])
+  stack.clear()
+  stack.push(0)
+  while stack.pop() is Some(at) {
+    let node = self.branches[at]
+    if node.box.away(p).sqrt() > most {
+      continue
+    }
+    if !node.leaf {
+      stack.push(node.b)
+      stack.push(node.a)
+      continue
+    }
+    for i in node.a..<node.b {
+      let q = self.tris[i].closest(p)
+      let d = (q - p).len()
+      if d <= most && !(found.get(self.faces[i]) is Some((old, _)) && old <= d) {
+        found[self.faces[i]] = (d, q)
+      }
+    }
+  }
+  let out = []
+  for f, place in found {
+    out.push((f, place.0, place.1))
+  }
+  out.sort_by((a, b) => a.0.compare(b.0))
+  out
+}
+
+///|
 /// The triangles a line along `axis` through the box can cross.
 fn Tree::column(self : Tree, box : Box3, axis : Int32) -> Array[Tri] {
   let out = []
@@ -350,6 +393,66 @@ fn Tree::column(self : Tree, box : Box3, axis : Int32) -> Array[Tri] {
       for i in node.a..<node.b {
         if self.tris[i].box().meets(box, axis) {
           out.push(self.tris[i])
+        }
+      }
+    } else {
+      stack.push(node.a)
+      stack.push(node.b)
+    }
+  }
+  out
+}
+
+///|
+/// Where the line from `o` along `d` is in the box grown by `reach`, ahead of `o` only.
+fn Box3::along(
+  self : Box3,
+  o : @values.Vec3,
+  d : @values.Vec3,
+  reach : Double,
+) -> (Double, Double)? {
+  let mut from = 0.0
+  let mut to = 1.0 / 0.0
+  for k in 0..<3 {
+    let (at, way) = (part(o, k), part(d, k))
+    let (lo, hi) = (part(self.lo, k) - reach, part(self.hi, k) + reach)
+    if way.abs() < 1.0e-14 {
+      if at < lo || at > hi {
+        return None
+      }
+      continue
+    }
+    let (a, b) = ((lo - at) / way, (hi - at) / way)
+    from = from.fmax(a.fmin(b))
+    to = to.fmin(a.fmax(b))
+  }
+  if from <= to {
+    Some((from, to))
+  } else {
+    None
+  }
+}
+
+///|
+/// The triangles whose boxes, grown by `reach`, the line from `o` along `d` runs through, with
+/// the stretch of it in the box.
+fn Tree::ahead(
+  self : Tree,
+  o : @values.Vec3,
+  d : @values.Vec3,
+  reach : Double,
+) -> Array[(Int32, (Double, Double))] {
+  let out = []
+  let stack = [0]
+  while stack.pop() is Some(at) {
+    let node = self.branches[at]
+    if node.box.along(o, d, reach) is None {
+      continue
+    }
+    if node.leaf {
+      for i in node.a..<node.b {
+        if self.tris[i].box().along(o, d, reach) is Some(span) {
+          out.push((i, span))
         }
       }
     } else {

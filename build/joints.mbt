@@ -36,20 +36,17 @@ pub(all) enum PartPick {
 /// What the design has that joints can't be worked out with yet.
 fn Model::no_joints_with(self : Model) -> String? {
   let document = self.run.document
-  for i, f in document.features {
-    if i < self.marker &&
-      !f.suppressed &&
-      (document.is_component_pattern(f) catch { _ => true }) {
-      return Some("joints in a design with a pattern of components")
+  if self.copies_components() {
+    if document.has_captures() {
+      return Some(
+        "joints in a design with a pattern of components and captured positions",
+      )
     }
-  }
-  let configs = object_in(document.root.get("configs"))
-  if !list_in(configs, "suppressed_occurrences").is_empty() {
-    return Some("joints in a design whose configuration leaves parts out")
-  }
-  let assembly = object_in(document.root.get("assembly"))
-  if !list_in(assembly, "mirrors").is_empty() {
-    return Some("joints in a design with mirrored components")
+    if self.run.unplaced.iter().any(u => !self.run.held_back.contains(u.0)) {
+      return Some(
+        "joints in a design with a pattern of components that can't be placed",
+      )
+    }
   }
   None
 }
@@ -95,7 +92,8 @@ fn Seats::setting(self : Seats) -> @joints.Setting raise @joints.JointError {
       transform,
     }
   })
-  let inactive = self.run.unplaced_at(self.marker).to_array()
+  let unplaced = self.run.inactive_at(self.marker)
+  let inactive = unplaced.to_array()
   inactive.sort()
   let names : Map[UInt64, String] = Map([])
   for item in list_in(document.root, "components") {
@@ -113,8 +111,8 @@ fn Seats::setting(self : Seats) -> @joints.Setting raise @joints.JointError {
   }
   {
     parts,
-    copies: Map([]),
-    images: Map([]),
+    copies: self.run.copies_with_seeds(self.marker, without=unplaced),
+    images: document.image_sources(unplaced),
     inactive,
     trees,
     poses,
@@ -738,19 +736,29 @@ fn[T] Model::change_joints(
     Array[UInt64],
   ) raise @joints.JointError,
 ) -> T raise @joints.JointError {
+  self.or_restored(() => self.changed_joints(act))
+}
+
+///|
+/// What `act` gives, or the design as it was before when it fails.
+fn[T] Model::or_restored(
+  self : Model,
+  act : () -> T raise @joints.JointError,
+) -> T raise @joints.JointError {
   let words = (e : @design.DesignError) => {
     @joints.JointError::Invalid(e.to_string())
   }
   let kept = self.design.copy() catch { e => raise words(e) }
-  let done : Result[T, @joints.JointError] = Ok(self.changed_joints(act)) catch {
-    e => Err(e)
-  }
+  let (run, results) = (self.run, self.results)
+  let done : Result[T, @joints.JointError] = Ok(act()) catch { e => Err(e) }
   match done {
     Ok(out) => out
     Err(e) => {
       self.design.restore(kept) catch {
         e => raise words(e)
       }
+      self.run = run
+      self.results = results
       raise e
     }
   }
@@ -785,8 +793,9 @@ fn[T] Model::changed_joints(
     moved[t.0] = t.1
   }
   let mut assembly = placed.written.assembly
+  let copies = self.copies_components()
   // SolidCraft solves once more when the design has changed.
-  if !settled {
+  if !settled && !copies {
     let again = setting.moved(placed.written).resolve(assembly, count=false)
     for t in again.written.transforms {
       moved[t.0] = t.1
@@ -802,6 +811,17 @@ fn[T] Model::changed_joints(
   }
   self.update() catch {
     e => raise words(e)
+  }
+  let mut jointed : Set[UInt64] = Set([])
+  if !self.joints().joints.is_empty() {
+    if copies {
+      jointed = Set::from_iter(
+        self.solve_with_copies().solution.jointed_copies.iter(),
+      )
+    }
+    self.follow_mirrors(Some(jointed)) catch {
+      e => raise words(e)
+    }
   }
   out
 }
@@ -1010,12 +1030,40 @@ pub fn Model::delete_link(
 pub fn Model::solve_joints(
   self : Model,
 ) -> @joints.Placed? raise @joints.JointError {
-  if list_in(object_in(self.run.document.root.get("assembly")), "joints").is_empty() {
+  if !self.has_joints() {
     return None
   }
+  let solved : Result[@joints.Placed?, @joints.JointError] = Ok(
+    self.solved_joints(),
+  ) catch {
+    e => Err(e)
+  }
+  let jointed : Set[UInt64]? = match solved {
+    Ok(Some(placed)) =>
+      Some(Set::from_iter(placed.solution.jointed_copies.iter()))
+    _ => None
+  }
+  self.follow_mirrors(jointed) catch {
+    e => raise Invalid(e.to_string())
+  }
+  solved.unwrap_or_error()
+}
+
+///|
+fn Model::has_joints(self : Model) -> Bool {
+  !list_in(object_in(self.run.document.root.get("assembly")), "joints").is_empty()
+}
+
+///|
+fn Model::solved_joints(
+  self : Model,
+) -> @joints.Placed? raise @joints.JointError {
   // Captured positions have them solved on the way (`stand`).
   if self.run.document.has_captures() && !self.run.astray {
     return None
+  }
+  if self.copies_components() {
+    return Some(self.or_restored(() => self.solve_with_copies(rounds=2)))
   }
   Some(
     self.change_joints((setting, assembly, _) => {

@@ -183,7 +183,9 @@ pub fn fillet_swept(
     radius, "fillet: the size", "fillet: the size must be positive and finite",
   )
   let draft = Draft::hollow(body)
-  let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, warning) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain {
     chain_of(draft, edges, past_creases=true)
   } else {
