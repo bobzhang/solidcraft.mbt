@@ -303,7 +303,7 @@
   "sheet.manage_rules": {"name": "Sheet Metal Rules", "have": "partly", "by": "tool:sheet_base", "why": "A rule is made from a thickness and a bend radius; there is no list to edit."},
   "sheet.measure_body": {"name": "Measure Sheet Metal Body", "have": "no"},
   "sheet.path_flange": {"name": "Path Flange", "have": "page", "by": "tool:sheet_path"},
-  "sheet.perforate": {"name": "Perforate", "have": "partly", "by": "tool:sheet_perforate", "why": "Round holes in the flat pattern; not cut into the bent part."},
+  "sheet.perforate": {"name": "Perforate", "have": "partly", "by": "tool:sheet_perforate", "why": "Round holes only, in the flat pattern or cut into the bent part too."},
   "sheet.recognize": {"name": "Recognize Sheet Metal", "have": "page", "by": "tool:sheet_recognize"},
   "sheet.refold": {"name": "Refold", "have": "page", "by": "tool:sheet_unfold"},
   "sheet.rule_library": {"name": "Sheet Metal Standard Library", "have": "no"},
@@ -596,13 +596,13 @@
   "canvas.to_sketch": {"name": "Canvas to Sketch", "have": "no"}
 },
 "contact": {
-  "contact.check": {"name": "Check Contact", "have": "no"},
-  "contact.create": {"name": "New Contact Set", "have": "no"},
-  "contact.disable_all": {"name": "Disable Contact", "have": "no"},
-  "contact.edit": {"name": "Edit Contact Set", "have": "no"},
-  "contact.enable_all": {"name": "Enable All Contact", "have": "no"},
-  "contact.enable_sets": {"name": "Enable Contact Sets", "have": "no"},
-  "contact.list": {"name": "List Contact Sets", "have": "no"}
+  "contact.check": {"name": "Check Contact", "have": "page", "by": "part:studies:Which are in each other now?"},
+  "contact.create": {"name": "New Contact Set", "have": "page", "by": "part:studies:New set"},
+  "contact.disable_all": {"name": "Disable Contact", "have": "page", "by": "part:studies:Not at all"},
+  "contact.edit": {"name": "Edit Contact Set", "have": "page", "by": "part:studies:Change its name or its parts"},
+  "contact.enable_all": {"name": "Enable All Contact", "have": "page", "by": "part:studies:All parts"},
+  "contact.enable_sets": {"name": "Enable Contact Sets", "have": "page", "by": "part:studies:Those in a set together"},
+  "contact.list": {"name": "List Contact Sets", "have": "page", "by": "part:studies:Contact sets"}
 },
 "diagnostics": {
   "diagnostics.crash_report": {"name": "Crash Report", "have": "outside", "why": "Crash reports and self-tests of the original program."},
@@ -932,16 +932,16 @@
   "model.select": {"name": "Find Faces or Edges", "have": "no"}
 },
 "motion": {
-  "motion.delete": {"name": "Delete Motion Study", "have": "no"},
-  "motion.export": {"name": "Export Motion Study", "have": "no"},
+  "motion.delete": {"name": "Delete Motion Study", "have": "page", "by": "part:studies:Deleting the study"},
+  "motion.export": {"name": "Export Motion Study", "have": "page", "by": "part:studies:As CSV"},
   "motion.export_animation": {"name": "Export Motion Animation", "have": "no"},
-  "motion.interference": {"name": "Motion Interference", "have": "no"},
-  "motion.list": {"name": "List Motion Studies", "have": "no"},
-  "motion.play": {"name": "Play Motion Study", "have": "no"},
-  "motion.plot": {"name": "Plot Motion Study", "have": "no"},
+  "motion.interference": {"name": "Motion Interference", "have": "page", "by": "part:studies:Do parts meet?"},
+  "motion.list": {"name": "List Motion Studies", "have": "page", "by": "part:studies:Motion studies"},
+  "motion.play": {"name": "Play Motion Study", "have": "page", "by": "part:studies:Leave the parts as shown"},
+  "motion.plot": {"name": "Plot Motion Study", "have": "page", "by": "part:studies:Along the steps"},
   "motion.simulate": {"name": "Simulate Motion", "have": "no"},
-  "motion.study": {"name": "Motion Study", "have": "no"},
-  "motion.trace": {"name": "Motion Trace", "have": "no"},
+  "motion.study": {"name": "Motion Study", "have": "page", "by": "part:studies:Motion studies"},
+  "motion.trace": {"name": "Motion Trace", "have": "partly", "by": "part:studies:Way of a point", "why": "The way of a point is shown, but not kept in the design."},
   "motion.trace.edit": {"name": "Edit Motion Trace", "have": "no"},
   "motion.trace.keep": {"name": "Keep Motion Trace", "have": "no"},
   "motion.load_case": {"name": "Part Load Case", "have": "no"}

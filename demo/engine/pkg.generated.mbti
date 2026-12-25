@@ -34,6 +34,8 @@ pub fn configurations() -> String
 
 pub fn configure(String) -> String
 
+pub fn contact(String) -> String
+
 pub fn cope_sheet(String, Bool, Double) -> String
 
 pub fn curvatures(Int32) -> Int32
@@ -231,6 +233,14 @@ pub fn sketch_try(String) -> String
 pub fn state() -> String
 
 pub fn step_form(Int32) -> String
+
+pub fn studies() -> String
+
+pub fn study(String) -> String
+
+pub fn study_look(String) -> String
+
+pub fn study_try(String) -> String
 
 pub fn suppress(Int32, Bool) -> String
 

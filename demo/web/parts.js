@@ -90,7 +90,8 @@ import materials from "./parts/materials.js";
 import links from "./parts/links.js";
 import sections from "./parts/sections.js";
 import shading from "./parts/shading.js";
+import studies from "./parts/studies.js";
 import timeline from "./parts/timeline.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, folders, links, configs, joints, explode, drawings, inspect, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];
+export const PARTS = [history, timeline, components, folders, links, configs, joints, studies, explode, drawings, inspect, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];

@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 460 can be done in it and 49 partly; designs made with 9 more open and rebuild. 611 are not there.
+Of 1129 commands that make sense in a web page, 474 can be done in it and 50 partly; designs made with 9 more open and rebuild. 596 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -34,7 +34,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | body | 9 | 1 | 1 | 0 | 7 | 0 |
 | browser | 19 | 7 | 5 | 0 | 7 | 0 |
 | canvas | 8 | 0 | 0 | 0 | 8 | 0 |
-| contact | 7 | 0 | 0 | 0 | 7 | 0 |
+| contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
 | drawing | 125 | 47 | 9 | 0 | 69 | 0 |
@@ -49,7 +49,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | material | 8 | 4 | 2 | 0 | 2 | 0 |
 | mesh | 3 | 0 | 0 | 0 | 3 | 0 |
 | model | 7 | 0 | 0 | 0 | 7 | 0 |
-| motion | 13 | 0 | 0 | 0 | 13 | 0 |
+| motion | 13 | 7 | 1 | 0 | 5 | 0 |
 | note | 4 | 4 | 0 | 0 | 0 | 0 |
 | occurrence | 9 | 7 | 0 | 0 | 2 | 0 |
 | panel | 25 | 0 | 0 | 0 | 25 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 0 | 0 | 0 | 6 | 0 |
-| **All** | 1182 | 460 | 49 | 9 | 611 | 53 |
+| **All** | 1182 | 474 | 50 | 9 | 596 | 53 |
 
 ## Sketch
 
@@ -335,7 +335,7 @@ Not there: `construct.plane.along_path`.
 | Hem | `sheet.hem` | page |  |
 | Sheet Metal Rules | `sheet.manage_rules` | partly | A rule is made from a thickness and a bend radius; there is no list to edit. |
 | Path Flange | `sheet.path_flange` | page |  |
-| Perforate | `sheet.perforate` | partly | Round holes in the flat pattern; not cut into the bent part. |
+| Perforate | `sheet.perforate` | partly | Round holes only, in the flat pattern or cut into the bent part too. |
 | Recognize Sheet Metal | `sheet.recognize` | page |  |
 | Refold | `sheet.refold` | page |  |
 | List Sheet Metal Rules | `sheet.rules` | partly | A rule is made from a thickness and a bend radius; there is no list to edit. |
@@ -589,7 +589,15 @@ Not there: `canvas.calibrate`, `canvas.decal`, `canvas.delete`, `canvas.edit`, `
 
 ## contact
 
-Not there: `contact.check`, `contact.create`, `contact.disable_all`, `contact.edit`, `contact.enable_all`, `contact.enable_sets`, `contact.list`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Check Contact | `contact.check` | page |  |
+| New Contact Set | `contact.create` | page |  |
+| Disable Contact | `contact.disable_all` | page |  |
+| Edit Contact Set | `contact.edit` | page |  |
+| Enable All Contact | `contact.enable_all` | page |  |
+| Enable Contact Sets | `contact.enable_sets` | page |  |
+| List Contact Sets | `contact.list` | page |  |
 
 ## diagnostics
 
@@ -754,7 +762,18 @@ Not there: `model.body_features`, `model.edges`, `model.faces`, `model.mesh`, `m
 
 ## motion
 
-Not there: `motion.delete`, `motion.export`, `motion.export_animation`, `motion.interference`, `motion.list`, `motion.play`, `motion.plot`, `motion.simulate`, `motion.study`, `motion.trace`, `motion.trace.edit`, `motion.trace.keep`, `motion.load_case`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Delete Motion Study | `motion.delete` | page |  |
+| Export Motion Study | `motion.export` | page |  |
+| Motion Interference | `motion.interference` | page |  |
+| List Motion Studies | `motion.list` | page |  |
+| Play Motion Study | `motion.play` | page |  |
+| Plot Motion Study | `motion.plot` | page |  |
+| Motion Study | `motion.study` | page |  |
+| Motion Trace | `motion.trace` | partly | The way of a point is shown, but not kept in the design. |
+
+Not there: `motion.export_animation`, `motion.simulate`, `motion.trace.edit`, `motion.trace.keep`, `motion.load_case`.
 
 ## note
 
