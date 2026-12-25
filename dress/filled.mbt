@@ -91,7 +91,7 @@ fn Draft::hollowed_filled(
   for pocket in pockets {
     let (faces, lids) = pocket
     if holes.iter().find_first(h => h.faces == faces) is Some(hole) {
-      let (plug, plug_from) = hole.solid(0.0, 0.0)
+      let (plug, plug_from, _) = hole.solid(0.0, 0.0)
       let (next, origins) = combined(full, plug, Union)
       let old = from
       from = origins.map(o => {
@@ -194,8 +194,10 @@ fn Draft::hollowed_filled(
       [] => -1
     }
   })
+  let outlines : Array[(TurnedHole, Array[(Double, Double)])] = []
   for hole in holes {
-    let (plug, plug_from) = hole.solid(into, up)
+    let (plug, plug_from, outline) = hole.solid(into, up)
+    outlines.push((hole, outline))
     let (next, origins) = combined(tool, plug, Difference)
     let old = tool_from
     tool_from = origins.map(o => {
@@ -252,6 +254,7 @@ fn Draft::hollowed_filled(
   made.validate_built() catch {
     e => raise Broken(e.to_string())
   }
+  walls_meet(made, faces, outlines, opened, into)
   Some({ body: made, faces, warning: "", })
 }
 

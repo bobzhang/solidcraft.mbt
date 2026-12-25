@@ -367,6 +367,55 @@ fn Draft::stays_apart(
       }
     }
   }
+  // a round edge may come too near between those points: there, where it is nearest
+  for i, e in self.edges {
+    guard !(e.curve is Line(..)) else { continue }
+    let (a, b) = self.sides_of(i) catch { _ => continue }
+    let curve = e.nurbs.unwrap_or(e.curve)
+    let (from, to) = e.interval
+    let pieces : Int32 = 16
+    let place = k => {
+      curve_at(curve, from + (to - from) * k / pieces.to_double()).0
+    }
+    let middle = e.middle()
+    let mut reach = 0.0
+    for k in 0..<=pieces {
+      reach = fmax(reach, (place(k.to_double()) - middle).len())
+    }
+    for j, f in source.faces {
+      guard at(walls, j) && j != a && j != b else { continue }
+      guard source.face_distance(f, middle) < apart + 1.1 * reach else {
+        continue
+      }
+      let far = Array::makei(pieces + 1, k => {
+        source.face_distance(f, place(k.to_double()))
+      })
+      for k in 0..<=pieces {
+        guard far[k] <= far[if k == 0 { pieces } else { k - 1 }] &&
+          far[k] <= far[if k == pieces { 0 } else { k + 1 }] &&
+          far[k] < apart + reach else {
+          continue
+        }
+        let mut lo = fmax(k.to_double() - 1.0, 0.0)
+        let mut hi = fmin(k.to_double() + 1.0, pieces.to_double())
+        for _ in 0..<60 {
+          let (x, y) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0)
+          if source.face_distance(f, place(x)) <
+            source.face_distance(f, place(y)) {
+            hi = y
+          } else {
+            lo = x
+          }
+        }
+        let p = place(0.5 * (lo + hi))
+        let d = source.face_distance(f, p)
+        if d < apart * (1.0 - 1.0e-9) - 1.0e-9 &&
+          !source.is_beside_opening(j, walls, p, d) {
+          raise NotCovered("walls that run into each other")
+        }
+      }
+    }
+  }
 }
 
 ///|

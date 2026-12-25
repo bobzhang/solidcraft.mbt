@@ -84,3 +84,97 @@ test "two drilled holes whose walls meet" {
   let made = shell(body, FacePicks::at([v3(0.0, 12.855168, 4.83592)]), 0.896938)
   measures("tv", made.body, 5019.96322192, 11248.5654896, 1.0e-9)
 }
+
+///|
+/// A hole of a wide part and a narrow one on below it, both round, from the height `top`.
+fn stepped_hole(
+  body : @brep.Brep,
+  top : (Double, Double, Double),
+  wide : (Double, Double),
+  narrow : (Double, Double),
+) -> @brep.Brep raise {
+  let mut body = body
+  for w in [wide, narrow] {
+    body = less(
+      body,
+      cylinder(
+        v3(top.0, top.1, top.2 - w.1),
+        v3(0.0, 0.0, 1.0),
+        w.0 / 2.0,
+        w.1 + 1.0,
+      ),
+    )
+  }
+  body
+}
+
+///|
+test "walls round two holes that run into each other by a hair" {
+  // (random designs: the app's volumes, areas and counts)
+  let body = less(
+    block_of(60.0, 40.0, 24.52),
+    cylinder(v3(26.0, 20.0, 9.21719), v3(0.0, 0.0, 1.0), 4.1791575, 30.0),
+  )
+  let body = stepped_hole(
+    body,
+    (32.259787, 11.947507, 24.52),
+    (5.074467, 7.083943),
+    (3.318, 11.714694),
+  )
+  let made = shell(body, FacePicks::at([v3(57.0, 37.0, 0.0)]), 1.749)
+  measures("xb16", made.body, 13128.6110609, 15354.8081925, 1.0e-8)
+  assert_eq(counted(made.body), (23, 45, 30))
+  let body = stepped_hole(
+    block_of(60.0, 40.0, 19.32),
+    (26.0, 20.0, 19.32),
+    (9.320543, 4.237106),
+    (5.074, 25.0),
+  )
+  let body = stepped_hole(
+    body,
+    (37.646883, 17.402601, 19.32),
+    (6.566446, 1.217138),
+    (4.388, 9.61244),
+  )
+  let made = shell(body, FacePicks::at([v3(57.0, 37.0, 0.0)]), 1.995)
+  measures("xb56", made.body, 12666.0377377, 13128.3193537, 1.0e-8)
+  assert_eq(counted(made.body), (26, 51, 34))
+}
+
+///|
+test "counterbored holes in a round body, one with a rounded mouth" {
+  // f151111 of the port's own designs: the app's volume, area and counts
+  let mut body = cylinder(v3(25.0, 21.0, 0.0), v3(0.0, 0.0, 1.0), 21.0, 20.0)
+  body = stepped_hole(body, (18.0, 24.0, 20.0), (7.0, 2.0), (4.0, 30.0))
+  body = fillet(body, EdgePicks::at([v3(21.5, 24.0, 20.0)]), 1.0).body
+  for x in [28.0, 38.0] {
+    body = stepped_hole(body, (x, 24.0, 20.0), (7.0, 2.0), (4.0, 30.0))
+  }
+  let made = shell(body, FacePicks::at([]), 2.0)
+  measures("f151111", made.body, 11317.5099624, 11237.7931353, 3.0e-8)
+  assert_eq(counted(made.body), (24, 47, 31))
+}
+
+///|
+test "a round body is no hole" {
+  let body = Draft::of(cylinder(v3(5.0, 1.0, 0.0), v3(0.0, 0.0, 1.0), 9.0, 7.0))
+  assert_eq(body.turned_holes().length(), 0)
+}
+
+///|
+test "walls that overlap and have no edge in common are refused" {
+  let mut body = block_of(60.0, 40.0, 20.0)
+  for x in [20.0, 32.0] {
+    body = less(body, cylinder(v3(x, 20.0, -1.0), v3(0.0, 0.0, 1.0), 3.0, 30.0))
+  }
+  let holes = Draft::of(body).turned_holes()
+  assert_eq(holes.length(), 2)
+  let made = shell(body, FacePicks::at([]), 2.0)
+  let with_width = (r : Double) => holes.map(h => (h, [(r, 1.0), (r, -21.0)]))
+  walls_meet(made.body, made.faces, with_width(5.9), [], 2.0)
+  walls_meet(made.body, made.faces, with_width(6.1), [], 2.0) catch {
+    NotCovered(_) => return
+    e => fail("\{e}")
+  }
+  fail("not refused")
+}

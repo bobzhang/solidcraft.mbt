@@ -16,6 +16,8 @@ priv struct TurnedHole {
   lids : (Int32, Int32?)
   /// The radius of the ball it ends in, or 0.
   ball : Double
+  /// The radius its mouth is rounded with, or 0.
+  lip : Double
   /// Where round the axis each face is closed, and whether the circle it begins at lies in pieces
   /// between that and where the face before is.
   seams : Array[(@values.Vec3?, Bool)]
@@ -30,7 +32,7 @@ fn Draft::turned_holes(self : Draft) -> Array[TurnedHole] raise DressError {
     let (a, b) = self.sides_of(e)
     guard a != b &&
       at(self.edges, e).curve is Circle(..) &&
-      self.convex(e) is Some(true) else {
+      (self.convex(e) is Some(true) || self.is_lip(a) || self.is_lip(b)) else {
       continue
     }
     for first in [a, b] {
@@ -56,11 +58,7 @@ fn Draft::turned_holes(self : Draft) -> Array[TurnedHole] raise DressError {
     }
     whole.push(h)
   }
-  whole.filter(h => {
-    h.faces
-    .iter()
-    .any(f => self.faces[f].round_shape() is Some(Slope(..) | Ball(..)))
-  })
+  whole
 }
 
 ///|
@@ -133,6 +131,11 @@ fn Draft::seam_way(
 }
 
 ///|
+fn Draft::is_lip(self : Draft, face : Int32) -> Bool raise DressError {
+  at(self.faces, face).round_shape() is Some(Ring(..))
+}
+
+///|
 /// The hole that leaves the flat face `first` at the circle `mouth`, or None where its faces are
 /// anything but turned about the one axis.
 fn Draft::turned_hole(
@@ -154,9 +157,22 @@ fn Draft::turned_hole(
     return None
   }
   let origin = frame.origin
+  // the material is outside the circle, not inside it (a round body's own wall)
+  for l in at(self.faces, first).loops {
+    for q in l {
+      if q.edge == mouth {
+        let e = at(self.edges, mouth)
+        let (p, along) = curve_at(e.nurbs.unwrap_or(e.curve), e.interval.0)
+        let turn = (p - origin).cross(along).dot(out)
+        let goes = q.forward == at(self.faces, first).forward
+        guard (turn < 0.0) == goes else { return None }
+      }
+    }
+  }
   let points = [(radius, 0.0)]
   let along : Array[Int32] = []
   let seams : Array[(@values.Vec3?, Bool)] = []
+  let mut lip = 0.0
   let mut edge = mouth
   let mut face = first
   let slack = 1.0e-9 * (1.0 + radius)
@@ -179,12 +195,12 @@ fn Draft::turned_hole(
         }
       }
     }
-    // (all that is left has to be the one next circle)
-    if rims is [rim, ..] {
-      guard self.hoop_pieces(rim, origin, out) is Some((_, pieces)) &&
-        rims.iter().all(q => pieces.contains(q)) else {
-        return None
-      }
+    // all that is left has to be the one next circle
+    let one = match rims {
+      [rim, ..] =>
+        self.hoop_pieces(rim, origin, out) is Some((_, pieces)) &&
+        rims.iter().all(q => pieces.contains(q))
+      _ => true
     }
     let round = match f.surface {
       Plane(..) => {
@@ -193,7 +209,7 @@ fn Draft::turned_hole(
         // it comes out where a flat face goes on round it, and else that is a step
         if n.dot(out) < 0.0 &&
           self.convex(edge) is Some(true) &&
-          !(rims is [rim, ..] && self.convex(rim) is Some(false)) {
+          !(one && rims is [rim, ..] && self.convex(rim) is Some(false)) {
           return Some({
             origin,
             out,
@@ -201,6 +217,7 @@ fn Draft::turned_hole(
             faces: along,
             lids: (first, Some(next)),
             ball: 0.0,
+            lip,
             seams,
           })
         }
@@ -219,6 +236,15 @@ fn Draft::turned_hole(
             axis.cross(out).len() < 1.0e-9 &&
             (r - out.scale(r.dot(out))).len() < slack
           }
+          // a rounded mouth
+          Some(Ring(center~, axis~, major~, minor~)) => {
+            let r = center - origin
+            lip = minor
+            along.is_empty() &&
+            axis.cross(out).len() < 1.0e-9 &&
+            (r + out.scale(minor)).len() < slack &&
+            (major - radius).abs() < slack
+          }
           Some(Ball(center~, ..)) => {
             let r = center - origin
             rims.is_empty() &&
@@ -228,7 +254,7 @@ fn Draft::turned_hole(
           _ => false
         }
     }
-    guard round else { return None }
+    guard round && one else { return None }
     face = next
     along.push(face)
     seams.push((self.seam_way(face, origin, out), pieces.length() > 1))
@@ -259,6 +285,7 @@ fn Draft::turned_hole(
         faces: along,
         lids: (first, None),
         ball,
+        lip,
         seams,
       })
     }
@@ -278,7 +305,7 @@ fn TurnedHole::solid(
   self : TurnedHole,
   wall : Double,
   past : Double,
-) -> (@brep.Brep, Array[Int32]) raise DressError {
+) -> (@brep.Brep, Array[Int32], Array[(Double, Double)]) raise DressError {
   let no = () => {
     NotCovered("walls round a turned hole that leave no room for an edge")
   }
@@ -313,7 +340,15 @@ fn TurnedHole::solid(
     starts.push(start)
   }
   // (grown, it goes on straight from half a wall outside the face, not wider and wider)
-  let mouth = level(0, 0.5 * wall)
+  // a mouth rounded by less than the wall leaves nothing round
+  let first = if self.lip > 0.0 { 1 } else { 0 }
+  guard first < n else { raise no() }
+  let round = self.lip - wall > 1.0e-9
+  let mouth = if round {
+    (at(self.points, 0).0, -wall)
+  } else {
+    level(first, 0.5 * wall)
+  }
   if past > 0.0 {
     add(line((0.0, past), (mouth.0, past)), -1, (0.0, past))
     add(line((mouth.0, past), mouth), -1, (mouth.0, past))
@@ -321,7 +356,21 @@ fn TurnedHole::solid(
     add(line((0.0, mouth.1), mouth), -1, (0.0, mouth.1))
   }
   let mut here = mouth
-  for k in 0..<n {
+  if round {
+    let size = self.lip - wall
+    add(
+      Arc(
+        center=v2(mouth.0, -self.lip),
+        radius=size,
+        start=0.5 * PI,
+        sweep=0.5 * PI,
+      ),
+      at(self.faces, 0),
+      here,
+    )
+    here = (mouth.0 - size, -self.lip)
+  }
+  for k in first..<n {
     let ((r0, z0), (dr, dz)) = at(lines, k)
     let end = if k + 1 < n {
       let ((r1, z1), (er, ez)) = at(lines, k + 1)
@@ -472,5 +521,95 @@ fn TurnedHole::solid(
     start = end
   }
   guard whole is Some(whole) else { raise no() }
-  whole
+  (whole.0, whole.1, starts)
+}
+
+///|
+/// How wide an outline is at the height `z`, where it reaches that.
+fn width_at(outline : Array[(Double, Double)], z : Double) -> Double? {
+  let mut wide : Double? = None
+  for i in 1..<outline.length() {
+    let (r0, z0) = outline[i - 1]
+    let (r1, z1) = outline[i]
+    if (z0 - z) * (z1 - z) <= 0.0 {
+      let r = if z0 == z1 {
+        fmax(r0, r1)
+      } else {
+        r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+      }
+      wide = Some(fmax(wide.unwrap_or(0.0), r))
+    }
+  }
+  wide
+}
+
+///|
+/// Walls round two holes side by side that run into each other, by however little, have to meet
+/// at an edge of the made body: a crossing only a hair deep is easily missed.
+fn walls_meet(
+  made : @brep.Brep,
+  faces : Array[FaceFrom],
+  holes : Array[(TurnedHole, Array[(Double, Double)])],
+  opened : Array[Int32],
+  wall : Double,
+) -> Unit raise DressError {
+  let result = Draft::reading(made)
+  // the heights between which there is a hollow round a hole
+  let span = (h : TurnedHole) => {
+    let top = if opened.contains(h.lids.0) { 0.0 } else { -wall }
+    let low = match h.lids.1 {
+      Some(f) =>
+        at(h.points, h.points.length() - 1).1 +
+        (if opened.contains(f) { 0.0 } else { wall })
+      None => @double.neg_infinity
+    }
+    (low, top)
+  }
+  for i, a in holes {
+    for b in holes[i + 1:] {
+      let (a, outline) = a
+      let (b, other) = b
+      let way = a.out.dot(b.out)
+      guard a.out.cross(b.out).len() < 1.0e-9 else { continue }
+      let off = b.origin - a.origin
+      let up = off.dot(a.out)
+      let apart = (off - a.out.scale(up)).len()
+      let there = (z : Double) => (z - up) * way
+      let (low, top) = span(a)
+      let (l, t) = span(b)
+      let heights = [low, top, up + l * way, up + t * way]
+      for q in outline {
+        heights.push(q.1)
+      }
+      for q in other {
+        heights.push(up + q.1 * way)
+      }
+      let mut deep = 0.0
+      for z in heights {
+        if z >= low && z <= top && there(z) >= l && there(z) <= t {
+          if width_at(outline, z) is Some(r) &&
+            width_at(other, there(z)) is Some(s) {
+            deep = fmax(deep, r + s - apart)
+          }
+        }
+      }
+      guard deep > 1.0e-9 else { continue }
+      let of = (e : Int32, h : TurnedHole) => {
+        at(faces, e) is Inner(f) && h.faces.contains(f)
+      }
+      let mut met = false
+      for e in 0..<result.edges.length() {
+        let (c, d) = result.sides_of(e)
+        if (of(c, a) && of(d, b)) || (of(c, b) && of(d, a)) {
+          met = true
+          break
+        }
+      }
+      guard met else {
+        raise NotCovered(
+          "walls round two holes that only just run into each other",
+        )
+      }
+    }
+  }
 }
