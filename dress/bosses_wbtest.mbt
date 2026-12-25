@@ -77,13 +77,24 @@ test "no G2 or chord round ends within a pin, and no G2 round within a hole" {
 }
 
 ///|
-test "no rim's round ends within two pins" {
+test "a rim's round that ends within two pins goes all round, with a word" {
   let up = v3(0.0, 0.0, 1.0)
   let one = pinned_disc(9.0, 7.0, -2.0, 8.05, 0.23)
   let rim = EdgePicks::at([v3(9.0, 0.0, 7.0)])
   ignore(fillet(one, rim, 0.9))
   let pin = @primitives.make_cylinder(v3(2.0, 8.05, 6.0), up, 0.23, 4.0).brep
   let two = combined(one, pin, Union).0
-  let made = Some(fillet(two, rim, 0.9)) catch { _ => None }
-  assert_true(made is None)
+  let made = fillet(two, rim, 0.9)
+  assert_true(made.warning.contains(WHOLE_RIM))
+  // the second takes as much as the first
+  let (none, _) = measure(
+    fillet(
+      @primitives.make_cylinder(v3(0.0, 0.0, 0.0), up, 9.0, 7.0).brep,
+      rim,
+      0.9,
+    ).body,
+  )
+  let (first, _) = measure(fillet(one, rim, 0.9).body)
+  let (both, _) = measure(made.body)
+  assert_true((both - 2.0 * first + none).abs() < 1.0e-6)
 }

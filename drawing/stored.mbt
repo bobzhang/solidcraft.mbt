@@ -86,14 +86,14 @@ pub enum ViewKind {
   /// round the detail itself.
   Detail(UInt64, Region, Bool)
   /// A body's flat pattern.
-  Flat(UInt64)
+  Flat(UInt64, FlatOf)
 }
 
 ///|
 /// The view it is made from; none for a base view and a flat pattern.
 pub fn ViewKind::parent(self : ViewKind) -> UInt64? {
   match self {
-    Base(_, _) | Flat(_) => None
+    Base(_, _) | Flat(_, _) => None
     Projected(parent, _)
     | Pictorial(parent, _, _, _)
     | Auxiliary(parent, _)
@@ -112,7 +112,7 @@ pub fn ViewKind::name(self : ViewKind) -> String {
     Auxiliary(_, _) | Looking(_, _) => "auxiliary"
     Section(_, _) => "section"
     Detail(_, _, _) => "detail"
-    Flat(_) => "flat"
+    Flat(_, _) => "flat"
   }
 }
 
@@ -739,7 +739,16 @@ fn read_kind(json : Json) -> ViewKind raise DrawingError {
     }
     "flat" => {
       only(["source", "body", "turn"])
-      Flat(id("source"))
+      let body = as_text(needed(inner, "body"), "a flat pattern's body")
+      let turn = match given(inner, "turn") {
+        Some(json) => as_number(json, "turn")
+        None => 0.0
+      }
+      guard [0, 90, 180, 270].iter().find_first(t => t.to_double() == turn)
+        is Some(turn) else {
+        damaged("a turn is 0, 90, 180 or 270 degrees")
+      }
+      Flat(id("source"), { body, turn, })
     }
     _ => damaged("unknown kind of view `\{name}`")
   }
@@ -825,7 +834,6 @@ fn read_view(json : Json) -> View raise DrawingError {
   }
   match kind {
     Section(_, { kind: Aligned, .. }) => not_yet.push("aligned section views")
-    Flat(_) => not_yet.push("views of a flat pattern")
     _ => ()
   }
   let label = match given(fields, "label") {
@@ -1058,7 +1066,7 @@ fn Drawing::can_project_from(
     "not supported yet: a view projected from a pictorial view",
   )
   require(
-    !(chain[chain.length() - 1].kind is Flat(_)),
+    !(chain[chain.length() - 1].kind is Flat(_, _)),
     "not supported yet: a view made from a flat pattern view",
   )
   require(
@@ -1128,7 +1136,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
   }
   match view.kind {
     Base(source, _) => unparented(source, "a base view")
-    Flat(source) => unparented(source, "a flat pattern view")
+    Flat(source, _) => unparented(source, "a flat pattern view")
     Projected(parent, _) => {
       ignore(self.chain(view.id))
       self.can_project_from(parent)
@@ -1229,6 +1237,8 @@ pub struct ResolvedView {
   /// The cut of a section view and of a detail of one.
   priv cut : Cut?
   breaks : ViewBreaks?
+  /// The flat pattern it draws in place of the bodies.
+  flat : FlatOf?
 }
 
 ///|
@@ -1272,8 +1282,12 @@ pub fn Drawing::resolve(
       raise NotYet(what)
     }
   }
-  guard chain[chain.length() - 1].kind is Base(source, start) else {
-    raise Invalid("view \{encode_id(id)} has no base view")
+  let (source, start, flat) = match chain[chain.length() - 1].kind {
+    Base(source, start) => (source, start, None)
+    Flat(source, of) if chain.length() == 1 => (source, of.basis(), Some(of))
+    Flat(_, _) =>
+      raise Invalid("not supported yet: a view made from a flat pattern view")
+    _ => raise Invalid("view \{encode_id(id)} has no base view")
   }
   let mut basis = start
   let mut cut = None
@@ -1291,7 +1305,7 @@ pub fn Drawing::resolve(
         }
         line.basis(basis)
       }
-      Base(_, _) | Detail(_, _, _) | Flat(_) => basis
+      Base(_, _) | Detail(_, _, _) | Flat(_, _) => basis
     }
   }
   let scale = self.scale_of(id)
@@ -1336,6 +1350,7 @@ pub fn Drawing::resolve(
     detail,
     cut,
     breaks: chain[0].breaks,
+    flat,
   }
 }
 
@@ -1379,11 +1394,11 @@ pub fn Drawing::view_centre(
 ///|
 /// Whether a view's label names it: it stands apart from its projection place, or is turned.
 fn View::needs_letter(self : View) -> Bool {
-  (self.rotation != 0.0 && !(self.kind is Flat(_))) ||
+  (self.rotation != 0.0 && !(self.kind is Flat(_, _))) ||
   (match self.kind {
     Projected(_, _) => self.place is At(_)
     Section(_, _) | Auxiliary(_, _) | Looking(_, _) | Detail(_, _, _) => true
-    Base(_, _) | Pictorial(_, _, _, _) | Flat(_) => false
+    Base(_, _) | Pictorial(_, _, _, _) | Flat(_, _) => false
   })
 }
 
@@ -1415,7 +1430,7 @@ fn Drawing::label_text(self : Drawing, id : UInt64) -> String? {
   if label.show_letter {
     first.push(after(words, named))
   }
-  if view.rotation != 0.0 && !(view.kind is Flat(_)) {
+  if view.rotation != 0.0 && !(view.kind is Flat(_, _)) {
     let turn = fixed(view.rotation, 2)
     let turn = turn.trim_end(chars="0").trim_end(chars=".").to_owned()
     first.push("\{turn}°")
@@ -1558,14 +1573,7 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
     }
     None
   }
-  for
-    entry in [
-      ("sheet_images", "picture"),
-      ("placed_images", "picture"),
-      ("placed_symbols", "symbol"),
-      ("sketches", "sketch"),
-      ("fills", "fill"),
-    ] {
+  for entry in [("sheet_images", "picture"), ("placed_images", "picture")] {
     guard self.record.get(entry.0) is Some(Array(items)) else { continue }
     let count = items
       .filter(item => {
@@ -1577,8 +1585,7 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
       })
       .length()
     if count > 0 {
-      let many = if entry.1 == "sketch" { "sketches" } else { entry.1 + "s" }
-      out.push(if count == 1 { "1 \{entry.1}" } else { "\{count} \{many}" })
+      out.push(if count == 1 { "1 \{entry.1}" } else { "\{count} \{entry.1}s" })
     }
   }
   out

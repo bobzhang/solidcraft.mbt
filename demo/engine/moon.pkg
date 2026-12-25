@@ -1,4 +1,5 @@
 import {
+  "bobzhang/solidcraft/animation",
   "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/sheetfile",
   "bobzhang/solidcraft/inspect",
@@ -31,6 +32,7 @@ import {
   "bobzhang/solidcraft/configs",
   "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/meshio",
+  "bobzhang/solidcraft/motion",
   "moonbitlang/core/encoding/utf8",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/json",

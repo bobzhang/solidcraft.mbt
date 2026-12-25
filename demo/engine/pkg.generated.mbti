@@ -16,11 +16,15 @@ pub fn bom_number(String) -> String
 
 pub fn cells(String) -> String
 
+pub fn change_units(String) -> String
+
 pub fn check_configurations() -> String
 
 pub fn chosen() -> String
 
 pub fn component(String) -> String
+
+pub fn component_copies(String) -> String
 
 pub fn components() -> String
 
@@ -29,6 +33,10 @@ pub fn compute_all() -> String
 pub fn configurations() -> String
 
 pub fn configure(String) -> String
+
+pub fn contact(String) -> String
+
+pub fn cope_sheet(String, Bool, Double) -> String
 
 pub fn curvatures(Int32) -> Int32
 
@@ -68,11 +76,23 @@ pub fn export_file(String, String) -> String
 
 pub fn exported() -> Int32
 
+pub fn extract_refusal(String) -> String
+
 pub fn face_file(String) -> String
 
 pub fn faces(Int32) -> String
 
+pub fn film(String) -> String
+
+pub fn film_count(Int32) -> Bool
+
+pub fn film_end() -> Int32
+
+pub fn film_frame(Int32) -> Bool
+
 pub fn folders() -> String
+
+pub fn frame_cuts() -> String
 
 pub fn frame_sections() -> String
 
@@ -166,11 +186,15 @@ pub fn param_users(String) -> String
 
 pub fn params_csv() -> String
 
+pub fn profile_figures(String) -> String
+
 pub fn redefine(Int32, String, Int32) -> String
 
 pub fn redo() -> Unit
 
 pub fn rename(Int32, String) -> String
+
+pub fn rename_body(Int32, String) -> String
 
 pub fn reserve(Int32) -> Bool
 
@@ -189,6 +213,8 @@ pub fn set_all(String) -> String
 pub fn sheet_file(String) -> String
 
 pub fn sketch_begin(String) -> String
+
+pub fn sketch_copy(String) -> String
 
 pub fn sketch_do(String) -> String
 
@@ -215,6 +241,14 @@ pub fn sketch_try(String) -> String
 pub fn state() -> String
 
 pub fn step_form(Int32) -> String
+
+pub fn studies() -> String
+
+pub fn study(String) -> String
+
+pub fn study_look(String) -> String
+
+pub fn study_try(String) -> String
 
 pub fn suppress(Int32, Bool) -> String
 

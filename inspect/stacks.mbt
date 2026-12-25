@@ -463,6 +463,8 @@ pub struct Stacks {
   titles : Array[String]
   stacks : Array[Stack]
   lone : Array[LoneHole]
+  /// What hole steps left that is no whole hole and is in none of these.
+  broken : Array[BrokenHole]
   /// The bodies whose holes can't be read, and why.
   unchecked : Array[(String, String)]
 }
@@ -482,6 +484,8 @@ pub fn stacks_among(
   }
   let titles = []
   let holes = []
+  let broken = []
+  let sources = Sources::of(model)
   let unchecked = []
   for i in chosen(bodies, names) {
     let b = bodies[i]
@@ -496,15 +500,18 @@ pub fn stacks_among(
       unchecked.push((b.title, PERFORATED))
       continue
     }
-    let own = bores(brep) catch {
+    let book = FaceBook::of(brep, b.faces)
+    let own = whole_bores(book, b.threads) catch {
       Refused(why) => {
         unchecked.push((b.title, why))
         continue
       }
     }
+    let read = own.iter().flat_map(bore => bore.faces.iter()).collect()
+    broken.append(broken_holes(b, book, sources, read))
     titles.push(b.title)
     holes.push(own)
   }
   let (stacks, lone) = hole_stacks(holes, rules~)
-  { titles, stacks, lone, unchecked, }
+  { titles, stacks, lone, broken, unchecked, }
 }
