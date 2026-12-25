@@ -18,6 +18,7 @@
 //            gets the pointer's place in the plane of the screen through the grabbed point; `drop`
 //            comes after a move, `leave` when there was none or a second finger came
 //   changed: opened => {}       the design is another now; `opened` when it is a new file
+//   mode:    () => "text"     what it is about now: when that changes, the panel is shown from its top
 //   back:    () => true         Esc was pressed: true when that ended something in it, and it stays open
 //   closed:  () => {}           it was left: by Esc, another tool, a sketch or page.close()
 //   about:   (feature, i) => [nodes]   more under the details of a step of the history
@@ -75,6 +76,8 @@
 import components from "./parts/components.js";
 import configs from "./parts/configs.js";
 import drawings from "./parts/drawings.js";
+import frames from "./parts/frames.js";
+import profiles from "./parts/profiles.js";
 import folders from "./parts/folders.js";
 import seeing from "./parts/seeing.js";
 import explode from "./parts/explode.js";
@@ -90,4 +93,4 @@ import shading from "./parts/shading.js";
 import timeline from "./parts/timeline.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, folders, links, configs, joints, explode, drawings, inspect, materials, shading, seeing, sections, keeps, files, unsaved];
+export const PARTS = [history, timeline, components, folders, links, configs, joints, explode, drawings, inspect, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];
