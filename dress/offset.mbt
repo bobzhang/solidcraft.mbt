@@ -82,6 +82,61 @@ fn moved_vertex(
 }
 
 ///|
+/// Where a corner goes whose two walls stay and all but run on into each other, as a flat side
+/// drawn a hair past where a round one begins: along the edge between them. Where they cross says
+/// little there. `None` for any other corner.
+fn Draft::along_its_edge(
+  self : Draft,
+  vertex : Int32,
+  users : Array[Array[Int32]],
+  faces : Array[(Int32, @values.Vec3)],
+  delta : Array[Double],
+) -> @values.Vec3? raise DressError {
+  guard faces.filter(f => at(delta, f.0) != 0.0) is [(foot, n)] else {
+    return None
+  }
+  for i, e in self.edges {
+    guard (e.ends.0 == vertex || e.ends.1 == vertex) &&
+      e.nurbs.unwrap_or(e.curve) is (Line(..) | Spline(_)) &&
+      at(users, i) is [f, g] &&
+      f != g &&
+      faces.filter(x => x.0 == f || x.0 == g) is [a, b] &&
+      at(delta, f) == 0.0 &&
+      at(delta, g) == 0.0 else {
+      continue
+    }
+    let lean = a.1.cross(b.1).len()
+    guard lean > 1.0e-7 && lean < 0.05 else { return None }
+    // (the corner itself may lie a little beside the edge's line)
+    let line = e.nurbs.unwrap_or(e.curve)
+    let (p, _) = curve_at(line, e.interval.0)
+    let (q, _) = curve_at(line, e.interval.1)
+    let along = unit_of(q - p)
+    let up = along.dot(n)
+    guard up.abs() > 0.5 else { return None }
+    let start = if e.ends.0 == vertex { p } else { q }
+    return Some(start + along.scale(at(delta, foot) / up))
+  }
+  None
+}
+
+///|
+/// Whether two walls all but run on into each other: a flat side drawn a hair past where a round
+/// one begins. Such a corner is known no better than the hair is long.
+fn Draft::has_a_hair(self : Draft) -> Bool raise DressError {
+  for i, e in self.edges {
+    guard e.nurbs.unwrap_or(e.curve) is (Line(..) | Spline(_)) else { continue }
+    // (a round wall's own seam has the wall on both its sides)
+    let (a, b) = self.edge_faces(i) catch { _ => continue }
+    let lean = self.normal_of(a, i).cross(self.normal_of(b, i)).len()
+    if lean > 1.0e-7 && lean < 0.05 {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// An arc of one span with 1 for the weights at its ends: the same arc run through evenly, as
 /// the walls' nets are. A piece cut from a longer arc has other weights there.
 fn evened(net : Array[@geom.HPoint]) -> Array[@geom.HPoint] {
@@ -133,13 +188,59 @@ fn along_v(
 }
 
 ///|
+/// Where the point of a cone goes when the cone moves by its `delta`, if the vertex is one.
+fn Draft::moved_point(
+  self : Draft,
+  vertex : Int32,
+  delta : Array[Double],
+) -> @values.Vec3? raise DressError {
+  let here = at(self.vertices, vertex).point
+  let mut found : @values.Vec3? = None
+  for i, f in self.faces {
+    if !f.loops
+      .iter()
+      .any(l => {
+        l
+        .iter()
+        .any(q => {
+          let e = self.edges[q.edge].ends
+          e.0 == vertex || e.1 == vertex
+        })
+      }) {
+      continue
+    }
+    guard found is None &&
+      f.round_shape() is Some(Slope(center~, axis~, radius~, slope~) as shape) &&
+      slope.abs() > 1.0e-9 else {
+      return None
+    }
+    let place = (r : Double) => center - axis.scale(r / slope)
+    guard (place(radius) - here).len() < 1.0e-9 * (1.0 + radius.abs()) else {
+      return None
+    }
+    let ((u0, u1), (v0, v1)) = f.domain
+    let (p, su, sv) = surface_at(
+      f.nurbs.unwrap_or(f.surface),
+      0.5 * (u0 + u1),
+      0.5 * (v0 + v1),
+    )
+    let bulge = (su.cross(sv).dot(shape.away(p)) > 0.0) == f.forward
+    let by = if bulge { at(delta, i) } else { -at(delta, i) }
+    found = Some(place(radius + by * (1.0 + slope * slope).sqrt()))
+  }
+  found
+}
+
+///|
 /// The body with face i moved out by `delta[i]`, every index kept. Flat faces and whole or
-/// tangent cylinders; `reach`: how much further than its source an edge's own line runs.
+/// tangent cylinders; `reach`: how much further than its source an edge's own line runs; `tips`:
+/// the points of cones move too, for `round_tips` to finish.
 fn Draft::moved(
   self : Draft,
   delta : Array[Double],
   reach : Double,
   from : (Int32) -> FaceFrom,
+  tips~ : Bool = false,
 ) -> Draft raise DressError {
   let self = self.sharpened(delta)
   let out = Draft::new(self.tolerance)
@@ -173,6 +274,10 @@ fn Draft::moved(
   }
   for i, v in self.vertices {
     if at(round_vertex, i).is_empty() {
+      if tips && self.moved_point(i, delta) is Some(p) {
+        ignore(out.vertex(p, fmin(v.tolerance, place)))
+        continue
+      }
       ignore(out.vertex(v.point, v.tolerance))
       continue
     }
@@ -183,12 +288,11 @@ fn Draft::moved(
       ignore(out.vertex(p, fmin(v.tolerance, place)))
       continue
     }
-    ignore(
-      out.vertex(
-        moved_vertex(v.point, at(round_vertex, i), delta),
-        fmin(v.tolerance, place),
-      ),
-    )
+    let to = match self.along_its_edge(i, users, at(round_vertex, i), delta) {
+      Some(p) => p
+      None => moved_vertex(v.point, at(round_vertex, i), delta)
+    }
+    ignore(out.vertex(to, fmin(v.tolerance, place)))
   }
   // each cylinder's radius after, over its radius before
   let scale : Array[Double] = []
@@ -404,7 +508,13 @@ fn Draft::moved(
           at(scale, g)
         }
         // the flat face carries the circle's plane
-        let flat = if at(self.faces, f).surface is Plane(..) { f } else { g }
+        // (of two flat faces the one it lies in: a hair of a round wall can count as the other)
+        let axis = frame.x_axis.cross(frame.y_axis)
+        let lies_in = (k : Int32) => {
+          at(self.faces, k).surface is Plane(..) &&
+          self.flat_face(k).1.cross(axis).len() < 1.0e-6
+        }
+        let flat = if lies_in(f) { f } else { g }
         guard at(self.faces, flat).surface is Plane(..) else {
           raise NotCovered("offsetting where two cylinders meet")
         }
