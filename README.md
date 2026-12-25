@@ -405,6 +405,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   a curve; rounds, chamfers, shells and moved faces beside the walls of such sweeps are refused too.
 - Surface Chamfer: where the chamfer ends at a slanted edge of a sheet, its end can run over its own side beside the
   corner, by up to about 0.05 mm. SolidCraft refuses such chamfers; here some are built without a note.
+- Interference and Clearance need too much memory in very large assemblies. With 500 copies of a plate Interference took
+  37 seconds; with 1,000 the page stopped answering after about two minutes, without a message. Load the page again: it
+  offers the design with its unsaved changes. Choosing fewer bodies to look at should avoid this.
 - Thicken: a trimmed sheet whose remaining parts touch in only one point gives a faulty solid with volume 0, and nothing
   says so. SolidCraft refuses it.
 - Sheet metal: a counterbored hole that ends just past a bend can come out wrong, and nothing says so. In the one design we
