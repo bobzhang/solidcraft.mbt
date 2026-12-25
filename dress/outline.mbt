@@ -392,7 +392,17 @@ fn Draft::straight_moved(
       let ((a, b), (c, d)) = around([l])
       b - a + (d - c)
     }
-    loops.sort_by((a, b) => spread(b).compare(spread(a)))
+    let mut first = 0
+    for k, l in loops {
+      if spread(l) > spread(loops[first]) {
+        first = k
+      }
+    }
+    let loops = [
+      loops[first],
+      ..loops[:first].to_owned(),
+      ..loops[first + 1:].to_owned(),
+    ]
     draft.faces.push({
       surface,
       nurbs: None,

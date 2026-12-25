@@ -37,9 +37,11 @@ fn parts_only(parts : Array[Part]) -> Setting {
         ExprError(why) => raise Expression(why)
       }
     },
+    parameter: name => raise ExprError("unknown parameter `\{name}`"),
     frame: (_, _) => raise NotCovered("no model"),
     radius: _ => raise NotCovered("no model"),
     size: _ => 0.0,
+    contact: (_, _) => raise NotCovered("no model"),
     names: Map([]),
     sketch_owner: _ => raise NotCovered("no model"),
     outline: (_, _, _) => raise NotCovered("no model"),
