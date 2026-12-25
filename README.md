@@ -392,6 +392,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   this version shows the step as refused.
 - Sketches on a wall of a contour flange, in designs from SolidCraft, could open in the wrong place in version 19 or
   earlier. This is put right by opening the design from SolidCraft again.
+- The curves of a 3D sketch, in designs from SolidCraft, stay where they were saved when a parameter they depend on is
+  changed, and nothing says so.
 - Sketches on the walls of sheet metal: after a change, some stay behind, and a message says so. If the design is then
   saved here and opened again, that message can be missing: this happened in 17 of 604 test cases.
 - A flange between two rounded corners is built at some angles where SolidCraft refuses it by rounding (92 to 105,
