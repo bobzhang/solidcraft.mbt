@@ -349,7 +349,7 @@ on engines from just before this version's last corrections, the second half on 
 - 211 differ and this port says so, or are the same with a note
 - 57 differ without a word. One was a wrong body (Offset Face), which is refused now. In most of the others our body was
   confirmed by a formula, or only names, the number of faces or the last digits differ. In four it isn't settled which
-  side is right: a round, a shell, and plates in two frames.
+  side is right: the same round in two designs, and plates in two frames.
 - 405 weren't judged, because the design differs as opened or is a known case
 
 Of these designs, 385 were also changed several times: two sizes, undo, and steps left out, deleted, brought back or
