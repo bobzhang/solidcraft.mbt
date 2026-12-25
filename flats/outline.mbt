@@ -3,7 +3,7 @@
 // layers, each a straight prism, and what two such parts do to each other is seen in one plane.
 //
 // Ported from `crates/feature-contact`, which asks its kernel for the sections; here they are put
-// together from the walls. Parts with holes across the direction aren't read as flat ones yet.
+// together from the walls. A hole drilled across the direction leaves a part a flat one (`holes.mbt`).
 
 ///|
 /// How far directions may be off parallel or square (rad).
@@ -36,6 +36,11 @@ priv struct Layer {
   hi : Double
   loops : Array[Array[@values.Seg2]]
   sides : Array[Side]
+  /// Where holes pass across the layer, `loops` is the most there can be, as if they were not there,
+  /// and this the least there is: that less each hole's whole band.
+  least : Layer?
+  /// Those holes, where each is known exactly.
+  across : Array[Across]?
 }
 
 ///|
@@ -46,6 +51,8 @@ struct Outline {
   layers : Array[Layer]
   /// How far it reaches from the origin in the plane and its levels from the plane, together.
   reach : Double
+  /// Its layers narrowed: which, between which levels in steps of `NARROW_LEVELS`, and what is there.
+  narrowed : Array[(Int32, Double, Double, Layer?)]
 }
 
 ///|
@@ -60,7 +67,7 @@ fn Layer::new(
       sides.push(Side::of(s))
     }
   }
-  { lo, hi, loops, sides, }
+  { lo, hi, loops, sides, least: None, across: None, }
 }
 
 ///|
@@ -77,6 +84,10 @@ fn Layer::is_usable(self : Layer) -> Bool {
       _ => false
     }
     kind && at(s.seg.start()) && at(s.seg.end())
+  }) &&
+  (match self.least {
+    Some(l) => l.is_usable()
+    None => true
   })
 }
 
@@ -92,13 +103,15 @@ fn square(a : @values.Vec3, b : @values.Vec3) -> Bool {
 
 ///|
 /// Every way a closed body is a stack of prisms with outlines of lines and arcs, those of fewest
-/// layers first. `flat` gives a point and the unit normal of a flat surface, and `middle` the point
-/// halfway along an edge. None for a body that isn't a flat part.
+/// layers first, and those with holes across them last. `flat` gives a point and the unit normal of a
+/// flat surface, and `on` the point a part of the way along an edge. None for a body that isn't a flat
+/// part.
 pub fn outlines(
   brep : @brep.Brep,
   size : Double,
+  box : @geom.Aabb3,
   flat : (@brep.Surface) -> (@values.Vec3, @values.Vec3)?,
-  middle : (@brep.Edge) -> @values.Vec3?,
+  on : (@brep.Edge, Double) -> @values.Vec3?,
 ) -> Array[Outline] {
   if brep.faces.length() > MAX_FACES {
     return []
@@ -112,6 +125,17 @@ pub fn outlines(
             return []
           }
           Round(frame.origin, axis, radius)
+        }
+        Cone(frame~, radius_at_origin~, half_angle~) => {
+          guard frame.x_axis.cross(frame.y_axis).normalized() is Some(axis) else {
+            return []
+          }
+          let slope = @det.sin(half_angle) / @det.cos(half_angle)
+          Tapered(
+            frame.origin - axis.scale(radius_at_origin / slope),
+            axis,
+            half_angle,
+          )
         }
         surface => {
           guard flat(surface) is Some((point, normal)) else { return [] }
@@ -128,8 +152,10 @@ pub fn outlines(
       axes.push(normal)
     }
   }
-  let read = axes.filter_map(n => outline_along(brep, size, walls, middle, n))
-  read.sort_by_key(o => o.layers.length())
+  let read = axes.filter_map(n => outline_along(brep, size, box, walls, on, n))
+  read.sort_by_key(o => {
+    (o.layers.any(l => l.least is Some(_)), o.layers.length())
+  })
   read
 }
 
@@ -138,6 +164,8 @@ pub fn outlines(
 priv enum Wall {
   Flat(@values.Vec3, @values.Vec3)
   Round(@values.Vec3, @values.Vec3, Double)
+  /// A cone: its apex, its axis and its half angle.
+  Tapered(@values.Vec3, @values.Vec3, Double)
 }
 
 ///|
@@ -145,6 +173,8 @@ priv enum Wall {
 priv enum Rim {
   Upright(foot~ : @values.Vec2, lo~ : Double, hi~ : Double)
   Level(Double, Around)
+  /// Of the wall of a hole across.
+  OfHole
 }
 
 ///|
@@ -160,15 +190,17 @@ priv enum Around {
 fn outline_along(
   brep : @brep.Brep,
   size : Double,
+  box : @geom.Aabb3,
   walls : Array[Wall],
-  middle : (@brep.Edge) -> @values.Vec3?,
+  on : (@brep.Edge, Double) -> @values.Vec3?,
   n : @values.Vec3,
 ) -> Outline? {
   guard @geom.plane_from_normal(@values.vec3(0.0, 0.0, 0.0), n) is Some(plane) else {
     return None
   }
   let levels = []
-  for wall in walls {
+  let across = []
+  for f, wall in walls {
     match wall {
       Flat(point, normal) =>
         if parallel(normal, n) {
@@ -176,29 +208,47 @@ fn outline_along(
         } else if !square(normal, n) {
           return None
         }
-      Round(_, axis, _) => if !parallel(axis, n) { return None }
+      Round(_, axis, _) =>
+        if square(axis, n) {
+          across.push(f)
+        } else if !parallel(axis, n) {
+          return None
+        }
+      Tapered(_, axis, _) =>
+        if square(axis, n) {
+          across.push(f)
+        } else {
+          return None
+        }
     }
   }
   // Caps a rounding error apart are at one level; caps further apart and too near to tell apart
   // leave the body unread.
   let same = 1.0e-9 * most(size, 1.0)
   let near = least(same, READ)
-  levels.sort()
-  let distinct = []
-  for level in levels {
-    if distinct.last() is Some(last) && level - last <= near {
-      continue
-    }
-    if distinct.last() is Some(last) && level - last <= same {
-      return None
-    }
-    distinct.push(level)
-  }
-  if distinct.length() > MAX_LEVELS {
+  guard distinct(levels, same) is Some(levels) else { return None }
+  if levels.length() > MAX_LEVELS {
     return None
   }
+  guard hole_bands(brep, walls, across, plane, size, box, on) is Some(bands) else {
+    return None
+  }
+  let of_holes : Set[Int32] = Set([])
+  for f in across {
+    for l in brep.faces[f].loops {
+      if l is Edges(edges~) {
+        for e in edges {
+          of_holes.insert(e.edge)
+        }
+      }
+    }
+  }
   let rims = []
-  for e in brep.edges {
+  for i, e in brep.edges {
+    if of_holes.contains(i) {
+      rims.push(OfHole)
+      continue
+    }
     let (a, b) = e.vertices
     guard brep.vertices.get(a) is Some(a) && brep.vertices.get(b) is Some(b) else {
       return None
@@ -214,7 +264,7 @@ fn outline_along(
           if e.vertices.0 == e.vertices.1 {
             Whole
           } else {
-            guard middle(e) is Some(m) else { return None }
+            guard on(e, 0.5) is Some(m) else { return None }
             let centre = plane.to_local(frame.origin)
             let turned = (p : @values.Vec3) => {
               (plane.to_local(p) - centre).angle()
@@ -240,9 +290,15 @@ fn outline_along(
     }
   }
   let layers = []
-  for i in 1..<distinct.length() {
-    let (lo, hi) = (distinct[i - 1], distinct[i])
-    guard section(brep, walls, rims, plane, 0.5 * (lo + hi)) is Some(loops) else {
+  for i in 1..<levels.length() {
+    let (lo, hi) = (levels[i - 1], levels[i])
+    let passing = bands.filter(b => b.lo < hi - near && b.hi > lo + near)
+    // A hole is read within one layer.
+    if passing.any(b => b.lo < lo - near || b.hi > hi + near) {
+      return None
+    }
+    guard clear_level(lo, hi, passing) is Some(level) &&
+      section(brep, walls, rims, plane, level) is Some(loops) else {
       return None
     }
     // Nothing between two levels: a body in lumps, one above the other.
@@ -253,7 +309,18 @@ fn outline_along(
     if !layer.is_usable() {
       return None
     }
-    layers.push(layer)
+    if passing.is_empty() {
+      layers.push(layer)
+    } else {
+      guard cut_levels(layer, passing, same) is Some(cuts) &&
+        layer.holed(passing, cuts, same) is Some(pieces) else {
+        return None
+      }
+      layers.append(pieces)
+    }
+    if layers.length() > MAX_LEVELS {
+      return None
+    }
   }
   if layers.is_empty() {
     return None
@@ -267,10 +334,10 @@ fn outline_along(
     }
   }
   let mut high = 0.0
-  for level in distinct {
+  for level in levels {
     high = most(high, level.abs())
   }
-  Some({ plane, layers, reach: reach + high, })
+  Some({ plane, layers, reach: reach + high, narrowed: [], })
 }
 
 ///|
@@ -305,6 +372,7 @@ fn section(
               feet.push((use_.edge, foot))
             }
           Level(at, around) => if at > level { above.push(around) }
+          OfHole => ()
         }
       }
     }
@@ -326,7 +394,11 @@ fn section(
           pieces.push({ seg: Line(a=a.1, b=b.1), ends: (a.0, b.0), })
         }
       }
-      Round(origin, _, radius) => {
+      Tapered(_, _, _) => ()
+      Round(origin, axis, radius) => {
+        if !parallel(axis, plane.normal()) {
+          continue
+        }
         let center = plane.to_local(origin)
         let turned = (p : @values.Vec2) => ahead(0.0, (p - center).angle())
         // Whether the face is there at the level, beside the direction `t`.

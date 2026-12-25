@@ -457,7 +457,7 @@ fn Contact::look(self : Contact) -> @joints.Touch? raise @joints.JointError {
         let there = self.stand(b).0
         let from : Stand = { t: lo, frames: at.0, }
         let resting = rest_at == Some(lo) &&
-          (rest_known || self.at_rest(from.frames, hits))
+          (rest_known || self.at_rest(from.frames, there.frames, hits))
         if resting {
           return self.met_at(hits, lo)
         }
@@ -519,7 +519,7 @@ fn Contact::look(self : Contact) -> @joints.Touch? raise @joints.JointError {
     checked += 1
     let hits = self.hits(there.0, clear~)
     if !hits.is_empty() {
-      rest_known = bad is None && self.at_rest(at.0, hits)
+      rest_known = bad is None && self.at_rest(at.0, there.0, hits)
       if rest_known {
         rest_at = Some(lo)
       }
@@ -552,17 +552,21 @@ fn Contact::met_at(
 
 ///|
 /// The least gap between the bodies of `hits` where they are clear: of flat parts between the
-/// layers that were found in each other, else their distance.
+/// layers that were found in each other, else their distance. With `kept`, for moves that keep the
+/// levels flat parts share.
 fn Contact::gap(
   self : Contact,
   frames : Array[@joints.Mat],
   hits : Array[Hit],
+  kept : Bool,
 ) -> Double raise @joints.JointError {
   let mut gap = @double.infinity
   for hit in hits {
     let pair = hit.pair
-    if hit.met is Some(met) && self.flats(pair, frames) is Some(two) {
-      gap = fmin(gap, two.gap(met))
+    if hit.met is Some(met) &&
+      self.flats(pair, frames) is Some(two) &&
+      two.gap(met, kept) is Some(mm) {
+      gap = fmin(gap, mm)
       continue
     }
     let (a, b) = (self.geometry.bodies[pair.a], self.geometry.bodies[pair.b])
@@ -595,14 +599,34 @@ fn Contact::rest_band(self : Contact, hits : Array[Hit]) -> (Double, Double) {
 }
 
 ///|
-/// Whether `hits` are as near their contact as closing in brings them.
+/// Whether `hits` are as near their contact as closing in toward `to` brings them.
 fn Contact::at_rest(
   self : Contact,
   frames : Array[@joints.Mat],
+  to : Array[@joints.Mat],
   hits : Array[Hit],
 ) -> Bool raise @joints.JointError {
   let (off, near) = self.rest_band(hits)
-  self.gap(frames, hits) - off <= near
+  self.gap(frames, hits, self.keeps_levels(frames, to, hits)) - off <= near
+}
+
+///|
+/// Whether the flat parts of `hits` whose gap is taken between the levels they share stand between the
+/// same ones where `to` has them.
+fn Contact::keeps_levels(
+  self : Contact,
+  from : Array[@joints.Mat],
+  to : Array[@joints.Mat],
+  hits : Array[Hit],
+) -> Bool {
+  hits.all(hit => {
+    guard hit.met is Some(_) &&
+      self.flats(hit.pair, from) is Some(here) &&
+      here.is_narrowed() else {
+      return true
+    }
+    self.flats(hit.pair, to) is Some(there) && here.keeps_levels(there)
+  })
 }
 
 ///|
@@ -654,7 +678,9 @@ fn Contact::close_in(
   let mut at = from
   while self.advances > 0 {
     self.advances -= 1
-    let gap = self.gap(at.frames, hits) - off
+    // A gap between the levels flat parts share holds for a step where both its ends keep them.
+    let mut kept = self.keeps_levels(at.frames, hi.frames, hits)
+    let mut gap = self.gap(at.frames, hits, kept) - off
     if gap <= near {
       break
     }
@@ -669,6 +695,13 @@ fn Contact::close_in(
     let mut next = None
     for _ in 0..<64 {
       let there = self.stand(at.t + step).0
+      if kept && !self.keeps_levels(at.frames, there.frames, hits) {
+        kept = false
+        gap = self.gap(at.frames, hits, false) - off
+        if gap <= near {
+          break
+        }
+      }
       if travel(at, there) < gap {
         next = Some(there)
         break

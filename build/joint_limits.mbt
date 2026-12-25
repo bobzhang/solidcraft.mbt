@@ -137,10 +137,16 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
           let found = if surface {
             []
           } else {
-            @flats.outlines(brep, solids[i].size, flat_side, edge => {
-              let (from, to) = edge.interval
-              Some(curve_point(edge, 0.5 * (from + to)))
-            })
+            @flats.outlines(
+              brep,
+              solids[i].size,
+              solids[i].box,
+              flat_side,
+              (edge, part) => {
+                let (from, to) = edge.interval
+                Some(curve_point(edge, from * (1.0 - part) + to * part))
+              },
+            )
           }
           read[i] = found
           found

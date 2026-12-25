@@ -476,3 +476,39 @@ test "a contact set doesn't stop the check of what goes into each other along a 
   debug_inspect(done.collisions.map(c => (c.a, c.b, c.steps, c.volume)), content=(#|[("A:1", "B:1", [(3, 4)], 600)]
   ))
 }
+
+///|
+/// A plate with a round hole through it, on a slider, and a block with a post that turns about an axis
+/// square to the hole, the block's top under the plate's side.
+fn plate_and_post() -> @build.Model raise {
+  @build.Model::open(
+    @utf8.encode(
+      "{\"format\":\"solidcraft/99\",\"name\":\"m\",\"units\":\"mm\",\"next_id\":104,\"components\":[{\"id\":1,\"name\":\"P0\",\"parent\":0},{\"id\":2,\"name\":\"P1\",\"parent\":0},{\"id\":3,\"name\":\"P2\",\"parent\":0}],\"occurrences\":[{\"id\":40,\"component\":1,\"parent\":0,\"name\":\"P0:1\",\"grounded\":true,\"transform\":[[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[1.0,0.0,0.0,0.0],[0.0,-3.0,0.0,1.0]]},{\"id\":41,\"component\":2,\"parent\":0,\"name\":\"P1:1\",\"grounded\":false,\"transform\":[[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[1.0,0.0,0.0,0.0],[17.3636774500417,-2.9772419124687266,2.0,1.0]]},{\"id\":42,\"component\":3,\"parent\":0,\"name\":\"P2:1\",\"grounded\":false,\"transform\":[[1.0,0.0,0.0,0.0],[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[33.0,4.0,-4.0,1.0]]}],\"features\":[{\"id\":10,\"name\":\"S11\",\"body_names\":[\"P0\"],\"component\":1,\"type\":\"box\",\"corner\":[0.0,0.0,0.0],\"length\":\"10\",\"width\":\"8\",\"height\":\"6\",\"operation\":\"new_body\"},{\"id\":12,\"name\":\"S13\",\"body_names\":[\"P1\"],\"component\":2,\"type\":\"box\",\"corner\":[0.0,0.0,0.0],\"length\":\"14\",\"width\":\"12\",\"height\":\"6\",\"operation\":\"new_body\"},{\"id\":13,\"name\":\"S14\",\"body_names\":[\"P1\"],\"component\":2,\"type\":\"cylinder\",\"base\":[7.0,6.0,-1.0],\"axis\":[0.0,0.0,1.0],\"radius\":\"3\",\"height\":\"10\",\"operation\":\"cut\"},{\"id\":14,\"name\":\"S15\",\"body_names\":[\"P2\"],\"component\":3,\"type\":\"box\",\"corner\":[0.0,0.0,0.0],\"length\":\"10\",\"width\":\"8\",\"height\":\"6\",\"operation\":\"new_body\"},{\"id\":15,\"name\":\"S16\",\"body_names\":[\"P2\"],\"component\":3,\"type\":\"cylinder\",\"base\":[5.0,4.0,5.0],\"axis\":[0.0,0.0,1.0],\"radius\":\"3\",\"height\":\"5\",\"operation\":\"join\"}],\"assembly\":{\"joints\":[{\"id\":100,\"name\":\"Slider Joint1\",\"kind\":\"slider\",\"a\":{\"occurrence\":41,\"snap\":{\"type\":\"frame\",\"origin\":[5.0,0.0,-4.0],\"z\":[0.6,0.0,0.8],\"x\":[0.0,-1.0,0.0]}},\"b\":{\"occurrence\":40,\"snap\":{\"type\":\"frame\",\"origin\":[4.0,2.0,12.0],\"z\":[0.6,0.0,0.8],\"x\":[0.0,-1.0,0.0]}},\"values\":[-1.7045968125521223],\"flip\":true,\"offset\":0.0,\"angle\":0.0},{\"id\":101,\"name\":\"Revolute Joint1\",\"kind\":\"revolute\",\"a\":{\"occurrence\":42,\"snap\":{\"type\":\"frame\",\"origin\":[-4.0,-11.0,0.0],\"z\":[0.0,0.0,1.0],\"x\":[0.0,1.0,0.0]}},\"b\":{\"occurrence\":40,\"snap\":{\"type\":\"frame\",\"origin\":[-4.0,-4.0,29.0],\"z\":[0.0,1.0,0.0],\"x\":[1.0,0.0,0.0]}},\"values\":[0.0],\"flip\":true,\"offset\":0.0,\"angle\":0.0}],\"contact_enabled\":true,\"contact_sets\":[{\"id\":103,\"name\":\"Contact Set1\",\"occurrences\":[40,41,42]}]},\"params\":[]}",
+    ),
+  )
+}
+
+///|
+test "a post stops at a plate the block under it slides along, a hole across the plate" {
+  let model = plate_and_post()
+  let end = (to : Double) => {
+    let copy = @build.Model::of(model.design.copy())
+    copy.change_joints((setting, assembly, _) => {
+      let run = setting.drive(assembly, 101, [to * 3.141592653589793 / 180.0], [
+        0,
+      ])
+      let j = run.placed.written.assembly.joint(101).unwrap()
+      ((j.values[0] * 180.0 / 3.141592653589793, run), run.placed, true, [])
+    })
+  }
+  // As the app has them.
+  let (free, _) = end(-39.63)
+  assert_true((free + 39.63).abs() < 1.0e-9)
+  for to in [-40.0, -45.0] {
+    let (at, run) = end(to)
+    assert_true((at + 39.6316216763).abs() < 1.0e-9)
+    guard run.stopped_by_contact is Some(("P2:1", "P1:1", _)) else {
+      fail("not stopped at \{to}")
+    }
+  }
+}

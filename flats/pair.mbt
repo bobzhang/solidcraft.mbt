@@ -32,8 +32,14 @@ pub fn Met::is_empty(self : Met) -> Bool {
 /// Two flat parts where they stand, in the plane of the first.
 struct Flats {
   along : (Int32, Int32)
+  /// Which way up the second stands on the first's plane, and how far along its normal.
+  facing : Double
+  shift : Double
   a : Array[Layer]
   b : Array[Layer]
+  /// The layers of the two as they are between the levels they share, where holes across one are known
+  /// exactly and the other is the same all through.
+  narrowed : (Array[Layer], Array[Layer])?
 }
 
 ///|
@@ -65,7 +71,14 @@ pub fn Flats::of(
     return None
   }
   let count = (o : Outline) => {
-    o.layers.fold(init=0, (n, l) => n + l.sides.length())
+    o.layers.fold(init=0, (n, l) => {
+      n +
+      l.sides.length() +
+      (match l.least {
+        Some(l) => l.sides.length()
+        None => 0
+      })
+    })
   }
   if count(a) * count(b) > MAX_COMPARED {
     return None
@@ -82,8 +95,7 @@ pub fn Flats::of(
     1.0
   }
   let shift = a.plane.height(b_to_a.point(@values.vec3(0.0, 0.0, 0.0)))
-  let layers = b.layers.map(l => {
-    let (p, q) = (shift + facing * l.lo, shift + facing * l.hi)
+  let moved = (l : Layer, lo : Double, hi : Double) => {
     let loops = l.loops.map(segs => {
       let moved = segs.map(s => s.mapped(place, arcs))
       if arcs.mirrored {
@@ -94,10 +106,90 @@ pub fn Flats::of(
         moved
       }
     })
-    Layer::new(least(p, q), most(p, q), loops)
+    Layer::new(lo, hi, loops)
+  }
+  let placed = (l : Layer, lo : Double, hi : Double) => {
+    ..moved(l, lo, hi),
+    least: l.least.map(l => moved(l, lo, hi)),
+  }
+  let layers = b.layers.map(l => {
+    let (p, q) = (shift + facing * l.lo, shift + facing * l.hi)
+    placed(l, least(p, q), most(p, q))
   })
-  guard layers.all(l => l.is_usable()) else { return None }
-  Some({ along: (ia, ib), a: a.layers, b: layers, })
+  // Against a part the same all through, a layer with holes across is what it has between the levels
+  // the two share.
+  let alone = (o : Outline) => {
+    match o.layers {
+      [l] if l.least is None => Some((l.lo, l.hi))
+      _ => None
+    }
+  }
+  let mut any = false
+  let mut own = a.layers
+  let mut theirs = layers
+  if alone(a) is Some((x, y)) {
+    let (p, q) = (facing * (x - shift), facing * (y - shift))
+    theirs = layers.mapi((i, l) => {
+      match b.narrowed(i, least(p, q), most(p, q)) {
+        Some(narrowed) => {
+          any = true
+          placed(narrowed, l.lo, l.hi)
+        }
+        None => l
+      }
+    })
+  }
+  if layers is [one] && alone(b) is Some(_) {
+    own = a.layers.mapi((i, l) => {
+      match a.narrowed(i, one.lo, one.hi) {
+        Some(narrowed) => {
+          any = true
+          narrowed
+        }
+        None => l
+      }
+    })
+  }
+  guard layers.all(l => l.is_usable()) && theirs.all(l => l.is_usable()) else {
+    return None
+  }
+  Some({
+    along: (ia, ib),
+    facing,
+    shift,
+    a: a.layers,
+    b: layers,
+    narrowed: if any {
+      Some((own, theirs))
+    } else {
+      None
+    },
+  })
+}
+
+///|
+/// Whether the two stand as they do `there` between the levels they share here: a move between the two
+/// in which they stay parallel keeps them in the same layers, each with the same section.
+pub fn Flats::keeps_levels(self : Flats, there : Flats) -> Bool {
+  self.along == there.along &&
+  self.facing == there.facing &&
+  (self.shift - there.shift).abs() <= NARROW_LEVELS
+}
+
+///|
+/// Whether a layer is taken as it is between the levels the two share: `gap` then depends on whether a
+/// move keeps them.
+pub fn Flats::is_narrowed(self : Flats) -> Bool {
+  self.narrowed is Some(_)
+}
+
+///|
+/// The layers of the two, as they are between the levels they share where `kept`, else as read.
+fn Flats::layers(self : Flats, kept : Bool) -> (Array[Layer], Array[Layer]) {
+  match self.narrowed {
+    Some(both) if kept => both
+    _ => (self.a, self.b)
+  }
 }
 
 ///|
@@ -116,9 +208,10 @@ fn is_rigid(m : @joints.Mat) -> Bool {
 pub fn Flats::overlap(self : Flats, touch : Double) -> Met? {
   let layers = []
   let mut undecided = false
-  for i, a in self.a {
-    for j, b in self.b {
-      match overlap(a, b, touch) {
+  let (own, theirs) = self.layers(true)
+  for i, a in own {
+    for j, b in theirs {
+      match holed_overlap(a, b, touch) {
         Some(true) => layers.push((i, j))
         Some(false) => ()
         None => undecided = true
@@ -135,18 +228,37 @@ pub fn Flats::overlap(self : Flats, touch : Double) -> Met? {
 ///|
 /// The distance between the two parts where they are clear of each other. With layers found
 /// overlapping where a move leads, the distance between those: a part that rests on one layer of
-/// another is no distance from it, and still has a way to go to the next.
-pub fn Flats::gap(self : Flats, met : Met) -> Double {
+/// another is no distance from it, and still has a way to go to the next. Where holes pass across, the
+/// parts are no nearer than the most there can be of them and no further than the least there is: None
+/// where the two differ. With `kept`, for moves that keep the levels the two share, it is the distance
+/// in the plane to the hole's wall as it is there: a move that keeps them comes no nearer than that,
+/// another may.
+pub fn Flats::gap(self : Flats, met : Met, kept : Bool) -> Double? {
   let all = met.is_empty() || met.along != self.along
-  let mut best = @double.infinity
-  for i, a in self.a {
-    for j, b in self.b {
+  let mut nearest = @double.infinity
+  let mut furthest = @double.infinity
+  let (own, theirs) = self.layers(kept)
+  for i, a in own {
+    for j, b in theirs {
       if all || met.layers.contains((i, j)) {
-        best = least(best, gap(a, b))
+        let apart = gap(a, b)
+        nearest = least(nearest, apart)
+        furthest = least(
+          furthest,
+          if a.least is None && b.least is None {
+            apart
+          } else {
+            gap(a.at_least(), b.at_least())
+          },
+        )
       }
     }
   }
-  best
+  if furthest <= nearest * (1.0 + 1.0e-12) + 1.0e-12 {
+    Some(nearest)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -162,9 +274,12 @@ pub fn Flats::apart_until(
   if self.along != there.along {
     return false
   }
-  for i, a in self.a {
-    for j, b in self.b {
-      let (c, d) = (there.a[i], there.b[j])
+  let kept = self.keeps_levels(there)
+  let (own, theirs) = self.layers(kept)
+  let (own_there, theirs_there) = there.layers(kept)
+  for i, a in own {
+    for j, b in theirs {
+      let (c, d) = (own_there[i], theirs_there[j])
       if (met.along == self.along && met.layers.contains((i, j))) ||
         (over(a, b) && over(c, d)) ||
         (over(b, a) && over(d, c)) ||
@@ -184,7 +299,28 @@ fn thickness(a : Layer, b : Layer) -> Double {
 }
 
 ///|
-/// Whether two layers share volume. None: undecided.
+/// The least there is of a layer: the layer itself where no hole passes.
+fn Layer::at_least(self : Layer) -> Layer {
+  self.least.unwrap_or(self)
+}
+
+///|
+/// Whether two layers share volume: they don't where the most there can be of each doesn't, and do
+/// where the least there is of each does. None: undecided.
+fn holed_overlap(a : Layer, b : Layer, touch : Double) -> Bool? {
+  let whole = overlap(a, b, touch)
+  if whole != Some(true) || (a.least is None && b.least is None) {
+    return whole
+  }
+  if overlap(a.at_least(), b.at_least(), touch) is Some(true) {
+    Some(true)
+  } else {
+    None
+  }
+}
+
+///|
+/// Whether two layers share volume, as their sections have them. None: undecided.
 fn overlap(a : Layer, b : Layer, touch : Double) -> Bool? {
   if thickness(a, b) <= DEPTH {
     return Some(false)
