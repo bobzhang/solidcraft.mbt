@@ -1,0 +1,38 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/untessellate"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_TRIANGLES : Int32 = 200_000
+
+pub fn reconstruct(ArrayView[@values.Vec3], ArrayView[(Int32, Int32, Int32)], Double) -> Rebuilt raise Refused
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub(all) struct Rebuilt {
+  body : @brep.Brep
+  step : String
+  fitted : Int32
+  facets : Int32
+  given_up : Int32
+  tolerance : Double
+  farthest : Double
+  bulge : Double
+  volume : Double
+  mesh_volume : Double
+}
+pub fn Rebuilt::said(Self) -> String
+
+// Type aliases
+
+// Traits

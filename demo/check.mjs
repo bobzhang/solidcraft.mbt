@@ -339,9 +339,22 @@ if (!names.length) {
   check(`a dimension from hole to hole: ${J([based, put, before.missing])}`, before.dimensions.length === 1 && !before.missing.length);
   const again = await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())));
   check("it reads the same once opened again", J(show(again)) === J(before));
+  // What is drawn on the sheet: shapes, a fill, a pattern that SolidCraft 0.70 may refuse, a symbol. It is there once saved and opened again, and one undo takes one step.
+  const draws = (n, what, more) => act({ n, do: what, ...on, ...more }), of = s => J([s.shapes, s.fills, s.symbols, s.placed, s.at_risk]), step = e => (e.undo(), e.state(), show(e));
+  const plate = draws(20, "shape", { shape: "rectangle", points: [[20, 230], [60, 260]] }), round = draws(21, "shape", { shape: "circle", points: [[40, 245], [45, 245]] }), filled = draws(22, "fill", { at: [25, 235], look: "lines" });
+  const own = draws(23, "symbol", { name: "Mark", text: true }), placed = draws(24, "place_symbol", { symbol: own.symbol, at: [100, 245], scale: 0.5, angle: 30, answers: { text: "A" } }), now = show(e), reread = show(await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))));
+  check(`drawn on a sheet: ${J([plate, round, filled, own, placed])}`, now.shapes.length === 5 && now.fills.length === 1 && now.fills[0].box && now.placed.length === 1 && now.placed[0].answers.text === "A" && !now.at_risk.length && !now.left_out.length);
+  check("it is there once opened again", of(reread) === of(now));
+  const bricks = new TextEncoder().encode("*UP,Upright\n90, 0,0, 0,5\n\n"); e.reserve(bricks.length); new Uint8Array(e.memory.buffer, 0, bricks.length).set(bricks);
+  const taken = JSON.parse(e.drawing_give(bricks.length, J({ seed: 40, do: "patterns", drawing: on.drawing }))), risky = act({ n: 25, do: "set_fill", drawing: on.drawing, fill: filled.fill, look: taken.patterns?.[0] });
+  check(`a fill that may be refused is named: ${J([taken, risky])}`, J(show(e).at_risk) === J([filled.fill]));
+  step(e); step(e); check("undone, all is as before", of(show(e)) === of(now));
+  for (let i = 0; i < 5; i++) step(e);
+  check("and the sheet is as it was", J(show(e)) === J(before));
   e.suppress(JSON.parse(e.state()).features.findIndex(f => f.name === "Hole3"), true); e.state();
   const without = show(e);
-  check(`a dimension without its hole is named: ${J(without.missing)}`, !without.dimensions.length && without.missing.length === 1 && /dimension/.test(without.missing[0]));
+  const named = [...without.missing, ...without.left_out];
+  check(`a dimension without its hole is named: ${J(named)}`, !without.dimensions.length && named.length === 1 && /dimension/.test(named[0]));
   // The flat pattern of a bent sheet as a view: from its edge to its bend, saved and opened again, and with the history rolled back.
   const bent = await start(Buffer.from('{"format":"solidcraft/99","name":"flange","units":"mm","next_id":91,"params":[],"features":[{"id":6,"name":"Sketch6","type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"points":[{"id":"p0","pos":[0,0]},{"id":"p1","pos":[100,0]},{"id":"p2","pos":[100,60]},{"id":"p3","pos":[0,60]}],"curves":[{"id":"s0","type":"line","a":0,"b":1,"construction":false},{"id":"s1","type":"line","a":1,"b":2,"construction":false},{"id":"s2","type":"line","a":2,"b":3,"construction":false},{"id":"s3","type":"line","a":3,"b":0,"construction":false}],"constraints":[]}},{"sketch":6,"profiles":{"type":"all"},"rule":"Sheet1","type":"sheet_base","id":80,"name":"sheet_base1","suppressed":false,"body_names":["Body1"]},{"edges":[[100,30,2]],"edge_names":["F80:top|F80:side:s1"],"height":"25 mm","angle":"90 deg","position":"inside","type":"sheet_flange","id":90,"name":"sheet_flange1","suppressed":false}],"sheet":{"rules":[{"name":"Sheet1","thickness":"2 mm","k_factor":"0.44","bend_radius":"2 mm"}],"active":"Sheet1"}}')), flat = o => JSON.parse(bent.drawing_do(J({ seed: 41 + o.n, ...o })));
   const sheet = flat({ n: 0, do: "new", paper: "a3", projection: "third" }), page = { drawing: sheet.drawing, sheet: sheet.sheet }, look = e => JSON.parse(e.drawing_show(J(page))), offered = look(bent).flats;
@@ -452,6 +465,44 @@ if (!names.length) {
   check("no such unit", e.change_units("px") !== "" && state().units === "in");
   e.undo(); e.undo(); check("undone", file() === was);
   console.log(wrong.length ? `names and units: not so: ${wrong.join("; ")}` : "another name for a body and other units change no size, and undo takes them back");
+  if (wrong.length) failed++;
+}
+// Going back to an earlier state is a change that undo takes back, and what can't be gone back to
+// leaves the design alone; kept selections and groups of parameters are in the file.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports;
+  const put = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); return bytes.length; };
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "back", units: "mm", next_id: 9, params: [{ name: "w", expr: "20", unit: "mm" }, { name: "h", expr: "5", unit: "mm" }], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "w", width: "10", height: "h", operation: "new_body", body_names: ["A"], param_names: ["d1", "d2", "d3"] }] }));
+  check("it opens", e.open(put(text), "back") === ""); e.state();
+  const file = () => Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())), volume = () => (e.state(), JSON.parse(e.measures())[0].volume), all = () => file().toString();
+  const first = file(); check("a change", e.set("w", "40") === "" && Math.abs(volume() - 2000) < 1e-6); const second = file();
+  check("back", e.go_back_to(put(first)) === "" && file().equals(first) && Math.abs(volume() - 1000) < 1e-6);
+  e.undo(); check("undone", file().equals(second) && Math.abs(volume() - 2000) < 1e-6);
+  check("no design", e.go_back_to(put(Buffer.from("not a design"))) !== "" && file().equals(second) && Math.abs(volume() - 2000) < 1e-6);
+  const group = o => e.param(JSON.stringify({ act: "group", name: "", label: "", group: 0, ...o }));
+  check("a group", group({ do: "create", label: "Size", name: "w" }) === "" && JSON.parse(all()).user_parameter_groups.members.w === 9);
+  check("moved", e.param(JSON.stringify({ act: "move", name: "h", target: "w", after: false })) === "" && JSON.parse(all()).params.filter(p => !p.model).map(p => p.name).join() === "h,w");
+  check("kept", e.chosen_set(JSON.stringify({ do: "save", items: [0, 1].map(edge => ({ type: "edge", body: 0, edge })) })) === "" && JSON.parse(e.chosen_sets()).sets[0].items.length === 2);
+  check("found after a change", e.set("w", "30") === "" && (e.state(), JSON.parse(e.chosen_sets()).sets[0].lost === 0));
+  for (let i = 0; i < 4; i++) e.undo(); check("all undone", file().equals(second));
+  console.log(wrong.length ? `going back and what is kept: not so: ${wrong.join("; ")}` : "going back to an earlier state can be undone, and kept selections and groups are in the file");
+  if (wrong.length) failed++;
+}
+// Pictures on planes and on faces: they are in the saved file with every byte, and an undo takes them out again.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, fresh = async () => (await WebAssembly.instantiate(module, {})).exports;
+  let e = await fresh(); const put = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); return bytes.length; }, bytes = n => Buffer.from(new Uint8Array(e.memory.buffer, 0, n));
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAIAAAAiz+n/AAAAsElEQVR4nO3YsQ2AMBAEQcpxEVRCxVRCHaSEjiy8Guni1WvCP8Z1z+85x/yUvzt2PHrHMmjQrTJo0K0yaNCtMmjQrTJo0K0yaNCtMuhV0D+5I18GDbpVBg26VQYNulUGDbpVBg26VQYNulUGDbpV9o9eVAYNulUGDbpVBg26VQYNulUGDbpVBg26VQYNulX2j15UBg26VQYNulUGDbpVBg26VQYNulUGDbpVBg26VX4BP6BDXWt7p9oAAAAASUVORK5CYII=", "base64"), act = (x, file) => e.canvas_do(file ? put(file) : 0, JSON.stringify(x)), all = () => JSON.parse(e.canvases()), kept = c => e.canvas_picture(c.id) === "" && bytes(e.exported()).equals(png);
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "seen", units: "mm", next_id: 2, params: [], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: ["Plate"] }] }));
+  check("it opens", e.open(put(text), "seen") === ""); const plain = (e.state(), bytes(e.save()));
+  check("a picture", act({ do: "insert", plane: "XZ", offset: "3", width: 30, center: [4, 5] }, png) === ""); check("its look", act({ do: "edit", canvas: all()[0].id, name: "Plan", angle: 15, opacity: 0.4, flip: true }) === "");
+  const body = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name.endsWith("+z")); check("a label", act({ do: "insert", decal: true, face: { body, face, point: [10, 5, 5] }, width: 6 }, png) === "");
+  const before = all(), file = bytes(e.save()); check("no picture", act({ do: "insert", plane: "XY" }, Buffer.from("no picture")) !== "" && all().length === 2);
+  e = await fresh(); check("it opens again", e.open(put(file), "seen.sc") === ""); e.state(); check("as they were", JSON.stringify(all()) === JSON.stringify(before) && all().length === 2 && all().every(kept)); check("the same file", bytes(e.save()).equals(file));
+  check("after a change of the design", e.suppress(0, true) === "" && all().length === 2 && all().every(kept)); e.undo();
+  check("deleted", act({ do: "delete", canvas: all()[0].id }) === "" && all().length === 1); e.undo(); check("there again", JSON.stringify(all()) === JSON.stringify(before) && all().every(kept));
+  e = await fresh(); e.open(put(text), "seen"); e.state(); act({ do: "insert", plane: "XY" }, png); e.undo(); check("undone", bytes(e.save()).equals(plain));
+  console.log(wrong.length ? `pictures on planes: not so: ${wrong.join("; ")}` : "pictures on planes and faces are in the file with every byte, and can be undone");
   if (wrong.length) failed++;
 }
 if (!names.length) {

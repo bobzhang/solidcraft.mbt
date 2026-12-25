@@ -154,7 +154,7 @@ fn gusset_covered(
 ///|
 /// The first of `name(1)`, `name(2)`… that no body has and the design doesn't keep (`free_name`).
 fn Run::free_body_name(self : Run, name : (Int32) -> String) -> String {
-  let reserved = self.document.reserved_body_names
+  let reserved = self.reserved
   for i in 1..<=(self.bodies.length() + reserved.length() + 2) {
     let n = name(i)
     if self.find(n) is None && !reserved.contains(n) {

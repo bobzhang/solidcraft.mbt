@@ -72,6 +72,7 @@ fn Sheet::joint_along(
   for j in self.joints {
     let (band, length) = match j.kind {
       Bent(bend) => (self.rule.thickness, bend.length)
+      RunsOn(length, _) => (0.0, length)
       Ripped(_) => (0.0, @double.infinity)
     }
     for x in [(j.a, 1.0), (j.b, -1.0)] {

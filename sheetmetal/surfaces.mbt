@@ -30,6 +30,9 @@ priv struct Modelled {
   /// The inside radius.
   inside : Double
   center : @values.Vec3
+  /// Whether its material lies inside the cylinder, where it is a roll: `sharp` is on its axis
+  /// then, and no edge of its planes runs on.
+  roll : Bool?
 }
 
 ///|
@@ -518,7 +521,10 @@ pub fn from_faces(
       }
     }
     match s.face_at(p) {
-      Some(f) => f
+      Some(f) => {
+        s.off_edges(f, p)
+        f
+      }
       None => {
         if s.skins.any(x => x is (Unread(_) | Bad(_))) {
           raise SheetError::NotCovered("a pick beside a face it can't read")
@@ -542,7 +548,7 @@ pub fn from_faces(
     }
     out
   }
-  let is_roll = (g : Int32) => at(s.skins, g) is (Round(_) | Unread("a cone"))
+  let is_roll = (g : Int32) => at(s.skins, g) is (Round(_) | Taper(_))
   // A bend picked off every edge is one modelled with its radius, picked on its roll.
   let mut rolled : Array[Int32] = []
   let add = (list : Array[Int32], x : Int32) => {
@@ -612,12 +618,15 @@ pub fn from_faces(
     match at(s.skins, f) {
       Plain(x) => (x.region, 1.0)
       Round(x) =>
-        match s.rolled_out(f, x) {
-          Some((r, _)) => (r, x.radius)
-          None =>
-            raise SheetError::NotCovered(
-              "recognising sheet metal that is rolled",
-            )
+        match s.chart_of(f) {
+          Some(r) => (r, x.radius)
+          None => raise SheetError::Broken("a thin face without an outline")
+        }
+      // (the original reads no area of a cone)
+      Taper(_) =>
+        match s.chart_of(f) {
+          Some(r) => (r, 0.0)
+          None => raise SheetError::Broken("a thin face without an outline")
         }
       _ => raise SheetError::NotCovered("recognising a face it can't read")
     }
@@ -685,7 +694,9 @@ pub fn from_faces(
       start = f
     }
     AllBut(_) => {
-      guard s.skins.search_by(x => x is (Plain(_) | Round(_) | Unread(_)))
+      guard s.skins.search_by(x => {
+          x is (Plain(_) | Round(_) | Taper(_) | Unread(_))
+        })
         is Some(f) else {
         raise Refused(
           "not supported yet: a body with no face that is a plane, a cylinder or a cone",
@@ -973,14 +984,36 @@ pub fn from_faces(
     }
   }
 
+  // One rolled face alone.
+  if taken.filter(x => x).length() == 1 &&
+    taken.search_by(x => x) is Some(f) &&
+    is_roll(f) &&
+    bends.is_empty() {
+    if recognizing {
+      if openings.any(o => !o.is_empty()) {
+        raise NotCovered("recognising sheet metal rolled with a recess in it")
+      }
+      read.check_whole(side)
+    }
+    let sheet = s.tube(rule, f, name_of, feature)
+    let notes = []
+    if own is Some(own) && (own - t).abs() > tol {
+      notes.push(
+        "the body is \{decimals(own, 3)} mm thick: the sheet is the rule's \{decimals(t, 3)} mm",
+      )
+    }
+    return sheet.built(feature, notes)
+  }
+
   // The bends modelled with their radius.
   let modelled : Array[Modelled] = []
   for f in 0..<n {
     guard at(taken, f) && at(s.skins, f) is Round(c) else { continue }
     let inside = if c.inward { c.radius - modelled_t } else { c.radius }
-    if !(inside >= 0.0 && inside < ROLL_FROM * t) {
+    if !(inside >= 0.0) {
       continue
     }
+    let roll = inside >= ROLL_FROM * t
     let sides : Array[(Int32, Int32)] = []
     for u in at(s.beside, f) {
       let (e, g) = u
@@ -1003,6 +1036,43 @@ pub fn from_faces(
       continue
     }
     let (na, nb) = (-pa.place.z, -pb.place.z)
+    if roll {
+      // Each edge a seam all along, and no other edge of it one of the sheet's.
+      let own = at(s.beside, f).filter(u => u.1 == f || at(taken, u.1))
+      if own.length() != 2 {
+        continue
+      }
+      let on_axis = (p : @values.Vec3) => {
+        c.origin + c.axis.scale((p - c.origin).dot(c.axis))
+      }
+      let ends = [
+        at(s.rims, ea).a,
+        at(s.rims, ea).b,
+        at(s.rims, eb).a,
+        at(s.rims, eb).b,
+      ]
+      ends.sort_by((p, q) => p.dot(c.axis).compare(q.dot(c.axis)))
+      let piece : Modelled = {
+        rolls: [f],
+        sides: if a <= b {
+          ((a, [ea], 0.0), (b, [eb], 0.0))
+        } else {
+          ((b, [eb], 0.0), (a, [ea], 0.0))
+        },
+        sharp: (on_axis(at(ends, 0)), on_axis(at(ends, 3))),
+        inside: if c.inward {
+          c.radius - t
+        } else {
+          c.radius
+        },
+        center: c.origin,
+        roll: Some(c.inward),
+      }
+      if piece.sharp.0.dist(piece.sharp.1) > tol {
+        modelled.push(piece)
+      }
+      continue
+    }
     if na.cross(nb).len() <= 1.0e-9 {
       continue
     }
@@ -1051,10 +1121,12 @@ pub fn from_faces(
       sharp: (on_sharp(lo), on_sharp(hi)),
       inside,
       center: c.origin,
+      roll: None,
     }
     let mut joins = false
     for i, m in modelled {
       if !joins &&
+        m.roll is None &&
         one_bend(at(m.rolls, 0), f) &&
         m.sides.0.0 == piece.sides.0.0 &&
         m.sides.1.0 == piece.sides.1.0 {
@@ -1066,6 +1138,23 @@ pub fn from_faces(
       modelled.push(piece)
     }
   }
+  // A ring the sheet runs on smoothly all the way round is cut open where the way across its faces
+  // closes: a roll beside that is a panel of its own.
+  let opened = s.where_rings_open(
+    taken.mapi((f, on) => {
+      on && !modelled.any(m => m.roll is None && m.rolls.contains(f))
+    }),
+    if faces is Picked(_) {
+      Some(start)
+    } else {
+      None
+    },
+    bent,
+    modelled.filter(m => m.roll is None).map(m => (m.sides.0.0, m.sides.1.0)),
+  )
+  modelled.retain(m => {
+    m.roll is None || !(m.sides.0.1 + m.sides.1.1).any(e => opened.contains(e))
+  })
   for m in modelled {
     for g in m.rolls {
       put(taken, g, false)
@@ -1073,23 +1162,35 @@ pub fn from_faces(
   }
 
   // The edges between two faces of the sheet.
-  let roles : Array[(Int32, Int32, Int32, Bool)] = []
+  let roles : Array[(Int32, Int32, Int32, Role)] = []
   for e, p in s.pairs {
     guard p is Some((x, y)) && at(taken, x) && at(taken, y) else { continue }
-    if at(s.skins, x) is Round(_) || at(s.skins, y) is Round(_) {
-      raise NotCovered("a sheet with rolled faces")
-    }
+    let rolls = is_roll(x) || is_roll(y)
     if x == y {
+      if rolls {
+        continue
+      }
       raise NotCovered("a face that meets itself")
+    }
+    if rolls && s.smooth(e, x, y) {
+      roles.push((e, x, y, if opened.contains(e) { Cut } else { On }))
+      continue
+    }
+    if rolls && bent.contains(e) {
+      raise Refused(
+        "not supported yet: a bend on the edge of a roll, at \{spot(at(s.rims, e).point(0.5))}",
+      )
     }
     if s.smooth(e, x, y) {
       raise NotCovered("a sheet with two faces in one plane side by side")
     }
-    roles.push((e, x, y, bent.contains(e)))
+    roles.push((e, x, y, if bent.contains(e) { Bend } else { Cut }))
   }
-  for f in 0..<n {
-    if at(taken, f) && at(s.skins, f) is Round(_) {
-      raise NotCovered("a sheet with rolled faces")
+  if taken.mapi((f, on) => on && is_roll(f)).contains(true) {
+    if recognizing {
+      raise NotCovered(
+        "recognising sheet metal with a rolled face that ends in the open",
+      )
     }
   }
   for p in bends {
@@ -1101,7 +1202,8 @@ pub fn from_faces(
       }
       if at(s.pairs, e) is Some((x, y)) &&
         modelled.any(m => {
-          m.rolls.contains(as_picked(x)) || m.rolls.contains(as_picked(y))
+          m.roll is None &&
+          (m.rolls.contains(as_picked(x)) || m.rolls.contains(as_picked(y)))
         }) {
         between = true
       }
@@ -1164,7 +1266,7 @@ pub fn from_faces(
     let f = at(order, head)
     head += 1
     for r in roles {
-      if r.3 {
+      if r.3 is (Bend | On) {
         if r.1 == f {
           reach(f, r.2)
         } else if r.2 == f {
@@ -1206,11 +1308,12 @@ pub fn from_faces(
   let panels : Array[Panel] = []
   let places = []
   let sunk : Array[Recess] = []
+  let mut bored = false
   let like = (a : Double, b : Double) => {
     (a - b).abs() <= 1.0e-9 * fmax(a.abs(), 1.0)
   }
   let as_modelled = like(modelled_t, t) &&
-    modelled.all(m => like(m.inside, rule.bend_radius))
+    modelled.all(m => m.roll is Some(_) || like(m.inside, rule.bend_radius))
   let sink = (panel : Int32, far : Bool, o : Opening, to : @geom.Rigid3, from) => {
     if o.why is Some(why) {
       raise SheetError::NotCovered("recognising sheet metal with \{why}")
@@ -1227,11 +1330,6 @@ pub fn from_faces(
           (RecessShape::Flat(relaid(r, from, to)), depth)
         }
         Countersink(centre~, radius~, end~) => {
-          if !far {
-            raise SheetError::NotCovered(
-              "recognising sheet metal with a countersink in the side it is made from",
-            )
-          }
           let centre = to_chart(to, placed(from, centre, 0.0))
           let kept = fmin(depth, t)
           let end = radius - (radius - end) / depth * kept
@@ -1241,17 +1339,30 @@ pub fn from_faces(
       sunk.push({ panel, far, shape, depth, thickness: t, })
     }
   }
+  let rolls : Array[(Int32, RolledPanel)] = []
   for i, f in order {
+    if is_roll(f) {
+      let roll = s.rolled_panel(rule, f, i, name_of, feature)
+      places.push(roll.place)
+      panels.push(roll.panel)
+      known.append(roll.known)
+      rolls.push((f, roll))
+      continue
+    }
     let own_face = flank_of(f)
     places.push(own_face.place)
     let mut region = own_face.region
     // The panel keeps the material beside a recess, less what goes on through it. The original loses
-    // that where the sheet it makes isn't as the body was modelled, and bores a countersink through
-    // as wide as its mouth.
+    // what goes on where the sheet it makes isn't as the body was modelled, and bores a countersink
+    // through as wide as its mouth.
     for o in at(openings, f) {
-      if !as_modelled {
+      if o.why is None && o.shapes.any(x => x.0 is Countersink(..)) {
+        bored = true
+        continue
+      }
+      if !as_modelled && !o.through.is_empty() {
         raise NotCovered(
-          "recognising sheet metal with a recess in the side it is made from, at another thickness or bend radius than the rule's",
+          "recognising sheet metal with a hole through a recess in the side it is made from, at another thickness or bend radius than the rule's",
         )
       }
       sink(i, false, o, own_face.place, own_face.place)
@@ -1275,13 +1386,18 @@ pub fn from_faces(
         }
       }
     }
+    // The edges the panel runs on past to a modelled bend's sharp.
+    let grown : Array[(@values.Vec2, @values.Vec2)] = []
     for m in modelled {
       for x in [m.sides.0, m.sides.1] {
-        if x.0 == f {
+        if x.0 == f && m.roll is None {
           for e in x.1 {
             let rim = at(s.rims, e)
             let a = to_chart(own_face.place, rim.a)
             let z = to_chart(own_face.place, rim.b)
+            if x.2 > 1.0e-9 {
+              grown.push((a, z))
+            }
             region = to_sharp(region, a, z, x.2, tol) catch {
               Refused(why) =>
                 raise Refused("the face at \{spot(s.point_of(f))} \{why}")
@@ -1295,6 +1411,9 @@ pub fn from_faces(
     known.push((Face(i, true), name))
     let drawn = []
     for x in own_face.beyond {
+      if grown.any(g => carried_on(x.0, g.0, g.1)) {
+        continue
+      }
       if own_face.beyond.filter(y => y.1 == x.1).length() == 1 {
         let other = name_of(x.1)
         let edge = if before(name, other) {
@@ -1312,6 +1431,7 @@ pub fn from_faces(
       region,
       made: Taken(drawn),
       placed: true,
+      wound: None,
     })
   }
 
@@ -1349,28 +1469,111 @@ pub fn from_faces(
         far: (0.0, length),
         relief: (Bare, Bare),
         k_factor: None,
+        roll: None,
         keeps: [],
       } : Bend)
   }
   let turn_of = (na : @values.Vec3, nb : @values.Vec3) => {
     @det.acos(fmax(-1.0, fmin(1.0, na.dot(nb))))
   }
-  for r in roles {
-    let (e, x, y, bends_here) = r
+  // An edge of a rolled face on its panel, the material on the left, and whether that runs against
+  // the edge as the body has it.
+  let on_roll = (f : Int32, e : Int32) => {
+    guard rolls.iter().find_first(r => r.0 == f) is Some((_, roll)) else {
+      return None
+    }
+    guard roll.laid.iter().find_first(u => u.0 == e)
+      is Some((_, [Line(a~, b~)])) else {
+      raise SheetError::NotCovered("a sheet cut open along a curved edge")
+    }
     let rim = at(s.rims, e)
-    guard rim.round is None && rim.known else {
-      raise NotCovered("a sheet cut open along a curved edge")
+    let (here, there) = match at(s.skins, f) {
+      Round(c) => (b.x - a.x, c.params(rim.b).x - c.params(rim.a).x)
+      Taper(c) =>
+        (
+          @det.hypot(b.x, b.y) - @det.hypot(a.x, a.y),
+          c.params(rim.b).x - c.params(rim.a).x,
+        )
+      _ => raise SheetError::Broken("a face that is no roll")
     }
+    Some((a, b, (here < 0.0) != (there < 0.0)))
+  }
+  // The role of the walls along the one edge two faces share.
+  let role_between = (x : Int32, y : Int32) => {
+    if s.pairs.filter(p => p == Some((x, y)) || p == Some((y, x))).length() != 1 {
+      return None
+    }
+    let (p, q) = (name_of(x), name_of(y))
+    let role = if before(p, q) { "side(\{p}|\{q})" } else { "side(\{q}|\{p})" }
+    for f in [x, y] {
+      let part = Edge(index(f), role)
+      if !known.any(k => k.0 == part) {
+        known.push((part, feature + ":" + role))
+      }
+    }
+    Some(role)
+  }
+  for r in roles {
+    let (e, x, y, role) = r
+    let rim = at(s.rims, e)
     let (fa, fb) = if at(parent, x) != y { (x, y) } else { (y, x) }
-    let (from, to) = if turned(fa, rim.point(0.5), rim.a, rim.b) {
-      (rim.b, rim.a)
-    } else {
-      (rim.a, rim.b)
+    if rim.round is Some(_) || !rim.known {
+      guard role is Cut else {
+        raise NotCovered("a bend or a smooth seam along a curved edge")
+      }
+      let (bowed, turns) = s.bowed_rip(rule, e, fa, fb, rolls, f => {
+        (flank_of(f).place, at(panels, index(f)).region)
+      })
+      let side = (f : Int32, b : BowedSide, on_a : Bool) => {
+        let (p, q) = if on_a { b.ends } else { (b.ends.1, b.ends.0) }
+        let dir = (q - p)
+          .unit2()
+          .unwrap_or(
+            way2(p, if p.dist2(b.middle) > 0.0 { b.middle } else { q }),
+          )
+        ({ panel: index(f), origin: p, dir, } : Anchor)
+      }
+      joints.push({
+        a: side(fa, bowed.a, true),
+        b: side(fb, bowed.b, false),
+        kind: Ripped({
+          a: bowed.a.ends,
+          b: (bowed.b.ends.1, bowed.b.ends.0),
+          turn: at(turns, 0),
+          lap: Mitre(rule.gap),
+          role: role_between(x, y),
+          bowed: Some(bowed),
+        }),
+      })
+      mids.push(rim.point(0.5))
+      continue
     }
-    let (aa, a0, a1) = anchor(fa, from, to)
-    let (ab, b0, b1) = anchor(fb, from, to)
-    let (na, nb) = (-flank_of(fa).place.z, -flank_of(fb).place.z)
-    let kind = if bends_here {
+    let back = match on_roll(fa, e) {
+      Some((_, _, back)) => back
+      None => turned(fa, rim.point(0.5), rim.a, rim.b)
+    }
+    let (from, to) = if back { (rim.b, rim.a) } else { (rim.a, rim.b) }
+    let (aa, a0, a1) = match on_roll(fa, e) {
+      Some((p, q, _)) =>
+        ({ panel: index(fa), origin: p, dir: way2(p, q), }, p, q)
+      None => anchor(fa, from, to)
+    }
+    let (ab, b0, b1) = match on_roll(fb, e) {
+      Some((q, p, other)) => {
+        guard other != back else {
+          raise Broken("a rip whose sides run the same way")
+        }
+        ({ panel: index(fb), origin: p, dir: way2(p, q), }, p, q)
+      }
+      None => anchor(fb, from, to)
+    }
+    let (na, nb) = (s.out_at(fa, from), s.out_at(fb, from))
+    let kind = if role is On {
+      RunsOn(
+        a0.dist2(a1),
+        at(places, ab.panel).then(at(places, aa.panel).inverse()),
+      )
+    } else if role is Bend {
       let mut lift = 0.0
       let pb = flank_of(fb).place
       let way = v2(pb.x.dot(na), pb.y.dot(na))
@@ -1409,6 +1612,7 @@ pub fn from_faces(
       }
       Bent(bend)
     } else {
+      let role = role_between(x, y)
       let way = unit_of(to - from)
       let (y, into_b) = (-na, nb.cross(way))
       Ripped({
@@ -1416,10 +1620,19 @@ pub fn from_faces(
         b: (b0, b1),
         turn: @det.atan2(into_b.dot(y), into_b.dot(way.cross(y))),
         lap: Mitre(rule.gap),
+        role,
+        bowed: None,
       })
     }
     joints.push({ a: aa, b: ab, kind, })
     mids.push(rim.point(0.5))
+  }
+  for r in rolls {
+    for j in r.1.seams(index(r.0), rule.gap) {
+      let place = at(places, j.a.panel)
+      joints.push(j)
+      mids.push(place.shift)
+    }
   }
   let radii = []
   let zones = []
@@ -1439,14 +1652,36 @@ pub fn from_faces(
     let (aa, _, _) = anchor(fa, from, to)
     let (ab, _, _) = anchor(fb, from, to)
     let (na, nb) = (-flank_of(fa).place.z, -flank_of(fb).place.z)
-    let toward = (m.center - from).dot(na) < 0.0
-    radii.push((joints.length(), m.inside))
+    let toward = m.roll.unwrap_or((m.center - from).dot(na) < 0.0)
+    let bend = bend_of(s0.dist(s1), turn_of(na, nb), toward)
+    let bend : Bend = if m.roll is Some(_) {
+      let name = name_of(at(m.rolls, 0))
+      known.push((Curve(ab.panel, toward), name))
+      for first in [true, false] {
+        let corner = if first { from } else { to }
+        if s.end_of_roll(at(m.rolls, 0), corner, to - from) is Some(g) {
+          let other = name_of(g)
+          let edge = if before(name, other) {
+            name + "|" + other
+          } else {
+            other + "|" + name
+          }
+          known.push((End(ab.panel, first), "\{feature}:side(\{edge})"))
+        }
+      }
+      {
+        ..bend,
+        radius: m.inside,
+        datum: AtTangents,
+        k_factor: Some(ROLL_K),
+        roll: Some({ name: (feature + ":", ":" + name), along: from == s0, }),
+      }
+    } else {
+      radii.push((joints.length(), m.inside))
+      bend
+    }
     zones.push((joints.length(), m, fa))
-    joints.push({
-      a: aa,
-      b: ab,
-      kind: Bent(bend_of(s0.dist(s1), turn_of(na, nb), toward)),
-    })
+    joints.push({ a: aa, b: ab, kind: Bent(bend), })
     mids.push(from.lerp(to, 0.5))
   }
 
@@ -1494,6 +1729,9 @@ pub fn from_faces(
       guard angle(at(on_a, k)) is Some(va) && angle(at(on_b, k)) is Some(vb) else {
         continue
       }
+      if m.roll is Some(_) && ((vb - va).abs() - bend.angle).abs() > 1.0e-6 {
+        raise NotCovered("a sheet rolled more than half way round")
+      }
       let turn = if vb >= va { 1.0 } else { -1.0 }
       let base = (c.origin - o3).dot(d3)
       let rate = c.axis.dot(d3)
@@ -1529,8 +1767,16 @@ pub fn from_faces(
       }
     }
   }
+  // A flat panel before any roll.
   let mut laid = 0
   for i in 1..<panels.length() {
+    let flat = (k : Int32) => at(panels, k).wound is None
+    if flat(i) != flat(laid) {
+      if flat(i) {
+        laid = i
+      }
+      continue
+    }
     let (a, b) = (at(panels, i).region.area(), at(panels, laid).region.area())
     let (p, q) = (at(places, i).shift, at(places, laid).shift)
     if a > b || (a == b && lies_lower(p, q)) {
@@ -1551,7 +1797,10 @@ pub fn from_faces(
     loose: [],
     laid,
     laid_by_size: true,
-    flat_place: None,
+    flat_place: rolls
+    .iter()
+    .find_first(r => index(r.0) == laid)
+    .map(r => r.1.flat_place),
     roots: firsts.map(f => (index(f), at(places, index(f)))),
     beads: [],
     perforations: [],
@@ -1598,7 +1847,7 @@ pub fn from_faces(
   let mut own_gap : Double? = None
   let cut_corners = []
   for j in 0..<made {
-    if own_joints[j].kind is Bent(_) {
+    if own_joints[j].kind is Bent({ roll: None, .. }) {
       let (limit, cut) = sheet.close_body_corners(j, own_joints, tol)
       own_gap = match (own_gap, limit) {
         (Some(a), Some(b)) => Some(fmin(a, b))
@@ -1671,6 +1920,11 @@ pub fn from_faces(
       "\{list}: the rips round each leave it no material, the rule's \{decimals(t, 3)} mm mitred in from its edges past each other. Skip those faces (\{named}), or use a thinner rule",
     )
   }
+  if bored {
+    notes.push(
+      "a countersink in the side the sheet is made from is bored through as wide as its mouth, as in SolidCraft",
+    )
+  }
   let made = { ..sheet.built(feature, notes), sunk, }
   if made.sheet.crossed && !recognizing {
     raise Refused(
@@ -1698,6 +1952,79 @@ pub fn from_faces(
     )
   }
   made
+}
+
+///|
+/// What an edge between two faces of a sheet is made: a cut, a bend, or nothing where the sheet runs
+/// on across it.
+priv enum Role {
+  Cut
+  Bend
+  On
+}
+
+///|
+/// The smooth edges the way from face to face of a sheet does not cross: the first piece's from
+/// `first`, each face's edges in the body's order, then its `modelled` bends.
+fn Skins::where_rings_open(
+  self : Skins,
+  taken : Array[Bool],
+  first : Int32?,
+  bent : Array[Int32],
+  modelled : Array[(Int32, Int32)],
+) -> Array[Int32] raise SheetError {
+  let round = (f : Int32) => at(self.skins, f) is (Round(_) | Taper(_))
+  if !taken.mapi((f, on) => on && round(f)).contains(true) {
+    return []
+  }
+  let ways : Array[(Int32, Int32, Int32, Bool)] = []
+  for e, p in self.pairs {
+    guard p is Some((x, y)) && x != y && at(taken, x) && at(taken, y) else {
+      continue
+    }
+    if (round(x) || round(y)) && self.smooth(e, x, y) {
+      ways.push((e, x, y, true))
+    } else if bent.contains(e) {
+      ways.push((e, x, y, false))
+    }
+  }
+  let left = taken.copy()
+  let crossed = []
+  let mut next = first.filter(f => at(taken, f) catch { _ => false })
+  while true {
+    let start = if next is None { left.search_by(x => x) } else { next }
+    guard start is Some(root) else { break }
+    next = None
+    put(left, root, false)
+    let queue = [root]
+    let mut head = 0
+    while head < queue.length() {
+      let f = at(queue, head)
+      head += 1
+      let reach = (g : Int32) => {
+        if at(left, g) {
+          put(left, g, false)
+          queue.push(g)
+          true
+        } else {
+          false
+        }
+      }
+      for w in ways {
+        if (w.1 == f && reach(w.2)) || (w.2 == f && reach(w.1)) {
+          crossed.push(w.0)
+        }
+      }
+      for m in modelled {
+        if m.0 == f {
+          ignore(reach(m.1))
+        } else if m.1 == f {
+          ignore(reach(m.0))
+        }
+      }
+    }
+  }
+  ways.filter(w => w.3 && !crossed.contains(w.0)).map(w => w.0)
 }
 
 ///|
@@ -1736,7 +2063,7 @@ fn Sheet::refuse_holes_in_bends(
 ) -> Unit raise SheetError {
   let places = self.places()
   for joint in self.joints {
-    guard joint.kind is Bent(bend) else { continue }
+    guard joint.kind is Bent({ roll: None, .. } as bend) else { continue }
     let setback = bend.setback(self.rule)
     for x in [(joint.a, 1.0), (joint.b, -1.0)] {
       let (an, side) = x
@@ -1851,6 +2178,10 @@ fn meets_joint(
         [j.a, j.b]
         .filter(an => an.panel == x)
         .map(an => (an.origin, an.point(b.length)))
+      RunsOn(length, _) =>
+        [j.a, j.b]
+        .filter(an => an.panel == x)
+        .map(an => (an.origin, an.point(length)))
       Ripped(r) =>
         [(j.a.panel, r.a), (j.b.panel, r.b)].filter(e => e.0 == x).map(e => e.1)
     }
@@ -1859,4 +2190,45 @@ fn meets_joint(
     }
   }
   false
+}
+
+///|
+/// Whether the edge `s` of a panel's outline is carried on where the panel runs on past its edge
+/// from `a` to `b`: what makes the longer edge isn't one edge of the body any more.
+fn carried_on(s : @values.Seg2, a : @values.Vec2, b : @values.Vec2) -> Bool {
+  guard s is Line(a=p, b=q) && (b - a).unit2() is Some(d) else { return false }
+  let near = 1.0e-6
+  let meets = (x : @values.Vec2) => x.dist2(a) <= near || x.dist2(b) <= near
+  guard meets(p) != meets(q) && (q - p).unit2() is Some(w) else { return false }
+  w.cross2(d).abs() > 1.0e-6
+}
+
+///|
+/// The face across the end of the roll `f` that lies at `corner`, `along` its axis, where one
+/// edge between the two makes that end.
+fn Skins::end_of_roll(
+  self : Skins,
+  f : Int32,
+  corner : @values.Vec3,
+  along : @values.Vec3,
+) -> Int32? raise SheetError {
+  guard along.normalized() is Some(d) else { return None }
+  let mut found : Int32? = None
+  for x in at(self.beside, f) {
+    let (e, g) = x
+    let rim = at(self.rims, e)
+    if rim.known &&
+      rim.round is Some(_) &&
+      [rim.a, rim.b].all(p => (p - corner).dot(d).abs() <= self.near) {
+      if found is Some(_) {
+        return None
+      }
+      found = Some(g)
+    }
+  }
+  guard found is Some(g) &&
+    self.pairs.filter(p => p == Some((f, g)) || p == Some((g, f))).length() == 1 else {
+    return None
+  }
+  found
 }

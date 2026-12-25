@@ -140,6 +140,7 @@ fn Sheet::holders(self : Sheet, i : Int32) -> Array[@values.Vec2] {
   for j in self.joints {
     let (a, b) = match j.kind {
       Bent(b) => ((b.near.0 + b.near.1) / 2.0, (b.far.0 + b.far.1) / 2.0)
+      RunsOn(l, _) => (l / 2.0, l / 2.0)
       Ripped(_) => (0.0, 0.0)
     }
     if j.a.panel == i {
@@ -404,6 +405,9 @@ fn Sheet::take_prism(
     }
     let places = self.places()
     for i, place in places {
+      if at(self.panels, i).wound is Some(_) {
+        continue
+      }
       guard onto(place) is Some((f, through)) else { continue }
       let (region, seg) = carry(r, f)
       if common(at(sheet.panels, i).region, region).is_empty() {
@@ -442,6 +446,7 @@ pub fn Sheet::unfold(
         q.z >= -near &&
         q.z <= self.rule.thickness + near &&
         at(self.panels, i).placed &&
+        at(self.panels, i).wound is None &&
         at(self.panels, i).region.holds(v2(q.x, q.y)) {
         found = Some(i)
       }
@@ -464,8 +469,15 @@ pub fn Sheet::unfold(
   if flat.has_nearly_equal_pieces() {
     notes.push(ALIKE_PIECES)
   }
+  if self.panels.any(p => p.wound is Some({ cut: true, .. })) {
+    notes.push(ROLLED_OUT)
+  }
   flat.built(feature, notes)
 }
+
+///|
+/// What a roll that was cut says laid flat.
+const ROLLED_OUT : String = "SolidCraft may lay this roll flat to its other side: its shape is the same there, its place differs"
 
 ///|
 /// What a sheet laid flat says where rounding decides which of its walls stays in place.
@@ -494,10 +506,9 @@ fn Sheet::nearly_as_large(self : Sheet) -> Bool raise SheetError {
 fn Sheet::has_nearly_equal_pieces(self : Sheet) -> Bool raise SheetError {
   let piece = self.pieces_of()
   let most : Map[Int32, Double] = Map([])
-  for i, p in self.panels {
-    let first = at(piece, i)
-    if first != at(piece, self.laid) {
-      most[first] = fmax(most.get(first).unwrap_or(0.0), p.region.area())
+  for first in piece {
+    if first != at(piece, self.laid) && !most.contains(first) {
+      most[first] = self.largest_of(piece, first)
     }
   }
   let areas = most.values().to_array()

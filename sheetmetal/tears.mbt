@@ -40,7 +40,8 @@ fn Sheet::tear(
       continue
     }
     let pair = edge.panels
-    if (pair == (w0, w1) || pair == (w1, w0)) && edge.plane is Some(m) {
+    if (pair == (w0, w1) || pair == (w1, w0)) &&
+      (if end == 0 { edge.planes.0 } else { edge.planes.1 }) is Some(m) {
       found = Some((joint, rip, end, m))
       break
     }

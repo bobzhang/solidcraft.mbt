@@ -26,6 +26,7 @@ fn square_bend(length : Double) -> Bend {
     far: (0.0, length),
     relief: (Bare, Bare),
     k_factor: None,
+    roll: None,
     keeps: [],
   }
 }

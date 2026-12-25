@@ -82,16 +82,28 @@ test "a countersink through the whole sheet lies in the flat as well" {
 }
 
 ///|
-test "what a sheet can't take from the body it is made of is refused" {
+test "a countersink in the side a sheet is made from is bored through, and says so" {
+  let features =
+    #|{"id":1,"name":"Box1","type":"box","suppressed":false,"corner":[0,0,0],"length":"70","width":"50","height":"25","operation":"new_body","body_names":["P"]},
+    #|{"id":2,"name":"Sh2","type":"shell","suppressed":false,"faces":[[35.0,25.0,25]],"thickness":"2.5"},
+    #|{"id":3,"name":"H3","type":"hole","suppressed":false,"position":[31.5,22.5,0],"direction":[0,0,1],"diameter":"5","hole":{"type":"countersink","cs_diameter":"7.0","cs_angle":"100 deg"}},
+    #|{"id":9,"name":"E9","type":"sheet_recognize","suppressed":false,"body":"P","bends":[[0,25.0,0],[70,25.0,0],[35.0,0,0],[35.0,50,0]],"face":[64,44,0]},
+    #|{"id":20,"name":"U20","type":"sheet_unfold","suppressed":false,"body":"P"}
+  recognized(features, 19024.115331783814, 16316.656794264873)
+  let notes = holed_first(features).features()[3].notes
+  assert_true(notes.any(n => n.contains("bored through as wide as its mouth")))
+}
+
+///|
+test "a hole through a recess in a sheet of another thickness is refused" {
+  // SolidCraft fills the hole there and leaves a ring.
   let model = holed_first(
     (
-      #|{"id":1,"name":"Box1","type":"box","suppressed":false,"corner":[0,0,0],"length":"70","width":"50","height":"25","operation":"new_body","body_names":["P"]},
-      #|{"id":2,"name":"Sh2","type":"shell","suppressed":false,"faces":[[35.0,25.0,25]],"thickness":"2.5"},
-      #|{"id":3,"name":"H3","type":"hole","suppressed":false,"position":[31.5,22.5,0],"direction":[0,0,1],"diameter":"5","hole":{"type":"countersink","cs_diameter":"7.0","cs_angle":"100 deg"}},
-      #|{"id":9,"name":"E9","type":"sheet_recognize","suppressed":false,"body":"P","bends":[[0,25.0,0],[70,25.0,0],[35.0,0,0],[35.0,50,0]],"face":[64,44,0]},
-      #|{"id":20,"name":"U20","type":"sheet_unfold","suppressed":false,"body":"P"}
+      #|{"id":1,"name":"Box1","type":"box","suppressed":false,"corner":[0,0,0],"length":"70","width":"60","height":"2","operation":"new_body","body_names":["P"]},
+      #|{"id":3,"name":"H3","type":"hole","suppressed":false,"position":[31.5,27.0,2],"direction":[0,0,-1],"diameter":"5","hole":{"type":"counterbore","cb_diameter":"10","cb_depth":"1.0"}},
+      #|{"id":9,"name":"E9","type":"sheet_recognize","suppressed":false,"body":"P","face":[64,54,2]}
     ),
   )
-  let why = model.features()[3].reason().unwrap_or("")
-  assert_true(why.contains("a countersink in the side it is made from"))
+  let why = model.features()[2].reason().unwrap_or("")
+  assert_true(why.contains("a hole through a recess"))
 }

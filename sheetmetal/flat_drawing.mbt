@@ -70,6 +70,8 @@ pub(all) struct FlatDrawing {
   bends : Array[BendLine]
   /// How many bends the sheet has, those with no stretch left on the material too.
   bend_count : Int32
+  /// The lines of its rolls, across the material: where each ends, where it starts, and halfway.
+  rolls : Array[(@values.Vec2, @values.Vec2)]
   holes : Array[FlatHoles]
   beads : Array[FlatBead]
   /// Cuts without a width, where a bend's end is torn from the panel that runs on.
@@ -96,9 +98,44 @@ pub fn Sheet::flat_drawing(self : Sheet) -> FlatDrawing raise SheetError {
   }
   let pieces = flat.pieces()
   let bends = []
+  let rolls = []
+  // a roll's line, where there is material
+  let across = (a : @values.Vec2, b : @values.Vec2) => {
+    guard (b - a).unit2() is Some(way) else { return }
+    let beside = way.left().scale(a.dist2(b) * 1.0e-6)
+    for s in stretches(a, b, pattern.regions) {
+      let mid = s.0.lerp2(s.1, 0.5)
+      let near = [mid, mid + beside, mid - beside].any(p => {
+        pattern.regions.any(r => r.holds(p))
+      })
+      if s.0.dist2(s.1) > 1.0e-9 && near {
+        rolls.push(s)
+      }
+    }
+  }
+  for i, p in self.panels {
+    for l in p.roll_lines() {
+      let place = at(flat.places, i)
+      across(point(place.point(l.0)), point(place.point(l.1)))
+    }
+  }
   let mut number = 0
   for k, z in flat.zones {
-    guard sheet.bend(z.joint) is Some((_, b)) else { continue }
+    if sheet.bend(z.joint) is Some((_, { roll: Some(_), .. })) {
+      let (near, far) = (z.near, z.far)
+      for
+        line in [
+          far,
+          near,
+          (near.0.lerp2(far.0, 0.5), near.1.lerp2(far.1, 0.5)),
+        ] {
+        across(point(line.0), point(line.1))
+      }
+      continue
+    }
+    guard sheet.bend(z.joint) is Some((_, { roll: None, .. } as b)) else {
+      continue
+    }
     number += 1
     let start = point(z.near.1.lerp2(z.far.1, 0.5))
     let end = point(z.near.0.lerp2(z.far.0, 0.5))
@@ -176,12 +213,61 @@ pub fn Sheet::flat_drawing(self : Sheet) -> FlatDrawing raise SheetError {
     regions: pattern.regions,
     bends,
     bend_count: number,
+    rolls,
     holes,
     beads,
     slits,
     thickness: self.rule.thickness,
     k_factor: self.rule.k_factor,
   }
+}
+
+///|
+/// The rulings of a rolled panel where its angle is least and greatest, and halfway between, each
+/// across the panel's region: `roll_lines` of crates/doc/src/sheet_surface_convert.rs. The first
+/// two are measured a hair inside it.
+fn Panel::roll_lines(
+  self : Panel,
+) -> Array[(@values.Vec2, @values.Vec2)] raise SheetError {
+  guard self.wound is Some(wound) else { return [] }
+  let (low, high) = box_of_segs(self.region.outer.segs)
+  let (from, to) = match wound.form {
+    Drum(_, _) => (low.y, high.y)
+    Cone(c) => (c.from, c.from + c.sweep)
+  }
+  let ruling = (y : Double) => {
+    match wound.form {
+      Drum(_, _) => (v2(low.x - 1.0, y), v2(high.x + 1.0, y))
+      Cone(c) => {
+        let (sin, cos) = @det.sin_cos(y * c.sin)
+        let far = fmax(low.dist2(v2(0.0, 0.0)), high.dist2(v2(0.0, 0.0))) +
+          low.dist2(high)
+        (v2(0.0, 0.0), v2(cos, sin).scale(far))
+      }
+    }
+  }
+  let hair = (to - from) * 1.0e-6
+  let out = []
+  for
+    y in [
+      (from, from + hair),
+      (to, to - hair),
+      ((from + to) / 2.0, (from + to) / 2.0),
+    ] {
+    let (a, b) = ruling(y.1)
+    let inside = stretches(a, b, [self.region]).filter(s => {
+      self.region.holds(s.0.lerp2(s.1, 0.5))
+    })
+    guard inside.get(0) is Some((first, _)) && inside.last() is Some((_, last)) else {
+      continue
+    }
+    let whole = a.dist2(b)
+    let (p, q) = ruling(y.0)
+    out.push(
+      (p.lerp2(q, a.dist2(first) / whole), p.lerp2(q, a.dist2(last) / whole)),
+    )
+  }
+  out
 }
 
 ///|
@@ -288,6 +374,7 @@ pub fn Sheet::floors(
   self : Sheet,
   body : @brep.Brep,
 ) -> Array[FlatFloor] raise SheetError {
+  self.refuse_wound()
   let t = self.rule.thickness
   let flat = self.settle().0.flat()
   let pieces = flat.pieces()
@@ -347,6 +434,7 @@ pub fn Sheet::flat_of(
   plane : @values.Plane,
   regions : Array[@values.Region2],
 ) -> Array[@values.Region2]? raise SheetError {
+  self.refuse_wound()
   guard regions is [first, ..] else { return None }
   let first = @profile.Region2Geom::interior_point(first)
   let flat = self.settle().0.flat()
@@ -392,6 +480,7 @@ pub fn Sheet::opened(
   drawing : FlatDrawing,
   openings : Array[(Int32, @values.Vec2, Double)],
 ) -> FlatDrawing raise SheetError {
+  self.refuse_wound()
   if openings.is_empty() {
     return drawing
   }

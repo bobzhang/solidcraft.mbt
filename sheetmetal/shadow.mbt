@@ -22,7 +22,10 @@ priv enum Carrier {
     frame~ : JointFrame,
     neutral~ : Double,
     setback~ : Double,
+    /// The angles its points are read at lie within half a turn of it.
+    middle~ : Double,
   )
+  Flare(Funnel)
 }
 
 ///|
@@ -43,7 +46,21 @@ fn Sheet::folded_pieces(
     let carrier = match p.0 {
       OfPanel(i) | TabOf(panel=i, ..) => {
         let place = at(places, i)
-        Slab(place~, back=place.inverse(), laid=at(flat.places, i))
+        match at(self.panels, i).wound {
+          Some({ form: Drum(joint, bend), .. }) =>
+            Roll(
+              axis=bend_axis(self.rule, joint, bend, place, 0.0, 0.0),
+              along=place_dir(place, joint.a.dir),
+              sign=if bend.toward { 1.0 } else { -1.0 },
+              frame=JointFrame::of(joint.a, at(flat.places, i)),
+              neutral=bend.neutral(self.rule),
+              setback=0.0,
+              middle=bend.angle / 2.0,
+            )
+          Some({ form: Cone(c), .. }) =>
+            Flare({ ..c, back: at(flat.places, i).inverse(), })
+          None => Slab(place~, back=place.inverse(), laid=at(flat.places, i))
+        }
       }
       OfZone(z) => {
         let zone = at(flat.zones, z)
@@ -58,6 +75,7 @@ fn Sheet::folded_pieces(
           frame=zone.frame,
           neutral=bend.neutral(self.rule),
           setback=bend.setback(self.rule),
+          middle=0.0,
         )
       }
     }
@@ -73,12 +91,13 @@ fn Carrier::depth(self : Carrier, p : @values.Vec3) -> Sunk? {
       let q = back.point(p)
       Some({ w: q.z, deeper: place.z, at: laid.point(v2(q.x, q.y)), })
     }
-    Roll(axis~, along~, sign~, frame~, neutral~, setback~) => {
+    Roll(axis~, along~, sign~, frame~, neutral~, setback~, middle~) => {
       let q = p - axis.o
       let (c, s) = (q.dot(axis.x), q.dot(axis.y))
       let rho = @det.hypot(c, s)
       guard rho > 0.0 else { return None }
       let phi = @det.atan2(s, c)
+      let phi = if phi < middle - PI { phi + TAU } else { phi }
       let out = axis.x.scale(c / rho) + axis.y.scale(s / rho)
       Some({
         w: (axis.r - rho) * sign,
@@ -86,7 +105,26 @@ fn Carrier::depth(self : Carrier, p : @values.Vec3) -> Sunk? {
         at: frame.at(q.dot(along), phi * neutral - setback),
       })
     }
+    Flare(c) => c.sunk(p)
   }
+}
+
+///|
+/// Where a point lies in a sheet rolled as a cone; None on its axis.
+fn Funnel::sunk(self : Funnel, p : @values.Vec3) -> Sunk? {
+  let off = p - self.place.shift
+  guard (off - self.place.z.scale(off.dot(self.place.z))).normalized()
+    is Some(out) else {
+    return None
+  }
+  let (at, w) = self.flat_point(p)
+  Some({
+    w,
+    deeper: (self.place.z.scale(self.sin) - out.scale(self.cos)).scale(
+      self.side,
+    ),
+    at,
+  })
 }
 
 ///|
@@ -1069,7 +1107,10 @@ fn Sheet::refuse_floor(
       }
     }
   }
-  for i, place in self.charts() {
+  for i, place in self.all_charts() {
+    if at(self.panels, i).wound is Some(_) {
+      continue
+    }
     let back = place.inverse()
     let depths = points.map(p => back.point(p).z)
     guard depths.get(0) is Some(depth) else { continue }
@@ -1112,8 +1153,11 @@ fn Sheet::read_across(
         raise NotCovered("a cut with a wall that ends in a point")
       }
       for u in edges {
-        for p in rim_points(at(now.edges, u.edge), sag) {
-          guard sheet.read(p.1) is Some((_, d)) else {
+        let e = at(now.edges, u.edge)
+        // a line may cross the sheet between two points of a side or of the outline
+        let middle = edge_point(e, (e.interval.0 + e.interval.1) / 2.0)
+        for p in [..rim_points(e, sag).map(p => p.1), middle] {
+          guard sheet.read(p) is Some((_, d)) else {
             raise NotCovered(NOT_SQUARE)
           }
           over = over && d.w.abs() <= tol * 10.0
@@ -1132,6 +1176,9 @@ fn Sheet::read_across(
   }
   // each the walls of one cut through the sheet, which meet along edges
   let left = walls.copy()
+  let has_rolls = self.panels.any(p => p.wound is Some(_))
+  // flat panels cut square, out to their edges
+  let square = []
   let gone : Array[@values.Region2] = []
   let edges : Array[(@values.Seg2, String)] = []
   while left.pop() is Some(first) {
@@ -1176,10 +1223,12 @@ fn Sheet::read_across(
       rings[f] = own
     }
     let named = []
+    let mut rolled = false
     for k, p in pieces {
       if !reach.contains(k) {
         continue
       }
+      rolled = rolled || !(sheet.pieces[k].0 is Slab(..))
       let name = match p.0 {
         OfPanel(i) | TabOf(panel=i, ..) => shown_name(at(self.panels, i))
         OfZone(z) => "bend \{z + 1}"
@@ -1203,10 +1252,23 @@ fn Sheet::read_across(
       step: fmax(fmin(size_of_body(now) * 0.01, 1.0), sag * 10.0),
       rings,
     }
-    // in one panel or tab only, an outline that reaches the sheet's is refused, as there
-    let across = named.length() > 1
-    let (regions, behind) = shadow(r, group, if across { outline } else { [] }) catch {
-      Refused(_) if !across => raise NotCovered(NOT_SQUARE)
+    let several = named.length() > 1
+    let across = several || rolled
+    // in one panel only, an outline that reaches the sheet's is refused, as there
+    let (regions, behind) = shadow(r, group, if several { outline } else { [] }) catch {
+      Refused(_) as e =>
+        match [..reach] {
+          // the panel's two sides tell what went through it
+          [k] if !across &&
+            has_rolls &&
+            at(pieces, k).0 is (OfPanel(i) | TabOf(panel=i, ..)) => {
+            if !square.contains(i) {
+              square.push(i)
+            }
+            continue
+          }
+          _ => raise if across { e } else { NotCovered(NOT_SQUARE) }
+        }
       e => raise e
     }
     // a floor that runs out through a bend meets both sides, as a wall does
@@ -1225,9 +1287,27 @@ fn Sheet::read_across(
       edges.push((b.0, names.get(b.1).unwrap_or("")))
     }
   }
+  // what the shadow takes besides
+  let slack = area_of(gone) * t
+  let across = gone.copy()
+  for i in square {
+    let (more, behind) = self.gone_square(i, flat, pieces, now)
+    for g in more {
+      let met = area_of([g]) - area_of(minus([g], across))
+      if met >= area_of([g]) - AGREES {
+        continue
+      }
+      guard met <= AGREES else {
+        raise NotCovered("cuts across a bend that overlap in the flat")
+      }
+      gone.push(g)
+    }
+    for b in behind {
+      edges.push((b.0, names.get(b.1).unwrap_or("")))
+    }
+  }
   if gone.is_empty() {
     raise NotCovered(NOT_SQUARE)
   }
-  // what the shadow takes besides
-  self.cut_flat(flat, pieces, gone, edges, now, feature, area_of(gone) * t)
+  self.cut_flat(flat, pieces, gone, edges, now, feature, slack)
 }

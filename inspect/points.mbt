@@ -55,11 +55,7 @@ fn Skin::of(brep : @brep.Brep) -> Skin raise Refused {
 
 ///|
 /// The body's faces by a mesh of it made to `spec`.
-fn Skin::on(
-  brep : @brep.Brep,
-  mesh : @tess.BodyMesh,
-  spec : @tess.Spec,
-) -> Skin {
+fn Skin::on(brep : @brep.Brep, mesh : @tess.BodyMesh, spec : @tess.Spec) -> Skin {
   let size = @tess.body_size(brep)
   let outward = Array::make(brep.faces.length(), 1.0)
   for shell in brep.shells {

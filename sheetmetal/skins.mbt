@@ -17,6 +17,7 @@ priv struct Barrel {
 priv enum Skin {
   Plain(Flank)
   Round(Barrel)
+  Taper(Horn)
   /// Why it can't be a panel in the original either.
   Bad(String)
   /// What this port can't read of it.
@@ -31,6 +32,8 @@ priv struct Rim {
   b : @values.Vec3
   round : (@values.Vec3, @values.Vec3, Double)?
   known : Bool
+  /// Points along it from the first end to the second, where it is no line and no circle.
+  way : Array[@values.Vec3]
 }
 
 ///|
@@ -47,25 +50,42 @@ priv struct Skins {
 }
 
 ///|
-fn Rim::of(b : @brep.Brep, e : @brep.Edge) -> Rim raise SheetError {
+fn Rim::of(
+  b : @brep.Brep,
+  e : @brep.Edge,
+  sag : Double,
+) -> Rim raise SheetError {
   let a = at(b.vertices, e.vertices.0).point
   let z = at(b.vertices, e.vertices.1).point
   match e.curve {
-    Line(..) => { a, b: z, round: None, known: true, }
+    Line(..) => { a, b: z, round: None, known: true, way: [], }
     Circle(frame~, ..) => {
       let c = frame.origin
       let axis = frame.x_axis.cross(frame.y_axis)
       let turn = @det.atan2((a - c).cross(z - c).dot(axis), (a - c).dot(z - c))
       let turn = if turn <= 1.0e-9 { turn + TAU } else { turn }
-      { a, b: z, round: Some((c, axis, turn)), known: true, }
+      { a, b: z, round: Some((c, axis, turn)), known: true, way: [], }
     }
-    _ => { a, b: z, round: None, known: false, }
+    _ =>
+      {
+        a,
+        b: z,
+        round: None,
+        known: false,
+        way: rim_points(e, sag).map(p => p.1),
+      }
   }
 }
 
 ///|
 /// The edge's point `s` of the way along it.
 fn Rim::point(self : Rim, s : Double) -> @values.Vec3 {
+  let n = self.way.length()
+  if n >= 2 {
+    let at = fmax(0.0, fmin(1.0, s)) * (n - 1).to_double()
+    let k = Int32::min(at.floor().to_int(), n - 2)
+    return self.way[k].lerp(self.way[k + 1], at - k.to_double())
+  }
   match self.round {
     None => self.a.lerp(self.b, s)
     Some((c, axis, turn)) => {
@@ -78,17 +98,21 @@ fn Rim::point(self : Rim, s : Double) -> @values.Vec3 {
 
 ///|
 fn Rim::distance(self : Rim, p : @values.Vec3) -> Double {
-  match self.round {
-    None => {
-      let d = self.b - self.a
-      let l = d.dot(d)
-      let s = if l > 0.0 {
-        fmax(0.0, fmin(1.0, (p - self.a).dot(d) / l))
-      } else {
-        0.0
-      }
-      (self.a + d.scale(s)).dist(p)
+  let to_line = (a : @values.Vec3, b : @values.Vec3) => {
+    let d = b - a
+    let l = d.dot(d)
+    let s = if l > 0.0 { fmax(0.0, fmin(1.0, (p - a).dot(d) / l)) } else { 0.0 }
+    (a + d.scale(s)).dist(p)
+  }
+  if self.way.length() >= 2 {
+    let mut best = @double.infinity
+    for k in 1..<self.way.length() {
+      best = fmin(best, to_line(self.way[k - 1], self.way[k]))
     }
+    return best
+  }
+  match self.round {
+    None => to_line(self.a, self.b)
     Some((c, axis, turn)) => {
       let d = self.a - c
       let flat = p - c - axis.scale((p - c).dot(axis))
@@ -115,6 +139,7 @@ fn Skin::out(self : Skin, p : @values.Vec3) -> @values.Vec3? {
         .unwrap_or(b.axis)
       Some(if b.inward { away } else { -away })
     }
+    Taper(c) => Some(c.out(p))
     _ => None
   }
 }
@@ -127,7 +152,7 @@ fn Skins::of(b : @brep.Brep, outward : Bool) -> Skins raise SheetError {
     raise Refused("the body has no size")
   }
   let ways = facings(b)
-  let rims = b.edges.map(e => Rim::of(b, e))
+  let rims = b.edges.map(e => Rim::of(b, e, fmax(size * 1.0e-4, 1.0e-4)))
   let skins = Array::makei(b.faces.length(), i => {
     let forward = at(ways, i) != outward
     match at(b.faces, i).surface {
@@ -141,19 +166,42 @@ fn Skins::of(b : @brep.Brep, outward : Bool) -> Skins raise SheetError {
         }
       Cylinder(frame~, radius~) => {
         let axis = frame.x_axis.cross(frame.y_axis)
-        match away_as_used(at(b.faces, i), rims, frame.origin, axis) {
-          Some(away) =>
-            Round({
-              origin: frame.origin,
-              axis,
-              x: frame.x_axis,
-              radius,
-              inward: away == forward,
-            })
+        let on : Barrel = {
+          origin: frame.origin,
+          axis,
+          x: frame.x_axis,
+          radius,
+          inward: true,
+        }
+        let away = match
+          away_as_used(at(b.faces, i), rims, frame.origin, axis) {
+          Some(away) => Some(away)
+          None => away_by_turn(b, i, p => on.params(p))
+        }
+        match away {
+          Some(away) => Round({ ..on, inward: away == forward, })
           None => Unread("a cylinder that ends in no arc")
         }
       }
-      Cone(..) => Unread("a cone")
+      Cone(frame~, radius_at_origin~, half_angle~) => {
+        let axis = frame.x_axis.cross(frame.y_axis)
+        let apex = frame.origin -
+          axis.scale(radius_at_origin / @det.tan(half_angle))
+        let on : Horn = {
+          apex,
+          axis: if half_angle < 0.0 {
+            -axis
+          } else {
+            axis
+          },
+          half: half_angle.abs(),
+          inward: true,
+        }
+        match away_by_turn(b, i, p => on.params(p)) {
+          Some(away) => Taper({ ..on, inward: away == forward, })
+          None => Unread("a cone")
+        }
+      }
       Sphere(..) | Torus(..) | BallPatch(..) =>
         Bad("a sphere or a torus is not developable")
       _ =>
@@ -340,6 +388,18 @@ fn Skins::level(
       } else {
         None
       }
+    (Taper(x), Taper(y)) => {
+      let off = y.apex - x.apex
+      let along = off.dot(x.axis)
+      if x.axis.dot(y.axis) >= 1.0 - 1.0e-9 &&
+        (x.half - y.half).abs() <= 1.0e-9 &&
+        (off - x.axis.scale(along)).len() <= self.tol * 10.0 {
+        let deep = along * @det.sin(x.half)
+        Some((if x.inward { deep } else { -deep }, x.inward == y.inward))
+      } else {
+        None
+      }
+    }
     _ => None
   }
 }
@@ -361,24 +421,35 @@ fn Skins::laid_on(
 ) -> @values.Region2 raise SheetError {
   match (at(self.skins, f), at(self.skins, g)) {
     (Plain(x), Plain(y)) => on_plane(x.place, y)
-    (Round(x), Round(_)) => {
-      guard self.rolled_out(g, x) is Some((r, _)) else {
-        raise NotCovered(
-          "recognising sheet metal that is rolled, or cut across a bend",
-        )
-      }
-      let mut best = (-1.0, r)
-      for k in [0.0, -TAU, TAU] {
-        let moved = moved_by(r, v2(0.0, k))
-        let met = own.area() - area_of(minus([own], [moved]))
-        if met > best.0 {
-          best = (met, moved)
-        }
-      }
-      best.1
+    (Round(x), Round(y)) => {
+      let (r, _, _) = self.wound_chart(g, p => x.params(p), radius=y.radius)
+      covering(own, r)
+    }
+    (Taper(x), Taper(y)) => {
+      let on : Horn = { ..x, apex: y.apex, }
+      let (r, _, _) = self.wound_chart(g, p => on.params(p))
+      let by = (y.apex - x.apex).dot(x.axis) * @det.cos(x.half)
+      covering(own, moved_by(r, v2(by, 0.0)))
     }
     _ => raise Broken("faces that are not level")
   }
+}
+
+///|
+/// An outline round an axis, laid a turn either way where that covers more of `own`.
+fn covering(
+  own : @values.Region2,
+  r : @values.Region2,
+) -> @values.Region2 raise SheetError {
+  let mut best = (-1.0, r)
+  for k in [0.0, -TAU, TAU] {
+    let moved = moved_by(r, v2(0.0, k))
+    let met = own.area() - area_of(minus([own], [moved]))
+    if met > best.0 {
+      best = (met, moved)
+    }
+  }
+  best.1
 }
 
 ///|
@@ -422,25 +493,18 @@ fn Skins::behinds(self : Skins) -> Array[(Double, Int32)?] raise SheetError {
       return None
     }
     stable_sort(found, (a, b) => a.0.compare(b.0))
-    let own = match at(self.skins, f) {
-      Plain(x) => x.region
-      Round(x) =>
-        match self.rolled_out(f, x) {
-          Some((r, _)) => r
-          None =>
-            raise SheetError::NotCovered(
-              "recognising sheet metal that is rolled, or cut across a bend",
-            )
-        }
-      _ => return None
-    }
+    guard self.chart_of(f) is Some(own) else { return None }
     let mut open = [own]
     let mut best = (0.0, 0.0, -1)
     for x in found {
       if best.2 >= 0 && area_of(open) <= best.0 {
         break
       }
-      let left = minus(open, [self.laid_on(f, x.1, own)])
+      let laid = self.laid_on(f, x.1, own) catch {
+        Refused(_) => continue
+        why => raise why
+      }
+      let left = minus(open, [laid])
       let met = area_of(open) - area_of(left)
       if met <= 1.0e-12 * area_of(open) {
         continue
@@ -492,29 +556,42 @@ fn Skins::distance(
     Round(x) => {
       let off = p - x.origin
       let away = off - x.axis.scale(off.dot(x.axis))
-      let y = x.axis.cross(x.x)
-      let q = v2(off.dot(x.axis), @det.atan2(off.dot(y), off.dot(x.x)))
+      let q = x.params(p)
       let mut best = @double.infinity
       for u in self.beside[f] {
         best = fmin(best, at(self.rims, u.0).distance(p))
       }
-      if self.rolled_out(f, x) is Some((r, _)) {
-        if [0.0, -TAU, TAU].any(k => r.holds(q + v2(0.0, k))) {
-          best = fmin(best, (away.len() - x.radius).abs())
-        }
-      } else {
-        // closed round: between its ends
-        let mut lo = @double.infinity
-        let mut hi = @double.neg_infinity
-        for u in self.beside[f] {
-          for p in [at(self.rims, u.0).a, at(self.rims, u.0).b] {
-            lo = fmin(lo, (p - x.origin).dot(x.axis))
-            hi = fmax(hi, (p - x.origin).dot(x.axis))
+      match (self.chart_of(f) catch { _ => None }) {
+        Some(r) =>
+          if [0.0, -TAU, TAU].any(k => r.holds(q + v2(0.0, k))) {
+            best = fmin(best, (away.len() - x.radius).abs())
+          }
+        None => {
+          // between its ends
+          let mut lo = @double.infinity
+          let mut hi = @double.neg_infinity
+          for u in self.beside[f] {
+            for p in [at(self.rims, u.0).a, at(self.rims, u.0).b] {
+              lo = fmin(lo, (p - x.origin).dot(x.axis))
+              hi = fmax(hi, (p - x.origin).dot(x.axis))
+            }
+          }
+          if q.x >= lo && q.x <= hi {
+            best = fmin(best, (away.len() - x.radius).abs())
           }
         }
-        if q.x >= lo && q.x <= hi {
-          best = fmin(best, (away.len() - x.radius).abs())
-        }
+      }
+      Some(best)
+    }
+    Taper(x) => {
+      let mut best = @double.infinity
+      for u in self.beside[f] {
+        best = fmin(best, at(self.rims, u.0).distance(p))
+      }
+      let q = x.params(p)
+      if (self.chart_of(f) catch { _ => None }) is Some(r) &&
+        [0.0, -TAU, TAU].any(k => r.holds(q + v2(0.0, k))) {
+        best = fmin(best, x.off(p))
       }
       Some(best)
     }
@@ -534,4 +611,19 @@ fn Skins::face_at(self : Skins, p : @values.Vec3) -> Int32? raise SheetError {
     }
   }
   best.map(b => b.1)
+}
+
+///|
+/// Refuses the pick `p` of face `f` on an edge, where rounding would tell which face it is on.
+fn Skins::off_edges(
+  self : Skins,
+  f : Int32,
+  p : @values.Vec3,
+) -> Unit raise SheetError {
+  guard self.distance(f, p) is Some(least) else { return }
+  for g in 0..<self.skins.length() {
+    if g != f && self.distance(g, p) is Some(d) && d <= least + 1.0e-9 {
+      raise NotCovered("a face picked on an edge")
+    }
+  }
 }

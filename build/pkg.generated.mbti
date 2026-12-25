@@ -8,6 +8,7 @@ import {
   "bobzhang/solidcraft/frame",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/limits",
+  "bobzhang/solidcraft/network",
   "bobzhang/solidcraft/sheetmetal",
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/threads",
@@ -128,6 +129,18 @@ pub struct FaceName {
   synonyms : Array[String]
   aliases : Array[String]
   verified : Bool
+  level : Bool
+}
+
+pub(all) struct FaceNet {
+  body : String
+  face : Int32
+  degree : (Int32, Int32)
+  knots : (Array[Double], Array[Double])
+  points : Array[Array[@values.Vec3]]
+  weights : Array[Array[Double]]?
+  ties : Array[Array[(Int32, Int32)]]
+  same_sense : Bool?
 }
 
 pub struct FeatureResult {
@@ -232,8 +245,11 @@ pub fn Model::drag_frame(Self, @joints.Drag, @values.Vec3) -> @joints.Reached ra
 pub fn Model::draw_profile(Self, @sketch.Sketch, @json.Json, at? : @values.Vec2, anchor? : @frame.Anchor, angle? : Double, fixed? : Bool) -> Array[Int32] raise ProfileError
 pub fn Model::drive_joint(Self, UInt64, @joints.Drive) -> @joints.Moved raise @joints.JointError
 pub fn Model::edit_constraint(Self, UInt64, @joints.ConstraintChange) -> @joints.Edited raise @joints.JointError
+pub fn Model::edit_face_start(Self, String, @values.Vec3, ArrayView[((Int32, Int32), @values.Vec3)], locks? : @network.Locks, freeform? : Bool) -> Map[String, @json.Json] raise Failure
 pub fn Model::edit_joint(Self, UInt64, @joints.Change) -> @joints.Edited raise @joints.JointError
 pub fn Model::end_plate_start(Self, Array[@json.Json], except? : UInt64, component? : UInt64) -> PlateStart
+pub fn Model::envelopes(Self) -> Array[String]
+pub fn Model::face_net(Self, String, @values.Vec3, freeform? : Bool) -> FaceNet raise Failure
 pub fn Model::features(Self) -> ArrayView[FeatureResult]
 pub fn Model::flat_drawing(Self, String) -> Result[FlatDrawing, String]
 pub fn Model::flat_makers(Self, String) -> Result[@sheetmetal.FlatMakers, String]
@@ -251,6 +267,7 @@ pub fn Model::joint_origins(Self) -> Array[@joints.NamedOrigin] raise @joints.Jo
 pub fn Model::joint_setting(Self) -> @joints.Setting raise @joints.JointError
 pub fn Model::joint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError
 pub fn Model::joints(Self) -> @joints.Assembly raise @joints.JointError
+pub fn Model::keep_names(Self, leaving? : Array[UInt64]) -> Bool raise @design.DesignError
 pub fn Model::let_go(Self, @joints.Drag) -> @joints.Reached raise @joints.JointError
 pub fn Model::limit_joint(Self, UInt64, Int32, (String, String)?) -> @joints.Edited raise @joints.JointError
 pub fn Model::link_joints(Self, (UInt64, Int32), (UInt64, Int32), Double, offset? : String, replace? : Int32) -> @joints.Linked raise @joints.JointError
@@ -264,6 +281,7 @@ pub fn Model::own_bodies(Self) -> ArrayView[Body]
 pub fn Model::own_parameters(Self, Int32) -> Array[(String, String)]
 pub fn Model::part_image(Self, UInt64, @json.Json, UInt64, opposite? : Bool, along? : Int32) -> PartImage raise @joints.JointError
 pub fn Model::parts_known(Self) -> Bool
+pub fn Model::plane_at(Self, @json.Json, component? : UInt64) -> Result[(@values.Plane, Bool), String]
 pub fn Model::plane_of_face(Self, Shown, Int32, frame? : UInt64, path? : Array[UInt64]) -> @json.Json raise @joints.JointError
 pub fn Model::profile_section(Self, @json.Json) -> (@frame.Section, @frame.Profile, String) raise ProfileError
 pub fn Model::reach_point(Self, @joints.Target, carry? : @joints.Carry) -> @joints.Reached raise @joints.JointError
@@ -409,6 +427,7 @@ pub struct Shown {
   opacity : Double
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   face_color_names : Array[(Int32, String)]
+  face_looks_doubt : String?
   features : Array[Int32]
   not_final : String?
   threads : Array[NotedThread]

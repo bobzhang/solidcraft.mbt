@@ -232,7 +232,7 @@ fn ShadowReader::path_of(
         }
       }
       Through(points, wall) => {
-        for s in curve_through(points) {
+        for s in curve_without_hooks(points) {
           // cubics written the other way are another wall than those before a corner
           let s : @values.Seg2 = match s {
             Cubic(p0~, p1~, p2~, p3~) if !plain => Bezier([p0, p1, p2, p3])
@@ -246,6 +246,44 @@ fn ShadowReader::path_of(
   }
   guard !segs.is_empty() else { raise self.broken() }
   Some({ segs, joins: runs.map(r => r.ends().0), })
+}
+
+///|
+/// The curve through points of an outline. A sample close beside an end can make the cubics turn
+/// back there and cross the next stretch: that sample is left out. The original keeps it.
+fn curve_without_hooks(
+  points : Array[@values.Vec2],
+) -> Array[@values.Seg2] raise SheetError {
+  let points = points.copy()
+  // whether a cubic starts or ends against the way it goes
+  let back = (s : @values.Seg2) => {
+    match s {
+      Cubic(p0~, p1~, p2~, p3~) => {
+        let chord = p3 - p0
+        (p1 - p0).dot2(chord) < 0.0 || (p3 - p2).dot2(chord) < 0.0
+      }
+      _ => false
+    }
+  }
+  while true {
+    let segs = curve_through(points)
+    let (n, m) = (points.length(), segs.length())
+    if n < 4 || m < 3 {
+      return segs
+    }
+    let close = (a : Int32, b : Int32, c : Int32) => {
+      points[a].dist2(points[b]) < 0.25 * points[b].dist2(points[c])
+    }
+    if (back(segs[0]) || back(segs[1])) && close(0, 1, 2) {
+      points.remove(1) |> ignore
+    } else if (back(segs[m - 1]) || back(segs[m - 2])) &&
+      close(n - 1, n - 2, n - 3) {
+      points.remove(n - 2) |> ignore
+    } else {
+      return segs
+    }
+  }
+  []
 }
 
 ///|
@@ -512,7 +550,9 @@ fn ShadowReader::close_paths(
 }
 
 ///|
-/// Whether outlines cross themselves or each other away from where their stretches meet.
+/// Whether outlines cross themselves or each other away from where their stretches meet: by a few
+/// chords of a curve where they cross at a slight angle, as one does that touches the next stretch
+/// there. The original leaves out any crossing that near, and counts straight segments as chords.
 fn outlines_cross(
   loops : Array[@values.Loop2],
   joins : Array[@values.Vec2],
@@ -520,11 +560,16 @@ fn outlines_cross(
 ) -> Bool {
   let fine = fmax(tol, 1.0e-6) * 10.0
   let lines = loops.map(l => {
-    let out : Array[@values.Vec2] = []
+    let out : Array[(@values.Vec2, Double)] = []
     for s in l.segs {
       let points = @geom.seg_polyline(s, fine)
       for i in 0..<(points.length() - 1) {
-        out.push(points[i])
+        let chord = if s is Line(..) {
+          0.0
+        } else {
+          points[i].dist2(points[i + 1])
+        }
+        out.push((points[i], chord))
       }
     }
     out
@@ -533,12 +578,12 @@ fn outlines_cross(
     for b in a..<lines.length() {
       let lb = lines[b]
       for i in 0..<la.length() {
-        let (p0, p1) = (la[i], la[(i + 1) % la.length()])
+        let (p0, p1) = (la[i].0, la[(i + 1) % la.length()].0)
         for j in 0..<lb.length() {
           if a == b && (j <= i + 1 || (i == 0 && j + 1 == la.length())) {
             continue
           }
-          let (q0, q1) = (lb[j], lb[(j + 1) % lb.length()])
+          let (q0, q1) = (lb[j].0, lb[(j + 1) % lb.length()].0)
           let (d1, d2) = (p1 - p0, q1 - q0)
           let den = d1.cross2(d2)
           if den.abs() <= 1.0e-15 * d1.len2() * d2.len2() {
@@ -548,7 +593,12 @@ fn outlines_cross(
           let t = (q0 - p0).cross2(d1) / den
           if s >= 0.0 && s <= 1.0 && t >= 0.0 && t <= 1.0 {
             let x = p0 + d1.scale(s)
-            let reach = 4.0 * fmax(d1.len2(), d2.len2())
+            let slight = den.abs() <= 0.1 * d1.len2() * d2.len2()
+            let reach = if slight {
+              4.0 * fmax(fmax(la[i].1, lb[j].1), fine)
+            } else {
+              4.0 * fine
+            }
             if !joins.any(p => p.dist2(x) <= reach) {
               return true
             }
