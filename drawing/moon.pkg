@@ -14,8 +14,11 @@ import {
   "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/hlr",
+  "bobzhang/solidcraft/inputs",
+  "bobzhang/solidcraft/inspect",
   "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/numerics",
+  "bobzhang/solidcraft/pixels",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/regions",
   "bobzhang/solidcraft/sheetmetal",
@@ -27,11 +30,8 @@ import {
   "moonbitlang/core/bigint",
   "moonbitlang/core/debug",
   "moonbitlang/core/double",
+  "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
 }
-
-import {
-  "moonbitlang/core/encoding/base64",
-} for "wbtest"

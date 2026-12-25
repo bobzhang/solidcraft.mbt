@@ -208,7 +208,7 @@ fn PlacedSymbol::items(
       cap: TEXT_MM,
       align: Left,
       wrap: false,
-      logo: false,
+      image: None,
       mass_unit: "",
     })
     let cap = cap * self.scale
@@ -240,6 +240,7 @@ fn Drawing::symbol_groups(
   lettering : Lettering?,
   missing : Array[String],
   to_check : Array[String],
+  gaps : Omitted,
 ) -> (Array[Group], Bool) {
   let out = []
   let mut unset = false
@@ -283,17 +284,26 @@ fn Drawing::symbol_groups(
         on_views.get(id) is Some((resolved, _)) {
         let bodies = self.source_bodies(resolved, bodies)
         ignore(bodies.settled(() => bodies.note_end(end), near_points)) catch {
-          e =>
+          e => {
             to_check.push(
               "what the symbol \{quoted_name(symbol.name)} is placed on was not found again (\{e.message()}): it stays where it was",
             )
+            gaps.loose.push({ kind: PlacedSymbol, id: one.id, why: e, })
+          }
         }
       }
       if !items.is_empty() {
         out.push({ object: one.id, kind: PlacedSymbol, items, })
       }
     } catch {
-      e => missing.push("a symbol (\{e.message()})")
+      e => {
+        missing.push("a symbol (\{e.message()})")
+        gaps.unshown.push({
+          kind: PlacedSymbol,
+          id: stored_id(json).unwrap_or(0UL),
+          why: e,
+        })
+      }
     }
   }
   out.sort_by((a, b) => a.object.compare(b.object))
