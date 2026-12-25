@@ -104,6 +104,9 @@ priv struct Run {
   sketch_index : Map[UInt64, Int32]
   /// The sketches so far, or why they failed.
   sketches : Map[UInt64, Result[Solved, Failure]]
+  /// Where the holes of each Hole step begin, with what the names of their faces have for the
+  /// sketch point there, and the way they go.
+  hole_starts : Map[UInt64, (Array[(@values.Vec3, String)], @values.Vec3)]
   /// What the last run worked out, by what it was worked out from, and what this one did.
   before : Map[String, Kept]
   kept : Map[String, Kept]
@@ -169,6 +172,8 @@ priv struct Run {
   /// The copies each pattern of components has now.
   placed_by : Map[UInt64, Array[UInt64]]
   placing : Placing
+  /// The copies that stay where the file has them because joints may place them, not solved yet.
+  held_back : Set[UInt64]
   /// The components a pattern still copies, when some it names are not placed any more.
   components_left : Map[UInt64, Array[UInt64]]
   /// Where the occurrences stood that bodies were copied at.
@@ -186,8 +191,8 @@ priv struct Run {
   mut posed_from : Int32
   /// Whether captured positions and joints put the parts where it can't be worked out.
   mut astray : Bool
-  /// Whether the design was changed here: mirror images of parts don't follow yet.
-  mut edited : Bool
+  /// The occurrences that may stand elsewhere after a change, with why.
+  mut behind : Map[UInt64, String]
   /// In a design with both, the parts as its file has them, and as they stand at each marker
   /// asked for.
   mut filed : Array[Occurrence]?

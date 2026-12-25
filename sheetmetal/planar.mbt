@@ -718,6 +718,38 @@ fn curled_apart(
 }
 
 ///|
+/// What the line `x . n = from` leaves of a loop of lines along `n`, from the crossing or corner
+/// that comes first; `None` for a loop with curves, or one the line meets more than twice.
+fn beyond_line(
+  l : @values.Loop2,
+  n : @values.Vec2,
+  from : Double,
+) -> Array[@values.Vec2]? {
+  let out = []
+  let mut crossed = 0
+  for s in l.segs {
+    guard s is Line(a~, b~) else { return None }
+    let (da, db) = (a.dot2(n) - from, b.dot2(n) - from)
+    if da > 0.0 {
+      out.push(a)
+    }
+    if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+      crossed += 1
+      let t = da / (da - db)
+      // Along an axis the crossing lies on the line to the last digit.
+      let x = if n.y == 0.0 { from / n.x } else { a.x + (b.x - a.x) * t }
+      let y = if n.x == 0.0 { from / n.y } else { a.y + (b.y - a.y) * t }
+      out.push(v2(x, y))
+    }
+  }
+  if crossed == 2 {
+    Some(out)
+  } else {
+    None
+  }
+}
+
+///|
 /// `a` with `b` added (`union`) or taken away.
 fn combine(
   a : Array[@values.Region2],

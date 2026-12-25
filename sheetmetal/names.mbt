@@ -311,7 +311,8 @@ fn Sheet::names(
     names.push(
       match r {
         (OfPanel(_), OnForm(k, role)) => of(OnBead(k, role))
-        (OfZone(_) | TabOf(..), OnForm(_, _)) => None
+        (OfPanel(_), Bore(by)) => Some("\{by}:perforation")
+        (OfZone(_) | TabOf(..), OnForm(_, _) | Bore(_)) => None
         (OfPanel(i), Side(surface~)) => of(Face(self.root(i), surface))
         (OfPanel(i), Wall(s)) =>
           match relief(s) {

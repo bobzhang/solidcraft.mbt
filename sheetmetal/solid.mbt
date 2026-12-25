@@ -325,14 +325,18 @@ priv enum FaceRole {
   Wall(@values.Seg2)
   /// A bead's face, by the bead and its role.
   OnForm(Int32, String)
+  /// A hole's of a perforation, by the step that made that.
+  Bore(String)
 }
 
 ///|
-/// The body of the pieces, folded (`places`) or flat in panel 0's plane, and what each face is.
+/// The body of the pieces with `bores` in them, folded (`places`) or flat in panel 0's plane, and
+/// what each face is.
 fn Sheet::solid(
   self : Sheet,
   flat : Flat,
   pieces : Array[(Piece, @values.Region2)],
+  bores : Array[Bore],
 ) -> (@brep.Brep, Array[(Piece, FaceRole)]) raise SheetError {
   let rule = self.rule
   let t = rule.thickness
@@ -341,7 +345,7 @@ fn Sheet::solid(
   let cells = []
   for p in pieces {
     let lay = if self.unfolded {
-      Level(at(flat.places, self.laid).inverse(), self.laid_place())
+      Level(self.flat_frame(flat.places), self.laid_place())
     } else {
       match p.0 {
         OfPanel(i) | TabOf(panel=i, ..) => level(i)
@@ -369,7 +373,7 @@ fn Sheet::solid(
     cells.push((p.0, lay, loops))
   }
   let cells = split_cells(cells, self.loose.length())
-  let net : Net = { vertices: [], edges: [], faces: [], }
+  let net = Net::new()
   let roles = []
   let owner = []
   // every straight edge at the sheet's surface, to find the ones two pieces share
@@ -431,11 +435,19 @@ fn Sheet::solid(
       )
     }
   }
+  let bored : Array[Array[(Bore, Array[Stretch])]] = cells.map(_ => [])
+  for b in bores {
+    at(bored, b.piece).push((b, b.outline().map(s => Stretch::of([s]))))
+  }
   for c, cell in cells {
     let open = formed.filter(f => f.0 == c)
     let pressed = {
       ..cell,
-      loops: cell.loops + open.map(f => f.2.map(s => Stretch::of([s]))),
+      loops: [
+        ..cell.loops,
+        ..open.map(f => f.2.map(s => Stretch::of([s]))),
+        ..at(bored, c).map(b => b.1),
+      ],
     }
     for side in 0..<2 {
       let depth = if side == 0 { t } else { 0.0 }
@@ -450,6 +462,13 @@ fn Sheet::solid(
           roles.push((cell.piece, Wall(s.one())))
           owner.push(c)
         }
+      }
+    }
+    for b in at(bored, c) {
+      for s in b.1 {
+        net.wall(rule, cell, s)
+        roles.push((cell.piece, Bore(b.0.feature)))
+        owner.push(c)
       }
     }
     for f in open {

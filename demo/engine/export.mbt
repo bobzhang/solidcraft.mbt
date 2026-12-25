@@ -66,14 +66,15 @@ pub fn export_file(kind : String, bodies : String) -> String {
       "3mf" =>
         @meshio.write_3mf(
           meshes.map(m => {
-            let (r, g, b) = m.0.color.unwrap_or((160, 160, 160))
+            let (color, opacity) = shown_look(s, m.0)
+            let (r, g, b) = color.unwrap_or((160, 160, 160))
             let part = (x : Int32) => Float::from_int(x) / 255
             @meshio.MeshObject::new(
               name=m.0.title,
               positions=m.1.positions,
               triangles=m.1.triangles,
               color=(part(r), part(g), part(b)),
-              transparency=Float::from_double(1.0 - m.0.opacity),
+              transparency=Float::from_double(1.0 - opacity),
             )
           }),
         ) catch {
@@ -160,7 +161,7 @@ fn step_of(
     @step.Part::new(
       b.title,
       brep,
-      color?=b.color.map(c => {
+      color?=shown_look(s, b).0.map(c => {
         let (r, g, b) = c
         @step.Color::rgb(part(r), part(g), part(b))
       }),
