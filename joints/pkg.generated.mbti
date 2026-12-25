@@ -170,6 +170,7 @@ pub(all) enum Drive {
 pub(all) struct Driven {
   placed : Placed
   stopped_by_loop : (String, Double)?
+  stopped_by_contact : (String, String, Double)?
 }
 
 #derive(Eq, @debug.Debug)
@@ -255,7 +256,9 @@ pub(all) struct Joint {
 }
 pub fn Joint::clamped(Self, Array[Double]) -> Array[Double]
 pub fn Joint::new(UInt64, String, Kind, Origin, Origin) -> Self
+pub fn Joint::past_limit(Self, Int32, Double) -> (String, Double)?
 pub fn Joint::read(@json.Json) -> Self raise JointError
+pub fn Joint::shown_value(Self, Int32, Double) -> Double
 pub fn Joint::starts_where_it_is(Self) -> Bool
 pub fn Joint::to_json(Self) -> @json.Json
 
@@ -336,6 +339,7 @@ pub(all) struct Moved {
   joint : UInt64
   moved : Bool
   stopped_by_loop : (String, Double)?
+  stopped_by_contact : (String, String, Double)?
   held : Array[HeldValue]
   reason : String?
   warnings : Array[String]
@@ -486,8 +490,10 @@ pub(all) struct Setting {
   trees : Array[LinkTree]
   poses : Array[PlacedPose]
   eval : (String, @expr.Kind) -> Double raise JointError
+  parameter : (String) -> @expr.Value raise @expr.ExprError
   frame : (Setting, Origin) -> Mat raise JointError
   radius : (Origin) -> Double raise JointError
+  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> (String, String, Double)? raise JointError
   names : Map[UInt64, String]
   sketch_owner : (UInt64) -> UInt64 raise JointError
   outline : (UInt64, CamProfile, Mat) -> (Array[@values.Vec3], Double) raise JointError
@@ -496,6 +502,7 @@ pub(all) struct Setting {
   round_end : (UInt64, @values.Vec3) -> Snap? raise JointError
 }
 pub fn Setting::as_built(Self, Assembly, UInt64, Kind, UInt64, UInt64, at? : Origin, name? : String, limits? : Array[(String, String)?]) -> Edited raise JointError
+pub fn Setting::as_it_is(Self, Assembly) -> Placed raise JointError
 pub fn Setting::both_held(Self, Joint) -> String?
 pub fn Setting::cannot_move(Self, Assembly, Solution, UInt64) -> (String, Bool)?
 pub fn Setting::carried(Self, Assembly, @set.Set[UInt64]) -> Carried raise JointError
@@ -507,6 +514,7 @@ pub fn Setting::create(Self, Assembly, UInt64, NewJoint) -> Edited raise JointEr
 pub fn Setting::delete(Self, Assembly, Array[UInt64]) -> Placed raise JointError
 pub fn Setting::drag_frame(Self, Assembly, Drag, @values.Vec3) -> Reached raise JointError
 pub fn Setting::drive(Self, Assembly, UInt64, Array[Double], Array[Int32], measuring? : Bool) -> Driven raise JointError
+pub fn Setting::drive_all(Self, Assembly, Array[(UInt64, Array[Double])], Array[(UInt64, Int32)], measuring? : Bool) -> Driven raise JointError
 pub fn Setting::drive_to(Self, Assembly, UInt64, Drive) -> Moved raise JointError
 pub fn Setting::edit(Self, Assembly, UInt64, Change) -> Edited raise JointError
 pub fn Setting::edit_constraint(Self, Assembly, UInt64, ConstraintChange) -> Edited raise JointError
@@ -529,6 +537,8 @@ pub fn Setting::path_world(Self, ArrayView[UInt64]) -> Mat?
 pub fn Setting::pick(Self, UInt64, Pick) -> Origin raise JointError
 pub fn Setting::pick_on(Self, Array[UInt64], Pick) -> Origin raise JointError
 pub fn Setting::pivots(Self, Joint) -> (@values.Vec3, @values.Vec3) raise JointError
+pub fn Setting::placed_joints(Self, Assembly) -> Assembly
+pub fn Setting::positions(Self) -> Array[(String, Mat)]?
 pub fn Setting::reach(Self, Assembly, Target, carry? : Carry) -> Reached raise JointError
 pub fn Setting::refreshed(Self, Assembly) -> Assembly raise JointError
 pub fn Setting::relation_values(Self, Joint) -> Array[Double]?
@@ -539,6 +549,7 @@ pub fn Setting::set_limits(Self, Assembly, UInt64, Int32, (String, String)?) -> 
 pub fn Setting::sides_inside(Self, Assembly, Array[Origin]) -> Array[Inside]
 pub fn Setting::solve(Self, Assembly, held? : @sorted_map.SortedMap[(UInt64, Int32), Double], count? : Bool) -> Solution raise JointError
 pub fn Setting::take_hold(Self, Assembly, UInt64, @values.Vec3, corners? : Array[@values.Vec3], path? : Array[UInt64]) -> Drag raise JointError
+pub fn Setting::unmoved(Self, Assembly, Solution, Array[(UInt64, Int32)]) -> Array[(UInt64, String)]
 pub fn Setting::values_holding_poses(Self, Joint) -> Array[Double]?
 pub fn Setting::without_link(Self, Assembly, Int32) -> Assembly raise JointError
 pub fn Setting::world(Self, UInt64) -> Mat
