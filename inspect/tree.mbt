@@ -366,7 +366,8 @@ fn Tree::near(
     for i in node.a..<node.b {
       let q = self.tris[i].closest(p)
       let d = (q - p).len()
-      if d <= most && !(found.get(self.faces[i]) is Some((old, _)) && old <= d) {
+      if d <= most &&
+        !(found.get(self.faces[i]) is Some((old, _)) && old <= d) {
         found[self.faces[i]] = (d, q)
       }
     }

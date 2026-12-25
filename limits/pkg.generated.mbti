@@ -2,6 +2,7 @@
 package "bobzhang/solidcraft/limits"
 
 import {
+  "bobzhang/solidcraft/flats",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/values",
@@ -22,6 +23,20 @@ pub(all) struct Ask {
   against : Array[UInt64]?
 }
 pub fn Ask::of(UInt64) -> Self
+
+pub struct Checks {
+  intended : Array[(String, String, String)]
+  // private fields
+}
+pub fn Checks::clashes(Self, @joints.Setting, @joints.Assembly) -> (Array[Clash], Array[String]) raise @joints.JointError
+pub fn Checks::pairs(Self) -> Int32
+
+pub(all) struct Clash {
+  a : String
+  b : String
+  key : String
+  volume : Double
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Found {
@@ -64,9 +79,15 @@ pub(all) struct Scene {
   assembly : @joints.Assembly
   solids : Array[Solid]
   shared : (Int32, @joints.Mat, Int32, @joints.Mat) -> Double raise @joints.JointError
+  apart : (Int32, @joints.Mat, Int32, @joints.Mat) -> (Double, Double) raise @joints.JointError
+  outlines : (Int32) -> Array[@flats.Outline]
   called : (Int32, Array[UInt64]) -> String
 }
+pub fn Scene::checks(Self, Array[UInt64]?, Array[UInt64]?) -> Checks raise @joints.JointError
+pub fn Scene::contact_sets(Self, @joints.Assembly) -> Array[Array[UInt64]]
+pub fn Scene::contacts(Self, Array[Array[UInt64]]) -> Array[(String, String)] raise @joints.JointError
 pub fn Scene::find_limits(Self, Ask) -> Limits raise @joints.JointError
+pub fn Scene::first_contact(Self, Array[Array[UInt64]], (Double) -> (@joints.Setting, @joints.Assembly) raise @joints.JointError) -> (String, String, Double)? raise @joints.JointError
 pub fn Scene::sweep(Self, Ask, String, String, gaps? : Bool) -> Sweep raise @joints.JointError
 
 pub(all) struct Solid {

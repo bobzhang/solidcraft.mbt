@@ -162,6 +162,21 @@ fn curve_in_pieces(ss : Solved, region : @values.Region2) -> Bool {
 }
 
 ///|
+/// Whether a loop of the region starts within a free-form curve, though it has others: the original starts it
+/// where that curve does.
+fn curve_over_seam(ss : Solved, region : @values.Region2) -> Bool {
+  [region.outer, ..region.holes]
+  .iter()
+  .any(l => {
+    let own = l.segs.map(s => ss.curves.find_free_form(s))
+    own.length() > 1 &&
+    own[0] is Some(first) &&
+    own[own.length() - 1] == Some(first) &&
+    own.iter().any(c => c != Some(first))
+  })
+}
+
+///|
 /// A sketch without profiles closed by the construction line it is turned about.
 fn with_axis_profiles(
   ss : Solved,

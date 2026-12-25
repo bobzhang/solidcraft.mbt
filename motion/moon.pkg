@@ -1,0 +1,18 @@
+import {
+  "bobzhang/solidcraft/bom",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/limits",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+}
+
+import {
+  "bobzhang/solidcraft/build",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/math",
+} for "test"

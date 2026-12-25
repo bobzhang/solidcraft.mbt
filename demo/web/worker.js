@@ -250,6 +250,7 @@ async function handle(data) {
     const error = sketch(data);
     if (CHANGES.has(data.call)) deadly.clear();
     if (data.call === "try") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_try(JSON.stringify(data.arg))) });
+    if (data.call === "copy") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_copy(JSON.stringify(data.arg))) });
     postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(data.call === "shape" ? engine.sketch_shape(data.arg) : engine.sketch_state()) });
   } else if (data.type === "sketched") {
     const error = engine.sketch_end(true);
@@ -302,6 +303,10 @@ async function handle(data) {
     }
     const text = String(engine[data.call](...data.args)), error = data.as === "question" ? "" : refusal(text);
     if (error) throw new Error(error);
+    if (data.as === "taken") {
+      const value = get(engine.exported());
+      return postMessage({ type: "part", id: data.id, value }, [value.buffer]);
+    }
     if (data.as === "file") {
       const bytes = get(engine.exported());
       postMessage({ type: "file", bytes, name: (data.name || last.name) + "." + data.ending }, [bytes.buffer]);
