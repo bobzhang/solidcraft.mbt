@@ -138,6 +138,8 @@ priv struct OnView {
   group : LineGroup
   /// The straight strokes of its centre marks and centre lines.
   marks : Array[(Vec2, Vec2)]
+  /// What an ordinate set keeps off: the other views and what lies outside the drawing space.
+  neighbours : Array[Aabb2]
 }
 
 ///|
@@ -404,6 +406,19 @@ fn OnView::pieces(
       angular_piece(on, other_side, d, text()).map(piece => [piece])
     (Radial(_, diameter~), _) =>
       radial_piece(on, diameter, d, text()).map(piece => [piece])
+    (Cylinder(_), _) => across_piece(on, Aligned, d, text)
+    // As an angle's, the larger side when its outlines are more than a right angle apart.
+    (Cone(_), [a0, a1, b0, b1]) =>
+      angular_piece(on, (a1 - a0).dot(b1 - b0) < 0.0, d, text()).map(piece => {
+        [piece]
+      })
+    (Sphere(_), _) =>
+      radial_piece(on, found.sign == Some("SØ"), d, text()).map(piece => {
+        [piece]
+      })
+    (Torus(_), _) => radial_piece(on, false, d, text()).map(piece => [piece])
+    (Outlines(_, _, way) | Faces(_, _, way), _) =>
+      across_piece(on, way, d, text)
     (Chain(_, way), [first, .., last]) => {
       guard LineCoords::forward(way, last - first) is Some(coords) else {
         return None
@@ -673,6 +688,9 @@ fn OnView::dimension(
     return None
   }
   let on = on.map(p => turn.back(p))
+  if d.kind is Ordinate(_, _, way) {
+    return self.ordinate(d, way, found, turn, on, cap, each)
+  }
   guard self.pieces(d, found, turn, on, text, each, cap) is Some(pieces) else {
     return None
   }
@@ -690,6 +708,7 @@ fn OnView::dimension(
   let arrows : Array[(Vec2, Vec2, EndStyle)] = []
   let boxes = []
   let texts = []
+  let mut printed : Array[Vec2]? = None
   for piece in pieces {
     let piece = if level { piece.turned(turn, self.rotation) } else { piece }
     let half = piece.text.half
@@ -705,7 +724,35 @@ fn OnView::dimension(
     if !piece.text.runs.is_empty() {
       boxes.push(text_box(centre, dir, half))
     }
-    texts.append(piece.text.placed(cap, centre, dir))
+    let placed = piece.text.placed(cap, centre, dir)
+    texts.append(placed)
+    // A rounded edge's leader points at the round itself, never at its circle drawn on.
+    let layout = if d.kind is Torus(_) && layout.extensions != 0 {
+      let box = text_box(layout.text, layout.text_dir, half)
+      let outlines = []
+      for item in placed {
+        if item is Text(run) {
+          for ring in run.outlines() {
+            outlines.append(ring)
+          }
+        }
+      }
+      let label : Label = {
+        box,
+        bounds: Aabb2::from_iter([box.0, box.1, box.2, box.3].iter()),
+        centre: layout.text,
+        glyphs: if placed.is_empty() {
+          None
+        } else {
+          Some((outlines, after))
+        },
+      }
+      let (layout, stroke) = point_at_round(piece.frame, layout, label, width)
+      printed = stroke.map(line => line.map(p => after.on(p)))
+      layout
+    } else {
+      layout
+    }
     for i, line in layout.lines {
       let line = line.map(p => after.on(p))
       if !lines.iter().any(other => covers(line, other.0, SAME_POINT_MM)) {
@@ -736,17 +783,26 @@ fn OnView::dimension(
       return None
     }
     let back = tip.dist(stop)
-    for line in lines {
-      stop_at_base(line.0, tip, dir, back)
+    if printed is Some(line) && lines is [(_, role)] {
+      // It stops at a filled arrowhead's base: on to a shorter mark.
+      if back < ARROW_MM - SAME_POINT_MM {
+        line.push(stop)
+      }
+      lines = [(line, role)]
+    } else {
+      for line in lines {
+        stop_at_base(line.0, tip, dir, back)
+      }
     }
+    printed = None
     marks.append(mark)
   }
   let items = []
   let painted = []
   for one in lines {
     let (line, measured) = one
-    let runs = match (d.kind, boxes) {
-      (Angle(_, _, ..), [box, ..]) =>
+    let runs = match (d.kind.is_angle(), boxes) {
+      (true, [box, ..]) =>
         @geom.polyline_outside_rect(line, box, GAP_MM + width * 0.5)
       _ => [line]
     }
@@ -775,4 +831,22 @@ fn OnView::dimension(
   }
   items.append(texts)
   Some({ items, lines: painted, boxes, measured, by_size: found.by_size, })
+}
+
+///|
+/// The line between the ends of two outlines or faces on the side its offset has.
+fn across_piece(
+  on : Array[Vec2],
+  way : Way,
+  d : Dimension,
+  text : () -> SetText raise DrawingError,
+) -> Array[Piece]? raise DrawingError {
+  let side = if d.offset < 0.0 { -1.0 } else { 1.0 }
+  guard across_ends(on, way, side) is Some((p, q, coords)) else { return None }
+  let at = match d.text {
+    Some(at) =>
+      @dims.DimText::At(vec2(coords.along(at - (p + q).scale(0.5)), d.offset))
+    None => Across(d.offset)
+  }
+  Some([linear_piece(p, q, coords, at, (None, None), text())])
 }

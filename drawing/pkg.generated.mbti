@@ -39,6 +39,8 @@ pub fn drawings_of(@design.Design) -> Array[Drawing] raise DrawingError
 
 pub fn encode_id(UInt64) -> String
 
+pub fn hole_callout(@build.Model, UInt64, point? : String) -> HoleCalled raise DrawingError
+
 pub fn keep_drawings(@design.Design, Array[Drawing]) -> Unit raise DrawingError
 
 pub fn kept_turn(Double) -> Double
@@ -122,6 +124,13 @@ pub fn BorderProfile::iso() -> Self
 pub fn BorderProfile::layout(Self, Paper) -> SheetLayout raise DrawingError
 pub fn BorderProfile::read(@json.Json) -> Self raise DrawingError
 
+pub(all) struct CalloutStyle {
+  units : String
+  decimals : Int32
+  language : String
+  count_after : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub struct Cell {
   name : String
@@ -178,6 +187,7 @@ pub fn Drawing::add_centres(Self, UInt64, Array[Picked], Double, Bodies, IdSourc
 pub fn Drawing::add_datum_feature(Self, UInt64, GdtOn, @values.Vec2, IdSource, letters? : String) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_detail(Self, UInt64, Region, @values.Vec2?, Scale?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_dimension(Self, UInt64, Array[Picked], NewDimension, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_dimension_set(Self, UInt64, String, Array[Picked], NewDimension, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_feature_frame(Self, UInt64, GdtOn, @values.Vec2, FrameSpec, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_parts_list(Self, UInt64, ListLook, () -> Result[Subject, DrawingError], Lettering?, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
@@ -310,6 +320,36 @@ pub(all) struct Group {
   object : UInt64
   kind : ObjectKind
   items : Array[Item]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HoleCalled {
+  Called(HoleCallout)
+  Suppressed
+  Failed(String)
+  Lost(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HoleCallout {
+  count : Int32
+  unlike : Int32
+  diameter : Double
+  thread : String?
+  thread_class : String?
+  left_hand : Bool
+  thread_depth : Double?
+  depth : Double?
+  form : HoleForm
+  to_check : Array[String]
+}
+pub fn HoleCallout::lines(Self, CalloutStyle) -> Array[String] raise DrawingError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HoleForm {
+  Straight
+  Counterbored(diameter~ : Double, depth~ : Double)
+  Countersunk(diameter~ : Double, angle~ : Double)
 }
 
 type IdSource

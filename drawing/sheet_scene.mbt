@@ -233,6 +233,11 @@ pub fn Drawing::picture(
         picture.items,
         strokes.get(view).unwrap_or([]),
         lettering,
+        if d.kind is Ordinate(_, _, _) {
+          self.neighbours(sheet, view, self.view_centre(view), shown)
+        } else {
+          []
+        },
       )
       let centre = self.view_centre(view)
       obstacles.add(laid, centre)

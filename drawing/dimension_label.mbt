@@ -310,11 +310,17 @@ fn NumberStyle::angle(self : NumberStyle, value : Double) -> String {
 }
 
 ///|
+/// Whether it reads an angle, not a length.
+fn Measures::is_angle(self : Measures) -> Bool {
+  self is (Angle(_, _, ..) | Cone(_))
+}
+
+///|
 /// The sign before a kind's number.
 fn Measures::prefix(self : Measures) -> String {
   match self {
-    Radial(_, diameter=true) => "Ø"
-    Radial(_, diameter=false) => "R"
+    Radial(_, diameter=true) | Cylinder(_) => "Ø"
+    Radial(_, diameter=false) | Torus(_) => "R"
     _ => ""
   }
 }
@@ -414,12 +420,14 @@ fn Dimension::shown(
   self : Dimension,
   value : Double,
   style : NumberStyle,
+  sign? : String,
 ) -> Shown {
-  let is_angle = self.kind is Angle(_, _, ..)
+  let is_angle = self.kind.is_angle()
+  let sign = sign.unwrap_or(self.kind.prefix())
   let number = if is_angle {
     style.angle(value)
   } else {
-    self.kind.prefix() + style.length(value)
+    sign + style.length(value)
   }
   let pieces = self.override_text.map(text_pieces)
   // The pattern with `core` for its number.
@@ -497,7 +505,6 @@ fn Dimension::shown(
         is Some((upper, lower)) else {
         return plain(number)
       }
-      let sign = self.kind.prefix()
       let (upper, lower) = (upper.0 + suffix, lower.0 + suffix)
       match around {
         Some((before, after)) =>

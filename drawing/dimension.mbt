@@ -20,7 +20,27 @@ priv enum EdgeEnd {
 }
 
 ///|
-/// A point of a body: where its named edges meet, or a centre or a middle of one edge.
+/// A line by name: a straight edge, or the axis of a face that is a cylinder or a cone.
+priv enum ModelLine {
+  Edge(ModelEdge)
+  Axis(ModelEdge)
+}
+
+///|
+/// A point that no corner, centre or middle is.
+priv enum FoundPoint {
+  /// The outermost point of a circle along the dimension's direction, on the side `high` or the
+  /// other of the direction it was picked along.
+  Extreme(high~ : Bool, Vec3?)
+  /// Where two lines meet.
+  Sharp(ModelLine, ModelLine)
+  /// Where an edge crosses the section's cut, nearest to a point.
+  Crossing(ModelEdge, Vec3)
+}
+
+///|
+/// A point of a body: where its named edges meet, or a centre or a middle of one edge, or one that
+/// is found otherwise. The last two of those name no edge here.
 priv struct ModelPoint {
   body : String
   feature : UInt64
@@ -28,6 +48,7 @@ priv struct ModelPoint {
   path : Array[UInt64]
   centre : Bool
   end : EdgeEnd?
+  found : FoundPoint?
 }
 
 ///|
@@ -43,10 +64,22 @@ priv enum Way {
 priv enum Measures {
   Linear(ModelPoint, ModelPoint, Way, as_model~ : Bool)
   Length(ModelEdge, Way, as_model~ : Bool)
-  Angle(ModelEdge, ModelEdge, as_model~ : Bool, other_side~ : Bool)
+  Angle(ModelLine, ModelLine, as_model~ : Bool, other_side~ : Bool)
   Radial(ModelEdge, diameter~ : Bool)
   Chain(Array[ModelPoint], Way)
   Baseline(ModelPoint, Array[ModelPoint], Way)
+  /// A whole cylinder's diameter between its outlines, by a face of it.
+  Cylinder(ModelEdge)
+  Outlines(Outline, Outline, Way)
+  Faces(ModelEdge, ModelEdge, Way)
+  /// A ball's diameter or radius, by a face of it.
+  Sphere(ModelEdge)
+  /// The angle between a cone's two outlines.
+  Cone(ModelEdge)
+  /// The radius of a rounded edge of a round part.
+  Torus(ModelEdge)
+  /// Each target's distance from an origin, as a number at the end of a leader.
+  Ordinate(ModelPoint, Array[ModelPoint], Way)
 }
 
 ///|
@@ -167,19 +200,78 @@ fn read_model_edge(json : Json) -> ModelEdge raise DrawingError {
 }
 
 ///|
-fn read_model_point(json : Json) -> ModelPoint raise DrawingError {
-  if json is Object({ "intersection": _, .. }) {
-    raise NotYet("dimensions to where two lines meet")
+/// A face by name, held as an edge is.
+fn read_model_face(json : Json) -> ModelEdge raise DrawingError {
+  let fields = fields_of(json, "a face of a dimension", [
+    "body", "origin_feature", "name", "path",
+  ])
+  {
+    body: as_text(needed(fields, "body"), "a body's name"),
+    feature: read_number_id(needed(fields, "origin_feature")),
+    name: as_text(needed(fields, "name"), "a face's name"),
+    path: read_path(fields),
   }
-  if json is Object({ "crossing": _, .. }) {
-    raise NotYet("dimensions to where an edge crosses a section")
+}
+
+///|
+fn read_outline(json : Json) -> Outline raise DrawingError {
+  let fields = fields_of(json, "an outline of a dimension", ["face", "side"])
+  {
+    face: read_model_face(needed(fields, "face")),
+    far: match needed(fields, "side") {
+      String("near") => false
+      String("far") => true
+      _ => damaged("unknown side of an outline")
+    },
+  }
+}
+
+///|
+fn read_model_point(json : Json) -> ModelPoint raise DrawingError {
+  let only = (found : FoundPoint) => {
+    body: "",
+    feature: 0,
+    edges: [],
+    path: [],
+    centre: false,
+    end: None,
+    found: Some(found),
+  }
+  if json is Object({ "intersection": inner, .. }) {
+    ignore(fields_of(json, "a point of a dimension", ["intersection"]))
+    let f = fields_of(inner, "where two lines meet", ["a", "b"])
+    return only(
+      Sharp(read_model_line(needed(f, "a")), read_model_line(needed(f, "b"))),
+    )
+  }
+  if json is Object({ "crossing": inner, .. }) {
+    ignore(fields_of(json, "a point of a dimension", ["crossing"]))
+    let f = fields_of(inner, "where an edge crosses a cut", ["edge", "near"])
+    return only(
+      Crossing(
+        read_model_edge(needed(f, "edge")),
+        read_direction3(needed(f, "near")),
+      ),
+    )
   }
   let fields = fields_of(json, "a point of a dimension", [
     "body", "origin_feature", "edges", "centre", "end_of_first", "extreme", "extreme_along",
     "path",
   ])
-  if given(fields, "extreme") is Some(_) {
-    raise NotYet("dimensions to a circle's outermost point")
+  let extreme : FoundPoint? = match given(fields, "extreme") {
+    None => None
+    Some(side) => {
+      let along = given(fields, "extreme_along")
+      let along = match along {
+        Some(json) => Some(read_direction3(json))
+        None => None
+      }
+      match side {
+        String("low") => Some(Extreme(high=false, along))
+        String("high") => Some(Extreme(high=true, along))
+        _ => damaged("unknown outermost point of a circle")
+      }
+    }
   }
   let edges = as_list(needed(fields, "edges"), "a corner's edges").map(e => {
     as_text(e, "an edge's name")
@@ -201,6 +293,38 @@ fn read_model_point(json : Json) -> ModelPoint raise DrawingError {
       Some(String("midpoint")) => Some(Midpoint)
       _ => damaged("unknown end of an edge")
     },
+    found: extreme,
+  }
+}
+
+///|
+fn read_direction3(json : Json) -> Vec3 raise DrawingError {
+  match json {
+    [Number(x, ..), Number(y, ..), Number(z, ..)] => vec3(x, y, z)
+    _ => damaged("three numbers are missing")
+  }
+}
+
+///|
+/// A line of a virtual sharp.
+fn read_model_line(json : Json) -> ModelLine raise DrawingError {
+  let (kind, inner) = variant_of(json, "a line of a dimension")
+  match kind {
+    "edge" => Edge(read_model_edge(inner))
+    "axis" => Axis(read_model_face(inner))
+    _ => damaged("unknown line `\{kind}` of a dimension")
+  }
+}
+
+///|
+/// A line of an angle: an edge as it is, or an axis.
+fn read_arm(json : Json) -> ModelLine raise DrawingError {
+  match json {
+    Object({ "axis": face, .. }) => {
+      ignore(fields_of(json, "a line of an angle", ["axis"]))
+      Axis(read_model_face(face))
+    }
+    _ => Edge(read_model_edge(json))
   }
 }
 
@@ -261,8 +385,8 @@ fn read_measures(json : Json) -> Measures raise DrawingError {
     "angle" => {
       let f = fields_of(inner, "an angle", ["a", "b", "reading", "other_side"])
       Angle(
-        read_model_edge(needed(f, "a")),
-        read_model_edge(needed(f, "b")),
+        read_arm(needed(f, "a")),
+        read_arm(needed(f, "b")),
         as_model=read_as_model(needed(f, "reading")),
         other_side=flag(f, "other_side"),
       )
@@ -285,13 +409,52 @@ fn read_measures(json : Json) -> Measures raise DrawingError {
         read_way(needed(f, "direction")),
       )
     }
-    "ordinate" => raise NotYet("ordinate dimensions")
-    "cylinder" => raise NotYet("a cylinder's diameter between its outlines")
-    "sphere" => raise NotYet("a sphere's dimension")
-    "cone" => raise NotYet("a cone's angle between its outlines")
-    "torus" => raise NotYet("a round's radius in a side view")
-    "silhouettes" => raise NotYet("dimensions between outlines")
-    "faces" => raise NotYet("dimensions between faces")
+    "ordinate" => {
+      let f = fields_of(inner, "an ordinate set", [
+        "origin", "targets", "direction",
+      ])
+      Ordinate(
+        read_model_point(needed(f, "origin")),
+        points(needed(f, "targets")),
+        read_way(needed(f, "direction")),
+      )
+    }
+    "cylinder" => {
+      let f = fields_of(inner, "a cylinder's diameter", ["face"])
+      Cylinder(read_model_face(needed(f, "face")))
+    }
+    "sphere" => {
+      let f = fields_of(inner, "a sphere's size", ["face"])
+      Sphere(read_model_face(needed(f, "face")))
+    }
+    "cone" => {
+      let f = fields_of(inner, "a cone's angle", ["face"])
+      Cone(read_model_face(needed(f, "face")))
+    }
+    "torus" => {
+      let f = fields_of(inner, "a rounded edge's radius", ["face"])
+      Torus(read_model_face(needed(f, "face")))
+    }
+    "silhouettes" => {
+      let f = fields_of(inner, "a dimension between outlines", [
+        "a", "b", "direction",
+      ])
+      Outlines(
+        read_outline(needed(f, "a")),
+        read_outline(needed(f, "b")),
+        read_way(needed(f, "direction")),
+      )
+    }
+    "faces" => {
+      let f = fields_of(inner, "a dimension between faces", [
+        "a", "b", "direction",
+      ])
+      Faces(
+        read_model_face(needed(f, "a")),
+        read_model_face(needed(f, "b")),
+        read_way(needed(f, "direction")),
+      )
+    }
     "flat_distance" | "flat_length" | "flat_radial" =>
       raise NotYet("dimensions of a flat pattern")
     _ => damaged("unknown kind of dimension `\{kind}`")
@@ -433,6 +596,7 @@ fn Drawing::dimension_items(
   items : Array[Item],
   marks : Array[(Vec2, Vec2)],
   lettering : Lettering,
+  neighbours : Array[Aabb2],
 ) -> Laid raise DrawingError {
   let found = bodies.measured(d, view)
   let (_, mm) = self.length_unit(bodies.unit)
@@ -459,6 +623,7 @@ fn Drawing::dimension_items(
     rotation: view.rotation,
     group: view.line_group,
     marks,
+    neighbours,
   }
   let drawn = on.dimension(
     d,
@@ -468,12 +633,16 @@ fn Drawing::dimension_items(
     cap,
     () => {
       lettering.dimension_text(
-        d.shown(found.value, style),
+        d.shown(found.value, style, sign?=found.sign),
         d.role is Exact,
         cap,
       )
     },
-    i => lettering.text(style.length(found.members[i]), cap),
+    i => {
+      // The origin of an ordinate set comes before its members.
+      let text = if i < 0 { "0" } else { style.length(found.members[i]) }
+      lettering.text(text, cap)
+    },
   )
   guard drawn is Some(laid) else {
     raise Invalid("its lines have no place on the view")

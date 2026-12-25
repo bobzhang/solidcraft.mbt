@@ -141,9 +141,9 @@ test "what dimensions say" {
 
 ///|
 test "a kind of dimension that isn't drawn is said by name" {
-  let kind : Json = { "ordinate": {} }
+  let kind : Json = { "flat_radial": {} }
   let said = (shown_text(kind, 1.0, {}) : String) catch { e => "\{e}" }
-  assert_true(said.contains("ordinate dimensions"))
+  assert_true(said.contains("dimensions of a flat pattern"))
 }
 
 ///|
@@ -316,4 +316,489 @@ test "a corner named by faces' numbers is told by the saved value alone" {
   let (a, b) = (ring[0], ring[1])
   let height = (a.1.z - b.1.z).abs()
   assert_true(fails(() => measured(corner(a.0), corner(b.0), number(height))))
+}
+
+///|
+test "dimensions between outlines and between faces" {
+  // A plate with two bores through it and a fillet on one of its corners.
+  let text =
+    #|{"format":"solidcraft/98","name":"Plate","units":"mm","next_id":9,"params":[],"features":[
+    #|{"length":"60","width":"30","height":"12","corner":[0,0,0],"operation":"new_body","type":"box","id":1,"name":"Box1","suppressed":false,"body_names":["Body1"]},
+    #|{"type":"cylinder","base":[15,10,0],"axis":[0,0,1],"radius":"4","height":"12","operation":"cut","id":2,"name":"C2","suppressed":false},
+    #|{"type":"cylinder","base":[40,20,0],"axis":[0,0,1],"radius":"7","height":"12","operation":"cut","id":3,"name":"C3","suppressed":false},
+    #|{"type":"cylinder","base":[60,15,0],"axis":[0,0,1],"radius":"5","height":"12","operation":"join","id":4,"name":"C4","suppressed":false}]}
+  let (_, bodies) = bodies_of(text)
+  let ids = IdSource::seeded(8UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let at = Some(vec2(200.0, 150.0))
+  let sheet = d.sheets[0].id
+  let (d, front) = d.add_base(sheet, Front, at, settings, bodies, ids)
+  let (d, top) = d.add_base(sheet, Top, at, settings, bodies, ids)
+  let brep = bodies.parts[0].own.shape.brep.unwrap()
+  let face = (x : Double, y : Double, r : Double) => {
+    for i, f in brep.faces {
+      let hit = match f.surface {
+        Cylinder(frame~, radius~) =>
+          r > 0.0 &&
+          near_to(radius, r, 1.0e-9) &&
+          near_to(frame.origin.x, x, 1.0e-9) &&
+          near_to(frame.origin.y, y, 1.0e-9)
+        _ =>
+          r == 0.0 &&
+          level_of(brep, i) is Some((p, n)) &&
+          near_to(n.x.abs(), 1.0, 1.0e-9) &&
+          near_to(p.x, x, 1.0e-9)
+      }
+      if hit {
+        return (
+          {
+            "body": "Body1",
+            "origin_feature": 1,
+            "name": bodies.parts[0].own.shape.faces[i].name,
+          } : Json)
+      }
+    }
+    abort("no such face")
+  }
+  let on = (view : UInt64, kind : Json) => {
+    let record : Json = {
+      "id": "0000000000001",
+      "view": id_json(view),
+      "kind": kind,
+      "offset_mm": 10,
+      "text": "centred",
+      "decimals": 2,
+    }
+    let one = Dimension::read(record)
+    assert_eq(one.kind.to_json(), kind)
+    bodies.measured(one, d.resolve(view))
+  }
+  let small = face(15.0, 10.0, 4.0)
+  let wide = face(40.0, 20.0, 7.0)
+  let nose = face(60.0, 15.0, 5.0)
+  let left = face(0.0, 0.0, 0.0)
+  let bore = on(front, { "cylinder": { "face": small } })
+  assert_eq(bore.value, 8.0)
+  let xs = bore.points.map(p => p.x)
+  xs.sort()
+  assert_true(near_to(xs[0], 11.0, 1.0e-9) && near_to(xs[3], 19.0, 1.0e-9))
+  assert_true(
+    bore.points.all(p => near_to(p.z, 0.0, 1.0e-9) || near_to(p.z, 12.0, 1.0e-9)),
+  )
+  // From above it is a circle; the nose has half of its cylinder only.
+  assert_true(fails(() => on(top, { "cylinder": { "face": small } })))
+  assert_true(fails(() => on(front, { "cylinder": { "face": left } })))
+  let between = (a : Json, b : Json, side_a : String, side_b : String) => {
+    let kind : Json = {
+      "silhouettes": {
+        "a": { "face": a, "side": Json::string(side_a) },
+        "b": { "face": b, "side": Json::string(side_b) },
+        "direction": "aligned",
+      },
+    }
+    on(front, kind).value
+  }
+  assert_true(near_to(between(small, wide, "near", "near"), 14.0, 1.0e-9))
+  assert_true(near_to(between(small, wide, "far", "far"), 36.0, 1.0e-9))
+  assert_true(near_to(between(wide, small, "near", "far"), 22.0, 1.0e-9))
+  let faces = (a : Json, b : Json, way : String) => {
+    let kind : Json = {
+      "faces": { "a": a, "b": b, "direction": Json::string(way) },
+    }
+    on(front, kind).value
+  }
+  // To the nose's outermost line, from the far side of the plate.
+  assert_true(near_to(faces(left, nose, "aligned"), 65.0, 1.0e-9))
+  assert_true(near_to(faces(nose, left, "horizontal"), 65.0, 1.0e-9))
+  assert_true(fails(() => faces(left, nose, "vertical")))
+  // The bores are not the outside of anything.
+  assert_true(fails(() => faces(left, small, "aligned")))
+  assert_true(fails(() => faces(left, left, "aligned")))
+  // The same by picking the lines on the sheet: a bore's two sides, then a side of each bore.
+  let shown = { ..settings, hidden: Some(true), }
+  let (d, seen) = d.add_base(sheet, Front, at, shown, bodies, ids)
+  let side = (x : Double) => {
+    guard d.pick(seen, vec2(167.5 + x, 150.0), bodies) is Some(picked) else {
+      fail("nothing at \{x}")
+    }
+    assert_eq(picked.kind, "outline")
+    picked
+  }
+  let measured = (picks : Array[Picked]) => {
+    let (d, id) = d.add_dimension(
+      seen,
+      picks,
+      NewDimension::usual(),
+      bodies,
+      ids,
+    )
+    let one = d
+      .stored("dimensions")
+      .map(json => Dimension::read(json))
+      .iter()
+      .find_first(x => x.id == id)
+      .unwrap()
+    bodies.measured(one, d.resolve(seen)).value
+  }
+  assert_true(near_to(measured([side(11.0), side(19.0)]), 8.0, 1.0e-9))
+  assert_true(near_to(measured([side(19.0), side(33.0)]), 14.0, 1.0e-9))
+  assert_true(near_to(measured([side(47.0), side(11.0)]), 36.0, 1.0e-9))
+}
+
+///|
+test "sizes of balls, cones and rounded edges" {
+  // A whole ball; half a ball on a plate; a cone cut off at its top; a ring.
+  let text =
+    #|{"format":"solidcraft/98","name":"Rounds","units":"mm","next_id":9,"params":[],"features":[
+    #|{"type":"sphere","radius":"6","center":[-40,0,20],"operation":"new_body","id":1,"name":"S1","suppressed":false,"body_names":["Body1"]},
+    #|{"length":"40","width":"40","height":"10","corner":[0,-20,0],"operation":"new_body","type":"box","id":2,"name":"Box1","suppressed":false,"body_names":["Body2"]},
+    #|{"type":"sphere","radius":"9","center":[20,0,10],"operation":"join","id":3,"name":"S2","suppressed":false},
+    #|{"type":"cone","radius":"12","top_radius":"4","height":"8","base":[80,0,0],"axis":[0,0,1],"operation":"new_body","id":4,"name":"K1","suppressed":false,"body_names":["Body3"]},
+    #|{"type":"torus","major":"13","minor":"4.5","center":[130,0,0],"operation":"new_body","id":5,"name":"T1","suppressed":false,"body_names":["Body4"]}]}
+  let (_, bodies) = bodies_of(text)
+  let ids = IdSource::seeded(8UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let at = Some(vec2(200.0, 150.0))
+  let sheet = d.sheets[0].id
+  let (d, front) = d.add_base(sheet, Front, at, settings, bodies, ids)
+  let (d, top) = d.add_base(sheet, Top, at, settings, bodies, ids)
+  let (d, iso) = d.add_base(sheet, IsoFrontRight, at, settings, bodies, ids)
+  let face = (body : String, feature : Double, hit : (@brep.Face) -> Bool) => {
+    let part = bodies.parts.iter().find_first(p => p.own.name == body).unwrap()
+    let brep = part.own.shape.brep.unwrap()
+    for i, f in brep.faces {
+      if hit(f) {
+        return (
+          {
+            "body": Json::string(body),
+            "origin_feature": number(feature),
+            "name": part.own.shape.faces[i].name,
+          } : Json)
+      }
+    }
+    abort("no such face")
+  }
+  let on = (view : UInt64, kind : Json) => {
+    let record : Json = {
+      "id": "0000000000001",
+      "view": id_json(view),
+      "kind": kind,
+      "offset_mm": 10,
+      "text": "centred",
+      "decimals": 2,
+    }
+    let one = Dimension::read(record)
+    assert_eq(one.kind.to_json(), kind)
+    bodies.measured(one, d.resolve(view))
+  }
+  let ball = face("Body1", 1.0, f => ball_of(f) is Some(_))
+  let dome = face("Body2", 2.0, f => ball_of(f) is Some(_))
+  let floor = face("Body2", 2.0, f => {
+    f.surface is Plane(origin~, u_axis~, v_axis~) &&
+    near_to(origin.z, 0.0, 1.0e-9) &&
+    near_to(u_axis.cross(v_axis).z.abs(), 1.0, 1.0e-9)
+  })
+  let cone = face("Body3", 4.0, f => spire_of(f) is Some(_))
+  let ring = face("Body4", 5.0, f => ring_of(f) is Some(_))
+  for view in [front, top, iso] {
+    let whole = on(view, { "sphere": { "face": ball } })
+    assert_eq((whole.value, whole.sign), (12.0, Some("SØ")))
+    assert_true(
+      whole.points[1:]
+      .iter()
+      .all(p => near_to(p.dist(whole.points[0]), 6.0, 1.0e-9)),
+    )
+  }
+  // The upper half of the dome's outline from the front, all of it from above.
+  let half = on(front, { "sphere": { "face": dome } })
+  assert_eq((half.value, half.sign), (9.0, Some("SR")))
+  let ends = [half.points[1], half.points[3]]
+  assert_true(ends.all(p => near_to(p.z, 10.0, 1.0e-6)))
+  assert_true(near_to(half.points[2].z, 19.0, 1.0e-6))
+  assert_eq(on(top, { "sphere": { "face": dome } }).value, 9.0)
+  // Its sides go in 8 on a height of 8.
+  let angle = on(front, { "cone": { "face": cone } })
+  assert_true(near_to(angle.value, PI / 2.0, 1.0e-9))
+  let zs = angle.points.map(p => p.z)
+  assert_true(
+    near_to(zs[0], 8.0, 1.0e-6) &&
+    near_to(zs[1], 0.0, 1.0e-6) &&
+    near_to(zs[2], 8.0, 1.0e-6),
+  )
+  assert_true(fails(() => on(top, { "cone": { "face": cone } })))
+  assert_true(fails(() => on(front, { "cone": { "face": ball } })))
+  let tube = on(front, { "torus": { "face": ring } })
+  assert_eq(tube.value, 4.5)
+  assert_true(near_to((tube.points[0].x - 130.0).abs(), 13.0, 1.0e-9))
+  assert_true(fails(() => on(top, { "torus": { "face": ring } })))
+  let faces = (view : UInt64, a : Json, b : Json, way : String) => {
+    let kind : Json = {
+      "faces": { "a": a, "b": b, "direction": Json::string(way) },
+    }
+    on(view, kind).value
+  }
+  // The dome's top over the plate's floor, and each round's widest size.
+  assert_true(near_to(faces(front, floor, dome, "aligned"), 19.0, 1.0e-9))
+  assert_true(near_to(faces(front, ball, ball, "vertical"), 12.0, 1.0e-9))
+  assert_true(near_to(faces(front, ring, ring, "horizontal"), 35.0, 1.0e-9))
+  assert_true(near_to(faces(top, ball, ring, "horizontal"), 193.5, 1.0e-9))
+  assert_true(fails(() => faces(front, ball, ball, "aligned")))
+}
+
+///|
+test "numbers of a set that would overlap move apart as little as can be" {
+  assert_eq(spread_along([0.0, 10.0, 30.0], 4.0), Some([0.0, 10.0, 30.0]))
+  assert_eq(spread_along([10.0, 11.0], 4.0), Some([8.5, 12.5]))
+  assert_eq(spread_along([0.0, 0.0, 0.0], 3.0), Some([-3.0, 0.0, 3.0]))
+  assert_eq(spread_along([1.0, 2.0], 0.0), None)
+  let box : Aabb2 = { min: vec2(0.0, 0.0), max: vec2(10.0, 10.0), }
+  assert_true(crosses_inside(vec2(-5.0, 5.0), vec2(15.0, 5.0), box))
+  assert_false(crosses_inside(vec2(-5.0, 10.0), vec2(15.0, 10.0), box))
+  assert_false(crosses_inside(vec2(-5.0, 5.0), vec2(-1.0, 5.0), box))
+}
+
+///|
+test "what an ordinate set reads" {
+  let basis : Plane = {
+    origin: vec3(0.0, 0.0, 0.0),
+    x: vec3(1.0, 0.0, 0.0),
+    y: vec3(0.0, 1.0, 0.0),
+  }
+  let points = [
+    vec3(30.0, 15.0, 0.0),
+    vec3(10.0, 15.0, 4.0),
+    vec3(30.0, 2.0, 0.0),
+    vec3(60.0, 15.0, 0.0),
+  ]
+  let read = (way : Way) => measure_ordinate(basis, points, way)
+  // One before its origin reads negative, one in line with it 0.
+  assert_eq(read(Horizontal), ([-20.0, 0.0, 30.0], 30.0))
+  assert_eq(read(Vertical), ([0.0, -13.0, 0.0], 13.0))
+  // Along a direction the last target is on the positive side.
+  assert_eq(read(Along(vec2(-1.0, 0.0))), ([-20.0, 0.0, 30.0], 30.0))
+}
+
+///|
+test "chains and sets of picked corners, put where they are dragged" {
+  let text =
+    #|{"format":"solidcraft/98","name":"Plate","units":"mm","next_id":9,"params":[],"features":[
+    #|{"length":"60","width":"30","height":"12","corner":[0,0,0],"operation":"new_body","type":"box","id":1,"name":"Box1","suppressed":false,"body_names":["Body1"]},
+    #|{"type":"cylinder","base":[15,10,0],"axis":[0,0,1],"radius":"4","height":"12","operation":"cut","id":2,"name":"C2","suppressed":false}]}
+  let (_, bodies) = bodies_of(text)
+  let ids = IdSource::seeded(8UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let (d, view) = d.add_base(
+    d.sheets[0].id,
+    Top,
+    Some(vec2(200.0, 150.0)),
+    settings,
+    bodies,
+    ids,
+  )
+  // The plate's corners are 30 and 15 from the view's middle.
+  let pick = (x : Double, y : Double) => {
+    d.pick(view, vec2(170.0 + x, 135.0 + y), bodies).unwrap()
+  }
+  let picks = [pick(0.0, 0.0), pick(19.0, 10.0), pick(60.0, 0.0)]
+  let how = { ..NewDimension::usual(), direction: "horizontal", }
+  let read = (d : Drawing, id : UInt64) => {
+    let one = d
+      .stored("dimensions")
+      .map(json => Dimension::read(json))
+      .iter()
+      .find_first(x => x.id == id)
+      .unwrap()
+    (one, bodies.measured(one, d.resolve(view)))
+  }
+  for kind in ["chain", "baseline", "ordinate"] {
+    let (d, id) = d.add_dimension_set(view, kind, picks, how, bodies, ids)
+    let (one, found) = read(d, id)
+    assert_eq(one.offset, 10.0)
+    assert_eq(
+      found.members,
+      if kind == "chain" {
+        [15.0, 45.0]
+      } else {
+        [15.0, 60.0]
+      },
+    )
+    // Below the plate: a chain goes by its ends, the others by what is outermost.
+    let d = d.move_dimension(id, vec2(200.0, 115.0), bodies)
+    assert_true(near_to(read(d, id).0.offset, -20.0, 1.0e-9))
+    let d = d.move_dimension(id, vec2(200.0, 175.0), bodies)
+    let above = match kind {
+      "chain" => 40.0
+      "baseline" => 30.0
+      _ => 10.0
+    }
+    assert_true(near_to(read(d, id).0.offset, above, 1.0e-9))
+    let drawn = d.picture(
+      d.sheets[0].id,
+      () => Ok(bodies),
+      () => Err(Invalid("no subject")),
+      Some(test_letters()),
+    )
+    assert_eq(drawn.missing, [])
+  }
+  assert_true(
+    fails(() => {
+      d.add_dimension_set(
+        view,
+        "baseline",
+        [picks[0], picks[1]],
+        how,
+        bodies,
+        ids,
+      )
+    }),
+  )
+}
+
+///|
+test "where two lines meet, in space or on the view" {
+  let top : Plane = {
+    origin: vec3(0.0, 0.0, 0.0),
+    x: vec3(1.0, 0.0, 0.0),
+    y: vec3(0.0, 1.0, 0.0),
+  }
+  let x = vec3(2.0, 0.0, 0.0)
+  let y = vec3(0.0, -3.0, 0.0)
+  let meet = (a : Vec3, da : Vec3, b : Vec3, db : Vec3) => {
+    meeting(a, da, b, db, top, 1.0e-6)
+  }
+  let (p, in_space) = meet(vec3(1.0, 5.0, 2.0), x, vec3(7.0, 1.0, 2.0), y)
+  assert_true(in_space && p.dist(vec3(7.0, 5.0, 2.0)) < 1.0e-9)
+  // 3 apart in height: on the view's own plane.
+  let (p, in_space) = meet(vec3(1.0, 5.0, 2.0), x, vec3(7.0, 1.0, 5.0), y)
+  assert_true(!in_space && p.dist(vec3(7.0, 5.0, 0.0)) < 1.0e-9)
+  assert_true(fails(() => meet(vec3(0.0, 0.0, 0.0), x, vec3(0.0, 1.0, 0.0), x)))
+  assert_true(
+    fails(() => {
+      meet(vec3(0.0, 0.0, 0.0), x, vec3(1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0))
+    }),
+  )
+}
+
+///|
+test "outermost points, axes and corners that no edge has" {
+  let text =
+    #|{"format":"solidcraft/98","name":"Plate","units":"mm","next_id":9,"params":[],"features":[
+    #|{"length":"60","width":"30","height":"12","corner":[0,0,0],"operation":"new_body","type":"box","id":1,"name":"Box1","suppressed":false,"body_names":["Body1"]},
+    #|{"type":"cylinder","base":[15,10,0],"axis":[0,0,1],"radius":"4","height":"12","operation":"cut","id":2,"name":"C2","suppressed":false}]}
+  let (_, bodies) = bodies_of(text)
+  let ids = IdSource::seeded(8UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let at = Some(vec2(200.0, 150.0))
+  let sheet = d.sheets[0].id
+  let (d, front) = d.add_base(sheet, Front, at, settings, bodies, ids)
+  let (d, top) = d.add_base(sheet, Top, at, settings, bodies, ids)
+  let part = bodies.parts[0]
+  let named = part.own.named_edges().unwrap()
+  let edge = (middle : Vec3) => {
+    for i in 0..<named.count() {
+      let line = named.points(i, 2)
+      let half = if line is [a, b] { a.lerp(b, 0.5) } else { line[1] }
+      if half.dist(middle) < 1.0e-6 ||
+        (named.round(i) is Some(arc) && arc.center.dist(middle) < 1.0e-6) {
+        return named.name(i)
+      }
+    }
+    abort("no such edge")
+  }
+  let one = (name : String) => {
+    Map([
+      ("body", Json::string("Body1")),
+      ("origin_feature", Json::number(1.0)),
+      ("name", Json::string(name)),
+    ])
+  }
+  let point = (name : String, more : Map[String, Json]) => {
+    let fields = one(name)
+    fields.remove("name")
+    fields["edges"] = Json::array([Json::string(name)])
+    for key, json in more {
+      fields[key] = json
+    }
+    Json::object(fields)
+  }
+  let on = (view : UInt64, kind : Json) => {
+    let record : Json = {
+      "id": "0000000000001",
+      "view": id_json(view),
+      "kind": kind,
+      "offset_mm": 10,
+      "text": "centred",
+      "decimals": 2,
+    }
+    let one = Dimension::read(record)
+    assert_eq(one.kind.to_json(), kind)
+    bodies.measured(one, d.resolve(view))
+  }
+  let linear = (view : UInt64, a : Json, b : Json, way : Json) => {
+    let kind : Json = {
+      "linear": { "a": a, "b": b, "direction": way, "reading": "projected" },
+    }
+    on(view, kind).value
+  }
+  let rim = edge(vec3(15.0, 10.0, 12.0))
+  let left = edge(vec3(0.0, 0.0, 6.0))
+  let low = point(rim, { "extreme": "low" })
+  let high = point(rim, { "extreme": "high", "extreme_along": [1, 0, 0] })
+  let middle = point(left, { "end_of_first": "midpoint" })
+  assert_true(near_to(linear(top, low, high, "horizontal"), 8.0, 1.0e-9))
+  assert_true(near_to(linear(top, middle, low, "horizontal"), 11.0, 1.0e-9))
+  assert_true(near_to(linear(top, middle, high, "horizontal"), 19.0, 1.0e-9))
+  // An aligned one has no direction to be outermost along, nor is one picked across it.
+  assert_true(fails(() => linear(top, middle, low, "aligned")))
+  assert_true(fails(() => linear(top, middle, high, "vertical")))
+  // The bore's axis against the plate's edge, and where it meets the bottom's front edge on the view.
+  let bore = part.own.shape.faces[part.own.shape.brep.unwrap().faces
+    .search_by(f => barrel_of(f) is Some(_))
+    .unwrap()].name
+  let axis : Json = { "axis": Json::object(one(bore)) }
+  let bottom = edge(vec3(30.0, 0.0, 0.0))
+  let angle : Json = {
+    "angle": {
+      "a": axis,
+      "b": Json::object(one(bottom)),
+      "reading": "projected",
+    },
+  }
+  assert_true(near_to(on(front, angle).value, PI / 2.0, 1.0e-9))
+  assert_true(fails(() => on(top, angle)))
+  let sharp : Json = {
+    "intersection": { "a": axis, "b": { "edge": Json::object(one(bottom)) } },
+  }
+  assert_true(near_to(linear(front, middle, sharp, "horizontal"), 15.0, 1.0e-9))
+  assert_true(near_to(linear(front, middle, sharp, "vertical"), 6.0, 1.0e-9))
+  // The bore's rim where a section 2 beside its axis cuts it.
+  let (d, cut) = d.add_section(
+    front,
+    vec2(183.0, 140.0),
+    vec2(183.0, 160.0),
+    true,
+    None,
+    bodies,
+    ids,
+  )
+  let crossing = (y : Double) => {
+    let near : Json = [13.0, Json::number(y), 12.0]
+    let point : Json = {
+      "crossing": { "edge": Json::object(one(rim)), "near": near },
+    }
+    read_model_point(point)
+  }
+  let across = (view : ResolvedView) => {
+    let (p, q) = (
+      bodies.point(crossing(5.0), view~),
+      bodies.point(crossing(15.0), view~),
+    )
+    p.dist(q)
+  }
+  assert_true(near_to(across(d.resolve(cut)), 2.0 * 12.0.sqrt(), 1.0e-9))
+  assert_true(fails(() => across(d.resolve(top))))
 }

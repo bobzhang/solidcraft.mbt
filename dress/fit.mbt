@@ -313,7 +313,9 @@ fn fitted_round(
   }
   let step = fit_step(radius)
   let draft = Draft::hollow(body)
-  let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, _) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   let room = if draft.one_group(edges) {
     let flat = room_between(draft, edges) catch { _ => None }

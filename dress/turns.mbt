@@ -15,7 +15,9 @@ pub fn turns_to_sweep(
   tangent_chain~ : Bool = false,
 ) -> Bool raise DressError {
   let draft = Draft::hollow(body)
-  let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, _) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain {
     chain_of(draft, edges, past_creases=true)
   } else {

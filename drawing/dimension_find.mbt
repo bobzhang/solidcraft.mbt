@@ -26,6 +26,8 @@ priv struct Measured {
   points : Array[Vec3]
   /// The straight edges at a linear dimension's two ends, which its extension lines clear.
   reach : (Array[(Vec3, Vec3)], Array[(Vec3, Vec3)])
+  /// What goes before its number, where its kind alone doesn't say.
+  sign : String?
   /// Its edges were told from others of like names by the value saved.
   by_size : Bool
 }
@@ -359,7 +361,15 @@ fn ModelPoint::first(self : ModelPoint) -> ModelEdge {
 
 ///|
 /// Where a point of a dimension is now.
-fn Bodies::point(self : Bodies, point : ModelPoint) -> Vec3 raise DrawingError {
+fn Bodies::point(
+  self : Bodies,
+  point : ModelPoint,
+  along? : Vec3,
+  view? : ResolvedView,
+) -> Vec3 raise DrawingError {
+  if point.found is Some(found) {
+    return self.found_point(point, found, along, view)
+  }
   let name = point.edges[0]
   if point.centre {
     let found = self.edges(point.first())
@@ -371,8 +381,7 @@ fn Bodies::point(self : Bodies, point : ModelPoint) -> Vec3 raise DrawingError {
     }
   }
   match point.end {
-    Some(Alone) =>
-      raise NotYet("dimensions to a corner that only one edge reaches")
+    Some(Alone) => return self.lone_corner(point)
     Some(Midpoint) => {
       let found = self.edges(point.first())
       if !found.whole {
@@ -557,11 +566,24 @@ fn Bodies::measured_as_named(
     members: [],
     points,
     reach: ([], []),
+    sign: None,
     by_size: false,
   }
   match d.kind {
     Linear(a, b, way, as_model~) => {
-      let (p, q) = (self.point(a), self.point(b))
+      let along = way.on_view(basis)
+      let (p, q) = (self.point(a, along?, view~), self.point(b, along?, view~))
+      if view.detail is Some((region, _)) &&
+        ![p, q].all(p => region.holds(to_local(basis, p))) {
+        raise Invalid(
+          "a linear dimension point lies outside the detail view. Enlarge the detail or dimension the parent view",
+        )
+      }
+      if as_model && !(self.in_space(a, basis) && self.in_space(b, basis)) {
+        raise Invalid(
+          "a true length needs 3D points: an intersection of skew lines only meets in this view's projection",
+        )
+      }
       {
         ..of(measure_linear(basis, p, q, way, as_model), [p, q]),
         reach: (self.point_reach(a, basis), self.point_reach(b, basis)),
@@ -582,7 +604,7 @@ fn Bodies::measured_as_named(
       of(measure_linear(basis, a, b, way, as_model), [a, b])
     }
     Angle(a, b, as_model~, other_side~) => {
-      let (a, b) = (self.line(a, basis), self.line(b, basis))
+      let (a, b) = (self.arm(a, basis), self.arm(b, basis))
       let between = measure_angle(basis, a, b, as_model)
       let smaller = fmin(between, PI - between)
       of(if other_side { PI - smaller } else { smaller }, [a.0, a.1, b.0, b.1])
@@ -592,13 +614,45 @@ fn Bodies::measured_as_named(
       of(if diameter { 2.0 * radius } else { radius }, points)
     }
     Chain(points, way) => {
-      let points = points.map(p => self.point(p))
+      let along = way.on_view(basis)
+      let points = points.map(p => self.point(p, along?, view~))
       let (members, value) = measure_chain(basis, points, way)
       { ..of(value, points), members, }
     }
     Baseline(origin, targets, way) => {
-      let points = [origin, ..targets].map(p => self.point(p))
+      let along = way.on_view(basis)
+      let points = [origin, ..targets].map(p => self.point(p, along?, view~))
       let (members, value) = measure_baseline(basis, points, way)
+      { ..of(value, points), members, }
+    }
+    Cylinder(face) => {
+      let (value, points) = self.barrel_width(face, basis)
+      of(value, points)
+    }
+    Outlines(a, b, way) => {
+      let (value, points) = self.between_outlines(a, b, way, basis)
+      of(value, points)
+    }
+    Faces(a, b, way) => {
+      let (value, points) = self.between_faces(a, b, way, basis)
+      of(value, points)
+    }
+    Sphere(face) => {
+      let (value, points, sign) = self.ball_size(face, basis)
+      { ..of(value, points), sign: Some(sign), }
+    }
+    Cone(face) => {
+      let (value, points) = self.cone_angle(face, basis)
+      of(value, points)
+    }
+    Torus(face) => {
+      let (value, points) = self.tube_radius(face, basis)
+      of(value, points)
+    }
+    Ordinate(origin, targets, way) => {
+      let along = way.on_view(basis)
+      let points = [origin, ..targets].map(p => self.point(p, along?, view~))
+      let (members, value) = measure_ordinate(basis, points, way)
       { ..of(value, points), members, }
     }
   }
