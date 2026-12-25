@@ -143,13 +143,38 @@ pub fn untry() -> Unit {
 }
 
 ///|
+/// Which side of its line stays for a new fold or jog, kept in the step where it can be told now.
+fn settle_side(s : Session, feature : @design.NewFeature) -> Unit raise Unfit {
+  let component = id_of(feature.fields.get("component")).unwrap_or(0)
+  match s.model.side_that_stays(feature.kind, feature.fields, component~) {
+    Ok(Some(side)) => {
+      feature.fields["stays"] = Json::string(side)
+      feature.fields.remove("fixed")
+    }
+    Ok(None) => ()
+    Err(why) => raise Unfit(why)
+  }
+}
+
+///|
 fn add_step(
   s : Session,
   text : String,
   names~ : Array[String] = [],
 ) -> @design.NewFeature raise {
+  // Two tools change a step there is.
+  match @json.parse(text) {
+    Object({ "kind": "frame_remove", "fields": Object(given), .. }) =>
+      return remove_members(s, given)
+    Object({ "kind": "frame_corner", "fields": Object(given), .. }) =>
+      return finish_corner(s, given)
+    _ => ()
+  }
   let feature = step_for(s, text, names~)
-  step_in_active(s, text, feature.fields)
+  if feature.fields.get("contents") != Some(true) {
+    step_in_active(s, text, feature.fields)
+  }
+  settle_side(s, feature)
   put_step(s, feature)
   feature
 }
@@ -184,7 +209,12 @@ fn step_for(
 ///|
 /// Add `feature` to the design and build it.
 fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
-  if feature.kind is ("frame_end_cap" | "frame_plate" | "frame_member_turn") {
+  if feature.kind
+    is ("frame_end_cap"
+    | "frame_plate"
+    | "frame_end_plate"
+    | "frame_gusset"
+    | "frame_member_turn") {
     pin_members(s, feature)
   }
   let id = s.model.design.add_feature(feature)
@@ -206,7 +236,7 @@ fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
   }
   match feature.kind {
     "frame_member" => name_members(s, id, feature)
-    "frame_end_cap" | "frame_plate" => name_caps(s, id)
+    "frame_end_cap" | "frame_plate" | "frame_gusset" => name_caps(s, id)
     _ => ()
   }
 }
@@ -591,6 +621,11 @@ fn new_feature(
         })
         fields["face_names"] = Json::array([Json::string(name)])
       }
+      let made = for_screw(given)
+      let given = made.given
+      for name, value in made.noted {
+        fields[name] = value
+      }
       let text = name => Json::string(typed(given, name))
       fields["hole"] = match typed(given, "shape") {
         "counterbore" =>
@@ -616,6 +651,9 @@ fn new_feature(
       }
       if typed(given, "depth") != "" {
         fields["depth"] = text("depth")
+        inputs += 1
+      }
+      if fields.contains("thread_depth") {
         inputs += 1
       }
     }
@@ -823,6 +861,9 @@ fn new_feature(
       }
     }
     "bounding_solid" => {
+      if id_of(given.get("component")) is Some(component) {
+        make_envelope(s, component, fields)
+      }
       fields["bodies"] = Json::array(
         match asked.get("bodies") {
           Some(Array([_, ..])) =>
@@ -993,7 +1034,7 @@ fn radius_of(
   }
   let text = in_units(s, @expr.without_formula_marker(typed_)).trim()
   let text = if @expr.is_bare_number(text.to_owned()) {
-    "\{text} \{s.units}"
+    "\{text} \{s.units()}"
   } else {
     text.to_owned()
   }
@@ -1004,7 +1045,7 @@ fn radius_of(
 /// Nothing typed, or nought, bare or in the design's unit.
 fn no_length(s : Session, text : String) -> Bool {
   let text = text.trim().to_owned()
-  text is ("" | "0") || text == "0 \{s.units}"
+  text is ("" | "0") || text == "0 \{s.units()}"
 }
 
 ///|

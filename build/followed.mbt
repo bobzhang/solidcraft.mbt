@@ -304,6 +304,21 @@ fn Document::path_frame(
 }
 
 ///|
+/// Whether a body isn't there as the step that made the face held isn't: deleted or suppressed.
+fn Run::gone_with_its_step(
+  self : Run,
+  name : String,
+  target : Map[String, Json],
+) -> Bool {
+  let made = match whole(target.get("origin_feature")) {
+    Some(id) => self.document.feature(id).map(f => !f.suppressed)
+    None => Some(true)
+  }
+  !made.unwrap_or(false) &&
+  !self.bodies.iter().any(b => b.name.has_prefix("\{name} ("))
+}
+
+///|
 /// The plane of an attached face, as its body has it now, seen from the frame of `f`
 /// (`resolve_face_anchor`). Its normal may point to either side.
 fn Run::attached_plane(
@@ -316,9 +331,15 @@ fn Run::attached_plane(
   guard fields.get("anchor") is Some(Object(anchor)) &&
     held_target(fields) is Some(target) &&
     text_in(target, "body") is Some(name) &&
-    self.find(name) is Some(at) &&
     !is_on(anchor, "moved_frame") else {
     raise lost
+  }
+  guard self.find(name) is Some(at) else {
+    raise if self.gone_with_its_step(name, target) {
+      Invalid("the face `\{name}` had is gone")
+    } else {
+      lost
+    }
   }
   let body = self.bodies[at]
   if body.differs() ||
@@ -620,7 +641,9 @@ fn Model::moved_images(
         moved[image.occurrence] = at
       }
     } catch {
-      _ => behind[image.occurrence] = IMAGE_NOT_FOLLOWED
+      NotCovered(_) => behind[image.occurrence] = IMAGE_NOT_FOLLOWED
+      // SolidCraft leaves it where it is as well: the plane is gone, say.
+      _ => ()
     }
   }
   (moved, gone, behind)

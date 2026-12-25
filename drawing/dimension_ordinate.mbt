@@ -374,5 +374,12 @@ fn OnView::ordinate(
     }
   }
   items.append(texts)
-  Some({ items, lines: [], boxes, measured: [], by_size: found.by_size, })
+  Some({
+    items,
+    lines: [],
+    boxes,
+    measured: [],
+    by_size: found.by_size,
+    by_place: false,
+  })
 }
