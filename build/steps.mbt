@@ -429,8 +429,14 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
   guard self.sketch_index.get(f.id) is Some(i) else {
     raise Invalid("damaged design: the sketch is not whole")
   }
-  let (sketch, trouble) = self.design.evaluated(i) catch {
+  let (places, lost) = self.wire_places(f, at.plane)
+  let (sketch, trouble) = self.design.evaluated(i, places~) catch {
     Invalid(why) => raise Failure::Invalid(why)
+  }
+  if !lost.is_empty() {
+    self.notes.push(
+      "its 3D curves are drawn as they were saved: \{lost.join("; ")}",
+    )
   }
   let solved = match self.sketches_before.get(f.id) {
     Some(Ok(old)) if old.given == sketch && old.name == f.name =>
@@ -1028,6 +1034,7 @@ fn Run::each_moved(
       }
       self.add_copy(f, body, self.unique_name(base), motions[k], 1, f.component)
     } else {
+      self.carries.push((self.at, self.bodies[i].name, motions[k]))
       self.change(i, shapes[k])
       if f.kind != "scale" {
         self.move_threads(i, motions[k])

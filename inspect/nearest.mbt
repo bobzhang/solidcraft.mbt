@@ -440,8 +440,8 @@ fn Part::nearest(
   other : Part,
   within : Double,
 ) -> (Double, @values.Vec3, @values.Vec3, Bool)? {
-  let slack = self.solid.slack(other.solid)
-  guard self.solid.nearest(other.solid, within + slack) is Some(near) else {
+  let slack = self.solid().slack(other.solid())
+  guard self.solid().nearest(other.solid(), within + slack) is Some(near) else {
     return None
   }
   let keep = (near : (Double, @values.Vec3, @values.Vec3, Bool)) => {
@@ -457,7 +457,7 @@ fn Part::nearest(
   let size = self.size.fmax(other.size)
   let mut best : (Double, @values.Vec3, @values.Vec3)? = None
   let mut unsettled = 1.0 / 0.0
-  for k, n in self.solid.near_faces(other.solid, within + slack) {
+  for k, n in self.solid().near_faces(other.solid(), within + slack) {
     // Neither mesh is further off its body than half of this.
     if best is Some((d, _, _)) && n.distance - 0.5 * slack > d {
       break
