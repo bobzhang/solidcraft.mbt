@@ -385,7 +385,7 @@ fn Run::side_reaches(
       }) {
       raise NotCovered("a join up to the far corner of a body like this")
     }
-    let box = if exact { curve_box(brep) } else { outer_box(brep) }
+    let box = if exact { curve_box(brep) } else { finite_box(brep) }
     if box.lo.x > box.hi.x {
       continue
     }

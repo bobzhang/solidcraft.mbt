@@ -882,7 +882,7 @@ fn Leaning::cut(
   points : Array[@values.Vec3],
   names : (String, String),
 ) -> Tool raise Failure {
-  let size = outer_box(block.brep)
+  let size = finite_box(block.brep)
   let mut reach = 1.0
   for x in [size.lo.x, size.hi.x] {
     for y in [size.lo.y, size.hi.y] {

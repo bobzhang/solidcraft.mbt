@@ -278,6 +278,24 @@ test "copies of components stand where their pattern puts them" {
 }
 
 ///|
+test "a copy that a joint may hold elsewhere is marked" {
+  let joined = (x : Int32, joint : String) => {
+    let text = @utf8.decode_lossy(parts("3", "10,11"))
+      .replace(old="[77,0,0,1]", new="[\{x},0,0,1]")
+      .replace(old="[88,0,0,1]", new="[25,0,0,1]")
+    let assembly = "\"assembly\":{\"joints\":[{\"id\":15,\"name\":\"J\",\"kind\":\"rigid\",\"a\":{\"occurrence\":0},\"b\":{\"occurrence\":10}\{joint}}]},\"features\""
+    let model = @build.Model::open(
+      @utf8.encode(text.replace(old="\"features\":[{", new="\{assembly}:[{")),
+    )
+    model.bodies()[:3].map(b => b.not_final is Some(_))
+  }
+  // The joint put the second one away from the row.
+  assert_eq(joined(77, ""), [false, true, false])
+  assert_eq(joined(15, ""), [false, false, false])
+  assert_eq(joined(77, ",\"suppressed\":true"), [false, false, false])
+}
+
+///|
 fn turn(
   id : Int32,
   sketch : Int32,

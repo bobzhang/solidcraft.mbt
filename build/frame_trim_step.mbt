@@ -904,7 +904,7 @@ fn FrameRecord::cut_by_cylinder(
     raise NotCovered("a gap that a round target's radius doesn't leave")
   }
   let brep = brep_of(shape)
-  let (lo, hi) = box_corner_levels(outer_box(brep), at, axis)
+  let (lo, hi) = box_corner_levels(finite_box(brep), at, axis)
   let room = 1.0 + (hi - lo)
   let plane = plane_at(at, axis, "the target's axis is degenerate")
   let round : @values.Region2 = {

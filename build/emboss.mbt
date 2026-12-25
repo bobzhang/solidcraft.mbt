@@ -659,7 +659,7 @@ fn prism_past(
   slab : @brep.Brep,
   depth : Double,
 ) -> @brep.Brep raise Failure {
-  let box = outer_box(slab)
+  let box = finite_box(slab)
   let n = plane.normal()
   let mut lo = @double.infinity
   let mut hi = -@double.infinity
@@ -902,7 +902,7 @@ fn wrapped_pieces(
       if lo.x <= from + 1.0e-7 || hi.x >= to - 1.0e-7 {
         raise wrap_refused(past_side_edge(hi.x - lo.x, to - from, flats=true))
       }
-      let touch = 1.0e-6 * outer_box(brep).size()
+      let touch = 1.0e-6 * finite_box(brep).size()
       let reached = flats.filter(f => {
         (if f.side > 0.0 { hi.x - f.x } else { f.x - lo.x }) > -touch
       })
@@ -1558,7 +1558,7 @@ fn over_flats(
   let zones = cut_at_seams(
     laid,
     flats.map(f => f.x),
-    1.0e-6 * outer_box(brep).size(),
+    1.0e-6 * finite_box(brep).size(),
   )
   // The zone of the wall comes after that of a plane before it.
   let first = if flats[0].side < 0.0 { 1 } else { 0 }

@@ -267,7 +267,7 @@ fn Run::span_to(
   let up = h > off
   // Past the body, and past the face's surface over the whole profile.
   let ends = []
-  let box = outer_box(end.brep)
+  let box = finite_box(end.brep)
   for x in [box.lo.x, box.hi.x] {
     for y in [box.lo.y, box.hi.y] {
       for z in [box.lo.z, box.hi.z] {

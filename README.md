@@ -297,13 +297,13 @@ vertices.
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 28,996 of them. 25,468 came out the same. The others:
+feature each, were built here and in the app: 28,996 of them. 25,466 came out the same. The others:
 
-- 2,833 where this port refuses a step
-- 182 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 2,835 where this port refuses a step
+- 184 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
 - 347 differ in the number of edges or corners
 - 111 where the app refuses a step and this port builds it
-- 37 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 35 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 15 where which piece of a cut body has which name is in doubt, and the body says so
 - 2 where the bodies are not the same ones
 - 1 where a step fails here and not in the app
@@ -328,6 +328,16 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 
 - When a sketch lies on a face that a later change removes, the sketch can end up in another place than
   in the app, and the body doesn't say so. This will be mended in the next version.
+- After changing the count or the spacing of a repeated component here and saving, the file still holds
+  the copies as they were. Open it in SolidCraft and make any change there, such as adding a
+  parameter; until then it shows the old copies. This will be mended in the next version.
+- A copy of a repeated component that a joint holds is put back in its row here, and says that it
+  may stand elsewhere.
+- Combine doesn't intersect with several tool bodies at once yet, and says so. One tool works; join
+  the tools into one body first.
+- A round along a curved edge that ends within a boss is refused, unless it runs round a whole rim
+  with a single boss or hole in its way: between several, SolidCraft leaves some of the edge as it
+  was, by no rule that could be found.
 - Most small designs take well under a second. A few with patches or lofts across
   several bodies take five to fifteen.
 - Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.
