@@ -4,6 +4,7 @@ import {
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
+  "moonbitlang/core/priority_queue",
 }
 
 import {

@@ -11,7 +11,10 @@ priv struct Bystander {
 }
 
 ///|
-fn Bystander::read(self : Bystander) -> Result[Part, String] {
+fn Bystander::read(
+  self : Bystander,
+  readings : Readings,
+) -> Result[Part, String] {
   if self.part is Some(part) {
     return part
   }
@@ -19,15 +22,7 @@ fn Bystander::read(self : Bystander) -> Result[Part, String] {
   let part = match b.brep {
     None => Err("its shape isn't known here")
     Some(brep) =>
-      Ok(
-        Part::of(
-          b.title,
-          b.path,
-          brep,
-          sheet=b.sheet,
-          perforated=b.holes is Some(_),
-        ),
-      ) catch {
+      Ok(readings.part(b, brep)) catch {
         MeasureError(why) => Err(why)
       }
   }
@@ -101,6 +96,7 @@ fn nearest_bodies(
 ) -> (Array[(String, Array[(String, Double)])], Array[Unchecked]) {
   let unchecked = []
   let all : Array[Bystander] = []
+  let readings = Readings::new()
   let untold = (title : String, why : String) => {
     unchecked.push({ a: title, b: None, why, distance: None, })
   }
@@ -116,7 +112,7 @@ fn nearest_bodies(
       hi: @values.vec3_zero,
       part: None,
     }
-    match body.read() {
+    match body.read(readings) {
       Ok(part) => all.push({ ..body, lo: part.lo, hi: part.hi, })
       Err(why) => untold(b.title, why)
     }
@@ -124,7 +120,7 @@ fn nearest_bodies(
   let known : Map[(Int32, Int32), Double?] = Map([])
   let failed : Set[Int32] = Set([])
   let read = (i : Int32) => {
-    match all[i].read() {
+    match all[i].read(readings) {
       Ok(part) => Some(part)
       Err(why) => {
         if !failed.contains(i) {

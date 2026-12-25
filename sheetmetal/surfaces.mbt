@@ -1206,6 +1206,7 @@ pub fn from_faces(
   let panels : Array[Panel] = []
   let places = []
   let sunk : Array[Recess] = []
+  let mut bored = false
   let like = (a : Double, b : Double) => {
     (a - b).abs() <= 1.0e-9 * fmax(a.abs(), 1.0)
   }
@@ -1227,11 +1228,6 @@ pub fn from_faces(
           (RecessShape::Flat(relaid(r, from, to)), depth)
         }
         Countersink(centre~, radius~, end~) => {
-          if !far {
-            raise SheetError::NotCovered(
-              "recognising sheet metal with a countersink in the side it is made from",
-            )
-          }
           let centre = to_chart(to, placed(from, centre, 0.0))
           let kept = fmin(depth, t)
           let end = radius - (radius - end) / depth * kept
@@ -1246,12 +1242,16 @@ pub fn from_faces(
     places.push(own_face.place)
     let mut region = own_face.region
     // The panel keeps the material beside a recess, less what goes on through it. The original loses
-    // that where the sheet it makes isn't as the body was modelled, and bores a countersink through
-    // as wide as its mouth.
+    // what goes on where the sheet it makes isn't as the body was modelled, and bores a countersink
+    // through as wide as its mouth.
     for o in at(openings, f) {
-      if !as_modelled {
+      if o.why is None && o.shapes.any(x => x.0 is Countersink(..)) {
+        bored = true
+        continue
+      }
+      if !as_modelled && !o.through.is_empty() {
         raise NotCovered(
-          "recognising sheet metal with a recess in the side it is made from, at another thickness or bend radius than the rule's",
+          "recognising sheet metal with a hole through a recess in the side it is made from, at another thickness or bend radius than the rule's",
         )
       }
       sink(i, false, o, own_face.place, own_face.place)
@@ -1669,6 +1669,11 @@ pub fn from_faces(
     let named = gone.map(f => "`\{name_of(f)}`").join(", ")
     raise Refused(
       "\{list}: the rips round each leave it no material, the rule's \{decimals(t, 3)} mm mitred in from its edges past each other. Skip those faces (\{named}), or use a thinner rule",
+    )
+  }
+  if bored {
+    notes.push(
+      "a countersink in the side the sheet is made from is bored through as wide as its mouth, as in SolidCraft",
     )
   }
   let made = { ..sheet.built(feature, notes), sunk, }

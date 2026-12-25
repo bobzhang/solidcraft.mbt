@@ -3,6 +3,10 @@
 // The fields of drawing templates are not read.
 
 ///|
+/// The most characters of a field's name.
+const MAX_FIELD : Int32 = 64
+
+///|
 /// The deepest elements may be nested.
 const MAX_NESTED : Int32 = 256
 
@@ -212,6 +216,8 @@ fn SvgReader::span(
   let mut lettering : Lettering? = None
   let mut letters = StringBuilder()
   let mut text_depth = 0
+  // How deep a text stands that ended before its element did: characters there aren't read.
+  let mut ended : Int32? = None
   // How deep the element stands that is not drawn, with all it holds.
   let mut skipped : Int32? = None
   // The nested drawings that are open: their depth and the viewport outside.
@@ -225,6 +231,9 @@ fn SvgReader::span(
       End(_) => {
         open.pop() |> ignore
         let depth = open.length()
+        if ended is Some(d) && depth <= d {
+          ended = None
+        }
         if skipped is Some(d) && depth <= d {
           skipped = None
         }
@@ -237,18 +246,28 @@ fn SvgReader::span(
           lettering = None
           out.text(letters.to_string(), place)
           letters = StringBuilder()
+          if depth > text_depth {
+            ended = Some(text_depth)
+          }
         }
         continue
       }
       Text(raw) | CData(raw) => {
-        if lettering is Some(_) && skipped is None {
+        if (lettering is Some(_) || ended is Some(_)) && skipped is None {
           let piece = if event is Text(_) {
             characters(reader, raw)
           } else {
             @utf8.decode_lossy(raw)
           }
-          if !letters.is_empty() || !piece.trim().is_empty() {
-            letters.write_string(piece)
+          let blank = piece.trim().is_empty()
+          if lettering is Some(_) {
+            if !letters.is_empty() || !blank {
+              letters.write_string(piece)
+            }
+          } else if !blank {
+            // Once for each text.
+            out.unread += 1
+            ended = None
           }
         }
         continue
@@ -260,6 +279,7 @@ fn SvgReader::span(
       lettering = None
       out.text(letters.to_string(), place)
       letters = StringBuilder()
+      ended = Some(text_depth)
     }
     let a = attributes_of(tag)
     let parent = match (open.last(), root) {
@@ -349,8 +369,16 @@ fn SvgReader::span(
           Some(text) => user_units(text, self.pixel).unwrap_or(16.0)
           None => 16.0
         }
-        if !empty {
-          lettering = Some({ placed: t, at: vec2(l.x("x"), l.y("y")), size, })
+        let place : Lettering = {
+          placed: t,
+          at: vec2(l.x("x"), l.y("y")),
+          size,
+          field: a.field(),
+        }
+        if empty {
+          out.text("", place)
+        } else {
+          lettering = Some(place)
         }
         letters = StringBuilder()
         text_depth = open.length()
@@ -515,8 +543,49 @@ fn sheet_of(text : BytesView, pixel : Double) -> (Vec2, Vec2)? {
 }
 
 ///|
+/// The name of the template's field a text is marked as, by `data-field` or by FreeCAD's
+/// `freecad:editable`: the first that isn't blank.
+fn Attributes::field(self : Attributes) -> String? {
+  for key in ["data-field", "editable", "EditableText"] {
+    if self.get(key) is Some(name) {
+      let name = String::from_iter(name.trim().iter().take(MAX_FIELD))
+      if name != "" {
+        return Some(name)
+      }
+    }
+  }
+  None
+}
+
+///|
+/// A template: a drawing with the texts that are marked as fields, a blank one kept with no
+/// characters, and how many texts have characters after their first ones, which aren't read.
+pub struct Template {
+  drawing : Drawing
+  /// Each one's place in the drawing's `geoms` and its field's name.
+  fields : Array[(Int32, String)]
+  unread : Int32
+}
+
+///|
+/// Read a drawing as a template (`read_svg_with_fields` of the original).
+pub fn read_template(text : BytesView) -> Template raise SvgError {
+  let (drawing, out) = read_as(text, DPI, keep_blanks=true)
+  { drawing, fields: out.fields, unread: out.unread, }
+}
+
+///|
 /// Read a drawing, which is UTF-8 (`text_of`), its pixels taken at `dpi` in an inch.
 pub fn read(text : BytesView, dpi~ : Double = DPI) -> Drawing raise SvgError {
+  read_as(text, dpi, keep_blanks=false).0
+}
+
+///|
+fn read_as(
+  text : BytesView,
+  dpi : Double,
+  keep_blanks~ : Bool,
+) -> (Drawing, Out) raise SvgError {
   if text.length() > @dxf.MAX_BYTES {
     raise Invalid("the SVG file is too large")
   }
@@ -527,6 +596,9 @@ pub fn read(text : BytesView, dpi~ : Double = DPI) -> Drawing raise SvgError {
     pictures: 0,
     other_files: 0,
     missing: 0,
+    fields: [],
+    keep_blanks,
+    unread: 0,
   }
   let reader : SvgReader = {
     text,
@@ -554,7 +626,7 @@ pub fn read(text : BytesView, dpi~ : Double = DPI) -> Drawing raise SvgError {
       "\{out.missing} <use> element(s) point at an id the file does not hold and were left out",
     )
   }
-  { geoms: out.geoms, sheet: sheet_of(text, pixel), warnings, }
+  ({ geoms: out.geoms, sheet: sheet_of(text, pixel), warnings, }, out)
 }
 
 ///|

@@ -223,6 +223,7 @@ pub(all) struct SeamBevel {
   first : Made
   bevels : Array[Made]
   rough : Bool
+  over : Bool
 }
 
 pub(all) struct SeamRound {
