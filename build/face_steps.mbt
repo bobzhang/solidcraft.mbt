@@ -1149,7 +1149,8 @@ fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
     points: () => pick_points(shape, picked),
     again: (brep, faces, names, _) => {
       let apart = divided_faces(names)
-      @faces.offset_faces(brep, faces, distance, apart~) catch {
+      let canvases = self.canvases(names)
+      @faces.offset_faces(brep, faces, distance, apart~, canvases~) catch {
         e => raise faces_failure(e, "offsetting faces:")
       }
     },

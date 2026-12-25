@@ -276,7 +276,42 @@ fn Model::clashes(
             .iter()
             .any(u => other.iter().any(m => m.iter().any(w => w.edge == u.edge)))
           })
-        if !joined {
+        if !joined && !self.round_between(swept[a].0, swept[c].0, movers, users) {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Whether two moved flat faces end at one round that moves with them: it keeps them apart, each
+/// on its own side of the edge it rounds.
+fn Model::round_between(
+  self : Model,
+  a : Int32,
+  b : Int32,
+  movers : Map[Int32, Mover],
+  users : Array[Array[Int32]],
+) -> Bool raise FacesError {
+  if !(self.face(a).sup is Plane(_, _) && self.face(b).sup is Plane(_, _)) {
+    return false
+  }
+  for l in self.face(a).loops {
+    for u in l {
+      for g in at(users, u.edge) {
+        if g != a &&
+          movers.contains(g) &&
+          self.face(g).sup is Cyl(_, _, _) &&
+          self.smooth(u.edge, a, g) &&
+          self.face(g).loops
+          .iter()
+          .any(l => {
+            l
+            .iter()
+            .any(w => at(users, w.edge).contains(b) && self.smooth(w.edge, g, b))
+          }) {
           return true
         }
       }
@@ -360,6 +395,7 @@ fn move_faces(
   rounds? : Double,
   ledges~ : Bool = false,
   passes~ : Bool = true,
+  leans~ : Bool = false,
 ) -> Edited raise FacesError {
   let model = Model::of(body)
   // Pieces of one flat face moved together are one face after: the lines that kept them apart
@@ -385,6 +421,7 @@ fn move_faces(
       rounds?,
       ledges~,
       passes~,
+      leans~,
     )
     let faces = made.faces.map(list => {
       let out : Array[Int32] = []
@@ -403,6 +440,9 @@ fn move_faces(
       raise Unsupported("moving \{s}")
     }
     movers[i] = mover(f)
+  }
+  if leans {
+    model.lean_rounds(movers)
   }
   if rounds is Some(d) {
     let users = model.users()
@@ -464,9 +504,10 @@ fn move_faces(
     let whole = Some(model.moved(model.as_glided(rim, movers, scale), movers)) catch {
       _ => None
     }
-    if whole is Some(whole) {
+    // (whose loops may cross, so that it can't be measured)
+    let size = whole.bind(e => Some(measured(e.body)) catch { _ => None })
+    if whole is Some(whole) && size is Some(a) {
       // a face come to lie on another the wrong way round shows in the area alone
-      let a = measured(whole.body)
       let b = measured(made.body)
       if (a.volume - b.volume).abs() <= 1.0e-9 * b.volume.abs() &&
         (a.area - b.area).abs() <= 1.0e-9 * b.area.abs() &&
@@ -556,10 +597,10 @@ fn Edited::check_apart(
   }
   for k in beside {
     if edges_cross(at(self.body.faces, k)) {
-      raise Unsupported("a move by which one edge of a face runs over another")
+      raise Unsupported(RUNS_OVER)
     }
     if now.opening_left(now.face(k), near) {
-      raise Unsupported("a move by which an opening leaves its face")
+      raise Unsupported(OPENING_LEAVES)
     }
   }
   let sheets : Map[Int32, Sheet] = Map([])
@@ -913,6 +954,12 @@ fn Model::by_plug(
   scale : Double,
 ) -> Edited raise FacesError {
   let plug = self.plug(rim, movers, adds, scale)
+  // where an opening runs over the rim, the solid between crosses itself
+  for f in plug.body.faces {
+    if edges_cross(f) {
+      raise Unsupported(RUNS_OVER)
+    }
+  }
   let plug = if adds { plug.bored(self, movers, scale) } else { plug }
   apply_plug(body, plug, adds)
 }
@@ -998,12 +1045,15 @@ fn check_faces(
 /// Moves `faces` along their outward normals by `distance` (inward where it is negative).
 /// The faces on the same surface joined to a picked one go with it, as the halves of a
 /// hole's wall do; `apart` lists the pieces of faces divided on purpose, which stay on
-/// their own.
+/// their own. `canvases` lists, per face, the pieces of planes it may have been made on, where
+/// that is known: with one for every flat face, a single flat face moved in needs the room
+/// behind it that SolidCraft asks for.
 pub fn offset_faces(
   body : @brep.Brep,
   faces : Array[Int32],
   distance : Double,
   apart~ : Array[Int32] = [],
+  canvases~ : Array[Array[Canvas]] = [],
 ) -> Edited raise FacesError {
   let picked = check_faces(body, faces)
   if !(distance.abs() <= FARTHEST) {
@@ -1018,6 +1068,14 @@ pub fn offset_faces(
   }
   let model = Model::of(body)
   let all = model.with_same_surface(picked, apart)
+  if distance < 0.0 &&
+    all is [i] &&
+    !canvases.is_empty() &&
+    model.canvases(canvases) is Some(known) &&
+    known[i] is Some(own) &&
+    !model.has_room(body, model.face(i), -distance, own, known) {
+    raise Refused(NO_ROOM)
+  }
   let made = move_faces(
     body,
     all,
@@ -1028,6 +1086,8 @@ pub fn offset_faces(
   ) catch {
     Unsupported(s) as e if all is [i] && changes_shape(s) =>
       offset_in_stages(body, i, distance, e, 8)
+    Unsupported(s) as e if all is [i] && (s == RUNS_OVER || s == OPENING_LEAVES) =>
+      offset_over_rim(body, i, distance, e)
     e => raise e
   }
   { ..made, added: all.filter(i => !picked.contains(i)), }
