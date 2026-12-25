@@ -1020,47 +1020,6 @@ fn join(
 }
 
 ///|
-/// A region whose holes may cross its outline or one another, as where a strip between two rips
-/// is narrower than they cut it back: what is left of it.
-fn whole_loops(r : @values.Region2) -> Array[@values.Region2] raise SheetError {
-  let loops = r.loops().map(l => (l.segs, l.segs.map(seg_box)))
-  let boxes = r.loops().map(loop_box)
-  let cross = (a : Int32, b : Int32) => {
-    let (one, two) = (at(loops, a), at(loops, b))
-    if apart(at(boxes, a), at(boxes, b)) {
-      return false
-    }
-    for i, s in one.0 {
-      for j, t in two.0 {
-        if !apart(at(one.1, i), at(two.1, j)) && !meetings(s, t).is_empty() {
-          return true
-        }
-      }
-    }
-    false
-  }
-  let outer : @values.Region2 = { ..r, holes: [], }
-  let mut clear = true
-  for h in 0..<r.holes.length() {
-    if !outer.holds(at(at(loops, h + 1).0, 0).start()) {
-      clear = false
-    }
-    for k in 0..<(h + 1) {
-      if clear && cross(h + 1, k) {
-        clear = false
-      }
-    }
-  }
-  if clear {
-    return [r]
-  }
-  let holes = r.holes.map(h => {
-    ({ outer: h.ccw(), holes: [], } : @values.Region2)
-  })
-  combine([outer], union_all(holes), false)
-}
-
-///|
 /// The pieces the flat is made of: each panel less what its bends take, each bend less what its
 /// panels leave out, all less the cuts.
 fn Flat::pieces(
@@ -1070,7 +1029,7 @@ fn Flat::pieces(
   let mut sorted = !self.cuts.is_empty()
   for i, r in self.panels {
     let trims = self.trims.filter(t => t.0 == i).map(t => on_grid(t.1))
-    let left = combine(whole_loops(on_grid(r)), union_all(trims), false)
+    let left = combine([on_grid(r)], union_all(trims), false)
     out.append(left.map(r => (OfPanel(i), r)))
   }
   for z, zone in self.zones {

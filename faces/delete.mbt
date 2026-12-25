@@ -822,10 +822,47 @@ fn Model::heal(
       e => raise e
     }
   }
+  if sets.length() > 1 && self.several_grooves(gone, sets) is Some(f) {
+    raise Refused(self.curved_refusal(gone, f))
+  }
   for set in sets {
     m = m.heal_set(set, near, stiff)
   }
   m
+}
+
+///|
+/// A wall beside several grooves picked at once: the original's `heal_ring_groove` takes a
+/// selection with two neighbours, so only one groove between two pieces of one wall.
+fn Model::several_grooves(
+  self : Model,
+  gone : Array[Int32],
+  sets : Array[Array[Int32]],
+) -> Int32? raise FacesError {
+  let users = self.users()
+  for set in sets {
+    let beside : Array[Int32] = []
+    let mut rim : @values.Vec3? = None
+    for i, fs in users {
+      if fs.iter().any(f => set.contains(f)) {
+        for f in fs {
+          if !set.contains(f) && !beside.contains(f) {
+            beside.push(f)
+            rim = Some(self.edge(i).path.at(0.0).0)
+          }
+        }
+      }
+    }
+    if beside is [a, b] &&
+      rim is Some(p) &&
+      self.face(a).sup is (Cyl(_, _, _) | Cone(_, _, _)) {
+      let c : Closing = { model: self, walks: self.walks(), gone, tries: 1, }
+      if c.one_surface(a, b, p) {
+        return self.curved_beside(gone)
+      }
+    }
+  }
+  None
 }
 
 ///|
@@ -1047,6 +1084,7 @@ fn turned(
   origin : @values.Vec3,
   axis : @values.Vec3,
   profile : Array[(Double, Double)],
+  start? : @values.Vec3,
 ) -> @brep.Brep raise FacesError {
   let mut least = v3(1.0, 0.0, 0.0)
   for w in [v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)] {
@@ -1054,7 +1092,7 @@ fn turned(
       least = w
     }
   }
-  let x = unit_of(axis.cross(least))
+  let x = start.unwrap_or(unit_of(axis.cross(least)))
   let points = profile.map(p => v2(p.0, p.1))
   let region : @values.Region2 = {
     outer: @values.Loop2::polygon(points),
@@ -1097,6 +1135,9 @@ fn healed(
     return made
   }
   if model.run_cone_on(body, gone) is Some(made) {
+    return made
+  }
+  if model.run_cone_over(body, gone) is Some(made) {
     return made
   }
   raise refused
@@ -1402,6 +1443,23 @@ pub fn delete_faces(
   }
   if made is Some(made) {
     return { ..made.whole(), added: joined, }
+  }
+  // `with_faces_left_without_area`
+  if refused is Refused(_) {
+    let more = []
+    for i in all {
+      for g in model.without_area(i) {
+        if !all.contains(g) && !more.contains(g) {
+          more.push(g)
+        }
+      }
+    }
+    if !more.is_empty() && more.length() + all.length() < body.faces.length() {
+      let made = Some(healed(body, [..all, ..more], stiff)) catch { _ => None }
+      if made is Some(made) {
+        return { ..made.whole(), added: joined, }
+      }
+    }
   }
   // only where the picks can't heal, not where this port can't heal them
   if grow && refused is Refused(_) {

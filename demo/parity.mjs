@@ -23,8 +23,8 @@ const has = {
   text: x => app.includes(x), call: x => app.includes(x), fn: x => app.includes(`function ${x}(`), camera: () => app.includes("cam."),
   // A command of the engine's own `inspect` that has no panel.
   ask: x => read("engine/inspecting.mbt").includes(`"${x}" =>`),
-  // `part:NAME:text`: words in a file of web/parts that parts.js lists.
-  part: x => { const cut = x.indexOf(":"), name = x.slice(0, cut); return cut > 0 && read("web/parts.js").includes(`from "./parts/${name}.js"`) && read(`web/parts/${name}.js`).includes(x.slice(cut + 1)); },
+  // `part:NAME:text`: words in a file of web/parts that parts.js lists or that another part takes in.
+  part: x => { const cut = x.indexOf(":"), name = x.slice(0, cut); return cut > 0 && (read("web/parts.js").includes(`from "./parts/${name}.js"`) || fs.readdirSync(at("web/parts")).some(f => read(`web/parts/${f}`).includes(`from "./${name}.js"`))) && read(`web/parts/${name}.js`).includes(x.slice(cut + 1)); },
 };
 for (const c of all) {
   if (!HAVE[c.have]) wrong.push(`${c.id}: "${c.have}" is no answer`);
