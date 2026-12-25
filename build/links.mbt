@@ -229,19 +229,59 @@ fn Run::followed(
 }
 
 ///|
-/// Whether the outline a link of a sketch holds of a face or an edge is not that of the face
-/// or edge now. One that can't be compared counts as unchanged.
-fn Run::outline_left(
+/// What the outline a link holds is beside what it was taken from, as that is now.
+priv enum Outline {
+  AsSaved
+  Changed
+  /// It can't be compared here.
+  Untold
+}
+
+///|
+/// The outline a link of a sketch holds of a body, a face or an edge, beside what that is now.
+/// Other links aren't looked at.
+fn Run::outline_now(
   self : Run,
   f : Feature,
   solved : Solved,
   link : Map[String, Json],
-) -> Bool {
+) -> Outline {
   guard text_in(link, "id") is Some(id) &&
-    self.followed(f, link) is Some([_, ..] as edges) else {
-    return false
+    !is_on(link, "lost") &&
+    !is_on(link, "frozen") &&
+    link.get("source") is Some(Object(source)) &&
+    text_in(source, "type") is Some("body" | "face" | "edge") else {
+    return AsSaved
   }
-  let traces = edge_traces(edges, solved.plane)
+  if solved.sketch.wires.any(w => w.link == Some(id)) {
+    return Untold
+  }
+  let traces = match text_in(link, "kind") {
+    Some("intersect") => {
+      guard self.cut_now(f, link, solved.plane) is Some((pieces, spots)) else {
+        return Untold
+      }
+      if text_in(source, "type") is Some("edge") {
+        let own = solved.sketch.points.filter(p => p.link == Some(id))
+        return if own.length() == spots.length() &&
+          own.all(p => spots.any(q => (p.pos - q).len() <= OUTLINE_FIT)) {
+          AsSaved
+        } else {
+          Changed
+        }
+      }
+      pieces.map(p => p.1.points())
+    }
+    Some("project" | "include") => {
+      let named = link.copy()
+      named["kind"] = "project"
+      guard self.followed(f, named) is Some([_, ..] as edges) else {
+        return Untold
+      }
+      edge_traces(edges, solved.plane)
+    }
+    _ => return AsSaved
+  }
   let lines = []
   for i, curve in solved.sketch.curves {
     if curve.link == Some(id) {
@@ -253,15 +293,19 @@ fn Run::outline_left(
     }
   }
   if lines.is_empty() {
-    return false
+    return AsSaved
   }
   // Every edge has its curve, and every curve its edge.
-  !(traces.all(t => {
-    [0, 8, 16, 24, 32].all(k => lines.any(line => on_trace(t[k], line)))
-  }) &&
-  lines.all(line => {
-    [0, 32, 64, 96, 128].all(k => traces.any(t => on_trace(line[k], t)))
-  }))
+  if traces.all(t => {
+      [0, 8, 16, 24, 32].all(k => lines.any(line => on_trace(t[k], line)))
+    }) &&
+    lines.all(line => {
+      [0, 32, 64, 96, 128].all(k => traces.any(t => on_trace(line[k], t)))
+    }) {
+    AsSaved
+  } else {
+    Changed
+  }
 }
 
 ///|
