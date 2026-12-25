@@ -143,6 +143,7 @@ fn Run::emboss_step(self : Run, f : Feature) -> Unit raise Failure {
             brep: tool.brep,
             names: made_names(tool.roles, f.id),
             key: "\{key}|\{k}",
+            trace: None,
           },
           if sunk {
             Cut

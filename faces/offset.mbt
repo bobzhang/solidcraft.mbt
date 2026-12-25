@@ -171,6 +171,7 @@ fn Model::clashes(
   self : Model,
   rim : Rim,
   movers : Map[Int32, Mover],
+  behind~ : (Cloud, Int32) -> Bool = (_, _) => false,
 ) -> Bool raise FacesError {
   let gap = 10.0 * self.tolerance + 1.0e-6
   let swept : Array[(Int32, Cloud)] = []
@@ -245,14 +246,18 @@ fn Model::clashes(
       continue
     }
     if !f.loops.iter().any(l => l.iter().any(u => changed(u.edge))) {
-      if near(self.face_cloud(f)) && patch_near(f, near) {
+      if near(self.face_cloud(f)) &&
+        !behind(self.face_cloud(f), i) &&
+        patch_near(f, near) {
         return true
       }
       continue
     }
     for l in f.loops {
       for u in l {
-        if !changed(u.edge) && near(cloud(self.edge(u.edge).path)) {
+        if !changed(u.edge) &&
+          near(cloud(self.edge(u.edge).path)) &&
+          !behind(cloud(self.edge(u.edge).path), i) {
           return true
         }
       }
@@ -471,6 +476,10 @@ fn move_faces(
       }
     }
   }
+  if rounds is Some(d) && d < 0.0 {
+    // `model` may have been moved just above
+    Model::of(body).check_walls(movers, made, -d)
+  }
   if passes && Model::of(body).passed_whole(movers, made, straight, lands) {
     raise Refused(PASSES)
   }
@@ -679,6 +688,172 @@ fn Model::passed_whole(
 }
 
 ///|
+const WALLS_TOUCH : String = "offset faces: the walls would meet along a line (between a hole and the side, for example), which leaves no solid there; use a thinner or thicker wall, or move the feature"
+
+///|
+const NO_ROOM : String = "offset faces: the face may move in too far: no room could be shown inside the body behind it; try a smaller distance"
+
+///|
+/// Raises where a flat face moved in by `far` came onto a flat wall that faces the other way, or
+/// went past it, as the side of a tube through to its inside, in the cases that SolidCraft refuses
+/// by all the answers of its app (to 170 designs): where the wall lies behind the whole face,
+/// or where the two end at the same face or, for one gone past, along the same line. Else it breaks
+/// through, as in the original's test
+/// a_pocket_floor_that_breaks_through_keeps_a_separate_piece. The app refuses some of those too,
+/// for want of room behind the face; it searches for that from points of the face
+/// (solidcore-offset's wall_room.rs), and the source at our commit finds room where the app
+/// doesn't, so that isn't ported.
+fn Model::check_walls(
+  self : Model,
+  movers : Map[Int32, Mover],
+  made : Edited,
+  far : Double,
+) -> Unit raise FacesError {
+  let near = 1.0e-6 * fmax(self.size, 1.0)
+  let now = Model::of(made.body)
+  let middles = (m : Model, f : MFace) => {
+    let out : Array[@values.Vec3] = []
+    for l in f.loops {
+      for u in l {
+        out.push(m.edge(u.edge).path.at(0.5).0)
+      }
+    }
+    out
+  }
+  for i, _ in movers {
+    let f = self.face(i)
+    guard f.sup is Plane(o, n) else { continue }
+    let out = n.scale(f.outward())
+    for k, g in self.faces {
+      guard g is Some(g) &&
+        !movers.contains(k) &&
+        g.sup is Plane(p, q) &&
+        out.dot(q.scale(g.outward())) < -1.0 + 1.0e-12 else {
+        continue
+      }
+      let depth = (o - p).dot(out)
+      if depth < near || depth > far + near {
+        continue
+      }
+      let old = middles(self, g)
+      let mine : Array[@values.Vec3] = []
+      for j, from in made.faces {
+        if from.contains(k) {
+          mine.append(middles(now, now.face(j)))
+        }
+      }
+      let within = (a : Array[@values.Vec3], b : Array[@values.Vec3]) => {
+        a.iter().all(x => b.iter().any(y => (x - y).len() <= near))
+      }
+      if !mine.is_empty() && within(old, mine) && within(mine, old) {
+        continue
+      }
+      let onto = depth >= far - near
+      if self.end_together(i, k) {
+        raise Refused(if onto { WALLS_TOUCH } else { PASSES })
+      }
+      if self.lies_over(f, g) {
+        raise Refused(NO_ROOM)
+      }
+      if !onto && self.flush(f, g) {
+        raise Refused(PASSES)
+      }
+    }
+  }
+}
+
+///|
+/// Whether the flat face `f`, seen square to it, lies over the parallel one `g` as a whole.
+fn Model::lies_over(
+  self : Model,
+  f : MFace,
+  g : MFace,
+) -> Bool raise FacesError {
+  guard g.sup is Plane(o, n) else { return false }
+  // (the border counts)
+  let hair = 1.0e-5 * fmax(self.size, 1.0)
+  let x = square_to(n).scale(hair)
+  let y = n.cross(square_to(n)).scale(hair)
+  for l in f.loops {
+    for u in l {
+      let path = self.edge(u.edge).path
+      for i in 0..<8 {
+        let p = path.at(i.to_double() / 8.0).0
+        let p = p - n.scale((p - o).dot(n))
+        if !self.holds(g, p + x + y) &&
+          !self.holds(g, p + x - y) &&
+          !self.holds(g, p - x + y) &&
+          !self.holds(g, p - x - y) {
+          return false
+        }
+      }
+    }
+  }
+  true
+}
+
+///|
+/// Whether a third face of the body has an edge with each of two.
+fn Model::end_together(
+  self : Model,
+  i : Int32,
+  k : Int32,
+) -> Bool raise FacesError {
+  let users = self.users()
+  let beside = (a : Int32) => {
+    let out : Array[Int32] = []
+    for fs in users {
+      if fs.contains(a) {
+        for f in fs {
+          if f != a && f != i && f != k {
+            out.push(f)
+          }
+        }
+      }
+    }
+    out
+  }
+  let mine = beside(i)
+  beside(k).iter().any(f => mine.contains(f))
+}
+
+///|
+/// Whether an edge of the flat face `g` runs along one of `f`, seen square to them.
+fn Model::flush(self : Model, f : MFace, g : MFace) -> Bool raise FacesError {
+  guard f.sup is Plane(o, n) else { return false }
+  let near = 1.0e-6 * fmax(self.size, 1.0)
+  let flat = (p : @values.Vec3) => p - n.scale((p - o).dot(n))
+  for l in g.loops {
+    for u in l {
+      let path = self.edge(u.edge).path
+      guard path.shape is Line(_, _) else { continue }
+      let a = flat(path.at(0.0).0)
+      let b = flat(path.at(1.0).0)
+      for m in f.loops {
+        for w in m {
+          let own = self.edge(w.edge).path
+          guard own.shape is Line(_, _) else { continue }
+          let p = own.at(0.0).0
+          let q = own.at(1.0).0
+          let long = (q - p).len()
+          guard long > near else { continue }
+          let d = (q - p).scale(1.0 / long)
+          let off = (x : @values.Vec3) => (x - p).cross(d).len()
+          if off(a) < near && off(b) < near {
+            let s = (a - p).dot(d)
+            let t = (b - p).dot(d)
+            if fmin(fmax(s, t), long) - fmax(fmin(s, t), 0.0) > near {
+              return true
+            }
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
 /// The body after faces were shifted along all that is beside them, where nothing is in the
 /// way: `why` it wasn't found step by step.
 fn Model::after_gliding(
@@ -834,7 +1009,11 @@ pub fn offset_faces(
     Some(distance > 0.0),
     distance.abs(),
     rounds=distance,
-  )
+  ) catch {
+    Unsupported(s) as e if all is [i] && changes_shape(s) =>
+      offset_in_stages(body, i, distance, e, 8)
+    e => raise e
+  }
   { ..made, added: all.filter(i => !picked.contains(i)), }
 }
 

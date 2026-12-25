@@ -156,6 +156,36 @@ fn near_axis(s : Srf, crv : Crv, st : Array[Double]) -> Array[Double] {
 }
 
 ///|
+/// The chart point `far` from the strand's end, or half way back along it, near `near`.
+fn Strand::back_by(
+  self : Strand,
+  s : Srf,
+  far : Double,
+  near : @values.Vec2,
+) -> @values.Vec2 {
+  let (end, start) = if self.forward {
+    (self.t1, self.t0)
+  } else {
+    (self.t0, self.t1)
+  }
+  let into = 0.5 * (start + end)
+  let p = self.crv.at(end)
+  let mut lo = 0.0
+  let mut hi = 1.0
+  if self.crv.at(into).dist(p) > far {
+    for _ in 0..<40 {
+      let mid = 0.5 * (lo + hi)
+      if self.crv.at(end + mid * (into - end)).dist(p) > far {
+        hi = mid
+      } else {
+        lo = mid
+      }
+    }
+  }
+  chart_at(s, self.crv, end + hi * (into - end), near, into)
+}
+
+///|
 /// The boundary loop's segments in the chart of `s`. The angles run on from strand to
 /// strand; across an axis they turn the way that keeps the region (on the left, seen from
 /// `sign` times the gradient). `near` are angles for a loop none of whose strands has any.
@@ -178,6 +208,16 @@ fn loop_path(
         first = i
         known = true
         break
+      }
+    }
+    if !known && s.axis() is Some(a) {
+      // or else away from the axis: the turn across it is told when the loop comes there
+      for i, x in strands {
+        let p = x.crv.at(if x.forward { x.t0 } else { x.t1 })
+        if a.turn(p) is Some((rho, _)) && rho > 1.0e-7 {
+          first = i
+          break
+        }
       }
     }
   }
@@ -251,18 +291,30 @@ fn loop_path(
         }
         let way = if high == (sign > 0.0) { -1.0 } else { 1.0 }
         let mut u = near_angle(s.angle_of(start.x), th.x)
-        // straight back along the way it came is nothing or a whole turn: a step on tells
+        // straight back along the way it came is nothing or a whole turn: a step on tells,
+        // on both curves as far from the axis, for either may bend away from the other
         let step = if (u - th.x).abs() < 1.0e-6 {
+          let came = strands[(first + i + n - 1) % n]
           // (a step that shows more than a traced curve's own error)
           let t = st[at(0)]
           let mut on = th
+          let mut back = th
+          let mut step = 0.0
           for f in [0.01, 0.03, 0.1, 0.3, 1.0] {
             on = s.angles_of(chart_at(s, x.crv, t + f * (into - t), on, into))
-            if (on.x - th.x).abs() > 1.0e-3 {
+            back = s.angles_of(
+              came.back_by(s, x.crv.at(t + f * (into - t)).dist(p0), back),
+            )
+            step = on.x - back.x
+            if step.abs() > 1.0e-3 {
               break
             }
           }
-          on.x - th.x
+          if step.abs() > 1.0e-3 {
+            step
+          } else {
+            0.0
+          }
         } else {
           u - th.x
         }
