@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub const ALIKE_SIDES : String = "the sheet is the same size on both sides of the line to within rounding: which side stays in place can differ from SolidCraft; choose it with a fixed point"
+
 pub const FLANKS_45 : Double = 0.7853981633974483
 
 pub const HEM_STOPS_AT_BEND : String = "stops where the bend beside it starts: a hem can't follow a bend"
@@ -39,7 +41,7 @@ pub fn contour(Rule, @values.Plane, Array[@values.Seg2], distance~ : Double, rad
 
 pub fn flat_combine(Array[@values.Region2], Array[@values.Region2], union~ : Bool) -> Array[@values.Region2] raise SheetError
 
-pub fn from_faces(Rule, @brep.Brep, Array[String], Faces, bends? : Array[@values.Vec3], outward? : Bool, feature~ : String) -> Made raise SheetError
+pub fn from_faces(Rule, @brep.Brep, Array[String], Faces, bends? : Array[@values.Vec3], outward? : Bool, known? : Array[(@values.Vec3, Int32)], feature~ : String) -> Made raise SheetError
 
 pub fn k_of_allowance(allowance~ : Double, radius~ : Double, thickness~ : Double) -> Double
 
@@ -71,6 +73,12 @@ pub(all) struct BeadShape {
   base_radius : Double
   crown_radius : Double
   end_length : Double
+}
+
+pub(all) struct BendAxis {
+  number : Int32
+  at : @values.Vec3
+  along : @values.Vec3
 }
 
 pub(all) struct BendLine {
@@ -155,6 +163,11 @@ pub(all) struct FlatHoles {
   centres : Array[@values.Vec2]
 }
 
+pub(all) struct FlatMakers {
+  bends : Array[String?]
+  holes : Array[(@values.Seg2, String)]
+}
+
 pub(all) struct FlatPattern {
   regions : Array[@values.Region2]
   bends : Array[FlatBend]
@@ -194,6 +207,7 @@ pub(all) struct Made {
   faces : Array[SheetFace]
   folds : Array[Array[String]]
   notes : Array[String]
+  sunk : Array[Recess]
 }
 
 pub(all) enum Orientation {
@@ -237,6 +251,21 @@ pub(all) struct Prism {
   walls : Array[Array[String]]
 }
 
+#derive(@debug.Debug)
+pub(all) struct Recess {
+  panel : Int32
+  far : Bool
+  shape : RecessShape
+  depth : Double
+  thickness : Double
+}
+
+#derive(@debug.Debug)
+pub(all) enum RecessShape {
+  Flat(@values.Region2)
+  Countersink(centre~ : @values.Vec2, radius~ : Double, end~ : Double)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Rule {
   thickness : Double
@@ -255,6 +284,7 @@ pub fn Rule::of_thickness(Double) -> Self
 
 type Sheet
 pub fn Sheet::bead(Self, @values.Plane, Array[(String, @values.Vec3, @values.Vec3)], BeadShape, margin? : Double, flip? : Bool, pockets? : Array[Footprint], feature~ : String) -> Made raise SheetError
+pub fn Sheet::bend_axes(Self) -> Array[BendAxis] raise SheetError
 pub fn Sheet::bend_between(Self, (Array[String], Array[String])) -> Int32?
 pub fn Sheet::body(Self, feature~ : String) -> Made raise SheetError
 pub fn Sheet::charts(Self) -> Array[@geom.Rigid3] raise SheetError
@@ -262,7 +292,9 @@ pub fn Sheet::corner_join(Self, Int32, Int32, Join, Double?, feature~ : String) 
 pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String, slack? : Double) -> Made raise SheetError
 pub fn Sheet::flange(Self, Array[FlangeEdge], height~ : Double, angle? : Double, radius? : Double, position? : Position, height_from? : HeightFrom, flip? : Bool, offset? : Double, setback? : (Double, Double), extension? : (Double, Double), corner_relief? : (CornerRelief, Double), bend_relief? : BendRelief, k_factor? : Double, allowance? : Double, feature~ : String) -> Made raise SheetError
 pub fn Sheet::flat_drawing(Self) -> FlatDrawing raise SheetError
+pub fn Sheet::flat_makers(Self) -> FlatMakers raise SheetError
 pub fn Sheet::flat_of(Self, @values.Plane, Array[@values.Region2]) -> Array[@values.Region2]? raise SheetError
+pub fn Sheet::flat_origin(Self) -> @geom.Rigid3 raise SheetError
 pub fn Sheet::flat_pattern(Self) -> FlatPattern raise SheetError
 pub fn Sheet::floors(Self, @brep.Brep) -> Array[FlatFloor] raise SheetError
 pub fn Sheet::fold(Self, @values.Vec3, @values.Vec3, angle~ : Double, radius? : Double, position? : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, as_before? : Bool, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
@@ -275,6 +307,7 @@ pub fn Sheet::is_order_open(Self, FlatDrawing) -> Bool raise SheetError
 pub fn Sheet::is_unfolded(Self) -> Bool
 pub fn Sheet::jog(Self, @values.Vec3, @values.Vec3, offset~ : Double, measure~ : String, angle~ : Double, radius? : Double, position~ : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
 pub fn Sheet::moved(Self, @geom.Rigid3) -> Self
+pub fn Sheet::opened(Self, FlatDrawing, Array[(Int32, @values.Vec2, Double)]) -> FlatDrawing raise SheetError
 pub fn Sheet::path_flange(Self, @values.Vec3, Array[@values.Vec3], Array[String], Double, feature~ : String) -> Made raise SheetError
 pub fn Sheet::perforate(Self, diameter~ : Double, pitch~ : Double, margin? : Double, square? : Bool, outline? : Array[@values.Region2], model? : Bool, feature? : String) -> Self raise SheetError
 pub fn Sheet::perforated(Self) -> Perforated raise SheetError
@@ -286,9 +319,11 @@ pub fn Sheet::refold(Self, feature~ : String) -> Made raise SheetError
 pub fn Sheet::refuses_tab(Self, @values.Plane, Array[@values.Region2]) -> SheetError?
 pub fn Sheet::renamed(Self, (String) -> String) -> Self
 pub fn Sheet::rule(Self) -> Rule
+pub fn Sheet::side_kept(Self, @values.Vec3, @values.Vec3, angle~ : Double, radius~ : Double, position~ : String, flip? : Bool, fixed? : @values.Vec3, as_before? : Bool, pockets? : Array[Footprint]) -> FoldSide raise SheetError
 pub fn Sheet::tab(Self, @values.Plane, Array[@values.Region2], feature~ : String) -> Made raise SheetError
 pub fn Sheet::takes_bead(Self, @values.Plane, @values.Vec3, @values.Vec3) -> Bool raise SheetError
 pub fn Sheet::takes_fold(Self, @values.Vec3, @values.Vec3) -> Bool raise SheetError
+pub fn Sheet::touches(Self, @values.Vec3, Double) -> Bool raise SheetError
 pub fn Sheet::unfold(Self, fixed? : @values.Vec3, feature~ : String) -> Made raise SheetError
 pub fn Sheet::with_bores(Self) -> Self
 pub fn Sheet::without_bores(Self) -> Self

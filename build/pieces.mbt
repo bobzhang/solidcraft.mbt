@@ -175,7 +175,8 @@ fn Run::divide(
     members.push((name, piece.revision))
     self.touch(name)
     if k == 0 {
-      { ..whole, shape: piece, }
+      // (a body's colours go by its name: `keep_file_looks`)
+      { ..whole, shape: piece, file_look: None, }
     } else {
       {
         ..whole,
@@ -188,6 +189,7 @@ fn Run::divide(
         } else {
           None
         },
+        file_look: None,
       }
     }
   })

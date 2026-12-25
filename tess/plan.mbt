@@ -38,6 +38,7 @@ fn plan_face(
   rules : Rules,
   size : (Double, @values.Vec2),
   may_split : Bool,
+  lenient~ : Bool = false,
 ) -> Planned raise TessError {
   let tol = rules.tol
   let (h, speed) = size
@@ -65,7 +66,7 @@ fn plan_face(
       triangles: tris,
     })
   }
-  let layout = if bare {
+  let layout = if bare || lenient {
     None
   } else {
     curved_layout(s, uvs, fixed, ranges, seamed, bbox, rules, h, speed)
@@ -73,12 +74,17 @@ fn plan_face(
   let (extra, triangles) = match layout {
     Some(r) => r
     None =>
-      match fill_delaunay(s, uvs, ranges, bbox, rules, h, speed) {
+      match fill_delaunay(s, uvs, ranges, bbox, rules, h, speed, lenient~) {
         Some(r) => r
         None => raise fail("boundary crosses itself")
       }
   }
-  if !closed_boundary(ranges, fixed, uvs, triangles) {
+  if lenient {
+    // (its boundary is followed but for the sides that cross; the original asks no more of it)
+    if !fills(ranges, uvs, extra, triangles) {
+      raise fail("no triangles cover it")
+    }
+  } else if !closed_boundary(ranges, fixed, uvs, triangles) {
     raise fail("triangulation does not follow the boundary")
   }
   // At a pole the boundary has two copies of one node: a triangle on both copies has
@@ -183,6 +189,7 @@ fn fill_delaunay(
   rules : Rules,
   h : Double,
   speed : @values.Vec2,
+  lenient~ : Bool = false,
 ) -> Layout? {
   let flat = s is Plane(_, _, _)
   if flat && h == inf {
@@ -195,6 +202,7 @@ fn fill_delaunay(
         max_points: uvs.length(),
         min_area: smallest_area(rules.tol),
       }),
+      lenient,
     })
   }
   let sag : Sag = {
@@ -215,6 +223,7 @@ fn fill_delaunay(
     refine: Some((sag, MAX_REFINE)),
     shape: !flat,
     flat: None,
+    lenient,
   })
 }
 
@@ -559,4 +568,23 @@ fn closed_boundary(
     }
   }
   true
+}
+
+///|
+/// Not in the original: whether the triangles of a lenient fill cover as much of (u, v) as the
+/// loops enclose, but for a hundredth. With a side left out, what is inside may be told wrong.
+fn fills(
+  ranges : Array[(Int32, Int32)],
+  uvs : Array[@values.Vec2],
+  extra : Array[@values.Vec2],
+  triangles : Array[Triangle],
+) -> Bool {
+  let mut whole = 0.0
+  for i, r in ranges {
+    let part = polygon_area2(uvs[r.0:r.1].to_owned()).abs()
+    whole += if i == 0 { part } else { -part }
+  }
+  let all = [..uvs, ..extra]
+  let made = triangles.fold(init=0.0, (sum, t) => sum + twice_area(all, t).abs())
+  (made - whole).abs() <= 1.0e-2 * whole
 }
