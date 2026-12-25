@@ -847,11 +847,24 @@ fn RoundWall::take(self : RoundWall, brep : @brep.Brep, f : Int32) -> Unit {
   let surf = Surf::of(face) catch { _ => return }
   let trims = Trims::of(brep, f) catch { _ => return }
   let (u, v) = trims.extent()
-  for i in 0..<72 {
-    for j in 0..<48 {
+  // Two to each part of a turn: what a cut thread leaves may wind round many times.
+  let steps = (way : @values.Vec3, size : Double, least : Int32) => {
+    let turns = way.len() * size / (0.5 * TAU * self.hole.diameter)
+    if turns > 0.0 {
+      least.max((turns.fmin(20.0) * 72.0).ceil().to_int())
+    } else {
+      least
+    }
+  }
+  let middle = (0.5 * (u.0 + u.1), 0.5 * (v.0 + v.1))
+  guard surf.partials(middle.0, middle.1, 1) is Some(ways) else { return }
+  let across = steps(ways[1][0], u.1 - u.0, 72)
+  let down = steps(ways[0][1], v.1 - v.0, 48)
+  for i in 0..<across {
+    for j in 0..<down {
       let at = (
-        u.0 + (u.1 - u.0) * (i.to_double() + 0.5) / 72.0,
-        v.0 + (v.1 - v.0) * (j.to_double() + 0.5) / 48.0,
+        u.0 + (u.1 - u.0) * (i.to_double() + 0.5) / across.to_double(),
+        v.0 + (v.1 - v.0) * (j.to_double() + 0.5) / down.to_double(),
       )
       guard trims.covers(at) && surf.partials(at.0, at.1, 0) is Some(p) else {
         continue
