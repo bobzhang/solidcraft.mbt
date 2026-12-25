@@ -186,7 +186,7 @@ fn Lettering::block_text(
       let width = placed.value_box.max.x - placed.value_box.min.x
       add("label of", () => (self.label_lines(text, cap, width), at))
     }
-    if cell.kind is Value(text) && !text.logo {
+    if cell.kind is Value(text) && text.image is None {
       add("cell", () => {
         let value = match values.sheet.overrides.get(cell.name) {
           Some(typed) => typed

@@ -22,13 +22,15 @@ pub struct Interference {
 
 ///|
 /// The volumes that bodies share, in the order of the bodies. Bodies that only touch share none.
+/// With `envelopes` a component's envelope is compared in place of the bodies inside it.
 pub fn interference(
   model : @build.Model,
   among~ : Among = Among::all(),
   threads~ : ThreadRules = ThreadRules::plain(),
+  envelopes~ : Bool = false,
 ) -> Interference raise Refused {
   let threaded = Threaded::of(model, threads)
-  let scene = Scene::of(model, among)
+  let scene = Scene::of(model, among, standing=envelopes)
   let (all, close, left_out) = scene.pairs(0.0)
   let combines = combined(model)
   let overlaps = []
@@ -49,7 +51,7 @@ pub fn interference(
     }
     if a.sheet || b.sheet {
       // Those whose surfaces are apart after all are clear.
-      if a.nearest(b, a.solid.slack(b.solid)) is Some((d, _, _, true)) &&
+      if a.nearest(b, a.solid().slack(b.solid())) is Some((d, _, _, true)) &&
         d > 1.0e-6 {
         continue
       }
@@ -64,7 +66,11 @@ pub fn interference(
         }
       Ok(None) => ()
       Ok(Some(overlap)) => {
-        let size = a.size.fmax(1.0)
+        let boxed = scene.envelopes.paths.contains(a.title) ||
+          scene.envelopes.paths.contains(b.title)
+        let size = (if boxed { -(-a.size).fmax(-b.size) } else { a.size }).fmax(
+          1.0,
+        )
         if overlap.volume > 1.0e-9 * size * size * size {
           if !threaded.stays(a.title, b.title, Some(overlap.volume)) {
             continue
@@ -79,6 +85,10 @@ pub fn interference(
                   None => threaded.reason(a.title, b.title)
                 }
             },
+          )
+        } else if overlap.volume > 0.0 && boxed {
+          unknown(
+            "the envelopes share too little to tell from a contact at their size: check the parts inside",
           )
         } else if overlap.volume > 0.0 {
           below += 1

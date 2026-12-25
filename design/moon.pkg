@@ -9,6 +9,7 @@ import {
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
   "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/set",
@@ -18,6 +19,7 @@ import {
 import {
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/zip",
+  "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/math",
