@@ -51,17 +51,64 @@ fn Shape::traced(
   tool : Array[FaceName],
   origins : Array[Array[(Int32, Int32)]],
 ) -> Trace {
-  guard self.trace is Some(was) && was.step == f else {
-    return { step: f, sources: [self.faces, tool], paths: origins, }
+  self.start(f).and_tool([tool], tool.mapi((i, _) => [(0, i)]), origins)
+}
+
+///|
+/// The same with a tool that may be several united into one.
+fn Shape::traced_with(
+  self : Shape,
+  f : UInt64,
+  tool : Operand,
+  origins : Array[Array[(Int32, Int32)]],
+) -> Trace {
+  let own = tool.start(f)
+  self.start(f).and_tool(own.sources, own.paths, origins)
+}
+
+///|
+/// The body as step `f` has it so far.
+fn Shape::start(self : Shape, f : UInt64) -> Trace {
+  match self.trace {
+    Some(was) if was.step == f => was
+    _ =>
+      {
+        step: f,
+        sources: [self.faces],
+        paths: self.faces.mapi((i, _) => [(0, i)]),
+      }
   }
-  let place = was.sources.length()
+}
+
+///|
+fn Operand::start(self : Operand, f : UInt64) -> Trace {
+  match self.trace {
+    Some(was) if was.step == f => was
+    _ =>
+      {
+        step: f,
+        sources: [self.names],
+        paths: self.names.mapi((i, _) => [(0, i)]),
+      }
+  }
+}
+
+///|
+/// The trace after a boolean with a tool whose faces are `paths` of `sources`.
+fn Trace::and_tool(
+  self : Trace,
+  sources : Array[Array[FaceName]],
+  paths : Array[Array[(Int32, Int32)]],
+  origins : Array[Array[(Int32, Int32)]],
+) -> Trace {
+  let place = self.sources.length()
   let paths = origins.map(from => {
     let all = []
     for o in from {
       let before = if o.0 == 0 {
-        was.paths.get(o.1).unwrap_or([])
+        self.paths.get(o.1).unwrap_or([])
       } else {
-        [(place, o.1)]
+        paths.get(o.1).unwrap_or([]).map(p => (place + p.0, p.1))
       }
       for path in before {
         if !all.contains(path) {
@@ -71,7 +118,7 @@ fn Shape::traced(
     }
     all
   })
-  { step: f, sources: [..was.sources, tool], paths, }
+  { step: self.step, sources: [..self.sources, ..sources], paths, }
 }
 
 ///|
@@ -700,8 +747,9 @@ fn adjacent_faces(brep : @brep.Brep) -> Array[(Int32, Int32)] {
 }
 
 ///|
-/// About the middle of each face: of its edges' ends. The original takes the middle of
-/// its mesh's outline; both only number pieces that nothing else tells apart.
+/// The middle of each face, weighted by its area, or of its edges' ends where that can't be
+/// told. The original takes it of the triangles of its mesh, which come to the same but in the
+/// last digits; both only number pieces that nothing else tells apart.
 fn face_middles(brep : @brep.Brep) -> Array[@values.Vec3] {
   let sums = Array::make(brep.faces.length(), (@values.vec3_zero, 0))
   for edge in brep.edges {
@@ -718,7 +766,11 @@ fn face_middles(brep : @brep.Brep) -> Array[@values.Vec3] {
       sums[one.face] = (sum, n)
     }
   }
-  sums.map(s => if s.1 == 0 { s.0 } else { s.0.scale(1.0 / s.1.to_double()) })
+  sums.mapi((i, s) => {
+    @tess.face_centre(brep, i).1 catch {
+      _ => if s.1 == 0 { s.0 } else { s.0.scale(1.0 / s.1.to_double()) }
+    }
+  })
 }
 
 ///|

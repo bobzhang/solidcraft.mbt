@@ -46,6 +46,10 @@ pub(all) struct Edited {
   added : Array[Int32]
 }
 
+type Nearness
+pub fn Nearness::distances(Self, @values.Vec3) -> Array[Double] raise FacesError
+pub fn Nearness::of(@brep.Brep) -> Self raise FacesError
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Skin {
   Wall(Int32)

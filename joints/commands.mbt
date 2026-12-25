@@ -312,17 +312,7 @@ fn Setting::check_sides(
   for side in [a, b][:] {
     ignore(self.component_of(side.occurrence))
     for id in [side.occurrence, ..side.inside][:] {
-      if self.images.get(id) is Some(source) {
-        let name = (o : UInt64) => {
-          match self.parts.iter().find_first(p => p.id == o) {
-            Some(p) => p.name
-            None => o.to_string()
-          }
-        }
-        raise Invalid(
-          "\{name(id)} is placed as the mirror image of \{name(source)}: move \{name(source)} instead",
-        )
-      }
+      self.not_an_image(id)
     }
   }
 }
@@ -949,4 +939,23 @@ pub fn Setting::without_link(
   let l = links.remove(index)
   self.free_link(l.a, l.b)
   { ..assembly, links, }
+}
+
+///|
+/// Refuses to move or join an occurrence that a mirror places (`placed_by_mirror`).
+fn Setting::not_an_image(
+  self : Setting,
+  occurrence : UInt64,
+) -> Unit raise JointError {
+  if self.images.get(occurrence) is Some(source) {
+    let name = (o : UInt64) => {
+      match self.parts.iter().find_first(p => p.id == o) {
+        Some(p) => p.name
+        None => o.to_string()
+      }
+    }
+    raise Invalid(
+      "\{name(occurrence)} is placed as the mirror image of \{name(source)}: move \{name(source)} instead",
+    )
+  }
 }

@@ -9,10 +9,11 @@
 ///|
 /// The fields a hole may have for this package to drill it.
 let hole_fields : Array[String] = [
-  "at", "body_names", "component", "depth", "diameter", "direction", "face_names",
-  "from_position", "hand", "hardware", "hole", "id", "mirror_outward", "name", "name_kept_by",
-  "old_surface_start", "param_names", "participants", "points", "position", "suppressed",
-  "thread", "thread_class", "thread_depth", "to", "to_ref", "type", "requested_body_names",
+  "at", "body_names", "clearance", "component", "depth", "diameter", "direction",
+  "face_names", "from_position", "hand", "hardware", "hole", "id", "mirror_outward",
+  "name", "name_kept_by", "old_surface_start", "param_names", "participants", "points",
+  "position", "suppressed", "thread", "thread_class", "thread_depth", "to", "to_ref",
+  "type", "requested_body_names",
 ]
 
 ///|
@@ -256,6 +257,7 @@ fn Run::cut_holes(
   drill : Drill,
   begins : Begins,
 ) -> Unit raise Failure {
+  self.hole_starts[f.id] = (starts, dir)
   let participants = f.names("participants")
   let cut = self.targets(f, participants)
   let tools = []
@@ -275,10 +277,18 @@ fn Run::cut_holes(
   }
   let sound = !self.unsure && !self.bodies.any(b => b.differs())
   let gone = cut.map(i => self.bodies[i].name)
+  let before = self.bodies.copy()
   let took = self
     .apply_operands(f, tools, "cut", participants, k => self.new_name(f, k))
     .unwrap_or([])
   let missed = took.filter(t => !t).length()
+  let threaded = self.note_hole_threads(
+    f,
+    starts.map(s => (s.0, dir)),
+    drill,
+    missed == took.length(),
+    before,
+  )
   if missed == took.length() && self.unsure {
     raise NotCovered("what it needs from an earlier step")
   }
@@ -294,6 +304,7 @@ fn Run::cut_holes(
   if !gone.is_empty() {
     self.notes.push("the hole removes all of \{gone.join(", ")}")
   }
+  self.notes.append(threaded)
 }
 
 ///|

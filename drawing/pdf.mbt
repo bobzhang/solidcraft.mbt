@@ -1,5 +1,5 @@
 // Ported from crates/io/src/paper/pdf.rs: sheets as a vector PDF, one page each at the sheet's true
-// size, with a layer for each kind of object. Texts are filled outlines (`PdfText::Outlines` there).
+// size, with a layer for each kind of object, and texts as text a viewer can select (pdf_text.mbt).
 
 ///|
 /// Steps to the millimetre of the numbers written: five decimals.
@@ -165,6 +165,8 @@ fn cubics_for(radius : Double, sweep : Double) -> Int32? {
 fn Scene::pdf_content(
   self : Scene,
   layers : Array[ObjectKind],
+  book : TextBook,
+  fonts : Array[Int32],
 ) -> String raise DrawingError {
   self.validate()
   let walk : GridWalk = { per_mm: PDF_STEPS, placed: 0, }
@@ -230,10 +232,7 @@ fn Scene::pdf_content(
           loops(edges)
           out.write_string("f*\n")
         }
-        Text(run) => {
-          loops(run.outlines())
-          out.write_string("f\n")
-        }
+        Text(run) => out.write_string(book.set(run, fonts))
       }
     }
   }
@@ -285,9 +284,25 @@ pub fn pdf_of(
       }
     }
   }
-  // The catalog, the page tree, each page and its drawing, the title, then the layers.
+  // Each page's drawing and the fonts it uses.
+  let book = TextBook::new()
+  let mut used = 0
+  let drawn = []
+  for sheet in sheets {
+    let fonts = []
+    let content = @utf8.encode(sheet.scene.pdf_content(layers, book, fonts))
+    used += content.length()
+    require(
+      used <= MAX_PDF_BYTES,
+      "the PDF's drawing would be over \{MAX_PDF_BYTES} bytes",
+    )
+    drawn.push((content, fonts))
+  }
+  // The catalog, the page tree, each page and its drawing, the title, the layers, then the fonts.
   let info = 3 + 2 * count
   let layer = (i : Int32) => info + 1 + i
+  let first_font = info + 1 + layers.length()
+  let places = book.places()
   let out = Buffer()
   let starts : Array[Int32] = []
   let text = (s : String) => out.write_bytesview(@utf8.encode(s))
@@ -314,7 +329,6 @@ pub fn pdf_of(
   text(
     "<<\n  /Type /Pages\n  /Kids [\{refs(Array::makei(count, i => 3 + 2 * i))}]\n  /Count \{count}\n>>\nendobj\n\n",
   )
-  let mut used = 0
   for i, sheet in sheets {
     let side = (mm : Double) => {
       let pt = steps(PDF_STEPS, mm).to_double() / PDF_STEPS * PT_PER_MM
@@ -328,12 +342,13 @@ pub fn pdf_of(
     }
     let size = sheet.scene.size
     let (w, h) = (side(size.x), side(size.y))
-    let content = @utf8.encode(sheet.scene.pdf_content(layers))
-    used += content.length()
-    require(
-      used <= MAX_PDF_BYTES,
-      "the PDF's drawing would be over \{MAX_PDF_BYTES} bytes",
-    )
+    let (content, fonts) = drawn[i]
+    let set_in = if fonts.is_empty() {
+      ""
+    } else {
+      let refs = fonts.map(k => "/TF\{k} \{first_font + places[k]} 0 R")
+      " /Font << \{refs.join(" ")} >>"
+    }
     let on_page = []
     for k, kind in layers {
       if sheet.scene.groups
@@ -344,7 +359,7 @@ pub fn pdf_of(
     }
     begin()
     text(
-      "<<\n  /Type /Page\n  /Parent 2 0 R\n  /MediaBox [0 0 \{w} \{h}]\n  /Contents \{4 + 2 * i} 0 R\n  /Resources << /Properties << \{on_page.join(" ")} >> >>\n>>\nendobj\n\n",
+      "<<\n  /Type /Page\n  /Parent 2 0 R\n  /MediaBox [0 0 \{w} \{h}]\n  /Contents \{4 + 2 * i} 0 R\n  /Resources << /Properties << \{on_page.join(" ")} >>\{set_in} >>\n>>\nendobj\n\n",
     )
     let packed = zlib(content)
     begin()
@@ -365,6 +380,10 @@ pub fn pdf_of(
     text(
       "<<\n  /Type /OCG\n  /Name \{pdf_text(kind.name().to_upper())}\n>>\nendobj\n\n",
     )
+  }
+  for object in book.objects(first_font) {
+    begin()
+    text("\{object}\nendobj\n\n")
   }
   let table = out.length()
   text("xref\n0 \{starts.length() + 1}\n0000000000 65535 f\r\n")

@@ -1,0 +1,532 @@
+// The demo's engine: one open design, and what the page asks of it. A function that can
+// fail gives its reason as text, "" when it worked.
+
+///|
+priv struct Session {
+  model : @build.Model
+  name : String
+  /// Copies of the design from before each change, and after those undone.
+  undo : Array[@design.Design]
+  redo : Array[@design.Design]
+  /// The bodies the page was last told of, by the index it has for them.
+  mut shown : Array[@build.Shown]
+  /// Measures by body and revision, so a body is measured once.
+  mut measured : Map[(String, Int32), String]
+  /// The design as it is, while a feature is only being tried.
+  mut tried : @design.Design?
+}
+
+///|
+let session : Ref[Session?] = Ref(None)
+
+///|
+/// How many changes can be undone.
+const MOST_UNDO : Int32 = 100
+
+///|
+/// The colour of a body without an appearance, SolidCraft's in its dark theme.
+let plain : (Int32, Int32, Int32) = (152, 156, 162)
+
+///|
+fn reason(error : Error) -> String {
+  match error {
+    @design.Invalid(why) => sentence(why)
+    @sketch.Invalid(why) => sentence(why)
+    @sketch.Unknown(what) => "There is no \{what} in the sketch."
+    @sketch.WrongKind(_, why) => sentence(why)
+    @sketch.Duplicate(what) => "\{what} is there twice."
+    @sketch.TooLarge => "The sketch is too large."
+    @sketchedit.Refused(why) => sentence(why)
+    e => sentence(e.to_string())
+  }
+}
+
+///|
+/// A message as the page shows it: a sentence, without the commands of SolidCraft's own
+/// command line that some of them go on to name.
+fn sentence(text : String) -> String {
+  let text = match text.find(" (after sketch.edit") {
+    Some(at) => text[:at].to_owned()
+    None => text
+  }
+  match text.get_char(0) {
+    Some(c) if c.is_ascii_lowercase() => "\{c.to_ascii_uppercase()}\{text[1:]}"
+    Some(_) => text
+    None => "It did not work."
+  }
+}
+
+///|
+/// Open the design whose file is the first `length` bytes of the memory.
+#export_name("open")
+pub fn open(length : Int32, name : String) -> String {
+  let model = @build.Model::open(received(length)) catch {
+    e => return reason(e)
+  }
+  session.val = Some({
+    model,
+    name,
+    undo: [],
+    redo: [],
+    shown: [],
+    measured: Map([]),
+    tried: None,
+  })
+  ""
+}
+
+///|
+/// Change the design with `change` and build what that touches. A change that fails
+/// leaves the design as it was.
+fn changed(change : (Session) -> Unit raise) -> String {
+  guard session.val is Some(s) else { return "No design is open." }
+  let before = s.model.design.copy() catch { e => return reason(e) }
+  try {
+    change(s)
+    s.model.update()
+  } catch {
+    e => {
+      let why = reason(e)
+      try {
+        s.model.design.restore(before)
+        s.model.update()
+      } catch {
+        _ => ()
+      }
+      return why
+    }
+  }
+  if s.undo.length() >= MOST_UNDO {
+    s.undo.remove(0) |> ignore
+  }
+  s.undo.push(before)
+  s.redo.clear()
+  s.model.set_marker(s.model.features().length())
+  ""
+}
+
+///|
+/// Give a parameter another expression.
+#export_name("set")
+pub fn set(name : String, expression : String) -> String {
+  changed(s => s.model.design.set_parameter(name, expression) |> ignore)
+}
+
+///|
+/// Give several parameters other expressions, as one change; `text` is a JSON object.
+#export_name("set_all")
+pub fn set_all(text : String) -> String {
+  changed(s => {
+    guard @json.parse(text) is Object(all) else {
+      raise Unfit("These are not parameters.")
+    }
+    for name, expression in all {
+      guard expression is String(expression) else { continue }
+      s.model.design.set_parameter(name, expression) |> ignore
+    }
+  })
+}
+
+///|
+/// Delete a step of the history, by its index, and what is made from it when it is a
+/// sketch.
+#export_name("delete_step")
+pub fn delete_step(index : Int32) -> String {
+  changed(s => s.model.design.delete_feature(step_at(s, index)) |> ignore)
+}
+
+///|
+/// Leave a step out of the model, or take it back in.
+#export_name("suppress")
+pub fn suppress(index : Int32, suppressed : Bool) -> String {
+  changed(s => s.model.design.suppress_feature(step_at(s, index), suppressed))
+}
+
+///|
+/// Give a step another name.
+#export_name("rename")
+pub fn rename(index : Int32, name : String) -> String {
+  changed(s => s.model.design.rename_feature(step_at(s, index), name))
+}
+
+///|
+/// Give a body a colour, `r`, `g` and `b` from 0 to 255, and an opacity; a negative `r` takes
+/// its own look away.
+#export_name("paint")
+pub fn paint(
+  body : String,
+  r : Int32,
+  g : Int32,
+  b : Int32,
+  opacity : Double,
+) -> String {
+  changed(s => {
+    let color = if r < 0 { None } else { Some((r, g, b)) }
+    s.model.design.set_body_look(body, color, opacity~)
+  })
+}
+
+///|
+fn step_at(s : Session, index : Int32) -> UInt64 raise Unfit {
+  match s.model.features().get(index) {
+    Some(f) => f.id
+    None => raise Unfit("The step is not there any more.")
+  }
+}
+
+///|
+fn swap(
+  from : (Session) -> Array[@design.Design],
+  to : (Session) -> Array[@design.Design],
+) -> Unit {
+  guard session.val is Some(s) && from(s).pop() is Some(kept) else { return }
+  try {
+    let now = s.model.design.copy()
+    s.model.design.restore(kept)
+    s.model.update()
+    to(s).push(now)
+    s.model.set_marker(s.model.features().length())
+  } catch {
+    _ => ()
+  }
+}
+
+///|
+#export_name("undo")
+pub fn undo() -> Unit {
+  swap(s => s.undo, s => s.redo)
+}
+
+///|
+#export_name("redo")
+pub fn redo() -> Unit {
+  swap(s => s.redo, s => s.undo)
+}
+
+///|
+/// Show the bodies as they are after the first `n` features.
+#export_name("marker")
+pub fn marker(n : Int32) -> Unit {
+  if session.val is Some(s) {
+    s.model.set_marker(n.clamp(min=0, max=s.model.features().length()))
+  }
+}
+
+///|
+/// Put the design's file in the memory; its length, or -1.
+#export_name("save")
+pub fn save() -> Int32 {
+  guard session.val is Some(s) else { return -1 }
+  let bytes = s.model.save() catch { _ => return -1 }
+  guard reserve(bytes.length()) else { return -1 }
+  for i, byte in bytes {
+    store_byte(i, byte)
+  }
+  bytes.length()
+}
+
+///|
+fn text(value : String?) -> Json {
+  match value {
+    Some(s) => Json::string(s)
+    None => Json::null()
+  }
+}
+
+///|
+fn number(value : Double?) -> Json {
+  match value {
+    Some(x) if !x.is_nan() && !x.is_inf() => Json::number(x)
+    _ => Json::null()
+  }
+}
+
+///|
+fn whole(n : Int32) -> Json {
+  Json::number(n.to_double())
+}
+
+///|
+/// The design as JSON, for the page.
+#export_name("state")
+pub fn state() -> String {
+  guard session.val is Some(s) else { return "null" }
+  let model = s.model
+  s.shown = model.bodies()
+  let places : Map[Int32, Int32] = Map([])
+  for b in s.shown {
+    places[b.own_revision] = places.get(b.own_revision).unwrap_or(0) + 1
+  }
+  let bodies = s.shown.map(b => {
+    let (r, g, blue) = b.color.unwrap_or(plain)
+    let out : Map[String, Json] = {
+      "key": Json::string(b.key),
+      "revision": whole(b.revision),
+      "own": whole(b.own_revision),
+      "name": Json::string(b.title),
+      "component": Json::number(b.component.to_double()),
+      "shown": Json::boolean(b.visible),
+      "color": Json::array([whole(r), whole(g), whole(blue)]),
+      "opacity": Json::number(b.opacity),
+      "sheet": Json::boolean(b.sheet),
+      "by": Json::array(b.features.map(whole)),
+    }
+    // Where each of several places of one body is, row by row: the page draws one mesh there.
+    if places.get(b.own_revision) is Some(n) && n > 1 {
+      let at = []
+      for r in 0..<3 {
+        for c in 0..<4 {
+          at.push(Json::number(b.place.columns[c][r]))
+        }
+      }
+      out["at"] = Json::array(at)
+    }
+    if b.not_final is Some(why) {
+      out["note"] = Json::string(sentence(why))
+    } else if b.brep is None {
+      out["note"] = Json::string("This port could not build it.")
+    }
+    if b.name_note is Some(why) {
+      out["nameNote"] = Json::string(sentence(why))
+    }
+    Json::object(out)
+  })
+  let features = Array::from_iter(model.features().iter()).map(f => {
+    let (status, what) = match f.outcome {
+      Sketch(..) => ("ok", "Sketch")
+      Made => ("ok", "Built")
+      Suppressed => ("off", "Suppressed: left out of the model")
+      NotCovered(_) => ("not", "Not covered by this port")
+      Failed(_) => ("error", "Failed")
+    }
+    let out : Map[String, Json] = {
+      "id": Json::number(f.id.to_double()),
+      "name": Json::string(f.name),
+      "type": Json::string(f.kind),
+      "op": text(f.operation),
+      "status": Json::string(status),
+      "what": Json::string(what),
+      "bodies": Json::array(f.bodies.map(b => Json::string(b.name))),
+    }
+    if f.reason() is Some(why) {
+      out["note"] = Json::string(sentence(why))
+    } else if !f.notes.is_empty() {
+      out["note"] = Json::string(sentence(f.notes.join("; ")))
+    }
+    Json::object(out)
+  })
+  let parameters = (model.design.parameters() catch { _ => [] }).map(p => {
+    let user = p.source is User
+    let out : Map[String, Json] = {
+      "name": Json::string(p.name),
+      "expression": Json::string(p.expression),
+      "unit": Json::string(p.unit),
+      "value": number(p.display_value),
+      "comment": Json::string(p.comment),
+      "user": Json::boolean(user),
+    }
+    if p.error is Some(why) {
+      out["error"] = Json::string(sentence(why))
+    }
+    if user && (Some(model.uses(p.name)) catch { _ => None }) is Some(n) {
+      out["uses"] = whole(n)
+    }
+    Json::object(out)
+  })
+  Json::object({
+    "name": Json::string(s.name),
+    "marker": whole(model.marker()),
+    "edited": Json::boolean(!s.undo.is_empty()),
+    "canUndo": Json::boolean(!s.undo.is_empty()),
+    "canRedo": Json::boolean(!s.redo.is_empty()),
+    "components": Json::array(
+      model
+      .components()
+      .map(c => {
+        Json::object({
+          "id": Json::number(c.id.to_double()),
+          "name": Json::string(c.name),
+          "parent": Json::number(c.parent.to_double()),
+        })
+      }),
+    ),
+    "params": Json::array(parameters),
+    "features": Json::array(features),
+    "bodies": Json::array(bodies),
+  }).stringify()
+}
+
+///|
+/// The main inputs of a feature with their values, and the parameter each follows, as JSON.
+#export_name("inputs")
+pub fn inputs(feature : Int32) -> String {
+  guard session.val is Some(s) else { return "[]" }
+  let own = s.model.own_parameters(feature)
+  Json::array(
+    s.model
+    .inputs(feature)
+    .map(pair => {
+      let line = [Json::string(pair.0), Json::string(pair.1)]
+      if own.iter().find_first(o => o.0 == pair.0) is Some((_, name)) {
+        line.push(Json::string(name))
+      }
+      Json::array(line)
+    }),
+  ).stringify()
+}
+
+///|
+/// The names and shapes of a body's faces, as JSON.
+#export_name("faces")
+pub fn faces(body : Int32) -> String {
+  guard session.val is Some(s) &&
+    s.shown.get(body) is Some(b) &&
+    b.brep is Some(brep) else {
+    return "[]"
+  }
+  Json::array(
+    brep.faces.mapi((i, face) => {
+      Json::object({
+        "name": Json::string(
+          match b.faces.get(i) {
+            Some(f) => f.name
+            None => ""
+          },
+        ),
+        "kind": Json::string(kind(face.surface)),
+      })
+    }),
+  ).stringify()
+}
+
+///|
+fn kind(surface : @brep.Surface) -> String {
+  match surface {
+    Plane(..) | PlaneThrough(..) => "Plane"
+    Cylinder(..) => "Cylinder"
+    Cone(..) => "Cone"
+    Sphere(..) | BallPatch(..) => "Sphere"
+    Torus(..) => "Torus"
+    PlacedRevolution(..) => "Revolved"
+    Sweep(_) => "Swept"
+    Blend(_) => "Round"
+    _ => "Spline"
+  }
+}
+
+///|
+/// The volume, area and counts of every body the page was told of, as JSON.
+#export_name("measures")
+pub fn measures() -> String {
+  guard session.val is Some(s) else { return "[]" }
+  let kept = Map([])
+  let own = Map([])
+  let out = StringBuilder()
+  out.write_string("[")
+  for i, b in s.shown {
+    if i > 0 {
+      out.write_string(",")
+    }
+    let key = (b.key, b.revision)
+    // Another place of a body measured already has the same, but for where it is.
+    if own.get(b.own_revision) is Some(line) {
+      out.write_string(line)
+      continue
+    }
+    let line = match s.measured.get(key) {
+      Some(line) => line
+      None => measured(b)
+    }
+    own[b.own_revision] = unplaced(line)
+    kept[key] = line
+    out.write_string(line)
+  }
+  // Bodies out of sight at an earlier point of the history stay measured.
+  for key, line in s.measured {
+    if !kept.contains(key) && kept.length() < 20000 {
+      kept[key] = line
+    }
+  }
+  s.measured = kept
+  out.write_string("]")
+  out.to_string()
+}
+
+///|
+/// All the numbers of one body, with where it is, as JSON.
+#export_name("measure")
+pub fn measure(body : Int32) -> String {
+  guard session.val is Some(s) && s.shown.get(body) is Some(b) else {
+    return "{}"
+  }
+  let key = (b.key, b.revision)
+  if s.measured.get(key) is Some(line) {
+    return line
+  }
+  let line = measured(b)
+  s.measured[key] = line
+  line
+}
+
+///|
+/// Measures without those that change when the body moves.
+fn unplaced(line : String) -> String {
+  guard (Some(@json.parse(line)) catch { _ => None }) is Some(Object(all)) else {
+    return line
+  }
+  for name in ["centre", "min", "max"] {
+    all.remove(name)
+  }
+  Json::object(all).stringify()
+}
+
+///|
+fn measured(b : @build.Shown) -> String {
+  guard b.brep is Some(brep) else { return "{}" }
+  // Counted as SolidCraft shows them, with the pieces of one face or edge as one.
+  let (faces, edges, vertices) = try {
+    let n = @counts.merged(brep, keep=@build.split_lines(brep, b.faces))
+    (n.faces, n.edges, n.vertices)
+  } catch {
+    _ => (brep.faces.length(), brep.edges.length(), brep.vertices.length())
+  }
+  let out : Map[String, Json] = {
+    "faces": whole(faces),
+    "edges": whole(edges),
+    "vertices": whole(vertices),
+  }
+  try {
+    let found = @tess.measure(brep)
+    let at = (p : @values.Vec3) => {
+      Json::array([p.x, p.y, p.z].map(v => number(Some(v))))
+    }
+    out["min"] = at(found.min)
+    out["max"] = at(found.max)
+    match b.holes {
+      Some({ unknown: Some(why), .. }) =>
+        out["unmeasured"] = Json::string(sentence(why))
+      Some(h) => {
+        // The record of a perforated sheet lacks the holes.
+        let volume = found.volume - h.volume
+        out["volume"] = number(Some(volume))
+        out["area"] = number(Some(found.area + h.area))
+        out["centre"] = at(
+          found.centre + (found.centre - h.centre).scale(h.volume / volume),
+        )
+      }
+      None => {
+        // An open sheet has no volume.
+        out["volume"] = if b.sheet {
+          Json::null()
+        } else {
+          number(Some(found.volume))
+        }
+        out["area"] = number(Some(found.area))
+        out["centre"] = at(found.centre)
+      }
+    }
+  } catch {
+    e => out["unmeasured"] = Json::string(sentence(e.message()))
+  }
+  Json::object(out).stringify()
+}

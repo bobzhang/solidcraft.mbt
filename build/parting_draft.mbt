@@ -815,6 +815,7 @@ fn Run::parting_draft_step(self : Run, f : Feature) -> Unit raise Failure {
       brep: lower,
       names: neg.shape.faces,
       key: "parting|\{neg.shape.revision}",
+      trace: None,
     },
     Join,
   )

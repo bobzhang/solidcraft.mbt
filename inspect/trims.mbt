@@ -25,6 +25,9 @@ priv struct Trims {
   surf : Surf
   domain : ((Double, Double), (Double, Double))
   reaches : Array[Reach]
+  /// How often the surface goes round itself over its period in u and in v: a strip of a thread
+  /// is cut from one that is wound many times.
+  winds : (Int32, Int32)
 }
 
 ///|
@@ -284,7 +287,14 @@ fn Trims::of(body : @brep.Brep, face : Int32) -> Trims raise Refused {
       reaches.push({ trim: None, start: (0.0, p), end: (1.0, q), })
     }
   }
-  { surface: f.parameters(), surf: Surf::of(f), domain: f.domain, reaches, }
+  let surf = Surf::of(f)
+  {
+    surface: f.parameters(),
+    surf,
+    domain: f.domain,
+    reaches,
+    winds: surf.winds(f.domain),
+  }
 }
 
 ///|
@@ -382,6 +392,26 @@ fn Trims::contains(self : Trims, uv : (Double, Double)) -> Bool {
     let ranges = self.ranges(line.0, line.1) catch { _ => continue }
     if ranges.iter().any(r => line.2 >= r.0 && line.2 <= r.1) {
       return true
+    }
+  }
+  false
+}
+
+///|
+/// Whether the place of the surface at these parameters lies in the face, by whichever of its
+/// parameters.
+fn Trims::covers(self : Trims, uv : (Double, Double)) -> Bool {
+  let periods = self.surf.periods()
+  let step = (period : Double?, winds : Int32) => {
+    period.unwrap_or(0.0) / winds.to_double()
+  }
+  let u = step(periods.0, self.winds.0)
+  let v = step(periods.1, self.winds.1)
+  for i in 0..<self.winds.0 {
+    for j in 0..<self.winds.1 {
+      if self.contains((uv.0 + u * i.to_double(), uv.1 + v * j.to_double())) {
+        return true
+      }
     }
   }
   false

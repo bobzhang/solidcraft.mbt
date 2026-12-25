@@ -41,7 +41,7 @@ pub fn Sheet::flat_pattern(self : Sheet) -> FlatPattern raise SheetError {
     }
   }
   let read = sheet.reader(flat)
-  let back = at(flat.places, self.laid).inverse()
+  let back = self.flat_frame(flat.places)
   let point = (p : @values.Vec2) => {
     let q = back.point(p)
     v2(q.x, -q.y)
