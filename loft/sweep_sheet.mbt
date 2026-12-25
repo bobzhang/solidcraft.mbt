@@ -341,7 +341,12 @@ fn Route::refuse_apart(
 ) -> Unit raise LoftError {
   let head = at(self.legs, 0)
   let off = (head.start - plane.origin).dot(plane.normal()).abs()
-  if off <= 1.0e-7 {
+  let apart = off > 1.0e-7
+  let leans = (i : Int32) => {
+    let (n, d) = (self.planes[i].normal(), at(self.legs, i).leaving)
+    n.cross(d).len() > 1.0e-6 * n.len() * d.len()
+  }
+  if !apart && !Array::makei(self.legs.length(), i => i).iter().any(leans) {
     return
   }
   let points = []
@@ -357,9 +362,10 @@ fn Route::refuse_apart(
     reach * 1.0e-3 +
     1.0e-6
   }
-  let mut held = !self.closed
+  let mut held = !(apart && self.closed)
+  let mut short = false
   for i in 1..<self.legs.length() {
-    if self.joints[i] is Some({ corner: true, .. }) {
+    if self.joints[i] is Some({ corner: true, .. }) && (apart || leans(i)) {
       let (g, h) = (at(self.legs, i - 1), at(self.legs, i))
       let over = past(g.arriving, h.leaving)
       for q in points {
@@ -368,10 +374,17 @@ fn Route::refuse_apart(
           h.arc is Some(_) ||
           ahead(self.joints[i], p, g.leaving) > over ||
           ahead(self.joints[i], self.planes[i].to_world(q), h.leaving) < -over {
-          held = false
+          if leans(i) {
+            short = true
+          } else {
+            held = false
+          }
         }
       }
     }
+  }
+  if short {
+    raise Unsupported("a profile leaning on a path with a corner")
   }
   if !held {
     raise Unsupported("a profile drawn ahead of its path or behind it")

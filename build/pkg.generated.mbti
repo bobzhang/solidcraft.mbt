@@ -4,6 +4,7 @@ package "bobzhang/solidcraft/build"
 import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/frame",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/limits",
@@ -20,6 +21,8 @@ pub const MAX_TEMPLATE_SEGMENTS : Int32 = 65536
 pub fn evaluate(@design.Design) -> Array[FeatureResult] raise @design.DesignError
 
 pub fn mass_per_metre(Double, Double) -> Double raise ProfileError
+
+pub fn parameters_of(@design.Design) -> ((String) -> @expr.Value raise @expr.ExprError) raise @design.DesignError
 
 pub fn split_lines(@brep.Brep, Array[FaceName]) -> Array[Array[@values.Vec3]]
 
@@ -55,6 +58,8 @@ pub struct Body {
   sheet : Bool
   // private fields
 }
+pub fn Body::cut_edge(Self, @values.Plane, Int32) -> Result[Array[@values.Vec2], String]
+pub fn Body::cut_outline(Self, @values.Plane, face? : Int32) -> Result[Array[(Int32, CutPiece)], String]
 pub fn Body::edge_names(Self) -> Array[String]
 pub fn Body::is_surface(Self) -> Bool
 pub fn Body::named_edges(Self) -> NamedEdges?
@@ -88,6 +93,13 @@ pub struct CutLine {
   start : EndCut
   end : EndCut
   bodies : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CutPiece {
+  Straight(@values.Vec2, @values.Vec2)
+  Ring(@values.Vec2, Double)
+  Bow(@values.Vec2, @values.Vec2, @values.Vec2)
 }
 
 pub struct EdgeRound {
@@ -185,14 +197,19 @@ pub struct Model {
   design : @design.Design
   // private fields
 }
+pub fn Model::bend_axes(Self, String) -> Result[Array[@sheetmetal.BendAxis], String]
 pub fn Model::bodies(Self) -> Array[Shown]
 pub fn Model::cam_edges(Self, UInt64, Array[@values.Vec3]) -> @joints.CamProfile raise @joints.JointError
 pub fn Model::cam_sketch(Self, UInt64, index? : Int32) -> @joints.CamProfile raise @joints.JointError
+pub fn[T] Model::change_joints(Self, (@joints.Setting, @joints.Assembly, UInt64) -> (T, @joints.Placed, Bool, Array[UInt64]) raise @joints.JointError) -> T raise @joints.JointError
+pub fn Model::check_mirrored(Self, Array[UInt64]) -> Unit raise @joints.JointError
+pub fn Model::clash_checks(Self, among? : Array[UInt64], against? : Array[UInt64]) -> @limits.Checks raise @joints.JointError
 pub fn Model::components(Self) -> Array[Component]
 pub fn Model::constrain(Self, @joints.NewConstraint) -> @joints.Edited raise @joints.JointError
 pub fn Model::constraint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError
 pub fn Model::construction_spot(Self, UInt64) -> @values.Vec3?
 pub fn Model::constructions(Self) -> Array[(UInt64, Constructed)]
+pub fn Model::contacts(Self) -> Array[(String, String)] raise @joints.JointError
 pub fn Model::cope_template(Self, String, Bool, seam? : Double, tolerance? : Double) -> CopeTemplate raise TemplateError
 pub fn Model::couple_joints(Self, UInt64, UInt64, @joints.NewCoupling, reverse? : Bool, replace? : Int32) -> @joints.Linked raise @joints.JointError
 pub fn Model::create_joint(Self, @joints.NewJoint) -> @joints.Edited raise @joints.JointError
@@ -209,12 +226,14 @@ pub fn Model::edit_joint(Self, UInt64, @joints.Change) -> @joints.Edited raise @
 pub fn Model::end_plate_start(Self, Array[@json.Json], except? : UInt64, component? : UInt64) -> PlateStart
 pub fn Model::features(Self) -> ArrayView[FeatureResult]
 pub fn Model::flat_drawing(Self, String) -> Result[FlatDrawing, String]
+pub fn Model::flat_makers(Self, String) -> Result[@sheetmetal.FlatMakers, String]
 pub fn Model::frame_end_refusal(Self, @json.Json, plate~ : Bool, component? : UInt64) -> String?
 pub fn Model::frame_joint_origin(Self, String, Bool) -> Unit raise @joints.JointError
 pub fn Model::frame_member_info(Self, String) -> MemberInfo?
 pub fn Model::frame_member_of(Self, String) -> (UInt64, String)?
 pub fn Model::frame_names(Self, UInt64) -> Map[String, String]
 pub fn Model::group_rigidly(Self, Array[UInt64]) -> @joints.Grouped raise @joints.JointError
+pub fn Model::hole_starts(Self, UInt64) -> (Array[(@values.Vec3, String)], @values.Vec3)?
 pub fn Model::inputs(Self, Int32) -> Array[(String, String)]
 pub fn Model::joint_limits(Self, @limits.Ask) -> @limits.Limits raise @joints.JointError
 pub fn Model::joint_origin(Self, @joints.Setting, UInt64, PartPick, either_way? : Bool) -> @joints.Origin raise @joints.JointError
@@ -233,16 +252,20 @@ pub fn Model::of(@design.Design) -> Self raise @design.DesignError
 pub fn Model::open(Bytes) -> Self raise @design.DesignError
 pub fn Model::own_bodies(Self) -> ArrayView[Body]
 pub fn Model::own_parameters(Self, Int32) -> Array[(String, String)]
+pub fn Model::part_image(Self, UInt64, @json.Json, UInt64, opposite? : Bool, along? : Int32) -> PartImage raise @joints.JointError
 pub fn Model::parts_known(Self) -> Bool
+pub fn Model::plane_of_face(Self, Shown, Int32, frame? : UInt64, path? : Array[UInt64]) -> @json.Json raise @joints.JointError
 pub fn Model::profile_section(Self, @json.Json) -> (@frame.Section, @frame.Profile, String) raise ProfileError
 pub fn Model::reach_point(Self, @joints.Target, carry? : @joints.Carry) -> @joints.Reached raise @joints.JointError
 pub fn Model::round_size(Self, UInt64, @values.Vec3) -> @joints.Size raise @joints.JointError
 pub fn Model::save(Self) -> Bytes raise @design.DesignError
 pub fn Model::set_marker(Self, Int32) -> Unit
 pub fn Model::set_parameter(Self, String, String) -> @design.Followed raise @design.DesignError
+pub fn Model::setting(Self, String) -> @json.Json?
 pub fn Model::sketch_now(Self, UInt64) -> @sketch.Sketch?
 pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
 pub fn Model::source_bodies(Self, String, parts~ : Bool) -> Array[SourceBody] raise LinkError
+pub fn Model::standings(Self) -> Array[(Array[UInt64], Placement)]
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
 pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64]) -> @joints.Drag raise @joints.JointError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
@@ -260,7 +283,9 @@ type NamedEdges
 pub fn NamedEdges::alike(Self, String) -> Array[Int32]
 pub fn NamedEdges::count(Self) -> Int32
 pub fn NamedEdges::ends(Self, Int32) -> (@values.Vec3, @values.Vec3)?
+pub fn NamedEdges::faces_alike(Self, String) -> Array[Int32]
 pub fn NamedEdges::find(Self, String) -> NamedEdge
+pub fn NamedEdges::find_face(Self, String) -> NamedEdge
 pub fn NamedEdges::is_circle(Self, Int32) -> Bool
 pub fn NamedEdges::is_line(Self, Int32) -> Bool
 pub fn NamedEdges::name(Self, Int32) -> String
@@ -274,6 +299,15 @@ pub enum Outcome {
   Suppressed
   NotCovered(String)
   Failed(String)
+}
+
+pub struct PartImage {
+  axis : Int32
+  middle : @values.Plane
+  own : Array[Array[Double]]
+  place : Array[Array[Double]]
+  bodies : Array[String]
+  doubtful : Bool
 }
 
 pub(all) enum PartPick {
@@ -344,6 +378,7 @@ pub struct Shown {
   not_final : String?
   name_note : String?
 }
+pub fn Shown::bounds(Self) -> (@values.Vec3, @values.Vec3)?
 pub fn Shown::edge_names(Self) -> Array[String]
 pub fn Shown::face_middle(Self, Int32) -> @values.Vec3?
 

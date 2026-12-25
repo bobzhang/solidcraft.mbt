@@ -276,8 +276,7 @@ pub fn write_products(
         }
       }
       for face in b.faces {
-        let id = written.faces[face.0]
-        if id != 0 {
+        for id in written.faces[face.0] {
           styled.push(w.style(id, face.1))
         }
       }

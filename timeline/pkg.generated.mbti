@@ -22,6 +22,10 @@ pub fn newly_broken(Map[UInt64, Bool], Map[UInt64, Array[String]], @build.Model)
 
 pub fn paste(@build.Model, Array[UInt64], by? : (Double, Double, Double)) -> Array[@design.Pasted] raise Refused
 
+pub fn rename_bodies(@build.Model, Array[String], String, number? : Bool) -> Array[Renamed] raise Refused
+
+pub fn rename_body(@build.Model, String, String) -> Renamed raise Refused
+
 pub fn reorder(@build.Model, UInt64, @design.Slot, allow_errors? : Bool) -> Moved raise Refused
 
 pub fn reorder_many(@build.Model, Array[UInt64], @design.Slot, allow_errors? : Bool) -> Array[Broken] raise Refused
@@ -54,6 +58,12 @@ pub struct Moved {
   from : Int32
   to : Int32
   broken : Array[Broken]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Renamed {
+  body : String
+  name : String
 }
 
 // Type aliases

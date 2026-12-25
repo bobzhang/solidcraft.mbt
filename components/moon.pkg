@@ -2,6 +2,7 @@ import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/tess",

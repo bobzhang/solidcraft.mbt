@@ -1,0 +1,34 @@
+import {
+  "bobzhang/solidcraft/between",
+  "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/dims",
+  "moonbitlang/core/math",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/sketchedit",
+  "bobzhang/solidcraft/step",
+  "bobzhang/solidcraft/regions",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/meshio",
+  "moonbitlang/core/encoding/utf8",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "foreign_library")
+
+supported_targets = "+wasm-gc"
+
+options(
+  link: {
+    "wasm-gc": {
+      "export-memory-name": "memory",
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

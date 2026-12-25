@@ -171,6 +171,7 @@ fn Model::clashes(
   self : Model,
   rim : Rim,
   movers : Map[Int32, Mover],
+  behind? : (Cloud, Int32) -> Bool = (_, _) => false,
 ) -> Bool raise FacesError {
   let gap = 10.0 * self.tolerance + 1.0e-6
   let swept : Array[(Int32, Cloud)] = []
@@ -245,14 +246,18 @@ fn Model::clashes(
       continue
     }
     if !f.loops.iter().any(l => l.iter().any(u => changed(u.edge))) {
-      if near(self.face_cloud(f)) && patch_near(f, near) {
+      if near(self.face_cloud(f)) &&
+        !behind(self.face_cloud(f), i) &&
+        patch_near(f, near) {
         return true
       }
       continue
     }
     for l in f.loops {
       for u in l {
-        if !changed(u.edge) && near(cloud(self.edge(u.edge).path)) {
+        if !changed(u.edge) &&
+          near(cloud(self.edge(u.edge).path)) &&
+          !behind(cloud(self.edge(u.edge).path), i) {
           return true
         }
       }
@@ -834,7 +839,11 @@ pub fn offset_faces(
     Some(distance > 0.0),
     distance.abs(),
     rounds=distance,
-  )
+  ) catch {
+    Unsupported(s) as e if all is [i] && changes_shape(s) =>
+      offset_in_stages(body, i, distance, e, 8)
+    e => raise e
+  }
   { ..made, added: all.filter(i => !picked.contains(i)), }
 }
 

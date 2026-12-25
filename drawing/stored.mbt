@@ -163,8 +163,8 @@ pub struct View {
   label : ViewLabel?
   /// What it asks for that this port can't draw, in words.
   not_yet : Array[String]
-  /// The same, but only for this view and not the views made from it.
-  own_not_yet : Array[String]
+  /// Its own breaks, which the views made from it don't have.
+  breaks : ViewBreaks?
   /// The rule of its automatic centre marks, when it has them.
   priv auto_marks : Json?
 }
@@ -823,10 +823,6 @@ fn read_view(json : Json) -> View raise DrawingError {
       break
     }
   }
-  let own_not_yet = []
-  if given(fields, "breaks") is Some(_) {
-    own_not_yet.push("broken views")
-  }
   match kind {
     Section(_, { kind: Aligned, .. }) => not_yet.push("aligned section views")
     Flat(_) => not_yet.push("views of a flat pattern")
@@ -907,7 +903,10 @@ fn read_view(json : Json) -> View raise DrawingError {
     },
     label,
     not_yet,
-    own_not_yet,
+    breaks: match given(fields, "breaks") {
+      Some(json) => Some(ViewBreaks::read(json))
+      None => None
+    },
     auto_marks: given(fields, "centre_marks"),
   }
 }
@@ -946,11 +945,13 @@ fn Drawing::check(self : Drawing) -> Unit raise DrawingError {
       e => raise e
     }
   }
+  self.check_breaks()
   self.check_centres()
   ignore(self.revisions())
   self.check_tables()
   self.check_notes()
   self.check_balloons()
+  self.check_gdt()
 }
 
 ///|
@@ -1227,6 +1228,7 @@ pub struct ResolvedView {
   detail : (Region, Bool)?
   /// The cut of a section view and of a detail of one.
   priv cut : Cut?
+  breaks : ViewBreaks?
 }
 
 ///|
@@ -1269,9 +1271,6 @@ pub fn Drawing::resolve(
     if view.not_yet is [what, ..] {
       raise NotYet(what)
     }
-  }
-  if chain[0].own_not_yet is [what, ..] {
-    raise NotYet(what)
   }
   guard chain[chain.length() - 1].kind is Base(source, start) else {
     raise Invalid("view \{encode_id(id)} has no base view")
@@ -1336,6 +1335,7 @@ pub fn Drawing::resolve(
     rotation: chain[0].rotation,
     detail,
     cut,
+    breaks: chain[0].breaks,
   }
 }
 
@@ -1563,8 +1563,6 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
       ("sheet_images", "picture"),
       ("placed_images", "picture"),
       ("placed_symbols", "symbol"),
-      ("feature_frames", "tolerance frame"),
-      ("datum_features", "datum"),
       ("sketches", "sketch"),
       ("fills", "fill"),
     ] {

@@ -16,11 +16,13 @@ pub(all) struct Part {
 /// The design around the joints, as its other parts know it.
 pub(all) struct Setting {
   parts : Array[Part]
-  /// Copies a component pattern places, each with the occurrence it follows.
+  /// Copies a component pattern places, each with the occurrence it follows. Only among those
+  /// that are placed now.
   copies : Map[UInt64, UInt64]
-  /// Mirror images, each with the occurrence it follows.
+  /// Mirror images, each with the occurrence it follows. Only among those that are placed now.
   images : Map[UInt64, UInt64]
-  /// Copies a suppressed or shortened pattern no longer places.
+  /// The occurrences that aren't placed now: copies of a pattern that is suppressed or after the
+  /// marker, those a configuration leaves out, and what only these hold.
   inactive : Array[UInt64]
   /// What links keep of the designs they link to.
   trees : Array[LinkTree]
@@ -28,12 +30,21 @@ pub(all) struct Setting {
   poses : Array[PlacedPose]
   /// An expression's value, in mm or radians.
   eval : (String, @expr.Kind) -> Double raise JointError
+  /// What a name in an expression stands for.
+  parameter : (String) -> @expr.Value raise @expr.ExprError
   /// The frame of an origin that needs the model, in the coordinates of its part. It is given the
   /// setting as it is then. What this port can't find is `NotCovered`, which stops a solve; for any
   /// other error the joint is left out of it, as the original does.
   frame : (Setting, Origin) -> Mat raise JointError
   /// The radius of the round face an origin is on.
   radius : (Origin) -> Double raise JointError
+  /// How far along a drive the parts of contact sets first touch, and the two that do; it is given
+  /// the design a part of the way along, from 0 to 1.
+  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> (
+    String,
+    String,
+    Double,
+  )? raise JointError
   /// Component names.
   names : Map[UInt64, String]
   /// The component a sketch is in.
@@ -181,6 +192,17 @@ fn Index::solved_world(
 /// An occurrence's placement in the world.
 pub fn Setting::world(self : Setting, occurrence : UInt64) -> Mat {
   Index::of(self).world(occurrence)
+}
+
+///|
+/// Every occurrence's placement in the world.
+pub fn Setting::worlds(self : Setting) -> Map[UInt64, Mat] {
+  let index = Index::of(self)
+  let out : Map[UInt64, Mat] = Map([])
+  for p in self.parts {
+    out[p.id] = index.world(p.id)
+  }
+  out
 }
 
 ///|

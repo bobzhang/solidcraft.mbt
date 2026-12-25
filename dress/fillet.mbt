@@ -90,7 +90,9 @@ pub fn fillet(
       )
   }
   let draft = Draft::hollow(body)
-  let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, warning) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain {
     chain_of(draft, edges, past_creases=style == Constant) catch {
       NotCovered(why) as e if why == CURVED_CHAIN && style == Constant =>
@@ -699,7 +701,9 @@ pub fn chamfer(
       }
   }
   let draft = Draft::hollow(body)
-  let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, warning) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   let cuts : Array[(Int32, Int32, Cut)] = []
   let firsts = if side is Equal {

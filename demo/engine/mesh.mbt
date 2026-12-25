@@ -33,15 +33,11 @@ pub fn rough_mesh(body : Int32) -> Int32 {
 }
 
 ///|
-fn put_mesh(body : Int32, quality : (@brep.Brep) -> @tess.Spec) -> Int32 {
-  guard session.val is Some(s) &&
-    s.shown.get(body) is Some(b) &&
-    b.brep is Some(brep) else {
-    return 0
-  }
-  let mesh = @tess.tessellate(brep, quality(brep)) catch { _ => return 0 }
-  // A corner of two triangles of one face with one normal is one vertex.
-  let vertices : Array[(Int32, Int32, Int32)] = [] // position, normal, face
+/// The vertices drawn, each a position, a normal and a face by their places in the mesh, and
+/// the one at each corner of the triangles: a corner of two triangles of one face with one
+/// normal is one vertex.
+fn drawn(mesh : @tess.BodyMesh) -> (Array[(Int32, Int32, Int32)], Array[Int32]) {
+  let vertices : Array[(Int32, Int32, Int32)] = []
   let last = Array::make(mesh.positions.length(), -1)
   let corners : Array[Int32] = []
   for t, triangle in mesh.triangles {
@@ -62,6 +58,18 @@ fn put_mesh(body : Int32, quality : (@brep.Brep) -> @tess.Spec) -> Int32 {
       }
     }
   }
+  (vertices, corners)
+}
+
+///|
+fn put_mesh(body : Int32, quality : (@brep.Brep) -> @tess.Spec) -> Int32 {
+  guard session.val is Some(s) &&
+    s.shown.get(body) is Some(b) &&
+    b.brep is Some(brep) else {
+    return 0
+  }
+  let mesh = @tess.tessellate(brep, quality(brep)) catch { _ => return 0 }
+  let (vertices, corners) = drawn(mesh)
   let mut segments = 0
   for line in mesh.edges {
     segments += Int32::max(line.length() - 1, 0)

@@ -2,4 +2,3 @@ _build/
 .mooncakes/
 .repos/
 .DS_Store
-demo/web/engine.wasm
