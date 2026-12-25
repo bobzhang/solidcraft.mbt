@@ -55,6 +55,7 @@ pub(all) enum Pick {
 
 type Solid
 pub fn Solid::box(Self) -> (@values.Vec3, @values.Vec3)
+pub fn Solid::box_at(Self, (@values.Vec3) -> @values.Vec3) -> (@values.Vec3, @values.Vec3)
 pub fn Solid::depth(Self, Self, Double, over? : Double) -> (Double, Bool)
 pub fn Solid::has(Self, @values.Vec3) -> Bool
 pub fn Solid::holds(Self, Self) -> Bool
@@ -64,6 +65,7 @@ pub fn Solid::near_faces(Self, Self, Double) -> Array[NearFaces]
 pub fn Solid::nearest(Self, Self, Double) -> (Double, @values.Vec3, @values.Vec3, Bool)?
 pub fn Solid::of(@brep.Brep) -> Self raise MeasureError
 pub fn Solid::slack(Self, Self) -> Double
+pub fn Solid::weight(Self) -> Int32
 
 // Type aliases
 

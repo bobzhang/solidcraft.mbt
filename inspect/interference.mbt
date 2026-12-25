@@ -51,7 +51,7 @@ pub fn interference(
     }
     if a.sheet || b.sheet {
       // Those whose surfaces are apart after all are clear.
-      if a.nearest(b, a.solid.slack(b.solid)) is Some((d, _, _, true)) &&
+      if a.nearest(b, a.solid().slack(b.solid())) is Some((d, _, _, true)) &&
         d > 1.0e-6 {
         continue
       }

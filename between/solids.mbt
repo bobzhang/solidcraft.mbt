@@ -45,6 +45,12 @@ pub fn Solid::of(brep : @brep.Brep) -> Solid raise MeasureError {
 }
 
 ///|
+/// How many triangles its mesh has, for what it takes to keep it.
+pub fn Solid::weight(self : Solid) -> Int32 {
+  self.mesh.triangles.length()
+}
+
+///|
 /// The body moved without being meshed again: `brep` is it where `to` puts its points.
 pub fn Solid::moved(
   self : Solid,
@@ -298,6 +304,33 @@ pub fn Solid::nearest(
 pub fn Solid::box(self : Solid) -> (@values.Vec3, @values.Vec3) {
   let box = self.nodes[0].box
   (box.lo, box.hi)
+}
+
+///|
+/// The box of the body moved to where `to` puts its points.
+pub fn Solid::box_at(
+  self : Solid,
+  to : (@values.Vec3) -> @values.Vec3,
+) -> (@values.Vec3, @values.Vec3) {
+  let used = FixedArray::make(self.mesh.positions.length(), false)
+  for t in self.mesh.triangles {
+    used[t.0] = true
+    used[t.1] = true
+    used[t.2] = true
+  }
+  let first = to(self.mesh.positions[self.mesh.triangles[0].0])
+  let lo = [first.x, first.y, first.z]
+  let hi = lo.copy()
+  for i, p in self.mesh.positions {
+    if used[i] {
+      let q = to(p)
+      for k, x in [q.x, q.y, q.z] {
+        lo[k] = least(lo[k], x)
+        hi[k] = most(hi[k], x)
+      }
+    }
+  }
+  (@values.vec3(lo[0], lo[1], lo[2]), @values.vec3(hi[0], hi[1], hi[2]))
 }
 
 ///|

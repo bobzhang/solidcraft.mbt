@@ -77,10 +77,10 @@ pub struct HoleGroup {
 
 ///|
 /// A round wall that isn't in the list, being open to the side or otherwise cut into: any that a
-/// hole step left, and one of more than half a turn that another cut left.
+/// hole step left, and one of more than half a turn that other steps left.
 pub struct BrokenHole {
   body : String
-  /// The step and its name.
+  /// The step, or the first of several, and its name.
   source : (UInt64, String)
   /// A point on its axis, and the axis.
   at : @values.Vec3
@@ -731,8 +731,8 @@ priv struct Sources {
   tapped : Map[UInt64, String]
   /// The hole steps.
   drilled : Map[UInt64, Unit]
-  /// The other steps that cut.
-  cutting : Map[UInt64, Unit]
+  /// The steps whose round walls wind up and are no holes.
+  winding : Map[UInt64, Unit]
 }
 
 ///|
@@ -743,7 +743,7 @@ fn Sources::of(model : @build.Model) -> Sources raise Refused {
   }
   let tapped = Map([])
   let drilled = Map([])
-  let cutting = Map([])
+  let winding = Map([])
   if written(model).get("features") is Some(Array(features)) {
     for f in features {
       if f is Object(fields) && fields.get("type") is Some(String("hole")) {
@@ -753,15 +753,12 @@ fn Sources::of(model : @build.Model) -> Sources raise Refused {
           tapped[id] = thread
         }
       } else if f is Object(fields) &&
-        (
-          fields.get("operation") is Some(String("cut")) ||
-          fields.get("type") is Some(String("sheet_perforate"))
-        ) {
-        cutting[id_at(fields, "id")] = ()
+        fields.get("type") is Some(String("coil" | "thread")) {
+        winding[id_at(fields, "id")] = ()
       }
     }
   }
-  { names, tapped, drilled, cutting, }
+  { names, tapped, drilled, winding, }
 }
 
 ///|
@@ -870,7 +867,7 @@ fn RoundWall::take(self : RoundWall, brep : @brep.Brep, f : Int32) -> Unit {
 
 ///|
 /// The round walls that are in none of the stretches `read`, each axis and size once: all of hole
-/// steps, and those of other cuts that go round by more than half a turn.
+/// steps, and those of other steps that go round by more than half a turn.
 fn broken_holes(
   body : @build.Shown,
   book : FaceBook,
@@ -891,19 +888,21 @@ fn broken_holes(
       (
         sources.drilled.contains(id) ||
         (
-          sources.cutting.contains(id) &&
+          !sources.winding.contains(id) &&
           hollow(face, book.outward[f] > 0.0, frame.origin, axis)
         )
       ) else {
       continue
     }
+    let drilled = sources.drilled.contains(id)
+    // What several cuts left of one wall counts together.
     let wall = match
       found
       .iter()
       .find_first(w => {
         let o = w.hole
         let off = frame.origin - o.at
-        o.source.0 == id &&
+        (o.source.0 == id || !(drilled || sources.drilled.contains(o.source.0))) &&
         (o.diameter - 2.0 * radius).abs() <= COAXIAL &&
         o.axis.dot(axis).abs() >= SAME_WAY &&
         (off - o.axis.scale(off.dot(o.axis))).len() <= COAXIAL
@@ -925,7 +924,7 @@ fn broken_holes(
         w
       }
     }
-    if !sources.drilled.contains(id) {
+    if !drilled {
       wall.take(book.brep, f)
     }
   }

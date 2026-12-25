@@ -63,7 +63,7 @@ priv struct Part {
   title : String
   path : Array[UInt64]
   brep : @brep.Brep
-  solid : @between.Solid
+  own : Own
   /// Around it for sure.
   lo : @values.Vec3
   hi : @values.Vec3
@@ -91,7 +91,7 @@ fn Part::of(
     title,
     path,
     brep,
-    solid,
+    own: Kept(solid),
     lo: lo - by,
     hi: hi + by,
     size: @tess.body_size(brep),
@@ -145,13 +145,21 @@ fn Scene::of(
   let parts : Array[Part] = []
   let roles = []
   let unchecked = []
-  for b in shown {
+  let taken = (b : @build.Shown) => {
     let against = asked.against is Some(list) && list.contains(b.title)
     let subject = if asked.bodies.is_empty() {
       !against && envelopes.usual(b.title, standing)
     } else {
       asked.bodies.contains(b.title)
     }
+    (subject, against)
+  }
+  let count = shown
+    .iter()
+    .filter(b => taken(b) is ((true, _) | (_, true)))
+    .count()
+  for b in shown {
+    let (subject, against) = taken(b)
     if !subject && !against {
       continue
     }
@@ -170,6 +178,9 @@ fn Scene::of(
     }
     parts.push(part)
     roles.push((subject, against))
+    if readings.full(parts.length(), count) is Some(why) {
+      raise Refused(why)
+    }
   }
   let intended = match written(model).get("assembly") {
     Some(Object({ "intended_contacts": Array(list), .. })) => list
@@ -268,9 +279,9 @@ fn Scene::meant(self : Scene, a : Part, b : Part) -> String? {
 /// Whether the two can overlap: their surfaces come within what the meshes may be off, or one
 /// holds the other.
 fn may_overlap(a : Part, b : Part) -> Bool {
-  a.solid.mesh_gap(b.solid, a.solid.slack(b.solid)) is Some(_) ||
-  (!a.sheet && a.solid.holds(b.solid)) ||
-  (!b.sheet && b.solid.holds(a.solid))
+  a.solid().mesh_gap(b.solid(), a.solid().slack(b.solid())) is Some(_) ||
+  (!a.sheet && a.solid().holds(b.solid())) ||
+  (!b.sheet && b.solid().holds(a.solid()))
 }
 
 ///|
@@ -336,7 +347,7 @@ fn likely(a : Part, b : Part, volume : Double) -> Bool {
   let whole = side.x * side.y * side.z
   let mut both = 0
   for p in points {
-    if a.solid.has(p) && b.solid.has(p) {
+    if a.solid().has(p) && b.solid().has(p) {
       both += 1
     }
   }
@@ -345,7 +356,7 @@ fn likely(a : Part, b : Part, volume : Double) -> Bool {
   let got = both.to_double()
   // Six times what chance leaves, and the points between the meshes and the bodies.
   let chance = 6.0 * want.fmax(got).fmax(1.0).sqrt()
-  let slack = a.solid.slack(b.solid)
+  let slack = a.solid().slack(b.solid())
   let near = (slack / side.x + slack / side.y + slack / side.z) * n
   (want - got).abs() <= chance + near
 }

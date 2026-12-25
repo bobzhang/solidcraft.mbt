@@ -28,6 +28,8 @@ pub fn check_net(@brep.Brep, Int32, Double) -> NetCheck raise Refused
 
 pub fn clearance(@build.Model, among? : Among, gap? : Double, least? : Double, touching? : Double, nearest? : Int32, ignore_threads? : Bool, envelopes? : Bool) -> Clearance raise Refused
 
+pub fn clearance_pairs(@build.Model, among? : Among, gap? : Double, nearest? : Int32, envelopes? : Bool) -> Int32 raise Refused
+
 pub fn compare(@brep.Brep, @brep.Brep, rules? : CompareRules) -> Compared raise Refused
 
 pub fn continuity(@brep.Brep, edges? : Array[Int32], samples? : Int32, limits? : SeamLimits) -> Seams raise Refused

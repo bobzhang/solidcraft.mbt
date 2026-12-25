@@ -108,7 +108,7 @@ pub fn clearance(
     let mut sliver : Overlap? = None
     if may_overlap(a, b) {
       if a.sheet || b.sheet {
-        match apart(a.solid.slack(b.solid)) {
+        match apart(a.solid().slack(b.solid())) {
           Some((d, _, _, true)) if d > 0.0 => ()
           Some((d, _, _, exact)) => {
             unknown(OPEN, Some((d, exact)))
@@ -209,6 +209,23 @@ pub fn clearance(
     left_out,
     note: none_compared(all),
   }
+}
+
+///|
+/// How many pairs of bodies `clearance` would measure, at least, without measuring them.
+pub fn clearance_pairs(
+  model : @build.Model,
+  among~ : Among = Among::all(),
+  gap~ : Double = 0.0,
+  nearest~ : Int32 = 0,
+  envelopes~ : Bool = false,
+) -> Int32 raise Refused {
+  let scene = Scene::of(model, among, standing=envelopes)
+  let (all, close, _) = scene.pairs(gap)
+  let subjects = scene.roles.iter().filter(r => r.0).count()
+  let more = subjects.to_double() * nearest.to_double()
+  // Two bodies that are each other's neighbours are measured once.
+  close.length().max((0.5 * more).min(all.to_double()).to_int())
 }
 
 ///|

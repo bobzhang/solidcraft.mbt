@@ -121,13 +121,13 @@ fn surely_over(a : Part, b : Part) -> Bool {
   guard !a.perforated && !b.perforated else { return false }
   let (points, side) = common_points(a, b, 512)
   guard side.x > 0.0 && side.y > 0.0 && side.z > 0.0 else { return false }
-  let both = points.iter().filter(p => a.solid.has(p) && b.solid.has(p)).count()
+  let both = points.iter().filter(p => a.solid().has(p) && b.solid().has(p)).count()
   guard both >= 8 else { return false }
   let volume = side.x * side.y * side.z * both.to_double() / 512.0
   let skin = (@tess.measure(a.brep).area + @tess.measure(b.brep).area) catch {
     _ => return false
   }
-  volume > 100.0 * LEAST_OVERLAP && volume > 4.0 * skin * a.solid.slack(b.solid)
+  volume > 100.0 * LEAST_OVERLAP && volume > 4.0 * skin * a.solid().slack(b.solid())
 }
 
 ///|
@@ -145,7 +145,7 @@ fn seen(a : Part, b : Part) -> Seen {
   }
   if may_overlap(a, b) {
     if a.sheet || b.sheet {
-      guard off(a.solid.slack(b.solid)) is Some((d, p, q, true)) && d > 0.0 else {
+      guard off(a.solid().slack(b.solid())) is Some((d, p, q, true)) && d > 0.0 else {
         return Unknown
       }
       return Off(d, Some((p, q)))

@@ -346,3 +346,32 @@ test "a hole of a perforation that a counterbore nicks is named" {
     }
   }
 }
+
+///|
+/// Round walls that no hole step and no single cut made are named too: one of a body cut out of
+/// another, and one of two cuts together.
+test "what is left of a round wall is named, whatever made it" {
+  let tool = holed([
+    "{\"id\":2,\"name\":\"Rod\",\"type\":\"cylinder\",\"base\":[30,20,-1],\"axis\":[0,0,1],\"radius\":\"3\",\"height\":\"12\",\"operation\":\"new_body\",\"body_names\":[\"Tool\"]}",
+    "{\"id\":3,\"name\":\"Combine\",\"type\":\"combine\",\"target\":\"Plate\",\"tools\":[\"Tool\"],\"keep_tools\":false,\"operation\":\"cut\"}",
+    "{\"id\":4,\"name\":\"Slit\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[30,19,-1],\"length\":\"60\",\"width\":\"2\",\"height\":\"20\",\"operation\":\"cut\"}",
+  ])
+  let found = @inspect.holes_of(tool)
+  let named = (table : @inspect.HoleTable) => {
+    table.holes.length() + table.broken.length()
+  }
+  assert_eq(named(found), 1)
+  // Half of it by one step, the other half by another in what was filled in between.
+  let round = (id : Int32) => {
+    "{\"id\":\{id},\"name\":\"Round\{id}\",\"participants\":[\"Plate\"],\"type\":\"cylinder\",\"base\":[30,20,-1],\"axis\":[0,0,1],\"radius\":\"3\",\"height\":\"12\",\"operation\":\"cut\"}"
+  }
+  let two = @inspect.holes_of(
+    holed([
+      round(2),
+      "{\"id\":3,\"name\":\"Fill\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[30,10,0],\"length\":\"10\",\"width\":\"20\",\"height\":\"10\",\"operation\":\"join\"}",
+      round(4),
+      "{\"id\":5,\"name\":\"Slit\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[32,19,-1],\"length\":\"60\",\"width\":\"2\",\"height\":\"20\",\"operation\":\"cut\"}",
+    ]),
+  )
+  assert_eq(named(two), 1)
+}
