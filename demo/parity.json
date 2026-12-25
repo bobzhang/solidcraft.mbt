@@ -303,7 +303,7 @@
   "sheet.manage_rules": {"name": "Sheet Metal Rules", "have": "partly", "by": "tool:sheet_base", "why": "A rule is made from a thickness and a bend radius; there is no list to edit."},
   "sheet.measure_body": {"name": "Measure Sheet Metal Body", "have": "no"},
   "sheet.path_flange": {"name": "Path Flange", "have": "page", "by": "tool:sheet_path"},
-  "sheet.perforate": {"name": "Perforate", "have": "partly", "by": "tool:sheet_perforate", "why": "Round holes only, in the flat pattern or cut into the bent part too."},
+  "sheet.perforate": {"name": "Perforate", "have": "partly", "by": "tool:sheet_perforate", "why": "Round holes in the flat pattern; not cut into the bent part."},
   "sheet.recognize": {"name": "Recognize Sheet Metal", "have": "page", "by": "tool:sheet_recognize"},
   "sheet.refold": {"name": "Refold", "have": "page", "by": "tool:sheet_unfold"},
   "sheet.rule_library": {"name": "Sheet Metal Standard Library", "have": "no"},

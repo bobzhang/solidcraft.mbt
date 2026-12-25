@@ -227,36 +227,3 @@ test "stitch-tee-on-a-spline-knot-0.67.0: three spline walls, a corner on a knot
   check(s, None, 4238.80359404, [2, 3, 2], [3, 10, 8], slack=1.0e-9)
   assert_eq(@surfaces.boundary_edges(s.body), 7)
 }
-
-///|
-test "round walls cut aslant all the way round are parted at the seam and where the cut starts" {
-  // z = 10 + 0.6 x + 0.8 y over a cylinder of radius 5 along z: highest (15) toward (3, 4); app
-  // 0.70.0: 4 edges and 3 vertices, for a cone's cut the same, and for a sphere's at the lowest
-  // point along its axis
-  let tilted : @values.Plane = {
-    origin: p3(0.0, 0.0, 10.0),
-    x: p3(-0.8, 0.6, 0.0),
-    y: p3(0.6, 0.8, 1.0).scale(0.7071067811865476),
-  }
-  let tube = @surfaces.extrude_sheet(
-    @values.plane_xy,
-    [[Arc(center=v(0.0, 0.0), radius=5.0, start=0.0, sweep=6.283185307179586)]],
-    0.0,
-    30.0,
-  )
-  for keep in [1.0, 29.0] {
-    let m = @surfaces.trim(tube.body, Plane(tilted), Side(p3(0.0, 5.0, keep)))
-    assert_eq(m.body.edges.length(), 4)
-    assert_eq(m.body.vertices.length(), 3)
-    assert_true(
-      m.body.vertices.iter().any(v => v.point.dist(p3(3.0, 4.0, 15.0)) < 1.0e-6),
-    )
-  }
-  // square to the wall nothing is highest
-  let level = @surfaces.trim(
-    tube.body,
-    Plane({ ..@values.plane_xy, origin: p3(0.0, 0.0, 10.0), }),
-    Side(p3(0.0, 5.0, 1.0)),
-  )
-  assert_eq(level.body.edges.length(), 3)
-}

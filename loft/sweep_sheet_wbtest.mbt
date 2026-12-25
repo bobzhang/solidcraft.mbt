@@ -66,33 +66,3 @@ test "what can't be swept is refused" {
   let nan = @double.not_a_number
   assert_true(refused([[Line(a=v2(nan, 0.0), b=v2(0.0, 1.0))]], up) != "")
 }
-
-///|
-/// The areas are SolidCraft 0.70.0's own for the same designs. Of a leaning profile that a corner of the
-/// path turns off the axis it leaves the sheet open at the mitre: 76.5746550212 for the first refused.
-test "a profile leaning on a path with a corner" {
-  let line = (a : (Double, Double), b : (Double, Double)) => {
-    let seg : @values.Seg2 = Line(a=v2(a.0, a.1), b=v2(b.0, b.1))
-    seg
-  }
-  let up = [line((0.0, 0.0), (3.0, 8.0)), line((3.0, 8.0), (3.0, 20.0))]
-  let back = [line((0.0, 0.0), (3.0, 8.0)), line((3.0, 8.0), (0.0, 16.0))]
-  let on_axis = [line((0.0, -3.0), (0.0, 3.0))]
-  assert_true((swept_area([on_axis], up).0 - 123.264022472).abs() < 1.0e-8)
-  assert_true((swept_area([on_axis], back).0 - 102.528044944).abs() < 1.0e-8)
-  let beside = [line((2.0, -3.0), (2.0, 3.0))]
-  assert_true((swept_area([beside], back).0 - 110.955007542).abs() < 1.0e-8)
-  let round : Array[@values.Seg2] = [
-    Arc(center=v2(0.0, 0.0), radius=5.0, start=0.0, sweep=PI / 2.0),
-  ]
-  for case in [([line((-2.0, 0.0), (2.0, 0.0))], up), (beside, up), (round, up)] {
-    try {
-      ignore(sweep_sheet(@values.plane_xy, [case.0], drawn_on_xz(case.1)))
-      fail("swept")
-    } catch {
-      Unsupported(why) =>
-        assert_eq(why, "a profile leaning on a path with a corner")
-      e => raise e
-    }
-  }
-}

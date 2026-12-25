@@ -514,3 +514,23 @@ test "a_plates_top_beside_two_close_bosses_moves_with_both_rounds" {
     }
   }
 }
+
+///|
+test "a face whose foot's round runs past its edge doesn't move" {
+  // a boss beside the plate's edge, its foot's round cut off there: what is left of the round
+  // touches the plate in two pieces
+  let boss = join(
+    block((0.0, 0.0, 0.0), (40.0, 30.0, 10.0)),
+    rod((20.0, 6.5, 10.0), (0.0, 0.0, 1.0), 5.0, 12.0),
+  )
+  let foot = rounded(boss, [at3(15.0, 6.5, 10.0)], 2.5)
+  for d in [1.0, -1.0] {
+    assert_eq(
+      not_moved(foot, [(37.0, 27.0, 10.0)], d),
+      "not supported yet: SMLib offset faces: a blend on a moved face has its contact line in pieces: it cannot be taken off and put back",
+    )
+  }
+  // the boss's top does
+  let was = @tess.measure(foot).volume
+  check(moved(foot, [(20.0, 6.5, 22.0)], 1.0), was + 25.0 * PI, faces=9)
+}

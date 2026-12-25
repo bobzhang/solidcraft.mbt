@@ -332,7 +332,7 @@ Not there: `construct.plane.along_path`.
 | Hem | `sheet.hem` | page |  |
 | Sheet Metal Rules | `sheet.manage_rules` | partly | A rule is made from a thickness and a bend radius; there is no list to edit. |
 | Path Flange | `sheet.path_flange` | page |  |
-| Perforate | `sheet.perforate` | partly | Round holes only, in the flat pattern or cut into the bent part too. |
+| Perforate | `sheet.perforate` | partly | Round holes in the flat pattern; not cut into the bent part. |
 | Recognize Sheet Metal | `sheet.recognize` | page |  |
 | Refold | `sheet.refold` | page |  |
 | List Sheet Metal Rules | `sheet.rules` | partly | A rule is made from a thickness and a bend radius; there is no list to edit. |

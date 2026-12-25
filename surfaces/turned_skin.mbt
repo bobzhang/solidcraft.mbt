@@ -24,8 +24,6 @@ priv struct Turned {
   /// The profile as (along the axis, from it, 0) with its weights, and its knots.
   profile : Array[@geom.HPoint]
   profile_knots : Array[Double]
-  /// The centre and radius of a profile that is an arc.
-  round : (@values.Vec3, Double)?
 }
 
 ///|
@@ -148,80 +146,14 @@ fn recognise_along_u(
     }
     profile.push(hp(v3(x, r, 0.0), net[0][j].w))
   }
-  let round = round_profile(profile, profile_knots, near)
-  // a profile closed on itself is left to the general net, unless it is round
-  if round is None && plain(profile[0]).dist(plain(profile[m - 1])) <= near {
+  // a profile closed on itself is left to the general net
+  if plain(profile[0]).dist(plain(profile[m - 1])) <= near {
     return None
   }
   if spread(0) <= near || spread(m - 1) <= near {
     raise NotCovered("the offset of a spline surface that comes to a point")
   }
-  Some({
-    origin,
-    axis,
-    dirs,
-    weights,
-    knots,
-    swapped,
-    profile,
-    profile_knots,
-    round,
-  })
-}
-
-///|
-/// The centre and radius of a profile of rational quadratics that all run along one circle. Two conics
-/// that share more than four points are one, so seven on each span tell. New in this port: SMLib knows
-/// such a net for a turned arc and moves it exactly.
-fn round_profile(
-  profile : Array[@geom.HPoint],
-  knots : Array[Double],
-  near : Double,
-) -> (@values.Vec3, Double)? {
-  let n = profile.length()
-  guard n >= 3 && knots.length() == n + 3 else { return None }
-  let spans = distinct(knots)
-  let space = @nurbs.Space::new(2, knots) catch { _ => return None }
-  let points = []
-  for i in 1..<spans.length() {
-    let (a, b) = (spans[i - 1], spans[i])
-    for k in 0..<7 {
-      let t = if k == 6 { b } else { a + (b - a) * k.to_double() / 6.0 }
-      let read = () => {
-        if k == 6 {
-          space.basis_left(t, 0)
-        } else {
-          space.basis(t, 0)
-        }
-      }
-      let (first, values) = read() catch { _ => return None }
-      let mut sum = h4_zero
-      for j, v in values {
-        guard profile.get(first + j) is Some(h) else { return None }
-        sum = sum.plus(h_of(h), v)
-      }
-      points.push(v3(sum.x / sum.w, sum.y / sum.w, 0.0))
-    }
-  }
-  // the circle through three points of the first span
-  guard points is [a, _, _, b, _, _, c, ..] else { return None }
-  let (u, v) = (b - a, c - a)
-  let turn = u.x * v.y - u.y * v.x
-  let (uu, vv) = (u.dot(u), v.dot(v))
-  guard turn.abs() > 1.0e-9 * uu else { return None }
-  let centre = a +
-    v3(
-      (v.y * uu - u.y * vv) / (2.0 * turn),
-      (u.x * vv - v.x * uu) / (2.0 * turn),
-      0.0,
-    )
-  let radius = a.dist(centre)
-  if radius > near &&
-    points.iter().all(p => (p.dist(centre) - radius).abs() <= near) {
-    Some((centre, radius))
-  } else {
-    None
-  }
+  Some({ origin, axis, dirs, weights, knots, swapped, profile, profile_knots, })
 }
 
 ///|
@@ -463,41 +395,6 @@ fn Skin::moved_turned(
   }
   if rev.jet(space, t, false, way, 0)[0].dist(on(t)) > 1.0e-6 * (1.0 + d.abs()) {
     raise Broken("a turned profile that isn't its surface's")
-  }
-  if rev.round is Some((centre, radius)) {
-    // an arc's offset is the arc scaled about its centre, on the same parameters
-    let from = rev.jet(space, t, false, 0.0, 0)[0] - centre
-    let scale = (rev.jet(space, t, false, way, 0)[0] - centre).dot(from) /
-      (radius * radius)
-    guard scale > RECOGNITION else {
-      raise NotCovered("offsetting a spline surface by more than it curves")
-    }
-    let net = rev.dirs.mapi((i, dir) => {
-      rev.profile.map(h => {
-        let c = centre + (plain(h) - centre).scale(scale)
-        hp(
-          rev.origin + rev.axis.scale(c.x) + dir.scale(c.y),
-          rev.weights[i] * h.w,
-        )
-      })
-    })
-    let (circles, spans) = (distinct(rev.knots), distinct(rev.profile_knots))
-    if rev.swapped {
-      let made : @brep.Surface = RationalSpline(
-        u_knots=rev.profile_knots.copy(),
-        v_knots=rev.knots.copy(),
-        homogeneous=Array::makei(rev.profile.length(), j => net.map(r => r[j])),
-      )
-      self.unfolded(made, spans, circles)
-      return made
-    }
-    let made : @brep.Surface = RationalSpline(
-      u_knots=rev.knots.copy(),
-      v_knots=rev.profile_knots.copy(),
-      homogeneous=net,
-    )
-    self.unfolded(made, circles, spans)
-    return made
   }
   let target = if breaks.degree > 2 { breaks.degree - 1 } else { 1 }
   let joints = []

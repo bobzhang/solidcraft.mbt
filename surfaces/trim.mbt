@@ -224,84 +224,6 @@ fn Net::take(
 }
 
 ///|
-/// A slanted plane cuts a round wall all the way round in one closed curve, which the wall's seam
-/// parts where it crosses it; the original's ellipse is parted where it starts too: at its highest
-/// point along the axis of a cylinder or cone, at the lowest of a sphere's circle.
-fn Net::part_ellipses(self : Net, parted : Parted) -> Unit raise SurfacesError {
-  let count = self.uses()
-  for e in 0..<self.edges.length() {
-    let edge = at(self.edges, e)
-    if !parted.seams.contains(e) ||
-      at(count, e) != 1 ||
-      edge.ends.0 != edge.ends.1 {
-      continue
-    }
-    guard self.faces
-      .iter()
-      .find_first(f => f.loops.iter().any(l => l.iter().any(u => u.edge == e)))
-      is Some(face) else {
-      continue
-    }
-    let (origin, up) = match face.surface {
-      Cylinder(frame~, ..) | Cone(frame~, ..) =>
-        (frame.origin, unit_of(frame.x_axis.cross(frame.y_axis)))
-      Sphere(frame~, ..) =>
-        (frame.origin, -unit_of(frame.x_axis.cross(frame.y_axis)))
-      _ => continue
-    }
-    let c = edge.parameters()
-    let (a, b) = edge.interval
-    let height = (t : Double) => (curve_at(c, t).0 - origin).dot(up)
-    let step = (b - a) / 256.0
-    let mut top = 0
-    for i in 1..<256 {
-      if height(a + step * i.to_double()) > height(a + step * top.to_double()) {
-        top = i
-      }
-    }
-    // at the seam it may be on either side
-    let spans = if top == 0 {
-      [(a, a + step), (b - step, b)]
-    } else {
-      let t = a + step * top.to_double()
-      [(t - step, t + step)]
-    }
-    let mut t = a
-    for span in spans {
-      let mut lo = span.0
-      let mut hi = span.1
-      for _ in 0..<80 {
-        let x = lo + (hi - lo) / 3.0
-        let y = hi - (hi - lo) / 3.0
-        if height(x) < height(y) {
-          lo = x
-        } else {
-          hi = y
-        }
-      }
-      if height((lo + hi) / 2.0) > height(t) {
-        t = (lo + hi) / 2.0
-      }
-    }
-    // square to the axis no point is the highest
-    let mut low = height(a)
-    for i in 1..<256 {
-      low = fmin(low, height(a + step * i.to_double()))
-    }
-    if height(t) - low <= 1.0e-6 {
-      continue
-    }
-    let start = curve_at(c, a).0
-    if curve_at(c, t).0.dist(start) <= 1.0e-6 {
-      continue
-    }
-    let vertex = self.vertices.length()
-    self.vertices.push({ point: curve_at(c, t).0, tolerance: self.tolerance, })
-    self.split_edge(e, [(t, vertex)]) |> ignore
-  }
-}
-
-///|
 /// Whether the cut runs along an edge two faces share, one on each side of the tool: it parts
 /// the sheet there though it cuts no face.
 fn Net::parted_at_joins(
@@ -411,9 +333,6 @@ pub fn trim(
     }
   }
   net.take(parted, net.kept(parted, side, keep))
-  if side is Some(Plane(_, _)) {
-    net.part_ellipses(parted)
-  }
   net.made()
 }
 
