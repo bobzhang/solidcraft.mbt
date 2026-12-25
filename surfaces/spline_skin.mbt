@@ -848,6 +848,13 @@ fn thicken_skins(
   if d.abs() < least {
     raise NotCovered("thickening a spline surface by less than \{least} mm")
   }
+  // the original fits such a ring's offset to a few millionths of a millimetre once other walls hold it,
+  // and leaves another edge at some of them
+  if least > 0.0 &&
+    net.faces.length() > 1 &&
+    net.skins().iter().any(s => s.nearly_ring()) {
+    raise NotCovered("thickening a bend a rounding off its profile's plane")
+  }
   let sheet = net
   let net = net.shrunk()
   let (near, far) = if symmetric {

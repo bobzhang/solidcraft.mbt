@@ -144,12 +144,12 @@ fn read_curve(e : @brep.Edge) -> (Crv, Array[ArcSpan]) raise BooleanError {
   match c {
     Line(start~, end~) => (Line(start, end - start), [])
     Spline(knots~, points~) =>
-      match SplineCrv::new(knots, points.map(hom), false) {
+      match SplineCrv::read(knots, points.map(hom), false) {
         Some(s) => (Spline(s), [])
         None => raise BadOperand("a spline edge of an unusable degree")
       }
     RationalSpline(knots~, homogeneous~) =>
-      match SplineCrv::new(knots, homogeneous, true) {
+      match SplineCrv::read(knots, homogeneous, true) {
         Some(s) => (Spline(s), [])
         None => raise BadOperand("a spline edge of an unusable degree")
       }
@@ -173,7 +173,7 @@ fn curve2_at(c : @brep.Curve2, t : Double) -> @values.Vec2 {
     RationalSpline(knots~, homogeneous~) =>
       (knots, homogeneous.map(p => flat_point(p.x, p.y, p.z)), true)
   }
-  match SplineCrv::new(knots, ctrl, rational) {
+  match SplineCrv::read(knots, ctrl, rational) {
     Some(s) => {
       let p = s.at(t).0
       { x: p.x, y: p.y, }

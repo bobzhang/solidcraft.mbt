@@ -124,9 +124,10 @@ test "a window round of any radius the wall has room for" {
   guard close(flat, sharp - taken, 1.0e-9) else {
     fail("chamfer: \{sharp - flat}, want \{taken}")
   }
-  // past the bend the original's chamfer has two more faces there, which isn't done here
-  let made = Some(chamfer(body, edge, 2.8)) catch { _ => None }
-  assert_true(made is None)
+  // past the bend the original's chamfer has two more faces there: this is its f471008
+  let made = chamfer(body, edge, 2.8).body
+  measures("past the bend", made, 7932.9365333333335, 6450.628097526549, 1.0e-9)
+  assert_eq(counted(made), (15, 37, 24))
   // none as wide as the wall is thick
   let made = Some(fillet(body, edge, 3.0)) catch { _ => None }
   assert_true(made is None)
