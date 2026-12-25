@@ -166,7 +166,11 @@ fn half_of(
   n : @values.Vec2,
   from : Double,
 ) -> Array[@values.Region2] raise SheetError {
-  band_of(region, n, from, from + far_out(region))
+  let big = far_out(region)
+  let o = n.scale(from)
+  let d = n.left().scale(big)
+  let far = n.scale(big)
+  common(region, polygon([o - d, o + d, o + d + far, o - d + far]))
 }
 
 ///|
@@ -908,15 +912,62 @@ fn Sheet::held_beside(
       _ => own
     }
   }
-  let mut along = area_of(half_of(region, n, from))
-  let mut against = area_of(half_of(region, -n, -from))
-  for p in ahead {
-    along += at(flat.panels, p).area()
+  let own = match
+    (beyond_line(region.outer, n, from), beyond_line(region.outer, -n, -from)) {
+    (Some(a), Some(b)) if region.holes.is_empty() =>
+      (polygon(a).area(), polygon(b).area())
+    _ => {
+      let one = area_of(half_of(region, n, from))
+      let other = area_of(half_of(region, -n, -from))
+      // Subtracted twice, halves that are equal are so but for rounding.
+      if nearly_equal(one, other) {
+        (one, one)
+      } else {
+        (one, other)
+      }
+    }
   }
-  for p in behind {
-    against += at(flat.panels, p).area()
+  let beyond = (ps : Array[Int32]) => {
+    ps.fold(init=0.0, (sum : Double, p) => sum + at(flat.panels, p).area())
   }
-  (along, against)
+  (own.0 + beyond(ahead), own.1 + beyond(behind))
+}
+
+///|
+/// What a fold says where rounding decides which side of its line stays.
+const ALIKE_SIDES : String = "the sheet is the same size on both sides of the line to within rounding: which side stays in place can differ from SolidCraft; choose it with a fixed point"
+
+///|
+/// The note of a fold no fixed point or saved side decides, where its line halves the sheet and
+/// the last digit of the halves isn't known: it is where the line lies along an axis of a panel
+/// alone, between edges square to it.
+fn Sheet::side_notes(
+  self : Sheet,
+  f : FoldSetup,
+  fixed : @values.Vec3?,
+  stays : FoldSide?,
+  as_before : Bool,
+) -> Array[String] raise SheetError {
+  if !(fixed is None && stays is None) {
+    return []
+  }
+  let n = f.across
+  let from = f.line.0.dot2(n)
+  let (along, against) = self.held_beside(f, from, as_before)
+  let region = at(self.panels, f.panel).region
+  let known = self.panels.length() == 1 &&
+    region.holes.is_empty() &&
+    (n.x == 0.0 || n.y == 0.0) &&
+    region.outer.segs.all(s => {
+      let (p, q) = (s.start(), s.end())
+      let square = if n.x == 0.0 { p.x == q.x } else { p.y == q.y }
+      s is Line(..) && (square || (p.dot2(n) - from) * (q.dot2(n) - from) > 0.0)
+    })
+  if known || !(along == against || nearly_equal(along, against)) {
+    []
+  } else {
+    [ALIKE_SIDES]
+  }
 }
 
 ///|

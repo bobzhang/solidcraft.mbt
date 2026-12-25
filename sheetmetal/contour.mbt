@@ -127,7 +127,8 @@ pub fn contour(
   let joints = []
   for i in 0..<n {
     let (a, b) = (at(points, i), at(points, i + 1))
-    let len = a.dist2(b)
+    // measured in space, as the original does: the last digit can decide which wall stays
+    let len = (origin + world(a)).dist(origin + world(b))
     guard keys.get(i) is Some(key) else {
       raise Broken("a contour's line without a name")
     }

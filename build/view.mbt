@@ -82,8 +82,43 @@ fn Document::placements(
 }
 
 ///|
+/// Where every occurrence stands at the marker, by the path of occurrences down to it, those
+/// further out first.
+pub fn Model::standings(self : Model) -> Array[(Array[UInt64], Placement)] {
+  let document = self.run.document
+  let out = []
+  for _, places in document.placements(self.run.unplaced_at(self.marker)) {
+    for place in places {
+      if !place.0.is_empty() {
+        out.push(place)
+      }
+    }
+  }
+  out.sort_by_key(place => place.0.length())
+  out
+}
+
+///|
+/// The box of the body where it is shown, as tight as it is: its least and greatest corner.
+pub fn Shown::bounds(self : Shown) -> (@values.Vec3, @values.Vec3)? {
+  guard self.brep is Some(brep) else { return None }
+  let box = exact_box(brep) catch { _ => return None }
+  if box.lo.x <= box.hi.x {
+    Some((box.lo, box.hi))
+  } else {
+    None
+  }
+}
+
+///|
 /// The most placements shown.
 const MAX_SHOWN : Int32 = 100000
+
+///|
+/// A part of the design's file at the top, such as its `materials`, as the model was built from it.
+pub fn Model::setting(self : Model, name : String) -> Json? {
+  self.run.document.root.get(name)
+}
 
 ///|
 /// The bodies at the marker as the design shows them, in the model's order, a component

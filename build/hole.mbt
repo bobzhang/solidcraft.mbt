@@ -9,10 +9,11 @@
 ///|
 /// The fields a hole may have for this package to drill it.
 let hole_fields : Array[String] = [
-  "at", "body_names", "component", "depth", "diameter", "direction", "face_names",
-  "from_position", "hand", "hardware", "hole", "id", "mirror_outward", "name", "name_kept_by",
-  "old_surface_start", "param_names", "participants", "points", "position", "suppressed",
-  "thread", "thread_class", "thread_depth", "to", "to_ref", "type", "requested_body_names",
+  "at", "body_names", "clearance", "component", "depth", "diameter", "direction",
+  "face_names", "from_position", "hand", "hardware", "hole", "id", "mirror_outward",
+  "name", "name_kept_by", "old_surface_start", "param_names", "participants", "points",
+  "position", "suppressed", "thread", "thread_class", "thread_depth", "to", "to_ref",
+  "type", "requested_body_names",
 ]
 
 ///|
@@ -256,6 +257,7 @@ fn Run::cut_holes(
   drill : Drill,
   begins : Begins,
 ) -> Unit raise Failure {
+  self.hole_starts[f.id] = (starts, dir)
   let participants = f.names("participants")
   let cut = self.targets(f, participants)
   let tools = []

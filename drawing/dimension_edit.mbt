@@ -132,6 +132,14 @@ pub fn Drawing::pick(
     }) {
     return None
   }
+  // On a broken view what is picked is where it is in the unbroken picture.
+  let at = match resolved.broken(frame) {
+    Some(broken) => {
+      guard broken.unbroken(at) is Some(at) else { return None }
+      at
+    }
+    None => at
+  }
   let mut best : (Double, Picked)? = None
   // Within a twentieth of a millimetre the one nearer to the eye wins.
   let offer = (
@@ -572,6 +580,7 @@ pub fn Drawing::add_dimension(
     resolved,
   )
   record["last_good"] = number(found.value)
+  bodies.check_anchors(id, kind, found, resolved)
   if how.at is Some(at) {
     self.put_line(record, kind, found, resolved, bodies, at)
   }
@@ -599,7 +608,10 @@ fn Drawing::put_line(
   let (sin, cos) = turn_sin_cos(view.rotation)
   let turn : Turn = { sin, cos, }
   let frame = bodies.view_frame(view, vec2(0.0, 0.0))
-  let on = found.points.map(p => turn.back(frame.to_paper(p)))
+  guard view.anchors(frame, found) is Some(on) else {
+    raise Invalid("a dimension has an anchor inside a removed break span")
+  }
+  let on = on.map(p => turn.back(p))
   let centre = match decode_id_of(record, "view") {
     Some(id) => self.view_centre(id)
     None => vec2(0.0, 0.0)
@@ -697,5 +709,18 @@ pub fn Drawing::remove_dimension(
   if kept.length() == items.length() {
     raise Invalid("no dimension \{encode_id(id)}")
   }
-  self.with_fields([("dimensions", Json::array(kept))])
+  let changes = [("dimensions", Json::array(kept))]
+  // A frame or a datum on it goes with it.
+  for key in ["feature_frames", "datum_features"] {
+    let items = self.stored(key)
+    let left = items.filter(item => {
+      !(item
+      is Object({ "controls": Object({ "dimension": String(on), .. }), .. }) &&
+      decode_id(on) == Some(id))
+    })
+    if left.length() < items.length() {
+      changes.push((key, Json::array(left)))
+    }
+  }
+  self.with_fields(changes)
 }
