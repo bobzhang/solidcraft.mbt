@@ -15,6 +15,8 @@ pub const HEM_STOPS_AT_BEND : String = "stops where the bend beside it starts: a
 
 pub const KNIFE_EDGE : String = "the bend radius must be more than 0: use your tooling's real inside radius, or a tiny one like 0.001 mm for a sharp look"
 
+pub const LEAST_BORE_MARGIN : Double = 0.01
+
 pub const MAX_BEADS : Int32 = 200
 
 pub const MAX_PATH_LINES : Int32 = 64
@@ -264,7 +266,9 @@ pub fn Sheet::flat_of(Self, @values.Plane, Array[@values.Region2]) -> Array[@val
 pub fn Sheet::flat_pattern(Self) -> FlatPattern raise SheetError
 pub fn Sheet::floors(Self, @brep.Brep) -> Array[FlatFloor] raise SheetError
 pub fn Sheet::fold(Self, @values.Vec3, @values.Vec3, angle~ : Double, radius? : Double, position? : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, as_before? : Bool, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
+pub fn Sheet::has_bores(Self) -> Bool
 pub fn Sheet::hem(Self, Array[@values.Vec3], length~ : Double, gap? : Double, flip? : Bool, feature~ : String) -> Made raise SheetError
+pub fn Sheet::holds_bores(Self) -> Bool
 pub fn Sheet::is_crossed(Self) -> Bool
 pub fn Sheet::is_newer(Self, Int32, Self) -> Bool
 pub fn Sheet::is_order_open(Self, FlatDrawing) -> Bool raise SheetError
@@ -272,8 +276,9 @@ pub fn Sheet::is_unfolded(Self) -> Bool
 pub fn Sheet::jog(Self, @values.Vec3, @values.Vec3, offset~ : Double, measure~ : String, angle~ : Double, radius? : Double, position~ : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
 pub fn Sheet::moved(Self, @geom.Rigid3) -> Self
 pub fn Sheet::path_flange(Self, @values.Vec3, Array[@values.Vec3], Array[String], Double, feature~ : String) -> Made raise SheetError
-pub fn Sheet::perforate(Self, diameter~ : Double, pitch~ : Double, margin? : Double, square? : Bool) -> Self raise SheetError
+pub fn Sheet::perforate(Self, diameter~ : Double, pitch~ : Double, margin? : Double, square? : Bool, outline? : Array[@values.Region2], model? : Bool, feature? : String) -> Self raise SheetError
 pub fn Sheet::perforated(Self) -> Perforated raise SheetError
+pub fn Sheet::perforation_outline(Self, @values.Plane, Array[@values.Region2]) -> Array[@values.Region2] raise SheetError
 pub fn Sheet::pick(Self, @values.Vec3) -> Pick raise SheetError
 pub fn Sheet::pocket_in(Self, @brep.Brep) -> Int32 raise SheetError
 pub fn Sheet::read_back(Self, @brep.Brep, Array[String], feature~ : String) -> Made raise SheetError
@@ -285,6 +290,8 @@ pub fn Sheet::tab(Self, @values.Plane, Array[@values.Region2], feature~ : String
 pub fn Sheet::takes_bead(Self, @values.Plane, @values.Vec3, @values.Vec3) -> Bool raise SheetError
 pub fn Sheet::takes_fold(Self, @values.Vec3, @values.Vec3) -> Bool raise SheetError
 pub fn Sheet::unfold(Self, fixed? : @values.Vec3, feature~ : String) -> Made raise SheetError
+pub fn Sheet::with_bores(Self) -> Self
+pub fn Sheet::without_bores(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SheetFace {

@@ -336,6 +336,40 @@ fn Sheet::laid_place(self : Sheet) -> @geom.Rigid3 raise SheetError {
 }
 
 ///|
+/// Where the flat laid out at `places` lies in the plane of `laid_place`. The panel it is laid out
+/// from decides: of those that lie in that plane with their surface the same way, the one with the
+/// most material, then the first by name (`flat_anchors`, `develop`).
+fn Sheet::flat_frame(
+  self : Sheet,
+  places : Array[@geom.Rigid2],
+) -> @geom.Rigid2 raise SheetError {
+  let own = at(places, self.laid).inverse()
+  let piece = self.pieces_of()
+  let back = self.laid_place().inverse()
+  let reach = self.panels.fold(init=1.0, (r, p) => fmax(r, size_of(p.region)))
+  let level = []
+  for k, place in self.places() {
+    if at(piece, k) == at(piece, self.laid) && at(self.panels, k).placed {
+      let m = place.then(back)
+      if m.z.dist(@values.vec3_z) <= 1.0e-9 && m.shift.z.abs() <= 1.0e-9 * reach {
+        level.push((k, m))
+      }
+    }
+  }
+  guard self.most_material(level.map(x => x.0)) is Some(start) &&
+    level.iter().find_first(x => x.0 == start) is Some((_, m)) &&
+    v2(m.x.x, m.x.y).unit2() is Some(turn) else {
+    return own
+  }
+  if start == self.laid && self.flat_place is None {
+    return own
+  }
+  at(places, start)
+  .inverse()
+  .then(@geom.Rigid2::along_unit(turn, v2(m.shift.x, m.shift.y)))
+}
+
+///|
 fn v3(x : Double, y : Double, z : Double) -> @values.Vec3 {
   @values.vec3(x, y, z)
 }
@@ -442,7 +476,7 @@ fn Sheet::beside_each_other(
   let piece = self.pieces_of()
   let folded = self.places()
   let back = self.laid_place().inverse()
-  let frame = at(places, self.laid)
+  let frame = self.flat_frame(places).inverse()
   let reach = self.panels.fold(init=1.0, (r, p) => fmax(r, size_of(p.region)))
   // Lays the piece of panel `i` so that `i` lies at `to` in the frame of the panel laid first.
   let lay = (i : Int32, to : @geom.Rigid2) => {

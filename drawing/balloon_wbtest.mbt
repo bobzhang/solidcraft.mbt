@@ -369,3 +369,86 @@ test "a reference part is drawn thin inside the box of the others" {
   }
   assert_eq(widths.get(0.25), Some(3))
 }
+
+///|
+test "a PDF's texts are text: each glyph's code stands for its character" {
+  let k = 0.01
+  let square : Array[Array[Seg2]] = [
+    [
+      Line(a=vec2(0.0, 0.0), b=vec2(500.0, 0.0)),
+      Conic(
+        a=vec2(500.0, 0.0),
+        apex=vec2(500.0, 300.0),
+        b=vec2(0.0, 300.0),
+        w=1.0,
+      ),
+      Line(a=vec2(0.0, 300.0), b=vec2(0.0, 0.0)),
+    ],
+  ]
+  let run : TextRun = {
+    text: "ab a",
+    symbols: false,
+    units_per_em: 2000,
+    scale: k,
+    origin: vec2(10.0, 20.0),
+    angle: PI / 2.0,
+    glyphs: [
+      { id: 5, x: 0.0, advance: 6.0, outline: square, },
+      { id: 6, x: 6.0, advance: 4.0, outline: square, },
+      { id: 3, x: 10.0, advance: 3.0, outline: [], },
+      { id: 5, x: 13.0, advance: 6.0, outline: square, },
+    ],
+  }
+  let book = TextBook::new()
+  let used = []
+  debug_inspect(
+    book.set(run, used).split("\n").map(l => l.to_owned()).to_array(),
+    content=(
+      #|[
+      #|  "BT",
+      #|  "/TF0 1 Tf",
+      #|  "0 20 -20 0 10 20 Tm <01> Tj",
+      #|  "0 20 -20 0 10 26 Tm <02> Tj",
+      #|  "0 20 -20 0 10 30 Tm <03> Tj",
+      #|  "0 20 -20 0 10 33 Tm <01> Tj",
+      #|  "ET",
+      #|  "",
+      #|]
+    ),
+  )
+  let objects = book.objects(7)
+  assert_eq((used, objects.length(), book.places()), ([0], 5, [0]))
+  for
+    part in [
+      "/CharProcs << /g1 9 0 R /g2 10 0 R /g3 11 0 R >>", "/Differences [1 /g1 /g2 /g3]",
+      "/Widths [300 200 150]", "/ToUnicode 8 0 R",
+    ] {
+    assert_true(objects[0].contains(part))
+  }
+  assert_true(
+    objects[1].contains(
+      "3 beginbfchar\n<01> <0061>\n<02> <0062>\n<03> <0020>\n",
+    ),
+  )
+  assert_true(
+    objects[2].contains(
+      "300 0 0 0 250 150 d1\n0 0 m\n250 0 l\n250 100 166.666667 150 0 150 c\n0 0 l\nh\nf\n",
+    ),
+  )
+  assert_true(objects[4].contains("150 0 0 0 0 0 d1\n\nendstream"))
+  // A font of 255 codes is full.
+  let many = TextBook::new()
+  for from = 0; from < 300; from = from + 100 {
+    let chars = Array::makei(100, i => (0x4000 + from + i).unsafe_to_char())
+    let glyphs : Array[PlacedGlyph] = Array::makei(100, i => {
+      id: 100 + from + i,
+      x: 0.0,
+      advance: 1.0,
+      outline: [],
+    })
+    many.set({ ..run, text: String::from_array(chars), glyphs, }, used)
+    |> ignore
+  }
+  assert_eq(many.fonts.map(f => f.codes.length()), [255, 45])
+  assert_eq(many.places(), [0, 257])
+}

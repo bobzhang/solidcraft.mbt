@@ -144,12 +144,14 @@ fn Model::guide(self : Model, e : Int32, s : Sup) -> Sup raise FacesError {
 const STEPS : Int32 = 8
 
 ///|
-/// The new corners and edges of the moved faces.
+/// The new corners and edges of the moved faces. `steps_taken`: one, for corners that only fit at the
+/// move's end.
 fn Model::rim(
   self : Model,
   movers : Map[Int32, Mover],
   scale : Double,
   ledges : Bool,
+  steps_taken? : Int32 = STEPS,
 ) -> Rim raise {
   let users = self.users()
   // the edges at each corner
@@ -302,8 +304,8 @@ fn Model::rim(
   let paths : Map[Int32, Curved] = Map([])
   let slack = slack_of(scale)
   let cut : Map[Int32, Curved] = Map([])
-  for k in 1..<=STEPS {
-    let s = k.to_double() / STEPS.to_double()
+  for k in 1..<=steps_taken {
+    let s = k.to_double() / steps_taken.to_double()
     for v in touched {
       let sups : Array[Sup] = []
       let faces : Array[Int32] = []
@@ -384,7 +386,7 @@ fn Model::rim(
       let old = paths.get(e).unwrap_or(edge.path)
       let list = at(users, e)
       if rigid(list) is Some(t) {
-        if k == STEPS {
+        if k == steps_taken {
           let path = edge.path.shifted(t)
           for f in list {
             let sup = sup_at(f, 1.0)
@@ -405,7 +407,7 @@ fn Model::rim(
         continue
       }
       let (a, b) = sides(e, s)
-      if k < STEPS && meet(a, b) is None {
+      if k < steps_taken && meet(a, b) is None {
         continue
       }
       let p = points.get_or_default(edge.ends.0, v3(0.0, 0.0, 0.0))
@@ -433,13 +435,13 @@ fn Model::rim(
       match trimmed(old, a, b, scale) {
         Some(path) => cut[e] = path
         None =>
-          if k == STEPS &&
+          if k == steps_taken &&
             !(old.shape is Free) &&
             (a - b).len() <= 1.0e-7 * fmax(scale, 1.0) {
             // the face lands on what the edge ends at
             closed = true
           } else if old.shape is Free {
-            if k == STEPS {
+            if k == steps_taken {
               match
                 joined(
                   self.face(list[0]).sup,

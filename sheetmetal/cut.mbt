@@ -356,7 +356,7 @@ fn Sheet::take_prism(
     }
     if self.unfolded {
       guard onto(self.laid_place()) is Some((g, through)) else { continue }
-      let laid = at(flat.places, self.laid)
+      let laid = self.flat_frame(flat.places).inverse()
       let f = (p : @values.Vec2) => laid.point(g(p))
       guard through else { raise NotCovered("a pocket in a sheet") }
       let (region, seg) = carry(r, f)
