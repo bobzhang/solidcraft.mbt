@@ -25,11 +25,19 @@ pub fn Design::write_joints(
       "the design has captured positions, which its joints go with: they can't be changed here yet",
     )
   }
-  if !deleted.is_empty() &&
-    assembly is Some(Object({ "studies": Array([_, ..]), .. })) {
-    raise Invalid(
-      "the design has motion studies, which may move the joint: it can't be deleted here yet",
-    )
+  if assembly is Some(Object(fields)) {
+    for study in list_at(fields, "studies") {
+      guard study is Object(study) else { continue }
+      for key in list_at(study, "keys") {
+        if key is Object(key) &&
+          whole(key.get("joint")) is Some(id) &&
+          deleted.contains(id) {
+          raise Invalid(
+            "a motion study still moves joint \{id}, which is deleted",
+          )
+        }
+      }
+    }
   }
   let edits = self.edits()
   let place = edits.places.root()
@@ -43,7 +51,7 @@ pub fn Design::write_joints(
   match assembly {
     Some(assembly) => {
       if assembly is Object(fields) {
-        for name in ["joints", "rigid_groups"] {
+        for name in ["joints", "rigid_groups", "studies", "contact_sets"] {
           for item in list_at(fields, name) {
             if item is Object(item) &&
               whole(item.get("id")) is Some(id) &&

@@ -1,5 +1,5 @@
-// Shells whose wall comes out through the opened face, or stands in another wall, are refused, and
-// only those: the volumes are the app's.
+// Shells whose wall comes out through the opened face, or stands in another wall: the volumes are
+// the app's.
 
 ///|
 fn hollowed(text : String) -> (String?, Double) raise {
@@ -11,47 +11,35 @@ fn hollowed(text : String) -> (String?, Double) raise {
 
 ///|
 test "a pocket whose floor is nearer to the opened face than the wall is thick" {
-  let (why, _) = hollowed(
+  let (why, volume) = hollowed(
     (
       #|{"format":"solidcraft/99","name":"cup","units":"mm","next_id":50,"params":[],"features":[{"type":"box","corner":["0","0","0"],"length":"60","width":"40","height":"14","operation":"new_body","body_names":["A"],"id":1,"name":"S1","suppressed":false},{"type":"box","corner":["16","14","1.5"],"length":"14","width":"12","height":"30","operation":"cut","participants":["A"],"id":2,"name":"S2","suppressed":false},{"type":"shell","body":"A","faces":[[50.5,31.5,0]],"thickness":"2","id":3,"name":"S3","suppressed":false}]}
     ),
   )
-  assert_eq(
-    why,
-    Some(
-      "Not rebuilt: hollowing a pocket that ends nearer to an opened face than the wall is thick can't be rebuilt yet.",
-    ),
-  )
+  assert_eq(why, None)
+  assert_true((volume - 10764.0).abs() < 1.0e-6 * 10764.0)
 }
 
 ///|
 test "the same where the opened face lies in a recess, so that the wall comes out within the box" {
-  let (why, _) = hollowed(
+  let (why, volume) = hollowed(
     (
       #|{"format":"solidcraft/99","name":"cup","units":"mm","next_id":50,"params":[],"features":[{"type":"box","corner":["0","0","0"],"length":"60","width":"40","height":"14","operation":"new_body","body_names":["A"],"id":1,"name":"S1","suppressed":false},{"type":"box","corner":["6","5","-1"],"length":"48","width":"30","height":"4","operation":"cut","participants":["A"],"id":2,"name":"S2","suppressed":false},{"type":"box","corner":["16","14","4.5"],"length":"14","width":"12","height":"30","operation":"cut","participants":["A"],"id":3,"name":"S3","suppressed":false},{"type":"shell","body":"A","faces":[[50.5,31.5,3]],"thickness":"2","id":4,"name":"S4","suppressed":false}]}
     ),
   )
-  assert_eq(
-    why,
-    Some(
-      "Not rebuilt: hollowing a pocket that ends nearer to an opened face than the wall is thick can't be rebuilt yet.",
-    ),
-  )
+  assert_eq(why, None)
+  assert_true((volume - 11884.0).abs() < 1.0e-6 * 11884.0)
 }
 
 ///|
 test "the same with a wall to both sides, half of it inwards" {
-  let (why, _) = hollowed(
+  let (why, volume) = hollowed(
     (
       #|{"format":"solidcraft/99","name":"cup","units":"mm","next_id":50,"params":[],"features":[{"type":"box","corner":["0","0","0"],"length":"60","width":"40","height":"14","operation":"new_body","body_names":["A"],"id":1,"name":"S1","suppressed":false},{"type":"box","corner":["16","14","0.6"],"length":"14","width":"12","height":"30","operation":"cut","participants":["A"],"id":2,"name":"S2","suppressed":false},{"type":"shell","body":"A","faces":[[50.5,31.5,0]],"thickness":"2","direction":"both","id":3,"name":"S3","suppressed":false}]}
     ),
   )
-  assert_eq(
-    why,
-    Some(
-      "Not rebuilt: hollowing a pocket that ends nearer to an opened face than the wall is thick can't be rebuilt yet.",
-    ),
-  )
+  assert_eq(why, None)
+  assert_true((volume - 11712.0).abs() < 1.0e-6 * 11712.0)
 }
 
 ///|
