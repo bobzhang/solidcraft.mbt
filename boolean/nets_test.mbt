@@ -667,6 +667,8 @@ test "a spike along the axis, cut along, across and near its tip" {
     ),
     (above(0.7), Intersection, 188.0894337333858, 247.30503009815075),
     (above(0.05), Intersection, 256.3417308658139, 286.3882811464169),
+    (above(0.005), Intersection, 261.19955415446447, 288.8145797329325),
+    (above(0.001), Intersection, 261.6315480459757, 289.0258216477011),
     (
       block(at(20.0, -9.0, -9.0), at(9.0, 18.0, 18.0)),
       Intersection,
@@ -683,9 +685,12 @@ test "a spike along the axis, cut along, across and near its tip" {
   }
   // where it is thinner than the search can tell, it is refused
   let near = try
-    @boolean.boolean(needle.brep, above(1.0e-3).brep, Difference)
+    @boolean.boolean(needle.brep, above(1.0e-4).brep, Difference)
   catch {
-    @boolean.NotCovered(_) => true
+    @boolean.NotCovered(why) =>
+      why.contains(
+        "corner near (24, 0, 0) where that is less than 0.001 mm thick",
+      )
     _ => false
   } noraise {
     _ => false

@@ -208,7 +208,7 @@ fn PlacedSymbol::items(
       cap: TEXT_MM,
       align: Left,
       wrap: false,
-      logo: false,
+      image: None,
       mass_unit: "",
     })
     let cap = cap * self.scale

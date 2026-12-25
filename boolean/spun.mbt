@@ -610,18 +610,21 @@ fn Spun::sections(
     }
     return out
   }
-  let least = dmin(
-    self.clear(s, eps),
-    if s is Spun(w) {
-      w.clear(Spun(self), eps)
-    } else {
-      inf
-    },
-  )
-  // (the search tells apart what is a tenth of this)
-  if least < 1.0e-2 {
+  let (least, tip) = match s {
+    Spun(w) => {
+      let (x, y) = (self.clear(s, eps), w.clear(Spun(self), eps))
+      if x.0 <= y.0 {
+        x
+      } else {
+        y
+      }
+    }
+    _ => self.clear(s, eps)
+  }
+  // (the search tells apart what is a tenth of this: the bodies' tolerance)
+  if least < 2.0e-4 {
     raise NotCovered(
-      "the \{s.name()} passes the sharp tip of a spline surface near \{show_point(a.o)}",
+      "the \{s.name()} crosses the pointed corner near \{show_point(tip)} where that is less than 0.001 mm thick; move the two a little apart, or further into each other",
     )
   }
   let self = { ..self, round: dmin(least, self.round), }
@@ -655,9 +658,10 @@ fn Spun::sections(
 
 ///|
 /// The least radius a spike has where another surface may cross it: none of its points is on
-/// the surface as long as the axis is further from that than the spike is wide.
-fn Spun::clear(self : Spun, s : Srf, eps : Double) -> Double {
-  let mut least = inf
+/// the surface as long as the axis is further from that than the spike is wide. With it, the
+/// spike's tip.
+fn Spun::clear(self : Spun, s : Srf, eps : Double) -> (Double, @values.Vec3) {
+  let mut least = (inf, self.a.o)
   for spike in self.spikes {
     let (p, h) = spike
     let size = h.len()
@@ -669,12 +673,14 @@ fn Spun::clear(self : Spun, s : Srf, eps : Double) -> Double {
       // up the axis by as much as is surely clear
       let room = s.dist(along(p, y / size, h)).abs() - 2.0 * eps
       let mut step = room - wide(y)
-      while step > 1.0e-3 * size && wide(y + step) + step > room {
+      while step > 1.0e-5 * size && wide(y + step) + step > room {
         step = 0.7 * step
       }
       steps += 1
-      if !(step > 1.0e-3 * size) || steps > 400 {
-        least = dmin(least, 0.5 * wide(y))
+      if !(step > 1.0e-5 * size) || steps > 4000 {
+        if 0.5 * wide(y) < least.0 {
+          least = (0.5 * wide(y), p)
+        }
         break
       }
       y += step
