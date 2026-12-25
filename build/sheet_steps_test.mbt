@@ -1053,6 +1053,39 @@ test "what SolidCraft refuses is refused in its words" {
 }
 
 ///|
+test "a leaning slot across a bend is cut out of the sheet" {
+  // ext-tilt
+  sheet_gives(
+    (
+      #|{"id":1,"name":"Sk1","plane":{"name":"XY","type":"origin"},"type":"sketch","suppressed":false,"sketch":{"constraints":[],"counters":{"l":4,"p":4},"curves":[{"id":"l1","type":"line","construction":false,"a":1,"b":2},{"id":"l2","type":"line","construction":false,"a":2,"b":3},{"id":"l3","type":"line","construction":false,"a":3,"b":4},{"id":"l4","type":"line","construction":false,"a":4,"b":1}],"points":[{"id":"origin","fixed":true,"pos":[0,0]},{"id":"p1","fixed":false,"pos":[0.0,0.0]},{"id":"p2","fixed":false,"pos":[200.0,0.0]},{"id":"p3","fixed":false,"pos":[200.0,100.0]},{"id":"p4","fixed":false,"pos":[0.0,100.0]}]}}
+      #|{"id":2,"name":"sheet_base2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
+      #|{"id":3,"name":"sheet_flange3","type":"sheet_flange","suppressed":false,"edges":[[100.0,100.0,2.0]],"edge_names":["F2:side:l3|F2:top"],"height":"30","angle":"90 deg","position":"inside"}
+      #|{"id":4,"name":"Sk4","plane":{"name":"XZ","type":"origin"},"type":"sketch","suppressed":false,"sketch":{"constraints":[],"counters":{"l":4,"p":4},"curves":[{"id":"l1","type":"line","construction":false,"a":1,"b":2},{"id":"l2","type":"line","construction":false,"a":2,"b":3},{"id":"l3","type":"line","construction":false,"a":3,"b":4},{"id":"l4","type":"line","construction":false,"a":4,"b":1}],"points":[{"id":"origin","fixed":true,"pos":[0,0]},{"id":"p1","fixed":false,"pos":[20.0,-5.0]},{"id":"p2","fixed":false,"pos":[30.0,-5.0]},{"id":"p3","fixed":false,"pos":[40.0,10.0]},{"id":"p4","fixed":false,"pos":[30.0,10.0]}]}}
+      #|{"id":5,"name":"extrude5","type":"extrude","suppressed":false,"sketch":4,"profiles":{"type":"all"},"operation":"cut","extent":{"convention":"total_distance","direction":"symmetric","distance":"300"}}
+    ),
+    [("P", 48386.70885782032, 50100.69986990462)],
+    [],
+  )
+}
+
+///|
+test "a pocket that reaches into a bend is refused as the original refuses it" {
+  // pk-box-bend
+  sheet_gives(
+    (
+      #|{"id":1,"name":"Sk1","plane":{"name":"XY","type":"origin"},"type":"sketch","suppressed":false,"sketch":{"constraints":[],"counters":{"l":4,"p":4},"curves":[{"id":"l1","type":"line","construction":false,"a":1,"b":2},{"id":"l2","type":"line","construction":false,"a":2,"b":3},{"id":"l3","type":"line","construction":false,"a":3,"b":4},{"id":"l4","type":"line","construction":false,"a":4,"b":1}],"points":[{"id":"origin","fixed":true,"pos":[0,0]},{"id":"p1","fixed":false,"pos":[0.0,0.0]},{"id":"p2","fixed":false,"pos":[200.0,0.0]},{"id":"p3","fixed":false,"pos":[200.0,100.0]},{"id":"p4","fixed":false,"pos":[0.0,100.0]}]}}
+      #|{"id":2,"name":"sheet_base2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
+      #|{"id":3,"name":"sheet_flange3","type":"sheet_flange","suppressed":false,"edges":[[100.0,100.0,2.0]],"edge_names":["F2:side:l3|F2:top"],"height":"30","angle":"90 deg","position":"inside"}
+      #|{"id":5,"name":"box5","type":"box","suppressed":false,"corner":[20.0,80.0,1.5],"length":"30","width":"40","height":"4","operation":"cut"}
+    ),
+    [("P", 50684.955592086175, 51991.805148007166)],
+    [
+      "`P`: what box5 cut leaves walls that are not square to the sheet and don't run through it on F2, F3/F2/side.l3 and bend 1: not supported yet (a rounded or chamfered face edge, a drill point)",
+    ],
+  )
+}
+
+///|
 test "cuts a sheet can't hold and work on a mirrored sheet are not covered" {
   let not_covered = (features : String) => {
     let model = sheet_model(features)
@@ -1061,16 +1094,6 @@ test "cuts a sheet can't hold and work on a mirrored sheet are not covered" {
     // the body it would have changed says so
     assert_true(model.bodies().any(b => b.not_final is Some(_)))
   }
-  // ext-tilt
-  not_covered(
-    (
-      #|{"id":1,"name":"Sk1","plane":{"name":"XY","type":"origin"},"type":"sketch","suppressed":false,"sketch":{"constraints":[],"counters":{"l":4,"p":4},"curves":[{"id":"l1","type":"line","construction":false,"a":1,"b":2},{"id":"l2","type":"line","construction":false,"a":2,"b":3},{"id":"l3","type":"line","construction":false,"a":3,"b":4},{"id":"l4","type":"line","construction":false,"a":4,"b":1}],"points":[{"id":"origin","fixed":true,"pos":[0,0]},{"id":"p1","fixed":false,"pos":[0.0,0.0]},{"id":"p2","fixed":false,"pos":[200.0,0.0]},{"id":"p3","fixed":false,"pos":[200.0,100.0]},{"id":"p4","fixed":false,"pos":[0.0,100.0]}]}}
-      #|{"id":2,"name":"sheet_base2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
-      #|{"id":3,"name":"sheet_flange3","type":"sheet_flange","suppressed":false,"edges":[[100.0,100.0,2.0]],"edge_names":["F2:side:l3|F2:top"],"height":"30","angle":"90 deg","position":"inside"}
-      #|{"id":4,"name":"Sk4","plane":{"name":"XZ","type":"origin"},"type":"sketch","suppressed":false,"sketch":{"constraints":[],"counters":{"l":4,"p":4},"curves":[{"id":"l1","type":"line","construction":false,"a":1,"b":2},{"id":"l2","type":"line","construction":false,"a":2,"b":3},{"id":"l3","type":"line","construction":false,"a":3,"b":4},{"id":"l4","type":"line","construction":false,"a":4,"b":1}],"points":[{"id":"origin","fixed":true,"pos":[0,0]},{"id":"p1","fixed":false,"pos":[20.0,-5.0]},{"id":"p2","fixed":false,"pos":[30.0,-5.0]},{"id":"p3","fixed":false,"pos":[40.0,10.0]},{"id":"p4","fixed":false,"pos":[30.0,10.0]}]}}
-      #|{"id":5,"name":"extrude5","type":"extrude","suppressed":false,"sketch":4,"profiles":{"type":"all"},"operation":"cut","extent":{"convention":"total_distance","direction":"symmetric","distance":"300"}}
-    ),
-  )
   // xb-two
   not_covered(
     (
@@ -1078,15 +1101,6 @@ test "cuts a sheet can't hold and work on a mirrored sheet are not covered" {
       #|{"id":2,"name":"sheet_base2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
       #|{"id":3,"name":"sheet_flange3","type":"sheet_flange","suppressed":false,"edges":[[100.0,100.0,2.0],[100.0,0.0,2.0]],"edge_names":["F2:side:l3|F2:top","F2:side:l1|F2:top"],"height":"20","angle":"90 deg","position":"inside"}
       #|{"id":5,"name":"box5","type":"box","suppressed":false,"corner":[60.0,-10.0,-1.0],"length":"30","width":"120","height":"40","operation":"cut"}
-    ),
-  )
-  // pk-box-bend
-  not_covered(
-    (
-      #|{"id":1,"name":"Sk1","plane":{"name":"XY","type":"origin"},"type":"sketch","suppressed":false,"sketch":{"constraints":[],"counters":{"l":4,"p":4},"curves":[{"id":"l1","type":"line","construction":false,"a":1,"b":2},{"id":"l2","type":"line","construction":false,"a":2,"b":3},{"id":"l3","type":"line","construction":false,"a":3,"b":4},{"id":"l4","type":"line","construction":false,"a":4,"b":1}],"points":[{"id":"origin","fixed":true,"pos":[0,0]},{"id":"p1","fixed":false,"pos":[0.0,0.0]},{"id":"p2","fixed":false,"pos":[200.0,0.0]},{"id":"p3","fixed":false,"pos":[200.0,100.0]},{"id":"p4","fixed":false,"pos":[0.0,100.0]}]}}
-      #|{"id":2,"name":"sheet_base2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
-      #|{"id":3,"name":"sheet_flange3","type":"sheet_flange","suppressed":false,"edges":[[100.0,100.0,2.0]],"edge_names":["F2:side:l3|F2:top"],"height":"30","angle":"90 deg","position":"inside"}
-      #|{"id":5,"name":"box5","type":"box","suppressed":false,"corner":[20.0,80.0,1.5],"length":"30","width":"40","height":"4","operation":"cut"}
     ),
   )
   // cyl-lie

@@ -108,10 +108,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     | "surface_fillet"
     | "surface_chamfer"
     | "surface_ruled"
-    | "surface_untrim"
-    | "sheet_convert"
-    | "sheet_recognize"
-    | "sheet_surface_convert") {
+    | "surface_untrim") {
     self.check_face_names(f)
   }
   match f.kind {
@@ -625,13 +622,15 @@ fn Run::profile_sketch(self : Run, f : Feature) -> Solved raise Failure {
 
 ///|
 /// The sketch `id` as `f` sees it: through the frame it was made in, or with `live` where the
-/// two components are now. With `own` it is as its own component has it.
+/// two components are now. With `own` it is as its own component has it. `bare`: one that isn't there
+/// is told by its number, as the steps that place something do.
 fn Run::sketch_for(
   self : Run,
   f : Feature,
   id : UInt64,
   live~ : Bool = false,
   own~ : Bool = false,
+  bare~ : Bool = false,
 ) -> Solved raise Failure {
   let from = self.document.feature(id)
   let name = match from {
@@ -642,8 +641,13 @@ fn Run::sketch_for(
     Some(Ok(ss)) => ss
     Some(Err(NotCovered(what))) => raise NotCovered(what)
     Some(Err(e)) => raise Invalid("sketch `\{name}` failed: \{e.message()}")
-    None =>
-      raise Unknown("sketch `\{name}` (it must come earlier in the timeline)")
+    None => {
+      if bare {
+        raise Unknown("sketch \{id}")
+      }
+      let name = if from is Some(_) { "`\{name}`" } else { name }
+      raise Unknown("sketch \{name} (it must come earlier in the timeline)")
+    }
   }
   let owner = match from {
     Some(from) => from.component
@@ -883,6 +887,9 @@ fn Run::transfer_step(self : Run, f : Feature) -> Unit raise Failure {
         [..body.changed, self.at]
       },
     }
+    if !still {
+      self.move_threads(i, transfer.transform)
+    }
     self.touch(body.name)
   }
 }
@@ -1015,6 +1022,9 @@ fn Run::each_moved(
       self.add_copy(f, body, self.unique_name(base), motions[k], 1, f.component)
     } else {
       self.change(i, shapes[k])
+      if f.kind != "scale" {
+        self.move_threads(i, motions[k])
+      }
     }
   }
 }
@@ -1044,7 +1054,11 @@ fn Run::add_copy(
     component~,
     not_final=body.missing(),
     sheet=body.sheet,
+    file_look=body.file_look.map(look => {
+      look.copied(body.shape.faces, shape.faces)
+    }),
   )
+  self.copy_threads(f, body, name, motion)
 }
 
 ///|
@@ -1077,6 +1091,7 @@ fn Run::scale_step(self : Run, f : Feature) -> Unit raise Failure {
     ],
   }
   self.each_moved(f, names, names.map(_ => m), false)
+  self.drop_scaled(names, o, k)
 }
 
 ///|
@@ -1611,6 +1626,11 @@ fn Run::join_copies(
     }
     shapes.push(body.shape)
   }
+  let threads = found.map(i => self.bodies[i].threads).flatten()
+  let doubt = found
+    .iter()
+    .find_first(i => self.bodies[i].threads_doubt is Some(_))
+    .bind(i => self.bodies[i].threads_doubt)
   let key = "joined|\{f.id}|\{shapes.map(s => s.revision.to_string()).join(",")}\{self.naming_key(kept)}"
   let shape = self.one(key, () => {
     guard shapes[0].brep is Some(start) else { return nothing }
@@ -1660,6 +1680,7 @@ fn Run::join_copies(
     material_regions(brep) > 1 &&
     self.find(kept) is Some(at) else {
     self.change(at, shape)
+    self.share_threads(threads, doubt, [kept])
     return
   }
   // Each piece that touches none of the others stays a body of its own, in the pattern's component,
@@ -1692,6 +1713,7 @@ fn Run::join_copies(
       self.add(f, name, piece)
     }
   }
+  self.share_threads(threads, doubt, members.map(m => m.0))
   self.families.push({ members, cut: false, })
 }
 
@@ -1861,6 +1883,7 @@ fn Run::mirror_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     for k in 0..<bodies.length() {
       self.join_copies(f, join(k))
+      self.merge_threads(bodies[k])
     }
   }
 }
@@ -1900,7 +1923,9 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     .any(g => g.suppressed && g.body_names.iter().any(n => n.trim() == name))
   }
   let there = names.filter(name => {
-    let out = self.find(name) is None && made_off(name)
+    let out = self.find(name) is None &&
+      self.shown_as(name) is None &&
+      made_off(name)
     if out {
       self.notes.push(
         "`\{name}` is left out: the feature that makes it is suppressed",
@@ -1923,13 +1948,28 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     "intersect" => Intersect
     other => raise NotCovered("the operation `\{other}`")
   }
+  // Tools that are further placements: the original finds no body of that name when it names
+  // their faces, so they count as made here.
+  let elsewhere : Array[String] = []
   let tools = names.map(name => {
-    guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
-    let tool = self.bodies[i]
+    let (tool, world) = match self.find(name) {
+      Some(i) => (self.bodies[i], self.world(self.bodies[i]))
+      None => {
+        guard self.shown_as(name) is Some((tool, world)) else {
+          raise Failure::Unknown("body `\{name}`")
+        }
+        elsewhere.push(name)
+        if !is_on(f.fields, "keep_tools") {
+          self.notes.push(
+            "`\{name}` is kept: it is a placement of `\{tool.name}`, whose other placements show it",
+          )
+        }
+        (tool, world)
+      }
+    }
     if tool.shape.metal is Some(m) && m.sheet.is_crossed() {
       raise Failure::NotCovered("combining sheet metal that runs into itself")
     }
-    let world = self.world(tool)
     if world == into {
       return (tool, tool.shape)
     }
@@ -1961,7 +2001,7 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
   let mut left = true
   let mut own = shape.faces.map(_ => true)
   let mut took = false
-  let operands = tools.map(one => {
+  let operands = tools.mapi((k, one) => {
     let (tool, tool_shape) = one
     guard tool_shape.brep is Some(brep) else {
       raise Failure::NotCovered("a body this step works on")
@@ -1972,8 +2012,16 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
       }
     }
     (
-      { brep, names: tool_shape.faces, key: "\{f.id}:\{tool_shape.revision}", } :
-      Operand)
+      {
+        brep,
+        names: if elsewhere.contains(names[k]) {
+          made_names(brep.faces.map(_ => []), f.id)
+        } else {
+          tool_shape.faces
+        },
+        key: "\{f.id}:\{tool_shape.revision}",
+        trace: None,
+      } : Operand)
   })
   // The tools of an intersection act as one body (the original's `intersection_tool_union`).
   let operands = if kind is Intersect && operands.length() > 1 {
@@ -1991,10 +2039,10 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     shape = self.one(
       "combine|\{f.id}|\{operation}|\{shape.revision}|\{tool.key}\{self.naming_key(target)}",
       () => {
-        guard boolean_brep(a, tool.brep, kind) is Some((brep, origins)) else {
+        guard boolean_said(a, tool.brep, kind) is Some((brep, origins, said)) else {
           return nothing
         }
-        let trace = before.traced(f.id, tool.names, origins)
+        let trace = before.traced_with(f.id, tool, origins)
         let names = derived_names(
           trace.paths,
           trace.sources,
@@ -2006,12 +2054,14 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
         Shape::new(
           Some(brep),
           self.names_in(target, names),
-          same=!(kind is Intersect) && nothing_changed(a, brep, origins),
+          same=!(kind is Intersect) && nothing_changed(a, brep, origins, kind),
           origins~,
           trace~,
+          said~,
         )
       },
     )
+    self.note_said(shape)
     took = took || !shape.same
     own = shape.own(own)
     if shape.brep is None {

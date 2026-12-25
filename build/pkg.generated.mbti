@@ -10,6 +10,7 @@ import {
   "bobzhang/solidcraft/limits",
   "bobzhang/solidcraft/sheetmetal",
   "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -56,6 +57,8 @@ pub struct Body {
   not_final : Array[String]
   name_note : String?
   sheet : Bool
+  threads : Array[NotedThread]
+  threads_doubt : String?
   // private fields
 }
 pub fn Body::cut_edge(Self, @values.Plane, Int32) -> Result[Array[@values.Vec2], String]
@@ -155,6 +158,13 @@ pub(all) struct FlatPocket {
   region : @values.Region2
   z0 : Double
   z1 : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Hand {
+  RightHand
+  LeftHand
+  BothHands
 }
 
 pub struct Holes {
@@ -262,12 +272,15 @@ pub fn Model::save(Self) -> Bytes raise @design.DesignError
 pub fn Model::set_marker(Self, Int32) -> Unit
 pub fn Model::set_parameter(Self, String, String) -> @design.Followed raise @design.DesignError
 pub fn Model::setting(Self, String) -> @json.Json?
+pub fn Model::side_that_stays(Self, String, Map[String, @json.Json], component? : UInt64) -> Result[String?, String]
 pub fn Model::sketch_now(Self, UInt64) -> @sketch.Sketch?
+pub fn Model::sketch_trouble(Self, UInt64) -> String?
 pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
 pub fn Model::source_bodies(Self, String, parts~ : Bool) -> Array[SourceBody] raise LinkError
 pub fn Model::standings(Self) -> Array[(Array[UInt64], Placement)]
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
 pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64]) -> @joints.Drag raise @joints.JointError
+pub fn Model::trial(Self) -> Self raise @design.DesignError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
 pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError
 pub fn Model::write_poses(Self) -> Unit raise @design.DesignError
@@ -292,6 +305,26 @@ pub fn NamedEdges::name(Self, Int32) -> String
 pub fn NamedEdges::points(Self, Int32, Int32) -> Array[@values.Vec3]
 pub fn NamedEdges::round(Self, Int32) -> EdgeRound?
 pub fn NamedEdges::size(Self) -> Double
+
+pub struct NotedThread {
+  feature : UInt64
+  designation : String
+  series : @threads.Series
+  major : Double
+  pitch : Double
+  starts : Int32
+  class : String?
+  hand : Hand
+  internal : Bool
+  origin : @values.Vec3
+  axis : @values.Vec3
+  start : Double
+  end : Double
+  crest : Double
+  root : Double
+  modeled : Bool
+}
+pub fn NotedThread::moved(Self, Placement) -> Self?
 
 pub enum Outcome {
   Sketch(plane~ : @values.Plane, stored~ : Bool)
@@ -372,10 +405,14 @@ pub struct Shown {
   holes : Holes?
   visible : Bool
   color : (Int32, Int32, Int32)?
+  color_name : String?
   opacity : Double
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
+  face_color_names : Array[(Int32, String)]
   features : Array[Int32]
   not_final : String?
+  threads : Array[NotedThread]
+  threads_doubt : String?
   name_note : String?
 }
 pub fn Shown::bounds(Self) -> (@values.Vec3, @values.Vec3)?

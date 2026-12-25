@@ -173,25 +173,58 @@ test "a chamfer of a curved edge beside a post by where the post's seam is" {
 }
 
 ///|
-/// Beside a second post within its reach the app goes only part of the way round the rim: that is
-/// left.
+/// SolidCraft rounds one of the gaps between two posts and leaves the rest of the rim as it was;
+/// here all of it is rounded, and said so. What a post takes of the round can't depend on where the
+/// other one is: at 30 degrees from each other the app goes all the way round too, and at every
+/// angle the volume is that of the one with the round of the other less that with none.
 test "a round of a curved edge beside two posts" {
+  let r = 10.659
+  let rod = pin(r, 10.0, 0.0, 0.0, 0.0)
+  let edge = at_points([(r, 0.0, 10.0)])
+  for turn in [40.0, 90.0, 120.0, 180.0] {
+    let a = turn * PI / 180.0
+    let posts = [
+      Pin(9.6 * @det.cos(1.0), 9.6 * @det.sin(1.0), 0.6, 9.0),
+      Pin(9.6 * @det.cos(1.0 + a), 9.6 * @det.sin(1.0 + a), 0.6, 9.0),
+    ]
+    let made = fillet(with_posts(rod, posts), edge, 1.2)
+    measures("\{turn} degrees", made.body, 3556.0009787, 1371.5220085, 1.0e-8)
+    assert_true(made.warning.contains(WHOLE_RIM))
+  }
+  let rod = pin(11.0, 10.0, 0.0, 0.0, 0.0)
+  let edge = at_points([(11.0, 0.0, 10.0)])
+  let volume = posts => {
+    measure(fillet(with_posts(rod, posts), edge, 2.0).body).0
+  }
+  for
+    posts in [
+      (Pin(0.0, -10.3, 0.6, 9.0), Pin(0.0, 8.9, 0.9, 9.0)),
+      (Pin(0.0, -8.9, 0.9, 9.0), Pin(0.0, 8.05, 0.9, 9.0)),
+    ] {
+    let (p, q) = posts
+    let apart = volume([p]) + volume([q]) - volume([])
+    assert_true(close(volume([p, q]), apart, 1.0e-9))
+  }
+}
+
+///|
+/// With the posts up to 2 radii apart the app rounds the whole rim too, and nothing is said.
+test "a round of a curved edge beside two posts close together" {
   let rod = pin(11.0, 10.0, 0.0, 0.0, 0.0)
   let edge = at_points([(11.0, 0.0, 10.0)])
   for
-    posts in [
-      [Pin(0.0, -10.3, 0.6, 9.0), Pin(0.0, 8.9, 0.9, 9.0)],
-      [Pin(0.0, -8.9, 0.9, 9.0), Pin(0.0, 8.05, 0.9, 9.0)],
-      // (one the app rounds all the way round, left with those it doesn't)
-      [Pin(0.0, -8.9, 0.9, 9.0), Pin(0.0, 7.7, 0.9, 9.0)],
+    case in [
+      (0.2, 3759.8437939039, 1424.87449807),
+      (0.8, 3759.8678820973, 1424.94011283),
+      (2.4, 3759.9856425335, 1425.23642166),
+      (4.0, 3760.2356705199, 1425.79072494),
     ] {
-    let left = try fillet(with_posts(rod, posts), edge, 2.0) catch {
-      NotCovered(_) => true
-      _ => false
-    } noraise {
-      _ => false
-    }
-    assert_true(left)
+    let (gap, volume, area) = case
+    let x = 0.5 * gap + 0.9
+    let posts = [Pin(x, -9.0, 0.9, 9.0), Pin(-x, -9.0, 0.9, 9.0)]
+    let made = fillet(with_posts(rod, posts), edge, 2.0)
+    measures("\{gap} apart", made.body, volume, area, 1.0e-8)
+    assert_eq(made.warning, "")
   }
 }
 
