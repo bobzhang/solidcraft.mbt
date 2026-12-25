@@ -425,6 +425,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - A face or an edge picked at a point that a later step has changed is refused where two are as near: pick it again.
 - Convert to Sheet Metal, up to version 19, could build a wrong body without saying so where a strip between a window
   and an edge, or between two windows, was narrower than about 3.5 times the thickness. Open such designs again.
+- Sheet metal: a slightly slanted cut in a bend that ends within the thickness of the sheet can go straight through,
+  and nothing says so. It should be refused, as other such cuts are. Of 400 designs made to look for this, 4 were
+  wrong. Look at such cuts before you use the part.
 - Recognize Sheet Metal refuses a countersink in the side the sheet is made from. Cuts through a bend are refused
   when their walls are neither flat nor cylindrical, or when they reach only part of the way.
 - When a cut leaves two pieces that mirror each other, they can be numbered the other way round than in SolidCraft,
