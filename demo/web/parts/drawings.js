@@ -2,6 +2,8 @@
 // views placed and moved there, and written as SVG, DXF and PDF. The engine draws every sheet
 // (engine/drawings.mbt, engine/drawing_marks.mbt); places are millimetres on the paper from its lower left corner, y up.
 
+import makeSets from "./drawing_sets.js";
+
 const FONTS = ["liberation-sans/LiberationSans-Regular", "drawing-symbols/SolidCraftDrawingSymbols"];
 const DIRECTIONS = [["front", "Front"], ["back", "Back"], ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"], ["iso_front_right", "Isometric, front right"], ["iso_front_left", "Isometric, front left"], ["iso_back_right", "Isometric, back right"], ["iso_back_left", "Isometric, back left"]];
 const PAPERS = [["a4", "A4"], ["a3", "A3"], ["a2", "A2"], ["a1", "A1"], ["a0", "A0"], ["letter", "Letter"], ["legal", "Legal"], ["ansi_b", "ANSI B"], ["ansi_c", "ANSI C"], ["ansi_d", "ANSI D"]];
@@ -16,7 +18,7 @@ const MATERIALS = [["none", "At any size"], ["maximum", "At maximum material Ⓜ
 
 export default page => {
   const { el } = page;
-  let list = [], at = null, sheet = null, view = null, why = "", letters = null, noLetters = "", turn = 0, open = false, slow = 0;
+  let list = [], at = null, sheet = null, view = null, why = "", lacks = null, letters = null, noLetters = "", turn = 0, open = false, slow = 0;
   let second = null, busy = false, told = "", stopped = false, acting = false, shown = null; // the engine that draws, and what goes on
   let picture = null, place = null, frames = null, drag = null; let finger = false; // whether the last click was a tap
   const fresh = { name: "", paper: "a3", way: "landscape", projection: "third", frame: true };
@@ -137,8 +139,9 @@ export default page => {
 
   /** A change of the drawings: one step for undo. */
   /** Make a change of the drawing; false when it was refused, and `why` says so. */
-  async function act(what, change) {
-    let fine = true;
+  /** `file`: the bytes of a picture or a template that goes with it. */
+  async function act(what, change, file) {
+    let fine = true, made_ = {};
     why = "";
     stopped = false;
     acting = true;
@@ -147,7 +150,15 @@ export default page => {
       const text = JSON.stringify({ seed: seed(), ...change });
       // A new view is sized by the bodies: that is work for the second engine, and the first takes the result.
       let made;
-      if (LONG.has(change.do)) {
+      if (file) {
+        // Tried and drawn in the second engine first: a damaged picture shows itself only then.
+        await long(async d => {
+          d.of = null;
+          const tried = await d.bytes("drawing_give", [file], text), { error } = await d.call("drawing_show", JSON.stringify({ drawing: tried.drawing || at.drawing, sheet: tried.sheet || at.sheet }));
+          if (error) throw new Error(error.replace(/^Image \w+: a/, "This is a").replace(/^Image \w+: /, ""));
+        });
+        made = await page.changeWith(what, "drawing_give", [file], text);
+      } else if (LONG.has(change.do)) {
         const [from, to] = await long(async d => {
           d.of = null; // what it tries is taken over below, or it gets the design again
           await ahead(d);
@@ -158,6 +169,7 @@ export default page => {
         });
         await page.change(what, "drawing_keep", JSON.stringify({ from: from.drawings, to: to.drawings }));
       } else made = await page.change(what, "drawing_do", text);
+      made_ = made;
       if ((made.drawing || made.sheet) && change.do !== "delete") at = { drawing: made.drawing || at.drawing, sheet: made.sheet || at?.sheet };
       const put = made.gdt || made.dimension || made.note || made.balloon || made.table || made.centre || made.centres?.at(-1);
       if (made.view) { view = made.view; picked = null; }
@@ -168,7 +180,7 @@ export default page => {
       if (/^Balloon \S+: .*points at a part placed as a component/.test(why)) why = "A balloon tells the number of a component. Make a component of the part first (Assembly).";
     } finally { acting = false; }
     await refresh();
-    return fine;
+    return fine && made_;
   }
 
   // ---- dimensions
@@ -503,16 +515,20 @@ export default page => {
     return [
       el("h4", { textContent: "New drawing" }),
       page.field("Drawing name", fresh.name, v => { fresh.name = v; }),
-      pick("Paper", fresh.paper, PAPERS, v => { fresh.paper = v; }),
-      pick("Orientation", fresh.way, [["landscape", "Landscape"], ["portrait", "Portrait"]], v => { fresh.way = v; }),
-      pick("Projection", fresh.projection, [["third", "Third angle"], ["first", "First angle"]], v => { fresh.projection = v; }),
-      tick("Border and title block", fresh.frame, v => { fresh.frame = v; }),
-      page.button("Make the drawing", () => act("Making the drawing", { do: "new", ...(fresh.name ? { name: fresh.name } : {}), paper: fresh.paper, portrait: fresh.way === "portrait", projection: fresh.projection, border: fresh.frame, title_block: fresh.frame }), true),
+      ...sets.start(() => fresh.name),
+      ...(sets.from ? [] : [
+        pick("Paper", fresh.paper, PAPERS, v => { fresh.paper = v; }),
+        pick("Orientation", fresh.way, [["landscape", "Landscape"], ["portrait", "Portrait"]], v => { fresh.way = v; }),
+        pick("Projection", fresh.projection, [["third", "Third angle"], ["first", "First angle"]], v => { fresh.projection = v; }),
+        tick("Border and title block", fresh.frame, v => { fresh.frame = v; }),
+      ]),
+      page.button("Make the drawing", () => act("Making the drawing", sets.from ? { do: "new", template: sets.from, ...(fresh.name ? { name: fresh.name } : {}) } : { do: "new", ...(fresh.name ? { name: fresh.name } : {}), paper: fresh.paper, portrait: fresh.way === "portrait", projection: fresh.projection, border: fresh.frame, title_block: fresh.frame }), true),
     ];
   }
 
-  /** What a view is called: its own name, or its place among those of the sheet. */
-  const called = v => v.name || `${{ detail: "Detail", section: "Section", flat: "Flat pattern" }[v.kind] || "View"} ${sheet.views.indexOf(v) + 1}`;
+  /** What a view is called: its name, else what it shows, with a number where several show the same. */
+  const kindOf = v => ({ detail: "Detail", section: "Section", flat: "Flat pattern" }[v.kind] || DIRECTIONS.find(([k]) => k === v.side)?.[1] || "View");
+  const called = v => { if (v.name) return v.name; const same = sheet.views.filter(o => !o.name && kindOf(o) === kindOf(v)); return kindOf(v) + (same.length > 1 ? ` ${same.indexOf(v) + 1}` : ""); };
 
   function ofView(v) {
     const set = (what, change) => act(what, { do: "set", drawing: at.drawing, view: v.id, ...change });
@@ -704,7 +720,7 @@ export default page => {
     const left = sheet ? [...sheet.missing, ...sheet.views.filter(v => v.error).map(v => `${called(v)}: ${v.error}`)] : [];
     let named = now?.name || "";
     const flatOf = () => (sheet.flats.includes(next.flat) ? next.flat : sheet.flats[0]);
-    const write = (kind, what = on) => Promise.resolve(shown).catch(() => {}).then(() => long(d => d.file(kind, page.state.name || "drawing", "drawing_file", kind, JSON.stringify(what)))).then(() => { why = ""; }, e => { why = e.message; }).then(page.redraw);
+    const write = (kind, what = on, ending = kind) => Promise.resolve(shown).catch(() => {}).then(() => long(d => d.file(ending, page.state.name || "drawing", "drawing_file", kind, JSON.stringify(what)))).then(done => { why = ""; lacks = done?.without?.length ? { kind, sheets: done.without } : null; }, e => { why = e.message; lacks = null; }).then(() => { page.redraw(); document.querySelector("#drawings-lacks, #pane .bad")?.scrollIntoView({ block: "nearest" }); });
     return [
       ...(d.sheets.length > 1 ? [pick("Sheet", at.sheet, d.sheets.map(s => [s.id, s.name]), id => { at = { drawing: d.id, sheet: id }; view = part = hand = null; refresh(); })] : []),
       ...(slow ? [el("p", { id: "drawings-slow", className: "warn", role: "status", textContent: working() }), row(page.button("Stop drawing", stop))] : []),
@@ -713,7 +729,7 @@ export default page => {
       ...(left.length ? [el("div", { id: "drawings-missing", className: "warn" }, el("p", { textContent: "This sheet holds more than is drawn here:" }), el("ul", {}, ...left.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.to_check?.length ? [el("div", { id: "drawings-to-check", className: "warn" }, el("p", { textContent: "To check: these are drawn, but may be wrong." }), el("ul", {}, ...sheet.to_check.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length ? [pick("View", view || "", [["", "None chosen"], ...sheet.views.map(v => [v.id, called(v)])], id => { view = id || null; marks(); page.redraw(); })] : []),
-      ...(sheet?.left_out?.length ? [el("div", { id: "drawings-left-out", className: "warn" }, el("p", { textContent: "By its own design the sheet is without:" }), el("ul", {}, ...sheet.left_out.map(textContent => el("li", { textContent }))))] : []),
+      ...(sheet?.left_out?.length ? [el("div", { id: "drawings-left-out", className: "warn" }, el("p", { textContent: "The sheet is without these, and so are its files:" }), el("ul", {}, ...sheet.left_out.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length && !part && !hand ? newDimension() : []),
       ...(hand ? ofHand() : dim ? [] : part ? part.cut ? newSection() : newDetail() : thing() ? ofThing(thing()) : chosen() ? ofView(chosen()) : [el("p", { className: "dim", textContent: now?.views ? (matchMedia("(pointer: coarse)").matches ? "Tap a view to change it, drag it to move it. Two fingers zoom, a double tap fits the sheet." : "Click a view to change it, drag it to move it. The wheel zooms, a double click fits the sheet.") : "The sheet is empty: add a view of the design." })]),
       ...(hand || dim || part ? [] : ofMarks()),
@@ -733,14 +749,15 @@ export default page => {
       ] : []),
       el("h4", { textContent: "The sheet" }),
       row(page.button("Save as SVG", () => write("svg")), page.button("Save as DXF", () => write("dxf")), page.button("Save as PDF", () => write("pdf")), ...(d.sheets.length > 1 ? [page.button("All sheets as PDF", () => write("pdf", { drawing: d.id }))] : [])),
-      ...ofRevisions(),
+      ...ofRevisions(), ...sets.ofSheet(write),
       ...(d.sheets.length > 1 ? [page.field("Name of the sheet", named, v => { named = v; }), row(page.button("Rename the sheet", () => act("Renaming the sheet", { do: "rename_sheet", ...on, name: named })),
         ...(d.sheets[0] !== now ? [page.button("Earlier", () => { const ids = d.sheets.map(s => s.id), i = ids.indexOf(at.sheet); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; act("Moving the sheet", { do: "order_sheets", drawing: d.id, sheets: ids }); })] : []), page.button("Delete the sheet", () => { const other = d.sheets.find(s => s !== now); act("Deleting the sheet", { do: "remove_sheet", ...on }).then(() => { if (!why) { at = { drawing: d.id, sheet: other.id }; refresh(); } }); }))] : []),
       row(page.button("Add a sheet", () => act("Adding a sheet", { do: "sheet", drawing: d.id, paper: fresh.paper, portrait: fresh.way === "portrait", border: fresh.frame, title_block: fresh.frame })), page.button("Delete the drawing", () => act("Deleting the drawing", { do: "delete", drawing: d.id }))),
-      row(page.button("Other drawings", () => { at = sheet = view = part = hand = null; why = ""; show(); page.redraw(); })),
+      row(page.button("Other drawings", () => { at = sheet = view = part = hand = lacks = null; why = ""; show(); page.redraw(); }), page.button("Back to the model", () => page.close())),
     ];
   }
 
+  const sets = makeSets({ page, act, row, pick, on: () => ({ drawing: at.drawing, sheet: at.sheet }), sheet: () => sheet, say: text => { why = text; page.redraw(); }, redraw: () => page.redraw() });
   const me = {
     menu: { title: "Drawings", icon: "drawings", items: () => [["drawings", "Technical drawings", "Sheets with views of the design, as SVG, DXF and PDF", start]] },
     icons: { drawings: '<path d="M3 4h18v16H3z"/><path d="M6 14h6v-5H6zM15 9h3v5h-3zM13 17h8"/>' },
@@ -750,9 +767,10 @@ export default page => {
       return [
         el("h3", { textContent: d ? d.name : "Drawings" }),
         ...(why ? [bad(why)] : []),
+        ...(d && lacks ? [el("div", { id: "drawings-lacks", className: "warn", role: "alert" }, el("p", { textContent: `Not in the ${lacks.kind.toUpperCase()} file that was just saved:` }), ...lacks.sheets.flatMap(x => [...(lacks.sheets.length > 1 || d.sheets.length > 1 ? [el("p", { textContent: x.sheet })] : []), el("ul", {}, ...x.what.map(textContent => el("li", { textContent })))]), row(page.button("I have seen it", () => { lacks = null; page.redraw(); })))] : []),
         ...(d ? ofSheet(d) : [
           ...list.map(x => row(page.button(`${x.name} (${x.sheets.length === 1 ? "1 sheet" : x.sheets.length + " sheets"})`, () => { at = { drawing: x.id, sheet: x.sheets[0].id }; view = null; why = ""; refresh(); }))),
-          ...newDrawing(),
+          ...newDrawing(), el("div", { className: "end" }, page.button("Close", () => page.close())),
         ]),
       ];
     },

@@ -151,7 +151,7 @@ fn Model::rim(
   movers : Map[Int32, Mover],
   scale : Double,
   ledges : Bool,
-  steps_taken~ : Int32 = STEPS,
+  steps_taken? : Int32 = STEPS,
 ) -> Rim raise {
   let users = self.users()
   // the edges at each corner

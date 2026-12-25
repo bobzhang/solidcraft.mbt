@@ -11,7 +11,7 @@ export const keptAs = (from, to) => { if (!copied) return; if (copied.home?.sket
 const MOD = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const NEAR = 9; // px: what counts as on a point or a curve
 export const SKETCH_TOOLS = {
-  select: { title: "Select", key: "s", hint: "Drag a point to move it. Click points, curves or marks to select them; double-click a size to change it." },
+  select: { title: "Select", key: "s", hint: "Drag a point to move it. Click points, curves or marks to select them, or drag a box round them: to the left it takes all it touches. Double-click a size to change it." },
   line: { title: "Line", key: "l", hint: "Click from point to point. Esc or a double click ends the chain." },
   rectangle: { title: "Rectangle", key: "r", hint: "Click two opposite corners." },
   middle: { title: "Centred", key: "m", hint: "Click the middle, then a corner." },
@@ -272,7 +272,16 @@ export class Sketcher {
       this.redraw();
     });
   }
+  /** Select all curves, and the points that are on none. */
+  all() {
+    if (this.tool !== "select" && !SKETCH_TOOLS[this.tool].picks) this.use("select");
+    const s = this.state, used = new Set(s.curves.flatMap(c => c.points));
+    s.curves.forEach((_, i) => this.curves.add(i));
+    s.points.forEach((_, i) => { if (i && !used.has(i)) this.points.add(i); });
+    this.redraw(); this.changed(); this.preview();
+  }
   escape() {
+    if (this.box) { this.box = this.press = null; return this.redraw(); }
     if (!this.input.hidden) this.finish();
     else if (this.placed.length) this.placed = [];
     else if (this.ready) { this.ready = false; if (this.tool === "offset") this.clear(); }
@@ -487,7 +496,7 @@ export class Sketcher {
       c.focus({ preventScroll: true });
       c.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
-      if (fingers.size === 2) { pinch = two(); if (this.drag) this.#drop(3); this.press = null; return; }
+      if (fingers.size === 2) { pinch = two(); if (this.drag) this.#drop(3); this.press = this.box = null; return; }
       if (e.button || e.shiftKey) { pan = [e.clientX, e.clientY]; return; }
       this.finish();
       this.press = { x: e.clientX, y: e.clientY };
@@ -496,6 +505,7 @@ export class Sketcher {
         if (label?.size) { this.drag = { label: label.id, began: false, busy: false, next: null }; return; }
         const at = this.find(e.clientX, e.clientY, { exact: true });
         if (at?.p > 0 && !label) this.drag = { p: at.p, began: false, busy: false, next: null };
+        else if (!label && at?.c == null && at?.p == null) this.box = [e.clientX, e.clientY, e.clientX, e.clientY];
       }
     });
     c.addEventListener("pointermove", e => {
@@ -511,6 +521,7 @@ export class Sketcher {
       }
       if (pan) { this.view.anim = null; this.view.cam.pan(e.clientX - pan[0], e.clientY - pan[1], h); pan = [e.clientX, e.clientY]; return this.view.redraw(true); }
       this.pointer = [e.clientX, e.clientY];
+      if (this.box) { this.box.splice(2, 2, e.clientX, e.clientY); return this.redraw(); }
       if (this.drag && (this.drag.began || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 3)) {
         const at = this.drag.label ? (([x, y]) => ({ x, y }))(this.plane(e.clientX, e.clientY) || []) : this.find(e.clientX, e.clientY, { skip: new Set([this.drag.p]) }) || {};
         this.drag.last = at;
@@ -531,6 +542,9 @@ export class Sketcher {
       if (!this.on || !this.press) return;
       const moved = Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 4;
       this.press = null;
+      const box = this.box;
+      this.box = null;
+      if (box && moved) { if (e.type === "pointerup") this.#within(box); return this.redraw(); }
       if (this.drag?.began) return this.#drop(e.type === "pointerup" ? 2 : 3);
       this.drag = null;
       if (e.type !== "pointerup" || (moved && this.tool === "select")) return;
@@ -552,6 +566,22 @@ export class Sketcher {
       if (e.key === "Escape") { this.typing = null; this.input.hidden = true; this.canvas.focus({ preventScroll: true }); }
     });
     this.input.addEventListener("blur", () => this.finish(true));
+  }
+  /** Select what a box dragged from the left holds whole, or, dragged from the right, touches too. */
+  #within([x0, y0, x1, y1]) {
+    const [w, h, at] = this.size(), l = Math.min(x0, x1) - at.left, r = Math.max(x0, x1) - at.left, t = Math.min(y0, y1) - at.top, b = Math.max(y0, y1) - at.top, s = this.state;
+    const to = uv => this.view.cam.toScreen(this.world(uv, s.plane), w, h), inside = ([x, y]) => x >= l && x <= r && y >= t && y <= b;
+    // The part of the piece from p to q that lies between the sides, as in clipping a line.
+    const meets = (p, q) => { let from = 0, till = 1; for (const [a, d, lo, hi] of [[p[0], q[0] - p[0], l, r], [p[1], q[1] - p[1], t, b]]) { if (!d) { if (a < lo || a > hi) return false; continue; } const u = (lo - a) / d, v = (hi - a) / d; from = Math.max(from, Math.min(u, v)); till = Math.min(till, Math.max(u, v)); } return from <= till; };
+    const held = new Set();
+    s.curves.forEach((c, i) => {
+      const line = whole(c).map(to);
+      if (x1 < x0 ? line.some((q, k) => (k ? meets(line[k - 1], q) : inside(q))) : !c.endless && line.every(inside)) this.curves.add(i);
+      if (this.curves.has(i)) for (const p of c.points) held.add(p);
+    });
+    s.points.forEach((p, i) => { if (i && !held.has(i) && inside(to(p.at))) this.points.add(i); });
+    this.error = "";
+    this.changed(); this.preview();
   }
   /** One request to the engine at a time; the newest place wins. */
   #pull(x, y, phase) {
@@ -712,6 +742,11 @@ export class Sketcher {
     });
     if (this.tool === "select") for (const [list, color] of [[s.open, ink.pick], [s.untied, ink.bad]]) for (const i of list || []) { g.beginPath(); g.arc(...to(s.points[i].at), 8, 0, 7); g.strokeStyle = color; g.lineWidth = 1.5; g.stroke(); }
     this.#ghost(g, to, ink);
+    if (this.box) {
+      const [x0, y0, x1, y1] = this.box, r = this.size()[2];
+      g.setLineDash(x1 < x0 ? [5, 4] : []); g.strokeStyle = ink.pick; g.lineWidth = 1; g.fillStyle = "#ff9d2e1c";
+      g.beginPath(); g.rect(x0 - r.left, y0 - r.top, x1 - x0, y1 - y0); g.fill(); g.stroke(); g.setLineDash([]);
+    }
     if (this.typing) {
       const hit = this.hits.find(h => h.id === this.typing.id);
       if (hit) Object.assign(this.input.style, { left: hit.x + "px", top: hit.y + "px" });
