@@ -445,7 +445,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   and logos, templates, shaded views, and views of meshes, of linked designs and of designs with threads that are
   noted but not cut.
 - Inspect: the table of holes is missing. The list of hole stacks doesn't name a round cut
-  that isn't a hole step, nor a hole with material over both ends.
+  that isn't a hole step, nor a hole with material over both ends. It can also leave out a hole with a cut thread when the
+  body was scaled after the thread was cut.
   Comparing bodies with long cut threads, or looking for loose parts among many bodies, can take minutes.
 - STEP, STL, 3MF and OBJ files of a perforated sheet lack its holes, unless the perforation is cut into the bent
   part too (a choice of the step). The page says so. The flat pattern's DXF always has them.
