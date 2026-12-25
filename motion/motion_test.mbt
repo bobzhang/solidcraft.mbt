@@ -434,26 +434,19 @@ test "a chart shows the value wanted of a joint whose parts nothing grounds" {
     }),
   )
   let done = @motion.plot(model, { "study": "Push" })
-  debug_inspect(
-    (done.joints.map(s => s.value), done.stopped.unmoved),
-    content=(
-      #|(
-      #|  [[12, 10, 8], [10, 10, 10]],
-      #|  [
-      #|    (
-      #|      51,
-      #|      "A:2 is not connected to anything grounded (ground it, or join it to a grounded part)",
-      #|    ),
-      #|  ],
-      #|)
-    ),
-  )
+  debug_inspect((done.joints.map(s => s.value), done.stopped.unmoved), content=(
+    #|(
+    #|  [[12, 10, 8], [10, 10, 10]],
+    #|  [
+    #|    (
+    #|      51,
+    #|      "A:2 is not connected to anything grounded (ground it, or join it to a grounded part)",
+    #|    ),
+    #|  ],
+    #|)
+  ))
   // Playing leaves the joint as it is.
   let played = @motion.play(model, "Push", 2.0)
-  debug_inspect(
-    (played.values, played.unmoved.length()),
-    content=(
-      #|([(51, [10])], 1)
-    ),
-  )
+  debug_inspect((played.values, played.unmoved.length()), content=(#|([(51, [10])], 1)
+  ))
 }

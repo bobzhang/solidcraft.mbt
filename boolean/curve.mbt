@@ -27,6 +27,8 @@ priv struct SplineCrv {
   rational : Bool
   /// Scratch for the points of a span.
   work : FixedArray[Double]
+  /// The stretch last asked for the nearest point: its ends, stations and the points there.
+  mut seen : (Double, Double, Array[Double], Array[@values.Vec3])?
 }
 
 ///|
@@ -42,7 +44,60 @@ fn SplineCrv::new(
   if !(knots[p] < knots[ctrl.length()]) {
     return None
   }
-  Some({ p, knots, ctrl, rational, work: FixedArray::make(4 * @nurbs.W, 0.0), })
+  Some({
+    p,
+    knots,
+    ctrl,
+    rational,
+    work: FixedArray::make(4 * @nurbs.W, 0.0),
+    seen: None,
+  })
+}
+
+///|
+/// The spline without a first or last span as short as rounding (threads end in such): all its
+/// points are one, so that no direction can be told there. The domain stays the same.
+fn SplineCrv::read(
+  knots : Array[Double],
+  ctrl : Array[@geom.HPoint],
+  rational : Bool,
+) -> SplineCrv? {
+  let p = knots.length() - ctrl.length() - 1
+  if p < 1 || ctrl.length() <= p {
+    return None
+  }
+  let (from, to) = (knots[p], knots[ctrl.length()])
+  let short = 1.0e-13 * dmax(to - from, dmax(from.abs(), to.abs()))
+  let bent = (points : ArrayView[@geom.HPoint]) => {
+    points.any(c => {
+      (c.x - points[0].x).abs() +
+      (c.y - points[0].y).abs() +
+      (c.z - points[0].z).abs() +
+      (c.w - points[0].w).abs() >
+      1.0e-12
+    })
+  }
+  let mut knots = knots
+  let mut ctrl = ctrl
+  // (a span that ends in a knot as often there as the degree is a curve of its own)
+  if ctrl.length() > 2 * p &&
+    knots[p + 1] - from > 0.0 &&
+    knots[2 * p] - from < short &&
+    !bent(ctrl[0:p + 1]) {
+    let rest = knots[2 * p + 1:].to_owned()
+    knots = [..Array::make(p + 1, from), ..rest]
+    ctrl = ctrl[p:].to_owned()
+  }
+  let n = ctrl.length()
+  if n > 2 * p &&
+    to - knots[n - 1] > 0.0 &&
+    to - knots[n - p] < short &&
+    !bent(ctrl[n - p - 1:]) {
+    let rest = knots[:n - p].to_owned()
+    knots = [..rest, ..Array::make(p + 1, to)]
+    ctrl = ctrl[:n - p].to_owned()
+  }
+  SplineCrv::new(knots, ctrl, rational)
 }
 
 ///|
@@ -275,10 +330,20 @@ fn Crv::nearest(
       if self.stops(t0, t1) is Some((st, at)) {
         return self.nearest_by_chords(p, st, at)
       }
-      let st = self.stations(t0, t1, 32, per_span=8)
+      let (st, at) = match self {
+        Spline({ seen: Some((a, b, st, at)), .. }) if a == t0 && b == t1 =>
+          (st, at)
+        _ => {
+          let st = self.stations(t0, t1, 32, per_span=8)
+          let at = st.map(t => self.at(t))
+          if self is Spline(s) {
+            s.seen = Some((t0, t1, st, at))
+          }
+          (st, at)
+        }
+      }
       let mut best = 0
       let mut least = inf
-      let at = st.map(t => self.at(t))
       for i, q in at {
         let d = q.dist(p)
         if d < least {
@@ -344,8 +409,13 @@ fn Crv::stops(
   t1 : Double,
 ) -> (Array[Double], Array[@values.Vec3])? {
   if self is Spline(s) && s.ctrl.length() <= 40 {
+    if s.seen is Some((a, b, st, at)) && a == t0 && b == t1 {
+      return Some((st, at))
+    }
     let st = self.stations(t0, t1, 32, per_span=8)
-    Some((st, st.map(t => self.at(t))))
+    let at = st.map(t => self.at(t))
+    s.seen = Some((t0, t1, st, at))
+    Some((st, at))
   } else {
     None
   }
