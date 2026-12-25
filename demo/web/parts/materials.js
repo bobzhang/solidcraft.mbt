@@ -73,7 +73,7 @@ export default page => {
   }
   const me = {
     name: "materials",
-    menu: { title: "Inspect", icon: "measure", items: () => [["shade", "Materials", "What bodies are made of: their weight and their colour", () => me.show()]] },
+    menu: { title: "Details", icon: "params", items: () => [["shade", "Materials", "What bodies are made of: their weight and their colour", () => me.show()]] },
     /** Open it, with these bodies chosen. */
     show(bodies = []) { chosen = [...bodies]; why = told = ""; form = null; on = true; page.open(me); read(); },
     changed: opened => { if (opened) { chosen = []; form = null; name = why = told = ""; } else chosen = chosen.filter(n => index(n) >= 0); if (on) read(); },

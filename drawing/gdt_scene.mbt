@@ -166,17 +166,15 @@ fn MarkedView::leader_end(
 }
 
 ///|
-/// Frames and datums round their views' middles, with what each says. Why one isn't drawn goes to
-/// `missing`; the leader of one whose edge is gone to `left_out`; one that needs a look to
-/// `to_check`. `lines` are the dimension lines of the dimensions drawn.
+/// Frames and datums round their views' middles, with what each says. Why one isn't drawn, or is
+/// drawn without its leader, goes to `gaps`; one that needs a look to `to_check`. `lines` are the dimension lines of the dimensions drawn.
 fn Drawing::gdt_groups(
   self : Drawing,
   sheet : Sheet,
   on_view : (UInt64) -> MarkedView? raise DrawingError,
   lines : Map[UInt64, Array[Array[Vec2]]],
   bodies : () -> Result[Bodies, DrawingError],
-  missing : Array[String],
-  left_out : Array[String],
+  gaps : Omitted,
   to_check : Array[String],
 ) -> Array[DrawnGdt] {
   let out : Array[DrawnGdt] = []
@@ -220,14 +218,15 @@ fn Drawing::gdt_groups(
       }
       let end = on.leader_end(controls, corner + size.scale(0.5), own) catch {
         Invalid(gone) => {
-          left_out.push("the leader of a \{name} (\{gone})")
+          gaps.left_out.push("the leader of a \{name} (\{gone})")
+          gaps.loose.push({ kind, id, why: Invalid(gone), })
           why.push(gone)
           None
         }
         e => raise e
       }
       if end is None && kind is DatumFeature && controls is Size(_) {
-        left_out.push(
+        gaps.left_out.push(
           "the leader of a \{name} (the dimension it is on isn't drawn)",
         )
       }
@@ -246,7 +245,7 @@ fn Drawing::gdt_groups(
         attention: why,
       })
     } catch {
-      e => missing.push("a \{name} (\{e.message()})")
+      e => gaps.add(e, "a \{name}", kind, id)
     } noraise {
       _ => ()
     }
@@ -254,7 +253,12 @@ fn Drawing::gdt_groups(
   for one in frames {
     let f = FeatureFrame::read(one) catch {
       e => {
-        missing.push("a tolerance frame (\{e.message()})")
+        gaps.add(
+          e,
+          "a tolerance frame",
+          FeatureFrame,
+          stored_id(one).unwrap_or(0UL),
+        )
         continue
       }
     }
@@ -290,7 +294,7 @@ fn Drawing::gdt_groups(
   for one in datums {
     let d = DatumFeature::read(one) catch {
       e => {
-        missing.push("a datum (\{e.message()})")
+        gaps.add(e, "a datum", DatumFeature, stored_id(one).unwrap_or(0UL))
         continue
       }
     }
