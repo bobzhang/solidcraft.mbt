@@ -78,6 +78,7 @@ pub(all) struct Origin {
 pub(all) struct Result {
   body : @brep.Brep?
   origins : Array[Origin]
+  note : String?
 }
 
 // Type aliases

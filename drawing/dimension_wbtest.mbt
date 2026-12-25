@@ -141,9 +141,9 @@ test "what dimensions say" {
 
 ///|
 test "a kind of dimension that isn't drawn is said by name" {
-  let kind : Json = { "flat_radial": {} }
+  let kind : Json = { "chamfer": {} }
   let said = (shown_text(kind, 1.0, {}) : String) catch { e => "\{e}" }
-  assert_true(said.contains("dimensions of a flat pattern"))
+  assert_true(said.contains("unknown kind of dimension `chamfer`"))
 }
 
 ///|
