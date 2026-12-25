@@ -152,6 +152,7 @@ priv struct Laid {
   measured : Array[Array[Vec2]]
   /// Its edges were told from others of like names by what it measured when it was saved.
   by_size : Bool
+  by_place : Bool
 }
 
 ///|
@@ -397,14 +398,34 @@ fn OnView::pieces(
       let reach = (end(a, found.reach.0, from), end(b, found.reach.1, to))
       Some([linear_piece(a, b, coords, placed(coords, a, b), reach, text())])
     }
-    (Length(_, way, ..), [a, b]) => {
+    (FlatDistance(_, from, to, way), [a, b]) => {
+      guard LineCoords::forward(way, b - a) is Some(coords) else { return None }
+      // A bend line lies inside the flat: its extension line starts past the outline.
+      let lines = outline_of(self.items, turn).0.filter_map(seg => {
+        if seg is Line(a~, b~) {
+          Some((a, b))
+        } else {
+          None
+        }
+      })
+      let reach = (r : FlatRef, p : Vec2) => {
+        if r is FlatBendLine(_, _, ..) {
+          span_through(lines, p, coords.normal)
+        } else {
+          None
+        }
+      }
+      let reach = (reach(from, a), reach(to, b))
+      Some([linear_piece(a, b, coords, placed(coords, a, b), reach, text())])
+    }
+    (Length(_, way, ..) | FlatLength(_, _, way), [a, b]) => {
       guard LineCoords::forward(way, b - a) is Some(coords) else { return None }
       let reach = (square(coords, a), square(coords, b))
       Some([linear_piece(a, b, coords, placed(coords, a, b), reach, text())])
     }
     (Angle(_, _, other_side~, ..), _) =>
       angular_piece(on, other_side, d, text()).map(piece => [piece])
-    (Radial(_, diameter~), _) =>
+    (Radial(_, diameter~) | FlatRadial(_, _, diameter~), _) =>
       radial_piece(on, diameter, d, text()).map(piece => [piece])
     (Cylinder(_), _) => across_piece(on, Aligned, d, text)
     // As an angle's, the larger side when its outlines are more than a right angle apart.
@@ -830,7 +851,14 @@ fn OnView::dimension(
     }
   }
   items.append(texts)
-  Some({ items, lines: painted, boxes, measured, by_size: found.by_size, })
+  Some({
+    items,
+    lines: painted,
+    boxes,
+    measured,
+    by_size: found.by_size,
+    by_place: found.by_place,
+  })
 }
 
 ///|

@@ -618,8 +618,8 @@ fn Spun::sections(
       inf
     },
   )
-  // (the search tells apart what is a tenth of this)
-  if least < 1.0e-2 {
+  // (the search tells apart what is a tenth of this: the bodies' tolerance)
+  if least < 2.0e-4 {
     raise NotCovered(
       "the \{s.name()} passes the sharp tip of a spline surface near \{show_point(a.o)}",
     )
@@ -669,11 +669,11 @@ fn Spun::clear(self : Spun, s : Srf, eps : Double) -> Double {
       // up the axis by as much as is surely clear
       let room = s.dist(along(p, y / size, h)).abs() - 2.0 * eps
       let mut step = room - wide(y)
-      while step > 1.0e-3 * size && wide(y + step) + step > room {
+      while step > 1.0e-5 * size && wide(y + step) + step > room {
         step = 0.7 * step
       }
       steps += 1
-      if !(step > 1.0e-3 * size) || steps > 400 {
+      if !(step > 1.0e-5 * size) || steps > 4000 {
         least = dmin(least, 0.5 * wide(y))
         break
       }
