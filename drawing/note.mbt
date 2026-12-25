@@ -443,7 +443,7 @@ fn Note::says(self : Note, values : FieldValues) -> String raise DrawingError {
     cap: TEXT_MM,
     align: Left,
     wrap: false,
-    logo: false,
+    image: None,
     mass_unit: "",
   })
 }

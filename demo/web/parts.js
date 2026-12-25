@@ -4,7 +4,7 @@
 // demo/engine/. Its default export is given `page` and answers an object; all of it is optional:
 //
 //   name:    what page.part finds it by
-//   menu:    { title, icon, items: () => [[icon, title, what it does, act], …] }
+//   menu:    { title, icon, items: () => [[icon, title, what it does, act], …] }, or several of them
 //            a button of the toolbar with a list under it; parts with the same title share one,
 //            in the order they are listed below: Assembly has the components and what joins them
 //   icons:   { name: '<path d="…"/>' }   drawn in a square of 24, lines only
@@ -87,6 +87,9 @@ import inspect from "./parts/inspect.js";
 import stack from "./parts/stack.js";
 import joints from "./parts/joints.js";
 import keeps from "./parts/keeps.js";
+import chosen from "./parts/chosen.js";
+import weights from "./parts/weights.js";
+import moments from "./parts/moments.js";
 import materials from "./parts/materials.js";
 import links from "./parts/links.js";
 import sections from "./parts/sections.js";
@@ -95,4 +98,4 @@ import studies from "./parts/studies.js";
 import timeline from "./parts/timeline.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, folders, links, configs, joints, studies, explode, drawings, inspect, stack, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];
+export const PARTS = [history, timeline, components, folders, links, configs, moments, joints, studies, explode, drawings, inspect, stack, weights, materials, frames, profiles, shading, seeing, sections, keeps, chosen, files, unsaved];
