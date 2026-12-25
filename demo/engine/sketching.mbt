@@ -169,6 +169,7 @@ pub fn sketch_do(text : String) -> String {
       raise Unfit("Nothing was asked.")
     }
     let report = act(k, what, asked)
+    keep_groups(kept.0, k.sketch, what, asked)
     let report = match (what, k.sketch.constraints.last()) {
       ("dimension", Some(c)) if report.ok() && report.redundant.contains(c.id) => {
         // The rest gives this size already: it shows it and drives nothing.
@@ -620,6 +621,9 @@ fn act(
       return replaced(k, s, typed(asked, "sketch"))
     }
     _ => {
+      if grouped(k, what, asked) {
+        return settled(sk)
+      }
       if shifted(k, what, asked) is Some(report) {
         return report
       }
@@ -1077,9 +1081,12 @@ pub fn sketch_step(back : Bool) -> Unit {
 pub fn sketch_end(keep : Bool) -> String {
   guard sketching.val is Some(k) else { return "" }
   if keep {
-    if k.sketch.curves.is_empty() {
+    // The first point is the origin, which every sketch has.
+    if k.sketch.curves.is_empty() && k.sketch.points.length() < 2 {
       return "There is nothing in the sketch yet."
     }
+    // A group stays open only while its sketch is edited.
+    k.sketch.close_open_groups()
     let error = changed(s => {
       let index = match k.index {
         Some(index) => index
@@ -1193,6 +1200,8 @@ pub fn sketch_state() -> String {
   out["untied"] = Json::array(ends.untied.map(t => whole(t.point())))
   out["texts"] = Json::object(texts_of(k.sketch))
   out["formulas"] = formulas_shown(k.sketch)
+  out["groups"] = groups_of(k.sketch)
+  out["offsets"] = offsets_of(k.sketch)
   out["canUndo"] = Json::boolean(!k.undo.is_empty())
   out["canRedo"] = Json::boolean(!k.redo.is_empty())
   Json::object(out).stringify()

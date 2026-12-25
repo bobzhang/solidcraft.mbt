@@ -1112,8 +1112,11 @@ fn Sheet::read_across(
         raise NotCovered("a cut with a wall that ends in a point")
       }
       for u in edges {
-        for p in rim_points(at(now.edges, u.edge), sag) {
-          guard sheet.read(p.1) is Some((_, d)) else {
+        let e = at(now.edges, u.edge)
+        // a line may cross the sheet between two points of a side or of the outline
+        let middle = edge_point(e, (e.interval.0 + e.interval.1) / 2.0)
+        for p in [..rim_points(e, sag).map(p => p.1), middle] {
+          guard sheet.read(p) is Some((_, d)) else {
             raise NotCovered(NOT_SQUARE)
           }
           over = over && d.w.abs() <= tol * 10.0

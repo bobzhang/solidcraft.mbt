@@ -134,3 +134,55 @@ test "drawings that can't be read are not replaced" {
     assert_eq(design.save(), bytes)
   }
 }
+
+///|
+/// A drawing with an image in the file `part`.
+fn pictured(id : String, part : String) -> Json {
+  { "id": Json::string(id), "image_files": [{ "part": Json::string(part) }] }
+}
+
+///|
+test "images of drawings are files of the package, which a plain design becomes" {
+  let name = (c : String) => "blobs/" + c.repeat(64) + ".png"
+  let one = pictured("0000000000001", name("a"))
+  let two = pictured("0000000000002", name("b"))
+  let design = @design.Design::open(@utf8.encode(plain))
+  design.set_drawings([first])
+  // Without images it stays plain.
+  assert_true(design.save() is [.. b"{", ..])
+  let before = design.copy()
+  design.set_drawings([one, two], files=[(name("a"), b"A"), (name("b"), b"B")])
+  assert_eq(design.blob(name("a")), Some(b"A"))
+  let packed = @design.Design::open(design.save())
+  assert_eq(packed.drawings(), [one, two])
+  assert_eq(packed.blob(name("b")), Some(b"B"))
+  // One that no drawing shows now goes, and a new one comes.
+  let three = pictured("0000000000003", name("c"))
+  packed.set_drawings([two, three], files=[(name("c"), b"C")])
+  let again = @design.Design::open(packed.save())
+  assert_eq(again.drawings(), [two, three])
+  assert_eq(["a", "b", "c"].map(c => again.blob(name(c))), [
+    None,
+    Some(b"B"),
+    Some(b"C"),
+  ])
+  design.restore(before)
+  assert_true(design.save() is [.. b"{", ..])
+}
+
+///|
+test "a file that another field of a drawing names stays" {
+  let name = "blobs/" + "a".repeat(64) + ".png"
+  let design = @design.Design::open(@utf8.encode(plain))
+  design.set_drawings([pictured("0000000000001", name)], files=[(name, b"A")])
+  let packed = @design.Design::open(design.save())
+  let other : Json = { "id": "0000000000002", "stamp": Json::string(name) }
+  packed.set_drawings([other])
+  let again = @design.Design::open(packed.save())
+  assert_eq(again.blob(name), Some(b"A"))
+  // One that names a part which is no file of its own takes nothing with it.
+  again.set_drawings([pictured("0000000000003", "container.json")])
+  let third = @design.Design::open(again.save())
+  third.set_drawings([other])
+  assert_eq(@design.Design::open(third.save()).drawings(), [other])
+}
