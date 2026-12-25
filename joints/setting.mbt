@@ -30,12 +30,21 @@ pub(all) struct Setting {
   poses : Array[PlacedPose]
   /// An expression's value, in mm or radians.
   eval : (String, @expr.Kind) -> Double raise JointError
+  /// What a name in an expression stands for.
+  parameter : (String) -> @expr.Value raise @expr.ExprError
   /// The frame of an origin that needs the model, in the coordinates of its part. It is given the
   /// setting as it is then. What this port can't find is `NotCovered`, which stops a solve; for any
   /// other error the joint is left out of it, as the original does.
   frame : (Setting, Origin) -> Mat raise JointError
   /// The radius of the round face an origin is on.
   radius : (Origin) -> Double raise JointError
+  /// How far along a drive the parts of contact sets first touch, and the two that do; it is given
+  /// the design a part of the way along, from 0 to 1.
+  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> (
+    String,
+    String,
+    Double,
+  )? raise JointError
   /// Component names.
   names : Map[UInt64, String]
   /// The component a sketch is in.

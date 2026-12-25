@@ -257,6 +257,53 @@ fn Reader::check_openings(self : Reader, f : Int32) -> Unit raise SheetError {
 }
 
 ///|
+/// Every face of the body is one of the sheet's: on the side `order`, behind it, or a rim between
+/// the two. Another, as of a recess in the other side or of a boss on it, isn't covered.
+fn Reader::check_whole(
+  self : Reader,
+  order : Array[Int32],
+) -> Unit raise SheetError {
+  let s = self.skins
+  let n = s.skins.length()
+  let near = s.tol * 10.0
+  let front : Array[Bool] = Array::make(n, false)
+  let back : Array[Bool] = Array::make(n, false)
+  for f in order {
+    put(front, f, true)
+    if at(self.behind, f) is Some((_, h)) {
+      put(back, h, true)
+    }
+  }
+  for g in 0..<n {
+    if at(front, g) || at(back, g) {
+      continue
+    }
+    let beside = at(s.beside, g)
+    let mut own = (false, false)
+    for x in beside {
+      own = (own.0 || at(front, x.1), own.1 || at(back, x.1))
+    }
+    if own is (true, true) {
+      continue
+    }
+    let mut level = false
+    for f in order {
+      level = level ||
+        (match (s.level(f, g), self.sheet) {
+          (Some((depth, true)), _) => depth.abs() <= near
+          (Some((depth, false)), Some(t)) => (depth - t).abs() <= near
+          _ => false
+        })
+    }
+    if !level {
+      raise NotCovered(
+        "recognising sheet metal with a recess or a raised part at \{spot(s.point_of(g))}",
+      )
+    }
+  }
+}
+
+///|
 /// `r` run on past its edge from `a` to `z` by `by`, out to a modelled bend's sharp: `to_sharp`.
 fn to_sharp(
   r : @values.Region2,
@@ -1114,6 +1161,7 @@ pub fn from_faces(
     for f in order {
       read.check_openings(f)
     }
+    read.check_whole(order)
   }
   let index = (f : Int32) => {
     match order.search(f) {

@@ -37,6 +37,7 @@ fn Run::cut_thread(
           brep: ring,
           names: made_names(ring.faces.map(_ => []), f.id),
           key: "tip|\{f.id}|\{k}|\{ask.cone_tip}|\{on.key()}|\{ask.tip}|\{ask.angle.map_or("", bits)}|\{ask.depth.map_or("", bits)}",
+          trace: None,
         },
         Cut,
       )
@@ -312,6 +313,7 @@ fn Run::narrowed_bore(
       brep: sleeve,
       names: made_names(sleeve.faces.map(_ => []), f.id),
       key: "narrowed|\{f.id}|\{on.key()}",
+      trace: None,
     },
     Join,
   )
