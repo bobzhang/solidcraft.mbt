@@ -175,6 +175,8 @@ priv struct Run {
   mut posed_from : Int32
   /// Whether captured positions and joints put the parts where it can't be worked out.
   mut astray : Bool
+  /// Whether the design was changed here: mirror images of parts don't follow yet.
+  mut edited : Bool
   /// In a design with both, the parts as its file has them, and as they stand at each marker
   /// asked for.
   mut filed : Array[Occurrence]?

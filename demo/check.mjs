@@ -58,6 +58,25 @@ if (!names.length) {
   console.log(`parameters: ${renamed} renamed in ${designsTried} designs, ${lost} losses`);
   if (lost || renamed < 5) failed++;
   const engine = (await WebAssembly.instantiate(module, {})).exports, empty = Buffer.from('{"features":[]}');
+  // The files of a perforated sheet lack its holes: that is said with every one of them, and only then.
+  const corners = [[0, 0], [60, 0], [60, 40], [0, 40]].map((pos, i) => ({ id: `p${i}`, pos, fixed: false })), sides = corners.map((_, i) => ({ id: `l${i}`, type: "line", a: i, b: (i + 1) % 4, construction: false }));
+  const sheet = Buffer.from(JSON.stringify({ format: "solidcraft/95", name: "sheet", next_id: 10, params: [], units: "mm", sheet: { active: "M", rules: [{ name: "M", thickness: "2 mm", bend_radius: "2 mm", k_factor: "0.44", gap: "2 mm", relief_width: "Thickness", relief_depth: "Thickness * 0.5", corner_relief: "Thickness * 4.0", corner_relief_shape: "notch", hem_gap: "0.01 mm" }] }, features: [
+    { id: 1, name: "S1", type: "sketch", plane: { type: "origin", name: "XY" }, sketch: { constraints: [], counters: {}, points: corners, curves: sides } },
+    { id: 2, name: "S2", type: "sheet_base", sketch: 1, profiles: { type: "all" }, body_names: ["Grille"], flip: true },
+    { id: 3, name: "S3", type: "sheet_perforate", diameter: "3", pitch: "9" }, { id: 4, name: "S4", type: "box", corner: [100, 0, 0], length: "5", width: "5", height: "5", operation: "new_body", body_names: ["Block"] }] }));
+  engine.reserve(sheet.length);
+  new Uint8Array(engine.memory.buffer, 0, sheet.length).set(sheet);
+  const unread = engine.open(sheet.length, "sheet"), both = unread ? [] : JSON.parse(engine.state()).bodies.map(b => b.name), says = [];
+  for (const kind of ["step", "stl", "3mf", "obj"]) for (const name of both) says.push([engine.export(kind, JSON.stringify([both.indexOf(name)])), engine.exported() > 0, engine.export_lacks() === (name === "Grille" ? "The holes of the perforation of Grille are not in the file." : "")]);
+  const right = says.length === 8 && says.every(([why, made, said]) => !why && made && said);
+  console.log(`perforated sheet: ${right ? "every file says that it lacks the holes" : `${unread} ${both} ${JSON.stringify(says)}`}`);
+  if (!right) failed++;
+  // So does a sheet of a drawing, once it has a view.
+  const blank = JSON.parse(engine.drawing_do('{"do":"new","seed":5}')), on = { drawing: blank.drawing, sheet: blank.sheet }, lacking = () => JSON.parse(engine.drawing_show(JSON.stringify(on))).missing;
+  const without = lacking(), based = JSON.parse(engine.drawing_do(JSON.stringify({ do: "base", ...on, direction: "top", at: [200, 150], scale: "1:1", seed: 6 }))), full = lacking();
+  const told = !based.error && without?.length === 0 && full?.join() === "the holes of the perforation of Grille";
+  console.log(`perforated sheet: ${told ? "its drawing says so too" : `its drawing: ${JSON.stringify([blank, without, based, full])}`}`);
+  if (!told) failed++;
   // The same numbers in every run.
   let seed = 7;
   const random = n => (seed = (seed * 48271) % 2147483647) % n;

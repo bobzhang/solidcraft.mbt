@@ -246,6 +246,8 @@ fn blend_past_islands(
   }
   let convex = outer is Some(true)
   let near : Array[(Island, Int32)] = []
+  // the other loops of their faces within two and a half times a blend's size
+  let mut crowd : Int32 = 0
   for j, c in cuts {
     let size = match c.2 {
       Cut::Round(r) => r
@@ -261,6 +263,9 @@ fn blend_past_islands(
         let mut far = @double.infinity
         for p in draft.loop_points(l, 16) {
           far = fmin(far, e.nearest(p))
+        }
+        if far < 2.5 * size && !l.iter().any(q => q.edge == c.1) {
+          crowd += 1
         }
         if far < 2.0 * size && draft.island(f, k, supports) is Some(island) {
           near.push((island, j))
@@ -337,9 +342,11 @@ fn blend_past_islands(
     raise why
   }
   let straight = cuts.iter().all(c => at(draft.edges, c.1).curve is Line(..))
-  // a whole rim with one hole or boss in the band of its blend
-  let one_on_a_rim = islands.iter().filter(i => !(i.reach is Clear)).count() ==
-    1 &&
+  // a whole rim with one hole or boss near it. (Of two posts of which the round ends within one,
+  // the app left some of the rim as it was with the other up to 1.7 radii off, and in none of 149
+  // designs from 1.8 on; with one alone in none of 72, all round the rim.)
+  let one_on_a_rim = islands.length() == 1 &&
+    crowd < 2 &&
     cuts.length() == 1 &&
     cuts
     .iter()

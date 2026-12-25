@@ -100,6 +100,8 @@ pub fn joint_uncouple(Int32) -> String
 
 pub fn keep_view(String) -> String
 
+pub fn lacks_of_export() -> String
+
 pub fn marker(Int32) -> Unit
 
 pub fn measure(Int32) -> String

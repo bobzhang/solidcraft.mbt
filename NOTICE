@@ -31,7 +31,7 @@ SolidCraft's branding, icons or other artwork is included.
 2. From solidcore, SolidCraft's geometry kernel: values/, numerics/, geom/,
    profile/, nurbs/, the rest of fit/ and of mesh/, the interface of det/, brep/,
    extrude/, primitives/, tess/, loft/, network/, threads/, the rest of step/, and the ported parts of
-   dress/ and boolean/, and of frame/ (offset, outlines and stock).
+   dress/, boolean/ and surfaces/, and of frame/ (offset, outlines and stock).
    The comment at the top of each file says what it follows or that it is new.
    Some of the STEP files in the tests of step/ are from SolidCraft's repository, some
    from the step-conformance corpus in it (CC0).

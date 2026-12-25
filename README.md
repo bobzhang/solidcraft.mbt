@@ -336,8 +336,19 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - Combine doesn't intersect with several tool bodies at once yet, and says so. One tool works; join
   the tools into one body first.
 - A round along a curved edge that ends within a boss is refused, unless it runs round a whole rim
-  with a single boss or hole in its way: between several, SolidCraft leaves some of the edge as it
-  was, by no rule that could be found.
+  and no other boss or hole stands within 2.5 of its radii: between several, SolidCraft leaves some
+  of the edge as it was, by no rule that could be found.
+- Mirrored components don't follow a change made here yet. They say that they may stand elsewhere;
+  SolidCraft puts them right at the next change there.
+- A part placed with Move by an expression, such as a parameter, doesn't follow when its value changes
+  here, and nothing says so yet. SolidCraft puts it right at the next change there.
+- Files of a perforated sheet (STEP, STL, 3MF, OBJ) lack its holes; the page says so.
+- Colours of single faces and of materials are not shown yet; the design file keeps them.
+- Colours of an imported STEP file are not shown, and the STEP files written here have no colours of
+  single faces.
+- Six steps (dome, parting draft, replace face, convert to sheet metal, surface fillet and chamfer)
+  take the face at the picked point when its name is lost after a change, where SolidCraft refuses.
+  Check them after changing an earlier step.
 - Most small designs take well under a second. A few with patches or lofts across
   several bodies take five to fifteen.
 - Where curved faces cross, the edge is a curve fitted to within 10⁻⁶ mm.

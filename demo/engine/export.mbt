@@ -7,10 +7,23 @@
 #export_name("export")
 pub fn export_file(kind : String, bodies : String) -> String {
   exported_size.val = 0
+  export_lacks.val = ""
   guard session.val is Some(s) else { return "No design is open." }
   try {
     guard @json.parse(bodies) is Array(asked) && asked.length() > 0 else {
       raise Unfit("There is no body to export.")
+    }
+    let given = asked.filter_map(index => {
+      if index is Number(i, ..) {
+        s.shown.get(i.to_int())
+      } else {
+        None
+      }
+    })
+    match perforated(given) {
+      [] => ()
+      names =>
+        export_lacks.val = "The holes of the perforation of \{names_listed(names)} are not in the file."
     }
     if kind.has_prefix("step") {
       put(@utf8.encode(step_of(s, asked, kind[4:].trim().to_owned())))
@@ -73,6 +86,40 @@ pub fn export_file(kind : String, bodies : String) -> String {
   } catch {
     e => reason(e)
   }
+}
+
+///|
+/// The names of the bodies with a perforation: their records lack its holes, and so does what is
+/// made of them.
+fn perforated(bodies : Array[@build.Shown]) -> Array[String] {
+  let names = []
+  for b in bodies {
+    if b.holes is Some(_) && !names.contains(b.name) {
+      names.push(b.name)
+    }
+  }
+  names
+}
+
+///|
+/// Names as a sentence lists them: the first five, and how many more there are.
+fn names_listed(names : Array[String]) -> String {
+  match names {
+    [] => ""
+    [name] => name
+    [.. all, last] if names.length() <= 5 => "\{all.join(", ")} and \{last}"
+    _ => "\{names[:5].join(", ")} and \{names.length() - 5} more"
+  }
+}
+
+///|
+let export_lacks : Ref[String] = Ref("")
+
+///|
+/// What the file `export` made last lacks of its bodies, in a sentence, or "".
+#export_name("export_lacks")
+pub fn lacks_of_export() -> String {
+  export_lacks.val
 }
 
 ///|

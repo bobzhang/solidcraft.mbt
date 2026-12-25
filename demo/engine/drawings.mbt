@@ -658,7 +658,18 @@ pub fn drawing_show(text : String) -> String {
           })
         }),
       ),
-      "missing": Json::array(picture.missing.map(w => Json::string(w))),
+      "missing": Json::array(
+        [
+          ..picture.missing,
+          ..if picture.views.is_empty() {
+            []
+          } else {
+            perforated(s.shown.filter(b => b.visible)).map(name => {
+              "the holes of the perforation of \{name}"
+            })
+          },
+        ].map(w => Json::string(w)),
+      ),
     })
   } catch {
     e => Json::object({ "error": Json::string(reason(e)) })
