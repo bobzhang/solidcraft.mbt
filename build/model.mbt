@@ -318,6 +318,7 @@ fn Run::new(
     design,
     sketch_index,
     sketches: Map([]),
+    hole_starts: Map([]),
     before: match last {
       Some(last) => last.kept
       None => Map([])
@@ -418,6 +419,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
         self.order_pieces(f, after)
         self.follow_sheets(f, after)
         self.follow_sides(f)
+        self.follow_threads(f, after)
         outcome
       } catch {
         e => {

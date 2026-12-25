@@ -341,7 +341,7 @@ fn Sheet::solid(
   let cells = []
   for p in pieces {
     let lay = if self.unfolded {
-      Level(at(flat.places, self.laid).inverse(), self.laid_place())
+      Level(self.flat_frame(flat.places), self.laid_place())
     } else {
       match p.0 {
         OfPanel(i) | TabOf(panel=i, ..) => level(i)

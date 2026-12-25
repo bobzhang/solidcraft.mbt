@@ -104,7 +104,7 @@ fn Run::align_frame(
   }
   let ss = match kind {
     "sketch_point" | "sketch_curve" =>
-      self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0))
+      self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0), bare=true)
     _ => raise Invalid("damaged design: an align frame of no kind")
   }
   let o = if kind == "sketch_point" {

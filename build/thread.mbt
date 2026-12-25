@@ -124,12 +124,26 @@ fn Run::thread_step(self : Run, f : Feature) -> Unit raise Failure {
   if ask.modeled && on.length() > 1 {
     raise NotCovered("a modelled thread on several walls")
   }
-  for one in on {
+  let names = on.map(one => self.bodies[one.body].name)
+  for k, one in on {
     if ask.modeled {
       self.cut_thread(f, one, ask)
-    } else if ask.tip != "none" {
+      continue
+    }
+    if ask.tip != "none" {
       self.cut_thread_ends(f, one, ask)
     }
+    self.note_thread(
+      names[k],
+      NotedThread::of(
+        one.thread,
+        one.wall.internal,
+        one.wall.origin,
+        one.wall.axis,
+        (one.start, one.end),
+        one.wall.radius,
+      ),
+    )
   }
 }
 

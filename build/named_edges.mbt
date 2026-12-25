@@ -290,3 +290,47 @@ pub fn NamedEdges::count(self : NamedEdges) -> Int32 {
 pub fn NamedEdges::name(self : NamedEdges, i : Int32) -> String {
   self.table.names.get(i).unwrap_or("")
 }
+
+///|
+/// What a saved face name means (`faces_named`): the face with that name, else the pieces of it.
+pub fn NamedEdges::find_face(self : NamedEdges, name : String) -> NamedEdge {
+  let table = self.table
+  let found = []
+  let mut stem = false
+  for i in 0..<table.faces.length() {
+    match table.level(i, name) {
+      Some(level) if level.exactly() => found.push(i)
+      Some(Stem) => stem = true
+      _ => ()
+    }
+  }
+  match found {
+    [i] => return One(i, verified=table.faces[i].verified)
+    [_, ..] => return Pieces(found)
+    [] => ()
+  }
+  // A name made anew after a split only the original can follow.
+  if stem && name.contains("#[") {
+    return Unsure
+  }
+  match table.with_stem(name) {
+    [] => if needs_more(name) { Unsure } else { Gone }
+    pieces => Pieces(pieces)
+  }
+}
+
+///|
+/// The faces whose names differ from `name` in the kernel's numbers alone.
+pub fn NamedEdges::faces_alike(
+  self : NamedEdges,
+  name : String,
+) -> Array[Int32] {
+  let name = without_numbers(name)
+  let out = []
+  for i, face in self.table.faces {
+    if without_numbers(face.name) == name {
+      out.push(i)
+    }
+  }
+  out
+}

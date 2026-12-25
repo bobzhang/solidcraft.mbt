@@ -239,6 +239,7 @@ fn Run::add_sheets(
     brep: t.brep,
     names: made_names(t.roles, f.id),
     key: "\{key}|\{k}",
+    trace: None,
   })
   self.apply_operands(f, operands, "new_body", [], k => self.new_name(f, k))
   |> ignore
@@ -673,6 +674,7 @@ fn Run::thicken_step(self : Run, f : Feature) -> Unit raise Failure {
       brep,
       names: made.faces,
       key: "slab|\{made.revision}",
+      trace: None,
     }
     operand
   })
@@ -832,6 +834,19 @@ fn Run::surface_offset_step(self : Run, f : Feature) -> Unit raise Failure {
     body.shape.at(self.seen_from(f, body))
   } else {
     body.shape
+  }
+  let finder = FaceFinder::new(self, f)
+  for k, p in points {
+    let stored = names.get(k).unwrap_or("")
+    if stored == "" {
+      continue
+    }
+    let name = face_written_now(stored)
+    if finder.locate(self.find(body.name), name, p) is Gone &&
+      !self.suppressed_makers(f, name) &&
+      !finder.unsure(name) {
+      raise reselect(f, stored)
+    }
   }
   let picked = []
   for k, p in points {
