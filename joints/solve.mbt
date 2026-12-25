@@ -592,7 +592,8 @@ pub(all) struct Written {
 pub fn Written::is_empty(self : Written, before : Assembly) -> Bool {
   self.transforms.is_empty() &&
   self.poses is None &&
-  physical_equal(self.assembly.joints, before.joints)
+  physical_equal(self.assembly.joints, before.joints) &&
+  physical_equal(self.assembly.rest, before.rest)
 }
 
 ///|

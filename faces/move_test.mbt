@@ -553,3 +553,23 @@ test "how far a point is from each face" {
   let none = @faces.distances(b, at3(0.0 / 0.0, 0.0, 0.0)) catch { _ => [] }
   assert_eq(none.length(), 0)
 }
+
+///|
+test "a body made ready once gives the distances of asking anew" {
+  let b = cut(
+    block((0.0, 0.0, 0.0), (40.0, 30.0, 20.0)),
+    rod((20.0, 15.0, -1.0), (0.0, 0.0, 1.0), 5.0, 30.0),
+  )
+  let ready = @faces.Nearness::of(b)
+  for
+    p in [
+      at3(43.0, 34.0, 20.0),
+      at3(30.0, 15.0, 10.0),
+      at3(25.0, 15.0, 20.0),
+      at3(-3.0, 4.0, 6.0),
+    ] {
+    assert_eq(ready.distances(p), @faces.distances(b, p))
+  }
+  let none = ready.distances(at3(0.0 / 0.0, 0.0, 0.0)) catch { _ => [] }
+  assert_eq(none.length(), 0)
+}

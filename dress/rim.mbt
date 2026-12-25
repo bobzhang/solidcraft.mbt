@@ -153,7 +153,14 @@ fn blend_rim(
   // a ridge's blend eats into the flat face's own side of the wall, a valley's out of it
   let toward = if concave { bulge } else { -bulge }
   let flat_radius = radius + toward * on_flat
-  guard flat_radius > 1.0e-6 else { raise too_large() }
+  // as large as the disc it rims, a round takes all of it and is half a ball, a chamfer a cone
+  // up to its apex: the face goes, and one point is left of it
+  let whole = flat_radius.abs() <= 1.0e-9 * (1.0 + radius) &&
+    toward < 0.0 &&
+    !curvature &&
+    flat_face.loops.length() == 1
+  let flat_radius = if whole { 0.0 } else { flat_radius }
+  guard whole || flat_radius > 1.0e-6 else { raise too_large() }
   let tolerance = BLEND_TOLERANCE * draft.tolerance
   let flat_center = frame.origin
   let wall_center = frame.origin + n.scale(up * on_wall)
@@ -161,9 +168,13 @@ fn blend_rim(
   let wall_point = wall_center + x.scale(radius)
   let flat_vertex = draft.vertex(flat_point, tolerance)
   let wall_vertex = draft.vertex(wall_point, tolerance)
-  let flat_rim = draft.edge(
-    circle_edge(flat_center, x, y, flat_radius, flat_vertex, tolerance),
-  )
+  let flat_rim = if whole {
+    -1
+  } else {
+    draft.edge(
+      circle_edge(flat_center, x, y, flat_radius, flat_vertex, tolerance),
+    )
+  }
   let wall_rim = draft.edge(
     circle_edge(wall_center, x, y, radius, wall_vertex, tolerance),
   )
@@ -230,7 +241,7 @@ fn blend_rim(
       pcurve: straight2(one, v2(0.0, 1.0), v2(1.0, 1.0)),
     },
     { edge: seam_edge, forward: !wall_first, pcurve: up_seam(0.0), },
-  ]
+  ].filter(q => q.edge >= 0)
   let flat_net = circle_net(flat_center, x, y, flat_radius)
   let wall_net = circle_net(wall_center, x, y, radius)
   let corner_net = circle_net(flat_center, x, y, radius)
@@ -288,15 +299,19 @@ fn blend_rim(
     check_loops_apart([wall_loop])
   }
   let flat_loops = flat_face.loops.copy()
-  flat_loops[rim_loop] = [
-    {
-      edge: flat_rim,
-      forward: at(at(flat_face.loops, rim_loop), 0).forward,
-      pcurve: plane_pcurve(flat_face.surface, at(draft.edges, flat_rim)),
-    },
-  ]
+  if whole {
+    flat_loops.clear()
+  } else {
+    flat_loops[rim_loop] = [
+      {
+        edge: flat_rim,
+        forward: at(at(flat_face.loops, rim_loop), 0).forward,
+        pcurve: plane_pcurve(flat_face.surface, at(draft.edges, flat_rim)),
+      },
+    ]
+  }
   // the rim of a tube whose two blends take all of it
-  let all = draft.is_pressed({ ..flat_face, loops: flat_loops, })
+  let all = !whole && draft.is_pressed({ ..flat_face, loops: flat_loops, })
   if !all {
     check_loops_apart(flat_loops)
   }
@@ -379,7 +394,9 @@ fn blend_rim(
   draft.faces[flat] = { ..flat_face, loops: flat_loops, }
   draft.faces.push(blend)
   let count = draft.faces.length()
-  let order = if rim_loop == 0 || walked {
+  let order = if whole {
+    []
+  } else if rim_loop == 0 || walked {
     draft.walk_order(if cut is Round(_) { wall } else { flat })
   } else {
     [count - 1, ..Array::makei(count - 1, i => i)]
@@ -420,6 +437,13 @@ fn blend_rim(
     clear.check_clear(draft.taken_beside(clear, taken))
   } else {
     draft.check_clear(taken)
+  }
+  if whole {
+    ignore(draft.faces.remove(flat))
+    let from = if flat < wall { wall - 1 } else { wall }
+    return draft
+      .reordered(draft.walk_order(from))
+      .checked(v => (v - expected).abs() <= 1.0e-9 * before.abs())
   }
   let built = draft.reordered(order)
   let built = if all {

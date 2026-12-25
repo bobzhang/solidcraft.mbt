@@ -41,6 +41,7 @@ fn Draft::sharpened(
   self : Draft,
   delta : Array[Double],
 ) -> Draft raise DressError {
+  let self = self.rims_sharpened(delta)
   let dead : Array[Bool] = []
   for i, f in self.faces {
     dead.push(f.dies(at(delta, i)))
