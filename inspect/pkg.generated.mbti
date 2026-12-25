@@ -239,7 +239,9 @@ pub struct Masses {
 type Materials
 pub fn Materials::adds_mass(Self, String) -> Bool
 pub fn Materials::body(Self, String) -> (String, Double)
+pub fn Materials::copied_from(Self, String) -> Array[String]
 pub fn Materials::of(@build.Model) -> Self raise Refused
+pub fn Materials::with_assigned(Self, Map[String, String]) -> Self
 
 pub enum MeasuredBy {
   Cut
