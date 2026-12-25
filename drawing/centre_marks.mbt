@@ -459,13 +459,15 @@ fn Drawing::view_marked(
 
 ///|
 /// The centre marks and centre lines of a sheet's drawn views, the marks first, each with its view
-/// and round that view's middle. Why one isn't drawn goes to `missing`.
+/// and round that view's middle. Why one isn't drawn goes to `missing`
+/// or, where SolidCraft doesn't draw it either, to `left_out`.
 fn Drawing::centre_groups(
   self : Drawing,
   sheet : Sheet,
   on_views : Map[UInt64, (ResolvedView, ViewPicture)],
   bodies : () -> Result[Bodies, DrawingError],
   missing : Array[String],
+  left_out : Array[String],
 ) -> Array[(UInt64, Group)] {
   let marked = (view : UInt64) => {
     guard self.view_marked(sheet, view, on_views, bodies) is Some(on) else {
@@ -491,7 +493,7 @@ fn Drawing::centre_groups(
       let items = on.shown(on.centre(centre))
       out.push((view, { object: centre.id, kind, items, }))
     } catch {
-      e => missing.push("a \{name} (\{e.message()})")
+      e => e.told("a \{name}", missing, left_out)
     } noraise {
       _ => ()
     }
@@ -504,7 +506,7 @@ fn Drawing::centre_groups(
       let on = marked(view.id)
       on.automatic(rule).map(items => on.shown(items))
     } catch {
-      e => missing.push("the automatic centre marks of a view (\{e.message()})")
+      e => e.told("the automatic centre marks of a view", missing, left_out)
     } noraise {
       groups =>
         for items in groups {

@@ -686,8 +686,50 @@ test "a cone's top moved up until the hole beside its middle is outside it" {
     12.3 *
     (13.54 * 13.54 + 13.54 * r + r * r - 3.0 * 1.05 * 1.05)
   check(moved(body, top, 1.0), whole)
+  // past the rim it opens in the side: the taller cone made at once and drilled
+  let taller = d => {
+    let r = 7.777 - 5.763 / 11.3 * d
+    let cone = @primitives.make_cone(
+        at3(0.0, 0.0, 0.0),
+        at3(0.0, 0.0, 1.0),
+        13.54,
+        r,
+        11.3 + d,
+      ).brep
+    cut(cone, rod((5.407, 0.0, -1.0), (0.0, 0.0, 1.0), 1.05, 60.0))
+  }
+  for d in [5.0, 6.8] {
+    let made = moved(body, top, d)
+    let direct = @tess.measure(taller(d))
+    check(made, direct.volume, area=direct.area, faces=4)
+    inspect(made.body.edges.length(), content="9")
+  }
+  check(moved(body, top, 6.8), 4877.6554909082)
+}
+
+///|
+test "a top moved up until two countersinks in it run into each other is refused" {
+  let plate = block((0.0, 0.0, 0.0), (40.0, 26.0, 12.0))
+  let sink = x => {
+    @primitives.make_cone(
+      at3(x, 13.0, 7.0),
+      at3(0.0, 0.0, 1.0),
+      2.0,
+      22.0,
+      40.0,
+    ).brep
+  }
+  // 4.5 round each at the top and 10 apart: they touch once it is 1 higher
+  let body = cut(cut(plate, sink(15.0)), sink(25.0))
+  let ring = d => {
+    PI /
+    3.0 *
+    (5.0 + d) *
+    (4.0 + 2.0 * (4.5 + 0.5 * d) + (4.5 + 0.5 * d) * (4.5 + 0.5 * d))
+  }
+  let top = [(1.0, 1.0, 12.0)]
+  check(moved(body, top, 0.8), 40.0 * 26.0 * 12.8 - 2.0 * ring(0.8), faces=10)
   assert_true(
-    not_moved(body, top, 5.0).contains("one edge of a face runs over another"),
+    not_moved(body, top, 2.0).contains("one edge of a face runs over another"),
   )
-  assert_true(not_moved(body, top, 6.8).contains("an opening leaves its face"))
 }

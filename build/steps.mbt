@@ -477,11 +477,7 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
     over = self.leans_on(f)
     changed = self.saved_over.get(f.id) is Some(saved) && saved != over
   }
-  let followed = if left || changed {
-    self.follow(f, at, solved, changed)
-  } else {
-    None
-  }
+  let followed = if left || changed { self.follow(f, at, solved) } else { None }
   if leaning && !self.saved_over.contains(f.id) {
     self.saved_over[f.id] = over
   }

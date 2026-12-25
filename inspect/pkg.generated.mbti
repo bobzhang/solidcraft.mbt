@@ -12,6 +12,8 @@ import {
 // Values
 pub const MOST_NET_POINTS : Int32 = 65536
 
+pub const MOST_PLACES : Int32 = 1000
+
 pub const MOST_POINTS : Int32 = 256
 
 pub const USUAL_LEAN : Double = 0.001
@@ -22,7 +24,9 @@ pub fn assembly_masses(@build.Model) -> AssemblyMass raise Refused
 
 pub fn bores(@brep.Brep) -> Array[Bore] raise Refused
 
-pub fn clearance(@build.Model, among? : Among, gap? : Double, least? : Double, touching? : Double, nearest? : Int32, ignore_threads? : Bool) -> Clearance raise Refused
+pub fn check_net(@brep.Brep, Int32, Double) -> NetCheck raise Refused
+
+pub fn clearance(@build.Model, among? : Among, gap? : Double, least? : Double, touching? : Double, nearest? : Int32, ignore_threads? : Bool, envelopes? : Bool) -> Clearance raise Refused
 
 pub fn compare(@brep.Brep, @brep.Brep, rules? : CompareRules) -> Compared raise Refused
 
@@ -42,6 +46,8 @@ pub fn edge_teeth(@brep.Brep, Int32, density? : Int32) -> Array[Tooth] raise Ref
 
 pub fn even_values(Double, Double, steps? : Int32) -> Array[Double] raise Refused
 
+pub let face_kinds : Array[FaceKind]
+
 pub fn face_min_radius(@brep.Brep, Int32) -> (Double, @values.Vec3)? raise Refused
 
 pub fn face_teeth(@brep.Brep, Int32, count? : Int32, density? : Int32) -> Array[Array[Tooth]] raise Refused
@@ -54,7 +60,7 @@ pub fn hole_stacks(Array[Array[Bore]], rules? : StackRules) -> (Array[Stack], Ar
 
 pub fn holes_of(@build.Model, names? : Array[String], within? : (@values.Vec3, @values.Vec3)) -> HoleTable raise Refused
 
-pub fn interference(@build.Model, among? : Among, threads? : ThreadRules) -> Interference raise Refused
+pub fn interference(@build.Model, among? : Among, threads? : ThreadRules, envelopes? : Bool) -> Interference raise Refused
 
 pub fn isocurves(@brep.Brep, Int32, count? : Int32, spec? : @tess.Spec) -> Array[Isocurve] raise Refused
 
@@ -91,6 +97,8 @@ pub fn thickness(@brep.Brep, mesh? : @tess.BodyMesh, gauge? : Gauge, margin? : D
 pub fn thicknesses(@build.Model, gauge? : Gauge, margin? : Double) -> (Array[BodyThickness], Array[String]) raise Refused
 
 pub fn tolerance_stack(Array[StackedSize], least_gap? : Double, sigmas? : Double, trials? : Int32, seed? : UInt64) -> ToleranceStack raise Refused
+
+pub fn travel(@build.Model, Trip) -> Trek raise Refused
 
 pub fn unbuilt(@build.Model) -> Array[(String, String)]
 
@@ -194,6 +202,14 @@ pub struct Clearance {
   note : String?
 }
 
+pub struct ClosedHole {
+  body : String
+  source : (UInt64, String)?
+  at : @values.Vec3
+  axis : @values.Vec3
+  diameter : Double
+}
+
 pub(all) struct Coat {
   thickness : Double
   tolerance : Double
@@ -251,6 +267,19 @@ pub struct Countersink {
   angle : Double
 }
 
+pub struct CreaseRun {
+  across_u : Bool
+  lines : (Int32, Int32)
+  run : (Int32, Int32)
+  gaps : Array[(Int32, Double, Double)]
+  law : GapLaw
+  outliers : Array[GapOutlier]
+  turns : Int32
+  parameter : Double
+  multiplicity : Int32
+  midpoint : @values.Vec3
+}
+
 pub struct Deviation {
   most : Double
   at : @values.Vec3
@@ -300,6 +329,51 @@ pub(all) struct Eye {
 }
 pub fn Eye::named(String) -> Self?
 
+pub struct FaceInfo {
+  kind : FaceKind
+  blend : String?
+  profile : String?
+  nurbs_form : Bool
+  net : SplineNet?
+  forward : Bool?
+  loops : Int32
+  edges : Int32
+  seams : Int32
+  vertices : Int32
+  curves : Array[(String, Int32)]
+  domain : ((Double, Double), (Double, Double))
+  tolerance : Double?
+  area : Double?
+  shape : FaceShape?
+}
+pub fn FaceInfo::of(@brep.Brep, Int32) -> Self?
+
+#derive(Eq)
+pub(all) enum FaceKind {
+  Plane
+  PlaneThrough
+  Cylinder
+  Cone
+  Sphere
+  BallPatch
+  Torus
+  Spline
+  Nurbs
+  Revolution
+  Blend
+  Sweep
+}
+pub fn FaceKind::color(Self) -> (Int32, Int32, Int32)?
+pub fn FaceKind::id(Self) -> String
+pub fn FaceKind::of(@brep.Face) -> Self
+
+pub enum FaceShape {
+  Round(@values.Vec3, @values.Vec3, Double)
+  Tapered(@values.Vec3, @values.Vec3, Double)
+  Ball(@values.Vec3, Double)
+  Ring(@values.Vec3, @values.Vec3, Double, Double)
+}
+
 pub(all) struct Fasteners {
   kinds : Array[Kind]
   folds : Array[Fold]
@@ -330,6 +404,32 @@ pub(all) struct Fold {
   safe : Bool
   not_in_holes : Int32
   unmeasured : String?
+}
+
+pub struct GapLaw {
+  trend : GapTrend
+  start : Double
+  end : Double
+  hard : (Int32, Int32)?
+}
+
+pub struct GapOutlier {
+  index : Int32
+  point : (Int32, Int32)
+  gap : Double
+  law_gap : Double
+  off : Double
+  along : Double
+  across : Double
+}
+pub fn GapOutlier::along_run(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GapTrend {
+  Steady
+  Rising
+  Falling
+  Turning
 }
 
 #derive(Eq, @debug.Debug)
@@ -380,6 +480,7 @@ pub struct HoleTable {
   groups : Array[HoleGroup]
   outside : Int32
   broken : Array[BrokenHole]
+  closed : Array[ClosedHole]
   unchecked : Array[(String, String)]
   unsure : Array[(String, String)]
 }
@@ -435,6 +536,12 @@ pub(all) struct Kind {
   occurrences : Array[UInt64]
 }
 
+pub enum KnotCheck {
+  Removable(Array[(Double, Int32)], Array[(Double, Int32)], (Int32, Int32), Double)
+  NoneRemovable
+  Skipped(String)
+}
+
 pub struct Layer {
   body : Int32
   mut d : Double
@@ -457,6 +564,11 @@ pub(all) struct Led {
   by : UInt64
   by_name : String
   mirrored : Bool
+}
+
+pub(all) enum LetGo {
+  Bodies(Array[String])
+  Between(Array[String], Array[String])
 }
 
 pub struct LoneHole {
@@ -596,6 +708,25 @@ pub struct Near {
   exact : Bool
 }
 
+pub struct NearPair {
+  a : (Int32, Int32)
+  b : (Int32, Int32)
+  distance : Double
+  midpoint : @values.Vec3
+  join_bound : Double?
+}
+
+pub struct NetCheck {
+  net : ControlNet
+  spacing : Double
+  near_limit : Double
+  crease_limit : Double
+  near : Array[NearPair]
+  near_truncated : Bool
+  creases : Array[CreaseRun]
+  knots : KnotCheck
+}
+
 pub struct Overhangs {
   direction : @values.Vec3
   angle : Double
@@ -663,6 +794,16 @@ pub struct Parts {
   open : Int32
   unmeasured : Array[(String, String)]
   rows : Array[PartRow]
+}
+
+pub struct Passing {
+  a : String
+  b : String
+  least : (Double, Double)?
+  points : (@values.Vec3, @values.Vec3)?
+  runs : Array[(Double, Double)]
+  first : Double?
+  unchecked : Int32
 }
 
 pub struct Placed {
@@ -758,6 +899,13 @@ pub struct SocketReach {
   clear : Bool
   blocked : Array[InTheWay]
   unchecked : Array[(String, String)]
+}
+
+pub struct SplineNet {
+  degree : (Int32, Int32)
+  points : (Int32, Int32)
+  knots : (Int32, Int32)
+  rational : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -862,6 +1010,23 @@ pub struct Tooth {
   curvature : @values.Vec3
 }
 
+pub(all) enum Travel {
+  Slide(@values.Vec3)
+  Drive(UInt64)
+}
+
+pub struct Trek {
+  pairs : Array[Passing]
+  intended : Array[(String, String, String)]
+  not_checked : Array[String]
+  unread : Array[(String, String)]
+  surfaces : Array[String]
+  places : Int32
+  apart : Int32
+  measured : Int32
+  cut_short : Bool
+}
+
 pub struct Tried {
   refused : String?
   faults : Array[Fault]
@@ -869,6 +1034,19 @@ pub struct Tried {
   sizes : Sizes?
 }
 pub fn Tried::is_ok(Self) -> Bool
+
+pub(all) struct Trip {
+  occurrence : UInt64
+  travel : Travel
+  from : Double
+  to : Double
+  step : Double
+  bodies : Array[String]
+  against : Array[String]?
+  gap : Double
+  tolerance : Double?
+  let_go : Array[LetGo]
+}
 
 pub struct Unchecked {
   a : String

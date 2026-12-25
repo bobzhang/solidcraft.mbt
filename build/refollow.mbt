@@ -16,16 +16,12 @@ fn Run::follow(
   f : Feature,
   at : SketchPlane,
   solved : Solved,
-  changed : Bool,
 ) -> Solved? {
   guard solved.trouble is None && f.fields.get("sketch") is Some(Object(saved)) else {
     return None
   }
-  // `Run::plane` has it on its face as that is now, or doesn't know where within the face's plane
-  // it is: in a design that hasn't changed since, where it was saved.
-  guard !at.stored || (!changed && !at.left && self.rests(f, solved.plane)) else {
-    return None
-  }
+  // `Run::plane` has it on its face as that is now, or doesn't know where it is.
+  guard !at.stored else { return None }
   let plane = solved.plane
   if self.without_lost_curves(f, saved, solved) is Some(next) {
     return Some(next)
@@ -187,29 +183,6 @@ fn Run::as_saved(self : Run, f : Feature, sketch : @sketch.Sketch) -> Bool {
       }
     }
     same
-  })
-}
-
-///|
-/// Whether a sketch's face still lies in the plane it was saved in.
-fn Run::rests(self : Run, f : Feature, saved : @values.Plane) -> Bool {
-  guard f.fields.get("plane") is Some(Object(fields)) &&
-    text_in(fields, "type") is Some("face") &&
-    !is_on(fields, "centred") &&
-    held_target(fields) is Some(target) else {
-    return false
-  }
-  let lineage = target.get("certificate") is Some(Object(certificate)) &&
-    text_in(certificate, "kind") is Some("lineage")
-  let n = saved.normal()
-  let found = self.held_faces(f, fields, saved)
-  !found.is_empty() &&
-  found.all(hit => {
-    // (a sheet's panel is measured in its flat pattern)
-    !(lineage && hit.body.shape.metal is Some(_)) &&
-    flat_face(hit.face.surface) is Some((p, m)) &&
-    m.cross(n).len() <= 1.0e-9 &&
-    (p - saved.origin).dot(n).abs() <= OUTLINE_FIT
   })
 }
 
@@ -590,14 +563,18 @@ fn cap_frame(
 ) -> @values.Plane? {
   let t = sheet.rule().thickness
   let folded = sheet.charts() catch { _ => return None }
-  if sheet.is_unfolded() {
+  // The first panel's chart is the flat pattern's own.
+  let flat = if sheet.is_unfolded() {
+    return None
+  } else {
+    let made = sheet.unfold(feature="F0") catch { _ => return None }
+    made.sheet.charts() catch {
+      _ => return None
+    }
+  }
+  guard flat.length() == folded.length() && flat.get(0) is Some(base) else {
     return None
   }
-  let made = sheet.unfold(feature="F0") catch { _ => return None }
-  let flat = made.sheet.charts() catch { _ => return None }
-  // The flat pattern's own coordinates: those of the panel it is laid out from.
-  let base = made.sheet.flat_origin() catch { _ => return None }
-  guard flat.length() == folded.length() else { return None }
   let mut found : @values.Plane? = None
   for i, chart in folded {
     let deep = (on - chart.shift).dot(chart.z)

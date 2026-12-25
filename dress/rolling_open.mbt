@@ -278,8 +278,33 @@ fn root_beside(
 }
 
 ///|
+/// The round with its marks set, by the ball's way where it can't be by the edge.
+fn Rolling::marched(self : Rolling) -> Rolling raise DressError {
+  let square = () => {
+    self.march()
+    ignore(self.between(self.ribs()))
+  }
+  let done = try {
+    square()
+    true
+  } catch {
+    NotCovered(_) => false
+    e => raise e
+  }
+  if done {
+    return self
+  }
+  self.marks.clear()
+  self.found.clear()
+  let made = self.guided()
+  made.march()
+  made
+}
+
+///|
 /// How far past its edge's ends the piece may go.
 fn Rolling::room(self : Rolling) -> Double raise DressError {
+  guard self.guide is None else { return 1.6 }
   let (curve, (a, b)) = at(self.pieces, 0)
   match curve {
     Line(..) => 1.0
@@ -567,6 +592,7 @@ fn Draft::joint(
         if e.past(k.e, normal, middle - k.e) is Some(past) {
           return { side, past: Some(past), }
         }
+        // (what the contact starts on: `own`'s wall is beyond)
         return { side, past: Some(e.past_spline(k.e, normal, middle - k.e)), }
       }
     }
@@ -575,18 +601,63 @@ fn Draft::joint(
 }
 
 ///|
-/// The body with the open chain of the picked edges rounded.
+/// The body with a wall beside the chain that doesn't go all the way round as one face without
+/// its seam, as the original has it, and the edges that became part of others.
+fn Draft::on_open_walls(
+  self : Draft,
+  chain : Array[(Int32, Bool, Int32)],
+) -> (Draft, Map[Int32, Int32])? raise DressError {
+  let edges = chain.map(c => c.0)
+  for e in edges {
+    let (f, g) = self.edge_faces(e)
+    for wall in [f, g] {
+      let flat = self.unwrapped(wall) catch {
+        NotCovered(_) => None
+        e => raise e
+      }
+      if flat is Some(flat) && flat.loops is [(_, 0.0)] {
+        return self.unseamed(wall, edges)
+      }
+    }
+  }
+  None
+}
+
+///|
+/// The body with the open chain of the picked edges rounded; `guided`: with sections by the
+/// ball's way on edges that bend too tightly for others.
 fn blend_rolling_open(
   body : @brep.Brep,
   picked : Array[(Int32, Int32)],
   radius : Double,
   warning : String,
   chained : Bool,
+  guided : Bool,
 ) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
   let (before, _) = draft.measure()
   let tolerance = BLEND_TOLERANCE * draft.tolerance
-  let chain = draft.open_chain(picked, chained)
+  let whole = draft.open_chain(picked, chained)
+  let (draft, chain, was) = match draft.on_open_walls(whole) {
+    Some((d, gone)) => {
+      let (same, _) = d.measure()
+      guard (same - before).abs() <= 1.0e-9 * before.abs() else {
+        raise NotCovered(CURVED_CHAIN)
+      }
+      // (each by the first of the edges it was)
+      let was : Map[Int32, Int32] = Map([])
+      let now : Array[(Int32, Int32)] = []
+      for c in whole {
+        let edge = gone.get(c.0).unwrap_or(c.0)
+        if !was.contains(edge) {
+          was[edge] = c.0
+          now.push((c.2, edge))
+        }
+      }
+      (d, d.open_chain(now, false), was)
+    }
+    None => (draft, whole, Map([]))
+  }
   let count = chain.length()
   let others = (v : Int32) => {
     draft.edges_at(v).filter(e => !chain.iter().any(c => c.0 == e))
@@ -615,10 +686,16 @@ fn blend_rolling_open(
       lengths: [],
       shift: 0.0,
       marks: [],
+      guide: None,
+      in_open: true,
       found: Map([]),
     }
-    r.march()
-    wholes.push(r)
+    if guided {
+      wholes.push(r.marched())
+    } else {
+      r.march()
+      wholes.push(r)
+    }
   }
   // by the chain's way: what each ends on at its start and at its end
   let first_of = (k : Int32) => if at(chain, k).1 { 0.0 } else { 1.0 }
@@ -668,6 +745,10 @@ fn blend_rolling_open(
         ..whole,
         pieces: [(curve, (a + (b - a) * low, a + (b - a) * high))],
         marks: [],
+        guide: match whole.guide {
+          None => None
+          Some((net, _)) => Some((net, (low, high)))
+        },
         found: Map([]),
       }
       r.march()
@@ -760,7 +841,21 @@ fn blend_rolling_open(
     let square = at(squares, k)
     let (a, b) = at(draft.edges, r.edge).ends
     let turn = at(turns, k)
-    let mut own = r.between(rib, low=turn.0, high=turn.1)
+    let mut own = if r.guide is None {
+      r.between(rib, low=turn.0, high=turn.1)
+    } else {
+      // (the edge stands still past its ends)
+      let mut sum = 0.0
+      let mut low = turn.0
+      for x in [square.0, square.1, turn.1] {
+        let high = fmin(x, turn.1)
+        if high > low {
+          sum += r.between(rib, low~, high~)
+          low = high
+        }
+      }
+      sum
+    }
     let sign = if own > 0.0 { 1.0 } else { -1.0 }
     // (each piece up to the edge's own ends)
     own += r.turned(turn.1, square.1) - r.turned(turn.0, square.0)
@@ -1001,7 +1096,7 @@ fn blend_rolling_open(
         },
       ],
       forward: true,
-      from: Blend(edge~, pick~),
+      from: Blend(edge=was.get(edge).unwrap_or(edge), pick~),
     })
   }
   draft.check_clear([rolling_taken(rolls, beside)])

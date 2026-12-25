@@ -8,6 +8,8 @@ test "drawing in steps gives the view that drawing at once gives" {
     scale: Scale::parse("1:2"),
     reference: { hidden: false, hides_model: false, shown_percent: 0.0, },
     hidden: true,
+    style: VisibleHidden,
+    reference_style: Visible,
     tangent_edges: true,
     line_group: Mm0_5,
     rotation: 30.0,
