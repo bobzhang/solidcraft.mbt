@@ -137,16 +137,7 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
           let found = if surface {
             []
           } else {
-            @flats.outlines(
-              brep,
-              solids[i].size,
-              solids[i].box,
-              flat_side,
-              (edge, part) => {
-                let (from, to) = edge.interval
-                Some(curve_point(edge, from * (1.0 - part) + to * part))
-              },
-            )
+            flat_outlines(brep, solids[i].size, solids[i].box)
           }
           read[i] = found
           found
@@ -197,6 +188,19 @@ fn bodies_apart(
     fmax(@tess.body_size(brep) * 1.0e-3, 1.0e-3)
   }
   (mm, if exact { 0.0 } else { chord(first) + chord(second) })
+}
+
+///|
+/// The ways a body is a flat part (`@flats.outlines`).
+fn flat_outlines(
+  brep : @brep.Brep,
+  size : Double,
+  box : @geom.Aabb3,
+) -> Array[@flats.Outline] {
+  @flats.outlines(brep, size, box, flat_side, (edge, part) => {
+    let (from, to) = edge.interval
+    Some(curve_point(edge, from * (1.0 - part) + to * part))
+  })
 }
 
 ///|

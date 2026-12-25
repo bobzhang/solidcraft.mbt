@@ -92,8 +92,8 @@ test "a side view copied alone is a base view looking the way it did" {
   let copy = view_of(d, copies[0])
   assert_true(copy.kind is Base(_, basis) && basis == NamedView::Right.basis())
   assert_eq(
-    (copy.scale.map(s => "\{s}"), copy.hidden, copy.reference_hidden),
-    (Some("1:2"), Some(true), Some(false)),
+    (copy.scale.map(s => "\{s}"), copy.hidden, copy.reference_style),
+    (Some("1:2"), Some(true), Some(Visible)),
   )
   assert_true(copy.tangent_edges is None && copy.line_group is None)
   assert_true(copy.label is None)

@@ -530,7 +530,8 @@ fn Model::crowded(
 
 ///|
 /// Raises where a moved face ends with a corner or an edge just on another face of the body:
-/// nothing is left between the two there, so the body would touch itself.
+/// nothing is left between the two there, so the body would touch itself. Raises too where an
+/// edge of a face beside a moved one runs over another edge, which should have cut it.
 fn Edited::check_apart(
   self : Edited,
   old : Model,
@@ -545,6 +546,21 @@ fn Edited::check_apart(
   // four edges at a new corner of a moved face: two edges only touch there
   if now.crowded(moved) > old.crowded(_ => true) {
     raise Unsupported("a move that ends just touching another edge")
+  }
+  let beside : Array[Int32] = []
+  for i, _ in now.edges {
+    let fs = at(users, i)
+    if fs.iter().any(moved) {
+      beside.append(fs.filter(k => !beside.contains(k)))
+    }
+  }
+  for k in beside {
+    if edges_cross(at(self.body.faces, k)) {
+      raise Unsupported("a move by which one edge of a face runs over another")
+    }
+    if now.opening_left(now.face(k), near) {
+      raise Unsupported("a move by which an opening leaves its face")
+    }
   }
   let sheets : Map[Int32, Sheet] = Map([])
   for i, edge in now.edges {

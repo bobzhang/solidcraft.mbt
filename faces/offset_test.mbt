@@ -644,3 +644,50 @@ fn inset(p : Array[(Double, Double)], d : Double) -> Array[(Double, Double)] {
     ((c * f - b * g) / w, (a * g - c * e) / w)
   })
 }
+
+///|
+test "a round side moved out until the notch in it opens through the top" {
+  // The volume is the cylinder's less an integral of lenses; past 13.6 the notch's edge would
+  // run on over the top's own, and the app refuses too.
+  let notch = @primitives.make_cone(
+      at3(30.0, 0.5, 4.0),
+      at3(0.0, 0.0, 1.0),
+      8.0,
+      2.5,
+      8.5,
+    ).brep
+  let body = cut(rod((15.0, 11.5, 0.0), (0.0, 0.0, 1.0), 11.5, 9.0), notch)
+  let side = [(3.5, 11.5, 4.0)]
+  check(moved(body, side, 2.0), 5117.7288720067, faces=5)
+  for d in [2.5, 3.495] {
+    assert_true(
+      not_moved(body, side, d).contains(
+        "a move by which one edge of a face runs over another",
+      ),
+    )
+  }
+}
+
+///|
+test "a cone's top moved up until the hole beside its middle is outside it" {
+  let cone = @primitives.make_cone(
+      at3(0.0, 0.0, 0.0),
+      at3(0.0, 0.0, 1.0),
+      13.54,
+      7.777,
+      11.3,
+    ).brep
+  let body = cut(cone, rod((5.407, 0.0, -1.0), (0.0, 0.0, 1.0), 1.05, 60.0))
+  let top = [(-3.8885, 1.0, 11.3)]
+  // the hole keeps clear of the rim: the taller cone less the hole
+  let r = 7.777 - 5.763 / 11.3
+  let whole = PI /
+    3.0 *
+    12.3 *
+    (13.54 * 13.54 + 13.54 * r + r * r - 3.0 * 1.05 * 1.05)
+  check(moved(body, top, 1.0), whole)
+  assert_true(
+    not_moved(body, top, 5.0).contains("one edge of a face runs over another"),
+  )
+  assert_true(not_moved(body, top, 6.8).contains("an opening leaves its face"))
+}

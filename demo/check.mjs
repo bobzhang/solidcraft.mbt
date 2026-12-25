@@ -454,6 +454,27 @@ if (!names.length) {
   console.log(wrong.length ? `names and units: not so: ${wrong.join("; ")}` : "another name for a body and other units change no size, and undo takes them back");
   if (wrong.length) failed++;
 }
+// Going back to an earlier state is a change that undo takes back, and what can't be gone back to
+// leaves the design alone; kept selections and groups of parameters are in the file.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports;
+  const put = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); return bytes.length; };
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "back", units: "mm", next_id: 9, params: [{ name: "w", expr: "20", unit: "mm" }, { name: "h", expr: "5", unit: "mm" }], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "w", width: "10", height: "h", operation: "new_body", body_names: ["A"], param_names: ["d1", "d2", "d3"] }] }));
+  check("it opens", e.open(put(text), "back") === ""); e.state();
+  const file = () => Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())), volume = () => (e.state(), JSON.parse(e.measures())[0].volume), all = () => file().toString();
+  const first = file(); check("a change", e.set("w", "40") === "" && Math.abs(volume() - 2000) < 1e-6); const second = file();
+  check("back", e.go_back_to(put(first)) === "" && file().equals(first) && Math.abs(volume() - 1000) < 1e-6);
+  e.undo(); check("undone", file().equals(second) && Math.abs(volume() - 2000) < 1e-6);
+  check("no design", e.go_back_to(put(Buffer.from("not a design"))) !== "" && file().equals(second) && Math.abs(volume() - 2000) < 1e-6);
+  const group = o => e.param(JSON.stringify({ act: "group", name: "", label: "", group: 0, ...o }));
+  check("a group", group({ do: "create", label: "Size", name: "w" }) === "" && JSON.parse(all()).user_parameter_groups.members.w === 9);
+  check("moved", e.param(JSON.stringify({ act: "move", name: "h", target: "w", after: false })) === "" && JSON.parse(all()).params.filter(p => !p.model).map(p => p.name).join() === "h,w");
+  check("kept", e.chosen_set(JSON.stringify({ do: "save", items: [0, 1].map(edge => ({ type: "edge", body: 0, edge })) })) === "" && JSON.parse(e.chosen_sets()).sets[0].items.length === 2);
+  check("found after a change", e.set("w", "30") === "" && (e.state(), JSON.parse(e.chosen_sets()).sets[0].lost === 0));
+  for (let i = 0; i < 4; i++) e.undo(); check("all undone", file().equals(second));
+  console.log(wrong.length ? `going back and what is kept: not so: ${wrong.join("; ")}` : "going back to an earlier state can be undone, and kept selections and groups are in the file");
+  if (wrong.length) failed++;
+}
 if (!names.length) {
   const wrong = await (await import("./check-stops.mjs")).stopping();
   console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");
