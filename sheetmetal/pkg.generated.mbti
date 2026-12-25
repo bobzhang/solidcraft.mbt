@@ -294,7 +294,6 @@ pub fn Sheet::flange(Self, Array[FlangeEdge], height~ : Double, angle? : Double,
 pub fn Sheet::flat_drawing(Self) -> FlatDrawing raise SheetError
 pub fn Sheet::flat_makers(Self) -> FlatMakers raise SheetError
 pub fn Sheet::flat_of(Self, @values.Plane, Array[@values.Region2]) -> Array[@values.Region2]? raise SheetError
-pub fn Sheet::flat_origin(Self) -> @geom.Rigid3 raise SheetError
 pub fn Sheet::flat_pattern(Self) -> FlatPattern raise SheetError
 pub fn Sheet::floors(Self, @brep.Brep) -> Array[FlatFloor] raise SheetError
 pub fn Sheet::fold(Self, @values.Vec3, @values.Vec3, angle~ : Double, radius? : Double, position? : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, as_before? : Bool, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
