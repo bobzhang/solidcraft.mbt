@@ -446,6 +446,51 @@ fn cut_at(
 }
 
 ///|
+/// Whether `p` lies to the left of the way from `a` to `b`: always the other answer from `b` to `a`.
+/// A point on the line counts as one a little above it (on an upright line: to its right).
+fn left_of(a : @values.Vec2, b : @values.Vec2, p : @values.Vec2) -> Bool {
+  if a.x > b.x || (a.x == b.x && a.y > b.y) {
+    return !left_of(b, a, p)
+  }
+  let side = (b - a).cross2(p - a)
+  side > 0.0 || (side == 0.0 && a.x < b.x)
+}
+
+///|
+/// Whether the loop goes round `p`, told by its lines and arcs themselves: `holds` takes an arc for
+/// a run of chords, which is too coarse beside a hole that only just crosses a line.
+fn @values.Loop2::has(self : @values.Loop2, p : @values.Vec2) -> Bool {
+  let mut inside = false
+  for i, s in self.segs {
+    // Each edge goes on to where the next starts, which may lie a rounding away from its end.
+    let next = self.segs.get(i + 1).unwrap_or(self.segs[0])
+    let (a, b) = (s.start(), next.start())
+    let left = left_of(a, b, p)
+    if (a.y > p.y) != (b.y > p.y) && left == (b.y > a.y) {
+      inside = !inside
+    }
+    match s {
+      Line(..) => ()
+      Arc(center~, radius~, sweep~, ..) =>
+        // Between the arc and its chord the chord tells the wrong side.
+        if p.dist2(center) < radius {
+          let whole = a.dist2(b) <= SAME && sweep.abs() > PI
+          if whole || left == (sweep < 0.0) {
+            inside = !inside
+          }
+        }
+      _ => return self.holds(p)
+    }
+  }
+  inside
+}
+
+///|
+fn @values.Region2::has(self : @values.Region2, p : @values.Vec2) -> Bool {
+  self.outer.has(p) && !self.holes.any(h => h.has(p))
+}
+
+///|
 priv enum Lie {
   In
   Out
@@ -469,7 +514,7 @@ fn lie(bit : Bit, others : Array[Bit], regions : Array[@values.Region2]) -> Lie 
       return if same { Along } else { Against }
     }
   }
-  if regions.any(r => r.holds(m)) {
+  if regions.any(r => r.has(m)) {
     In
   } else {
     Out
@@ -603,17 +648,21 @@ fn nested(
     }
   }
   for h in holes {
-    guard h.segs.get(0) is Some(s) else { continue }
-    // a point just inside the material beside the hole
-    let m = s.point_at(0.5)
-    guard (s.point_at(0.51) - s.point_at(0.49)).unit2() is Some(d) else {
-      raise NotCovered("a hole too small to place")
-    }
-    let p = m + d.left().scale(SAME * 10.0)
     let mut best : (Double, Array[@values.Loop2])? = None
-    for o in outers {
-      if o.0.holds(p) && (best is None || (best is Some((a, _)) && o.1 < a)) {
-        best = Some((o.1, o.2))
+    // A point just inside the material beside the hole; where the hole all but touches the outline
+    // there is no room for it, and the next place is tried.
+    for s in h.segs {
+      for t in [0.5, 0.25, 0.75] {
+        guard best is None else { break }
+        guard (s.point_at(t + 0.01) - s.point_at(t - 0.01)).unit2() is Some(d) else {
+          raise NotCovered("a hole too small to place")
+        }
+        let p = s.point_at(t) + d.left().scale(SAME * 10.0)
+        for o in outers {
+          if o.0.has(p) && (best is None || (best is Some((a, _)) && o.1 < a)) {
+            best = Some((o.1, o.2))
+          }
+        }
       }
     }
     guard best is Some((_, list)) else {
@@ -750,6 +799,20 @@ fn beyond_line(
 }
 
 ///|
+/// Whether two edges lie in one line or on one circle.
+fn along_one(s : @values.Seg2, t : @values.Seg2) -> Bool {
+  match (s, t) {
+    (Line(a~, b~), Line(a=c, b=d)) => {
+      guard (b - a).unit2() is Some(u) else { return false }
+      [c, d].all(p => (p - a).cross2(u).abs() <= SAME)
+    }
+    (Arc(center=c, radius=r, ..), Arc(center=e, radius=q, ..)) =>
+      c.dist2(e) <= SAME && (r - q).abs() <= SAME
+    _ => false
+  }
+}
+
+///|
 /// `a` with `b` added (`union`) or taken away.
 fn combine(
   a : Array[@values.Region2],
@@ -778,6 +841,17 @@ fn combine(
       ps.append([s.start(), s.end(), t.start(), t.end()])
       at(cuts_a, i).append(ps)
       at(cuts_b, j).append(ps)
+    }
+  }
+  // Edges that run along each other are cut at the same places, wherever another edge of either
+  // side touches one of them.
+  for i, s in ea {
+    for j, t in eb {
+      if !apart(at(ba, i), at(bb, j)) && along_one(s, t) {
+        let more = at(cuts_a, i).copy()
+        at(cuts_a, i).append(at(cuts_b, j))
+        at(cuts_b, j).append(more)
+      }
     }
   }
   let corners : Corners = { points: [], }

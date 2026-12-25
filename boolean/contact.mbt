@@ -895,6 +895,8 @@ fn curve_equation(
   t1 : Double,
   s : Srf,
   eps : Double,
+  wide : Double,
+  shallow : (@values.Vec3) -> Double,
 ) -> Meets? raise BooleanError {
   let marks = [t0]
   for piece in c.pieces(t0, t1) {
@@ -946,7 +948,7 @@ fn curve_equation(
     let (p, d, _) = c.ders(t)
     s.grad(p).dot(d)
   }
-  let found = one_touch(c, out, value, slope, eps, inf)
+  let found = one_touch(c, out, value, slope, eps, wide, shallow)
   // (Where the curve touches the surface to the fourth order it stays within the tolerance for
   // tenths of a millimetre. The touch is where it comes nearest all the same: the original's
   // kernel leaves an edge there from one place within the tolerance to another.)

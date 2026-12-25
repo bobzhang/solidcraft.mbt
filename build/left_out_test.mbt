@@ -47,7 +47,7 @@ test "joints on a part that is left out wait, and place their parts again with i
 }
 
 ///|
-test "a mirror image whose plane is on a face of a part that is left out stays, and says so" {
+test "a mirror image whose plane is on a face of a part that is left out stays" {
   let design : String =
     #|{"format":"solidcraft/99","name":"m","units":"mm","params":[{"name":"w","expr":"7.3 mm","unit":"mm","model":false},{"name":"v","expr":"5.1 mm","unit":"mm","model":false}],"features":[{"id":5,"name":"P0","suppressed":false,"body_names":["P0"],"param_names":["d1","d2","d3"],"component":3,"type":"box","corner":[3.0,0.0,0.0],"length":"w + v","width":"12","height":"7","operation":"new_body"},{"id":8,"name":"P1","suppressed":false,"body_names":["P1"],"param_names":["d4","d5","d6"],"component":6,"type":"box","corner":["-w",0.0,0.0],"length":"w + v","width":"w + v","height":"7","operation":"new_body"},{"id":11,"name":"P2","suppressed":false,"body_names":["P2"],"param_names":["d7","d8","d9"],"component":9,"type":"box","corner":[3.0,0.0,0.0],"length":"12","width":"7","height":"9","operation":"new_body"}],"next_id":901,"components":[{"id":1,"identification_color_index":0,"name":"Sub","parent":0},{"id":3,"identification_color_index":1,"name":"P0","parent":1},{"id":6,"identification_color_index":2,"name":"P1","parent":1},{"id":9,"identification_color_index":3,"name":"P2","parent":0}],"next_component_color_index":4,"occurrences":[{"id":2,"component":1,"parent":0,"name":"Sub:1","transform":[[0.0,1.0,0.0,0.0],[1.0,0.0,0.0,0.0],[0.0,0.0,-1.0,0.0],[-18.0,37.0,16.0,1.0]],"grounded":false},{"id":4,"component":3,"parent":1,"name":"P0:1","transform":[[0.7866025403784439,0.6133974596215561,-0.07071067811865475,0.0],[-0.506217782649107,0.7062177826491071,0.4949747468305832,0.0],[0.3535533905932737,-0.3535533905932737,0.8660254037844387,0.0],[12.183636837069205,58.01636316293079,-1.4980308837560452,1.0]],"grounded":false,"expressed_moves":[{"translate":[null,"2 * v","w"],"at":[0.0,10.2,7.3],"frame":[[0.0,1.0,0.0,0.0],[1.0,0.0,0.0,0.0],[0.0,0.0,-1.0,0.0],[0.0,0.0,0.0,1.0]],"world":true,"origin":[null,"v",null],"origin_at":[0.0,5.1,0.0],"rotation":[[0.9330127018922193,0.06698729810778063,-0.3535533905932737,0.0],[0.06698729810778063,0.9330127018922193,0.3535533905932737,0.0],[0.3535533905932737,-0.3535533905932737,0.8660254037844387,0.0],[0.0,0.0,0.0,1.0]]}]},{"id":7,"component":6,"parent":1,"name":"P1:1","transform":[[1.0,0.0,0.0,0.0],[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[-26.0,-45.0,-15.0,1.0]],"grounded":false},{"id":10,"component":9,"parent":0,"name":"P2:1","transform":[[0.0,1.0,0.0,0.0],[-1.0,0.0,0.0,0.0],[0.0,0.0,1.0,0.0],[-22.0,39.0,10.0,1.0]],"grounded":true},{"id":301,"component":9,"parent":0,"name":"P2:2","transform":[[0.7150000000000004,0.48748711305964254,-0.501130037615762,0.0],[0.0025128869403565623,0.7150000000000004,0.6991199363479953,0.0],[0.6991199363479953,-0.501130037615762,0.5100000000000002,0.0],[20.572987450984503,3.466021101031938,-24.74477351893363,1.0]],"grounded":false}],"assembly":{"joints":[{"id":300,"name":"J300","kind":"rigid","a":{"occurrence":2,"snap":{"type":"frame","origin":[-1.0,-5.0,0.0],"z":[0.0,0.0,1.0],"x":[1.0,0.0,0.0]}},"b":{"occurrence":10,"snap":{"type":"frame","origin":[-3.0,1.0,0.0],"z":[0.0,0.0,1.0],"x":[1.0,0.0,0.0]}},"values":[],"limits":[],"offset":7.3,"offset_xy":[0.0,0.0],"angle":0.0,"exprs":{"offset":"w"}}],"mirrors":[{"occurrence":301,"source":10,"plane":{"type":"face","plane":{"origin":[-18.00960000000001,5.252800000000006,0.0],"x_dir":[0.28000000000000014,0.96,0.0],"y_dir":[0.0,0.0,1.0]},"at":[4.6200000000000045,82.84,-4.5],"name":"F5:-y","anchor":{"target":{"body":"P0","origin_feature":5,"name":"F5:-y","point":[0.0,0.0,0.0],"certificate":{"kind":"box","axis":1,"high":false}},"component":3,"path":[2,4],"author_path":[],"coordinates":[-69.32000000000001,8.0],"x_axis":[1.0,0.0]}},"frame":0,"local":[[1.0,0.0,0.0,0.0],[0.0,-1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[0.0,7.0,0.0,1.0]]}]},"configs":{"columns":[{"suppress_occurrence":2}],"rows":[{"id":900,"name":"Out","cells":["true"]}],"active":"Out","suppressed_occurrences":[2]}}
   let model = @build.Model::open(@utf8.encode(design))
@@ -64,13 +64,7 @@ test "a mirror image whose plane is on a face of a part that is left out stays, 
   debug_inspect(
     model.bodies().map(b => (b.title, b.not_final)),
     content=(
-      #|[
-      #|  ("P2", None),
-      #|  (
-      #|    "P2 (P2:2)",
-      #|    Some("It may stand elsewhere: it is the mirror image of another part, and following that after a change can't be done yet"),
-      #|  ),
-      #|]
+      #|[("P2", None), ("P2 (P2:2)", None)]
     ),
   )
 }

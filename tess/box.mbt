@@ -143,6 +143,16 @@ fn Region::box(self : Region, bounds : Bounds) -> Unit raise TessError {
       }
     }
   }
+  // A small face can lie between all of those: as many over its own patch.
+  let near = self.patch_grid(outline)
+  for u in near.0 {
+    for v in near.1 {
+      let q : @values.Vec2 = { x: u, y: v, }
+      if self.s.point(q) is Some(p) {
+        samples.push((q, p))
+      }
+    }
+  }
   for want in wanted {
     let (axis, sign) = want
     let height = (p : @values.Vec3) => sign * axis_of(p, axis)
@@ -164,6 +174,50 @@ fn Region::box(self : Region, bounds : Bounds) -> Unit raise TessError {
       }
     }
   }
+}
+
+///|
+/// Samples each way over the box of the region's outline, within the surface's own.
+fn Region::patch_grid(
+  self : Region,
+  outline : Outline,
+) -> (Array[Double], Array[Double]) {
+  let inf = @double.infinity
+  let mut lo : @values.Vec2 = { x: inf, y: inf, }
+  let mut hi : @values.Vec2 = { x: -inf, y: -inf, }
+  for band in outline.bands {
+    for side in band {
+      for p in [side.0, side.1] {
+        lo = { x: lo.x.fmin(p.x), y: lo.y.fmin(p.y), }
+        hi = { x: hi.x.fmax(p.x), y: hi.y.fmax(p.y), }
+      }
+    }
+  }
+  let dom = self.s.domain()
+  let along = (
+    a : Double,
+    b : Double,
+    range : (Double, Double)?,
+    period : Double?,
+  ) => {
+    let out = []
+    guard range is Some((from, to)) && b - a < inf else { return out }
+    let each = 2 * FACE_SAMPLES
+    for k in 0..<each {
+      let mut t = a + (b - a) * (k.to_double() + 0.5) / each.to_double()
+      if period is Some(per) && per > 0.0 {
+        t -= per * ((t - from) / per).floor()
+      }
+      if t >= from && t <= to {
+        out.push(t)
+      }
+    }
+    out
+  }
+  (
+    along(lo.x, hi.x, dom.range.0, dom.period.0),
+    along(lo.y, hi.y, dom.range.1, dom.period.1),
+  )
 }
 
 ///|

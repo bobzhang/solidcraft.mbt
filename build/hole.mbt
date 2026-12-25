@@ -57,6 +57,8 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     None
   }
+  let mut tip = None
+  let mut clearance = 0.0
   let kind : @dress.HoleKind = match field(f.fields, "hole") {
     None => Simple
     Some(Object(fields)) => {
@@ -67,35 +69,42 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
           | "cb_diameter"
           | "cb_depth"
           | "cs_diameter"
-          | "cs_angle")) &&
+          | "cs_angle"
+          | "head_clearance")) &&
           !(value is (Null | False)) {
           raise NotCovered("a hole with `\{name}`")
         }
       }
-      let pointed = field(fields, "tip_angle") is Some(_)
+      if field(fields, "tip_angle") is Some(_) {
+        tip = Some(self.value_of(fields, "tip_angle", Angle))
+      }
       match fields.get("type") {
         Some(String("simple")) => Simple
         Some(String("drilled")) =>
-          Drilled(tip_angle=self.value_of(fields, "tip_angle", Angle))
-        Some(String("counterbore" | "countersink")) if pointed =>
-          raise NotCovered("a drill point under a wider entry")
+          Drilled(
+            tip_angle=tip.unwrap_or(self.value_of(fields, "tip_angle", Angle)),
+          )
         Some(String("counterbore")) =>
           Counterbore(
             diameter=self.value_of(fields, "cb_diameter", Length),
             depth=self.value_of(fields, "cb_depth", Length),
           )
-        Some(String("countersink")) =>
+        Some(String("countersink")) => {
+          if field(fields, "head_clearance") is Some(_) {
+            clearance = self.value_of(fields, "head_clearance", Length)
+          }
           Countersink(
             diameter=self.value_of(fields, "cs_diameter", Length),
             angle=self.value_of(fields, "cs_angle", Angle),
           )
+        }
         _ => raise NotCovered("a hole of this kind")
       }
     }
     _ => raise Invalid("damaged design: `hole` is not a hole's kind")
   }
   self.check_thread(f, diameter)
-  let drill : Drill = { diameter, depth, kind, }
+  let drill : Drill = { diameter, depth, kind, tip, clearance, }
   if self.bodies.is_empty() ||
     self.targets(f, f.names("participants")).is_empty() {
     if self.unsure {
@@ -277,13 +286,18 @@ fn Run::cut_holes(
   }
   let sound = !self.unsure && !self.bodies.any(b => b.differs())
   let gone = cut.map(i => self.bodies[i].name)
+  let before = self.bodies.copy()
   let took = self
     .apply_operands(f, tools, "cut", participants, k => self.new_name(f, k))
     .unwrap_or([])
   let missed = took.filter(t => !t).length()
-  if missed < took.length() {
-    self.check_tapped(f, starts.map(s => s.0), dir, drill)
-  }
+  let threaded = self.note_hole_threads(
+    f,
+    starts.map(s => (s.0, dir)),
+    drill,
+    missed == took.length(),
+    before,
+  )
   if missed == took.length() && self.unsure {
     raise NotCovered("what it needs from an earlier step")
   }
@@ -299,6 +313,7 @@ fn Run::cut_holes(
   if !gone.is_empty() {
     self.notes.push("the hole removes all of \{gone.join(", ")}")
   }
+  self.notes.append(threaded)
 }
 
 ///|
@@ -775,11 +790,22 @@ fn enters(
   dir : @values.Vec3,
 ) -> Bool raise Failure {
   let step = skin_step(brep)
-  let sides = @boolean.contains(
-    brep,
-    [p - dir.scale(step), p + dir.scale(step)][:],
-  ) catch {
-    e => raise NotCovered("telling where a hole starts (\{e.message()})")
+  sunk_there(brep, p - dir.scale(step)) is Some(false) &&
+  sunk_there(brep, p + dir.scale(step)) is Some(true)
+}
+
+///|
+/// Whether `p` lies in the body; None on its skin, which is neither in the material nor in the air.
+fn sunk_there(brep : @brep.Brep, p : @values.Vec3) -> Bool? raise Failure {
+  let inside = @boolean.contains(brep, [p][:]) catch {
+    e => {
+      let near = @faces.distances(brep, p) catch { _ => [] }
+      let tol = fmax(brep.tolerance, 1.0e-7) * 2.0
+      if near.any(d => d <= tol) {
+        return None
+      }
+      raise NotCovered("telling where a hole starts (\{e.message()})")
+    }
   }
-  sides is [false, true]
+  inside.get(0)
 }
