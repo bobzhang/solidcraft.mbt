@@ -202,7 +202,15 @@ fn Run::sweep_step(self : Run, f : Feature) -> Unit raise Failure {
   guard self.keep(key, () => {
       Tools(
         regions.map(region => {
-          if sides_in_pieces(ss, region) {
+          // along a spline pieces of one line or circle are swept as one wall
+          let joined = control is None &&
+            route is Drawn(path) &&
+            path.iter().any(p => !(p.seg is (Line(..) | Arc(..))))
+          if (if joined {
+              curve_over_seam(ss, region)
+            } else {
+              sides_in_pieces(ss, region)
+            }) {
             raise Failure::NotCovered(
               "a sweep of a side drawn in several pieces",
             )

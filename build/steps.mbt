@@ -455,8 +455,22 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
     Some(Object(sketch)) => list_in(sketch, "links")
     _ => []
   }
-  let left = at.left ||
-    links.any(link => link is Object(link) && self.outline_left(f, solved, link))
+  let mut left = at.left
+  // What outlines were taken from that can't be compared with them.
+  let untold = []
+  for link in links {
+    guard link is Object(link) else { continue }
+    match self.outline_now(f, solved, link) {
+      AsSaved => ()
+      Changed => left = true
+      Untold =>
+        if link.get("source") is Some(Object(source)) &&
+          text_in(source, "body") is Some(name) &&
+          !untold.contains(name) {
+          untold.push(name)
+        }
+    }
+  }
   let mut changed = false
   let mut over = []
   if at.stored || !solved.links.is_empty() {
@@ -481,6 +495,13 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
       self.notes.push(
         "the face or outlines it was drawn on are not as they were saved; it is drawn as it was saved",
       )
+    }
+    if !left && !changed {
+      for name in untold {
+        self.notes.push(
+          "its outline of `\{name}` is shown as it was saved: whether the body has changed since isn't checked here",
+        )
+      }
     }
   }
   if self.text_to_lay_out(f) {
