@@ -363,8 +363,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - A face picked exactly on a round rim, for Offset Face and the like, can be another than SolidCraft takes when
   its name is lost: click inside the face. This will be mended in the next version.
 - **Check countersunk and counterbored holes in flat patterns and their DXF files before cutting.** Many are too
-  small there: in designs made to try such holes, the flat was wrong in 78 of 189, at worst with a hole of 3 mm
-  instead of 8.27. A hole that just touches the start of a bend or the edge of the sheet can be missing. The
+  small there: the flat was wrong in 78 of 167 designs with such holes, most of them made to provoke this, at worst
+  with a hole of 3 mm instead of 8.27. A hole that just touches the start of a bend or the edge of the sheet can be missing. The
   flat only says that a recess isn't shown. Plain holes elsewhere are right, and so is the folded part. This
   will be mended in the next version.
 - Sweeps along a spline: a profile with smooth joins, such as a rounded rectangle, gives one wall all round where
