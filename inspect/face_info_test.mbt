@@ -74,6 +74,26 @@ test "a rounded edge is a face of its own kind" {
   let rounds = faces.filter(f => !(f.kind is (Plane | PlaneThrough)))
   guard rounds is [round] else { fail("\{rounds.length()} rounds") }
   assert_eq(round.blend is Some(_), round.kind is Blend)
+  assert_true(
+    round.shape is Some(Round(_, _, radius)) && (radius - 2.0).abs() < 1.0e-6,
+  )
+}
+
+///|
+test "a rounded rim is a torus with its definition" {
+  let faces = kept_faces([
+    "{\"id\":1,\"name\":\"Rod\",\"type\":\"cylinder\",\"base\":[0,0,0],\"axis\":[0,0,1],\"radius\":\"5\",\"height\":\"12\",\"operation\":\"new_body\",\"body_names\":[\"B\"]}",
+    "{\"id\":2,\"name\":\"Round\",\"type\":\"fillet\",\"edges\":[[5,0,12]],\"radius\":\"1\"}",
+  ])
+  let rounds = faces.filter(f => f.kind is Torus)
+  guard rounds is [round] else { fail("\{rounds.length()} rounds") }
+  assert_eq(round.blend, Some("exact_round"))
+  guard round.shape is Some(Ring(center, axis, major, minor)) else {
+    fail("no ring")
+  }
+  assert_true((center - @values.vec3(0, 0, 11)).len() < 1.0e-9)
+  assert_true(axis.z.abs() > 1.0 - 1.0e-12)
+  assert_true((major - 4.0).abs() < 1.0e-9 && (minor - 1.0).abs() < 1.0e-9)
 }
 
 ///|

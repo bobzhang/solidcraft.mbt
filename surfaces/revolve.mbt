@@ -597,7 +597,7 @@ fn Net::turn_curve(
     let y = turn.cross(x)
     let x = x.scale(@det.cos(from)) + y.scale(@det.sin(from))
     let plane : @values.Plane = { origin: foot, x, y: k.cross(x), }
-    arc_form(plane, v2(0.0, 0.0), r.len(), 0.0, angle)
+    arc_form(plane, v2(0.0, 0.0), r.len(), 0.0, angle, arcs=turned_arcs)
   }
   let rows = form.points.map(p => {
     // a control point of the curve may lie on the axis' other side, never on it
