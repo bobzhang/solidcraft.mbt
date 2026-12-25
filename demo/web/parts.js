@@ -11,6 +11,7 @@
 //   exports: () => [[icon, title, what it does, act], …]   more under Export
 //   render:  () => [nodes]      the panel at the side while the part is open (page.open)
 //   click:   hit => {}          a click in the 3D view while it is open
+//   through: true   it takes no clicks: one on a body closes it and selects as ever
 //   bodies:  () => true         whole bodies are what `click` takes: a click on one in the browser is
 //            the same, with { body, name } alone
 //   grab:    hit => ({ move: point => {}, drop: () => {}, leave: () => {} }) or null
@@ -103,6 +104,9 @@ import outline from "./parts/outline.js";
 import studies from "./parts/studies.js";
 import timeline from "./parts/timeline.js";
 import viewfile from "./parts/viewfile.js";
+import shown from "./parts/shown.js";
+import views from "./parts/views.js";
+import picture from "./parts/picture.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, joints, studies, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, spatial, profiles, shading, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];
+export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, joints, studies, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];

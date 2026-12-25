@@ -340,8 +340,20 @@ pub fn paint(
 ) -> String {
   changed(s => {
     let color = if r < 0 { None } else { Some((r, g, b)) }
-    s.model.design.set_body_look(body, color, opacity~)
+    s.model.design.set_body_look(own_name(s, body), color, opacity~)
   })
+}
+
+///|
+/// The name of the body that a listed name shows: `Plate (Plate:2)` is a second place of `Plate`.
+fn own_name(s : Session, name : String) -> String raise Unfit {
+  if s.shown.iter().find_first(b => b.title == name) is Some(b) {
+    return b.name
+  }
+  guard s.shown.iter().any(b => b.name == name) else {
+    raise Unfit("The body is not there any more.")
+  }
+  name
 }
 
 ///|

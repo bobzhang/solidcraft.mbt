@@ -505,6 +505,19 @@ if (!names.length) {
   console.log(wrong.length ? `pictures on planes: not so: ${wrong.join("; ")}` : "pictures on planes and faces are in the file with every byte, and can be undone");
   if (wrong.length) failed++;
 }
+// A further copy of a part, by the name it is listed by, stands for the part: its colour is the part's.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports, at = x => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [x, 0, 0, 1]];
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "copies", units: "mm", next_id: 9, params: [], components: [{ id: 5, name: "K", parent: 0 }], occurrences: [6, 7].map(id => ({ id, component: 5, parent: 0, name: `K:${id - 5}`, transform: at((id - 6) * 30), grounded: false })), features: [{ type: "box", id: 1, name: "Box1", suppressed: false, component: 5, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: ["KB"] }] }));
+  e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "copies") === "");
+  const bodies = () => JSON.parse(e.state()).bodies, file = () => JSON.parse(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString()), [one, two] = bodies().map(b => b.name);
+  check("listed apart", one === "KB" && two === "KB (K:2)"); check("painted", e.paint(two, 200, 10, 20, 0.5) === "" && bodies().every(b => b.color.join() === "200,10,20" && b.opacity === 0.5) && Object.keys(file().appearances.bodies).join() === "KB");
+  e.undo(); check("undone", !file().appearances?.bodies); check("no such body", e.paint("KB (K:3)", 1, 2, 3, 1) !== "" && !file().appearances?.bodies);
+  check("touches as a box", e.robot_say(JSON.stringify({ bodies: [two], shape: "box" })) === "" && JSON.stringify(file().collision_shapes) === '{"KB":"box"}');
+  const gold = { name: "Gold", color: [220, 180, 40], opacity: 1, pbr: { metallic: 1, roughness: 0.3, dielectric_ior: 1.5 } }; check("a whole look", e.give_look(JSON.stringify({ body: two, look: { ...gold, origin: {} } })) === "" && JSON.stringify(file().appearances.bodies) === JSON.stringify({ KB: gold }) && JSON.stringify(JSON.parse(e.look_of(two)).look) === JSON.stringify(gold));
+  console.log(wrong.length ? `a further copy of a part: not so: ${wrong.join("; ")}` : "a further copy of a part is painted as the part, and so is what it touches others with");
+  if (wrong.length) failed++;
+}
 if (!names.length) {
   const wrong = await (await import("./check-stops.mjs")).stopping();
   console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");

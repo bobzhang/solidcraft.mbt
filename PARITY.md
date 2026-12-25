@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 579 can be done in it and 77 partly; designs made with 5 more open and rebuild. 468 are not there.
+Of 1129 commands that make sense in a web page, 604 can be done in it and 88 partly; designs made with 5 more open and rebuild. 432 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -37,7 +37,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 75 | 22 | 0 | 28 | 0 |
+| drawing | 125 | 78 | 20 | 0 | 27 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -52,22 +52,22 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | motion | 13 | 8 | 1 | 0 | 4 | 0 |
 | note | 4 | 4 | 0 | 0 | 0 | 0 |
 | occurrence | 9 | 7 | 1 | 0 | 1 | 0 |
-| panel | 25 | 0 | 0 | 0 | 25 | 0 |
+| panel | 25 | 3 | 2 | 0 | 20 | 0 |
 | parameters | 18 | 12 | 3 | 0 | 3 | 0 |
 | parts | 6 | 0 | 0 | 0 | 6 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
 | pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
 | pulley | 1 | 0 | 0 | 0 | 1 | 0 |
-| render | 65 | 0 | 0 | 0 | 65 | 0 |
+| render | 65 | 2 | 4 | 0 | 59 | 0 |
 | scan | 1 | 0 | 0 | 0 | 1 | 0 |
 | select | 12 | 5 | 3 | 0 | 4 | 0 |
 | selection | 2 | 0 | 1 | 0 | 1 | 0 |
 | settings | 7 | 0 | 0 | 0 | 7 | 0 |
 | shaft_spline | 1 | 0 | 0 | 0 | 1 | 0 |
 | storage | 5 | 0 | 0 | 0 | 0 | 5 |
-| tab | 31 | 0 | 0 | 0 | 23 | 8 |
+| tab | 31 | 11 | 3 | 0 | 9 | 8 |
 | ui | 6 | 2 | 0 | 0 | 4 | 0 |
-| view | 64 | 29 | 2 | 0 | 33 | 0 |
+| view | 64 | 35 | 6 | 0 | 23 | 0 |
 | weld | 16 | 0 | 0 | 0 | 16 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 579 | 77 | 5 | 468 | 53 |
+| **All** | 1182 | 604 | 88 | 5 | 432 | 53 |
 
 ## Sketch
 
@@ -715,6 +715,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Delete Note | `drawing.note.delete` | page |  |
 | Edit Note | `drawing.note.edit` | partly | Its text and place; its size and direction only when it is made. |
 | Open Drawing | `drawing.open` | page |  |
+| Renumber | `drawing.parts_list.renumber` | page |  |
 | Delete Fill Pattern | `drawing.pattern.delete` | page |  |
 | Import Fill Pattern | `drawing.pattern.import` | partly | From a file in millimetres or inches and the two built-in ones; without a scale. |
 | Inspect Fill Pattern | `drawing.pattern.inspect` | partly | Its name and what the file says of it; not its lines. |
@@ -743,7 +744,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Define Symbol | `drawing.symbol.define` | partly | From what is drawn on the sheet, with one text; not on a view, and without painted parts. |
 | Delete Symbol | `drawing.symbol.delete` | page |  |
 | Edit Symbol | `drawing.symbol.edit` | partly | Its name; not its lines. |
-| Add Table | `drawing.table.add` | partly | Parts lists and tables of revisions. |
+| Add Table | `drawing.table.add` | page |  |
 | Delete Table | `drawing.table.delete` | page |  |
 | Edit Table | `drawing.table.edit` | partly | The text of its cells, its place, and the levels of a parts list. |
 | Apply Drawing Template | `drawing.template.apply` | page |  |
@@ -761,7 +762,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Move View | `drawing.view.move` | page |  |
 | Move View to Sheet | `drawing.view.move_to_sheet` | page |  |
 | Projected View | `drawing.view.projected` | page |  |
-| Section View | `drawing.view.section` | partly | Full, half and stepped ones; not aligned ones. |
+| Section View | `drawing.view.section` | page |  |
 | Standard Views | `drawing.view.standard` | page |  |
 | Attach Drawing Dimension | `drawing.dimension.attach` | partly | Corners, lines and axes; not the face of a dimension of a round face. |
 | Set Dimension Spacing | `drawing.dimension_spacing.set` | page |  |
@@ -780,7 +781,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Inspect Placed Symbol | `drawing.symbol.placed.inspect` | page |  |
 | Import Drawing Template | `drawing.template.import` | page |  |
 
-Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.dimension.inspect`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.status`, `drawing.table.inspect`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`.
+Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.dimension.inspect`, `drawing.inspect`, `drawing.note.inspect`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.status`, `drawing.table.inspect`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`.
 
 Only planned in SolidCraft: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.balloon`, `drawing.balloon.auto`, `drawing.centre_mark`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model.planned`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.chamfer`, `drawing.parts_list`, `drawing.replace_model`, `drawing.resources`, `drawing.revise.planned`, `drawing.revision.tag.add.planned`, `drawing.sheet_sketch`, `drawing.surface_texture`, `drawing.table.edit.planned`, `drawing.update.planned`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.section.planned`, `drawing.views.align`, `drawing.weld`, `drawing.centre_line`.
 
@@ -910,7 +911,15 @@ Not there: `occurrence.enable`.
 
 ## panel
 
-Not there: `panel.action`, `panel.activate`, `panel.close`, `panel.collapse`, `panel.dismiss`, `panel.float`, `panel.focus`, `panel.focus.next`, `panel.focus.previous`, `panel.list`, `panel.move`, `panel.move.next_zone`, `panel.native_close`, `panel.open`, `panel.peek`, `panel.popout`, `panel.reset_pair`, `panel.resize`, `panel.resize_pair`, `panel.sash.down`, `panel.sash.left`, `panel.sash.reset`, `panel.sash.right`, `panel.sash.up`, `panel.toggle`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Activate Panel Tab | `panel.activate` | page |  |
+| Close Panel | `panel.close` | page |  |
+| Collapse Panel Section | `panel.collapse` | partly | The Browser folds and the panel at the side closes; there are no other sections. |
+| Open Panel | `panel.open` | page |  |
+| Toggle Focused Panel | `panel.toggle` | partly | By a click, not by a key. |
+
+Not there: `panel.action`, `panel.dismiss`, `panel.float`, `panel.focus`, `panel.focus.next`, `panel.focus.previous`, `panel.list`, `panel.move`, `panel.move.next_zone`, `panel.native_close`, `panel.peek`, `panel.popout`, `panel.reset_pair`, `panel.resize`, `panel.resize_pair`, `panel.sash.down`, `panel.sash.left`, `panel.sash.reset`, `panel.sash.right`, `panel.sash.up`.
 
 ## parameters
 
@@ -952,7 +961,16 @@ Not there: `pulley.insert`.
 
 ## render
 
-Not there: `render.aging.describe`, `render.backends`, `render.batch`, `render.camera.fit`, `render.camera.get`, `render.camera.set`, `render.cancel`, `render.coat.bind`, `render.coat.unbind`, `render.compare`, `render.compare.divider`, `render.effects.describe`, `render.environment.set`, `render.export`, `render.hdr.inspect`, `render.library.appearance.apply`, `render.library.describe`, `render.library.environment.apply`, `render.library.list`, `render.library.physical.prepare`, `render.library.preview`, `render.library.studio.apply`, `render.library.studio.prepare`, `render.library.surface.bind`, `render.library.surface.prepare`, `render.library.surface.unbind`, `render.library.targets`, `render.lights.add`, `render.lights.duplicate`, `render.lights.list`, `render.lights.mute`, `render.lights.remove`, `render.lights.set`, `render.lights.solo`, `render.optics.bind`, `render.optics.unbind`, `render.output.size`, `render.preflight`, `render.preflight.copy`, `render.preset.apply`, `render.preset.resolve`, `render.quality.prepare`, `render.result.close`, `render.result.copy`, `render.result.discard`, `render.result.pin`, `render.result.regrade`, `render.result.select`, `render.result.view`, `render.scene`, `render.settings.apply`, `render.settings.capture_hdr`, `render.settings.get`, `render.settings.set`, `render.shot.duplicate`, `render.shot.remove`, `render.shot.rename`, `render.stage.backdrop`, `render.stage.clear`, `render.stage.ground`, `render.start`, `render.status`, `render.surface.import`, `render.texture.list`, `render.texture.remove`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Frame Render Subject | `render.camera.fit` | page |  |
+| Inspect Render Camera | `render.camera.get` | partly | The angles are shown; “Named views” keeps all of it. |
+| Set Render Camera | `render.camera.set` | partly | By angles, by the mouse or from a named view, not by a target and a distance. |
+| Export Render Image | `render.export` | partly | A picture of the 3D view as it is drawn, as PNG. There is no renderer yet, and no EXR. |
+| Set Render Output Size | `render.output.size` | page |  |
+| Copy Render Image | `render.result.copy` | partly | A picture of the 3D view, not of the renderer. |
+
+Not there: `render.aging.describe`, `render.backends`, `render.batch`, `render.cancel`, `render.coat.bind`, `render.coat.unbind`, `render.compare`, `render.compare.divider`, `render.effects.describe`, `render.environment.set`, `render.hdr.inspect`, `render.library.appearance.apply`, `render.library.describe`, `render.library.environment.apply`, `render.library.list`, `render.library.physical.prepare`, `render.library.preview`, `render.library.studio.apply`, `render.library.studio.prepare`, `render.library.surface.bind`, `render.library.surface.prepare`, `render.library.surface.unbind`, `render.library.targets`, `render.lights.add`, `render.lights.duplicate`, `render.lights.list`, `render.lights.mute`, `render.lights.remove`, `render.lights.set`, `render.lights.solo`, `render.optics.bind`, `render.optics.unbind`, `render.preflight`, `render.preflight.copy`, `render.preset.apply`, `render.preset.resolve`, `render.quality.prepare`, `render.result.close`, `render.result.discard`, `render.result.pin`, `render.result.regrade`, `render.result.select`, `render.result.view`, `render.scene`, `render.settings.apply`, `render.settings.capture_hdr`, `render.settings.get`, `render.settings.set`, `render.shot.duplicate`, `render.shot.remove`, `render.shot.rename`, `render.stage.backdrop`, `render.stage.clear`, `render.stage.ground`, `render.start`, `render.status`, `render.surface.import`, `render.texture.list`, `render.texture.remove`.
 
 ## scan
 
@@ -995,7 +1013,24 @@ Outside: `storage.delete_blob`, `storage.get`, `storage.list`, `storage.patch`, 
 
 ## tab
 
-Not there: `tab.layout.apply`, `tab.layout.list`, `tab.layout.remove`, `tab.layout.rename`, `tab.layout.save`, `tab.view.activate`, `tab.view.beside`, `tab.view.close`, `tab.view.close_others`, `tab.view.close_right`, `tab.view.collapse`, `tab.view.duplicate`, `tab.view.equal_sizes`, `tab.view.layout`, `tab.view.link`, `tab.view.list`, `tab.view.move`, `tab.view.move_to_window`, `tab.view.open`, `tab.view.pop_out`, `tab.view.rename`, `tab.view.reopen`, `tab.view.reset_cameras`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Show View | `tab.view.activate` | page |  |
+| Show View Beside | `tab.view.beside` | partly | Always after the others; where it stands follows from the list. |
+| Close View | `tab.view.close` | page |  |
+| Close Other Views | `tab.view.close_others` | page |  |
+| Duplicate View | `tab.view.duplicate` | page |  |
+| Equal Sizes | `tab.view.equal_sizes` | page |  |
+| Show Views Together | `tab.view.layout` | page |  |
+| Link Cameras Between Views | `tab.view.link` | page |  |
+| List Views | `tab.view.list` | page |  |
+| Move View | `tab.view.move` | partly | One place at a time. |
+| Open Another View (Ctrl+T) | `tab.view.open` | partly | Views of the model; a sheet opens over them. |
+| Rename View (F2) | `tab.view.rename` | page |  |
+| Reopen Closed View (Ctrl+Shift+T) | `tab.view.reopen` | page |  |
+| Reset All Cameras | `tab.view.reset_cameras` | page |  |
+
+Not there: `tab.layout.apply`, `tab.layout.list`, `tab.layout.remove`, `tab.layout.rename`, `tab.layout.save`, `tab.view.close_right`, `tab.view.collapse`, `tab.view.move_to_window`, `tab.view.pop_out`.
 
 Outside: `tab.window.clean`, `tab.window.close`, `tab.window.focus`, `tab.window.list`, `tab.window.move_to_display`, `tab.window.options`, `tab.window.rename`, `tab.window.set_options`. Windows of the desktop; the browser has its own.
 
@@ -1013,12 +1048,15 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Ambient Occlusion | `view.ambient_occlusion` | page |  |
+| View Angles | `view.angle_readout` | page |  |
 | Restore Named View | `view.apply` | partly | Not views kept with another axis upwards; one leaning to a side is shown upright. |
 | Back View (Ctrl+2) | `view.back` | page |  |
 | Bottom View (Ctrl+6) | `view.bottom` | page |  |
+| Browser Tree | `view.browser` | page |  |
 | Delete Named View | `view.delete` | page |  |
 | Fit (End) | `view.fit` | page |  |
 | Front View (Ctrl+1) | `view.front` | page |  |
+| Graphics Preset | `view.graphics_preset` | partly | Two ways: with soft shading and all pixels, or without. |
 | Grid | `view.grid` | page |  |
 | Ground Shadow | `view.ground_shadow` | page |  |
 | Home View (Home) | `view.home` | page |  |
@@ -1026,25 +1064,32 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Isometric View (Ctrl+7) | `view.isometric` | page |  |
 | Left View (Ctrl+3) | `view.left` | page |  |
 | List Named Views | `view.list` | page |  |
+| Navigate View | `view.navigate` | partly | The view stays upright: it can't lean to a side. |
 | Navigation Bar | `view.navigation_bar` | page |  |
 | Custom View Navigator | `view.navigator` | page |  |
 | Normal to Selection | `view.normal_to` | page |  |
 | Orbit Mode | `view.orbit_mode` | page | With the mouse, a pen or fingers, without a mode. |
+| Origin Axes Across the Whole View | `view.origin_axes_across_view` | partly | They always run across the view; with the grid they can be hidden. |
 | Pan Mode | `view.pan_mode` | page | With the mouse, a pen or fingers, without a mode. |
 | Perspective view | `view.perspective` | page |  |
+| Pick by Ray | `view.pick` | partly | By a click, not by rays of numbers. |
 | Rename Named View | `view.rename` | page |  |
 | Reset Home View | `view.reset_home` | page |  |
 | Right View (Ctrl+4) | `view.right` | page |  |
 | New Named View | `view.save` | page |  |
 | Scale Bar | `view.scale_bar` | page |  |
+| Set View Compass | `view.set_compass` | page |  |
 | Set Current View as Home | `view.set_home` | page |  |
 | Continuous Orbit | `view.spin` | page |  |
+| Navigation Tool | `view.tool` | page |  |
+| Drag to Zoom | `view.tool.zoom` | page |  |
 | Top View (Ctrl+5) | `view.top` | page |  |
 | Visual Style | `view.visual_style` | partly | Shaded or not, with edges or without. |
 | Zoom Mode | `view.zoom_mode` | page | With the mouse, a pen or fingers, without a mode. |
+| History Timeline | `view.timeline` | page |  |
 | Toggle Wireframe | `view.wireframe` | page |  |
 
-Not there: `view.angle_readout`, `view.browser`, `view.frame`, `view.graphics_preset`, `view.history_layout`, `view.layout`, `view.navigate`, `view.next_tab`, `view.origin_axes_across_view`, `view.parts_library`, `view.pick`, `view.plane_size`, `view.previous_tab`, `view.render_browser`, `view.render_dock`, `view.render_focus`, `view.render_frame`, `view.render_inspector`, `view.render_live`, `view.render_select`, `view.render_stage`, `view.ribbon_tabs_only`, `view.set_compass`, `view.shots_strip`, `view.status_details`, `view.status_items`, `view.tool`, `view.tool.zoom`, `view.toolbar_reset_all`, `view.timeline`, `view.level`, `view.quick_measure`, `view.review`.
+Not there: `view.frame`, `view.history_layout`, `view.layout`, `view.next_tab`, `view.parts_library`, `view.plane_size`, `view.previous_tab`, `view.render_browser`, `view.render_dock`, `view.render_focus`, `view.render_frame`, `view.render_inspector`, `view.render_live`, `view.render_select`, `view.render_stage`, `view.ribbon_tabs_only`, `view.shots_strip`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all`, `view.level`, `view.quick_measure`, `view.review`.
 
 ## weld
 

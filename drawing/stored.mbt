@@ -119,7 +119,7 @@ pub fn ViewKind::name(self : ViewKind) -> String {
 ///|
 /// Where a view sits on its sheet.
 #derive(Eq, @debug.Debug)
-pub enum ViewPlace {
+pub(all) enum ViewPlace {
   At(Vec2)
   /// In line with its parent, at this place along the free axis.
   Aligned(Double)
@@ -362,6 +362,11 @@ fn read_record(
   take_back(record)
   let images = read_images(record, files, whole)
   let fields = fields_of(Json::object(record), "the drawing", record_fields)
+  check_settings(fields) catch {
+    // A missing or mistyped field already says it.
+    Invalid(why) if !why.has_prefix("damaged drawing: ") => damaged(why)
+    e => raise e
+  }
   let sources = as_list(needed(fields, "sources"), "the sources").map(item => {
     let item = fields_of(item, "a source", ["id", "path"])
     (
@@ -993,6 +998,19 @@ fn Drawing::check_sheet(
   check_name(sheet.name, "its")
   ignore(sheet.paper.size_mm())
   ignore(self.room(sheet))
+  for name, _ in sheet.overrides {
+    require(
+      sheet.title_block is Some(block) && block.has_text(name),
+      "its title block has no text cell `\{name}` to override",
+    )
+  }
+  check_dpi(sheet.dpi)
+  if sheet.documents is Some((source, _)) {
+    require(
+      self.sources.iter().any(s => s.id == source),
+      "it documents source \{encode_id(source)}, which the drawing doesn't have",
+    )
+  }
 }
 
 ///|
@@ -1128,6 +1146,7 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
     view.rotation == kept_turn(view.rotation),
     "its rotation is 0 up to 360 degrees, kept to 0.01°",
   )
+  view.check_words()
   let apart = view.place is At(_)
   require(
     view.rotation == 0.0 || apart,
@@ -1222,11 +1241,13 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
       ignore(self.chain(view.id))
       self.can_project_from(parent)
       unturned(parent)
+      // Its region is on its parent's unturned plane.
+      require(view.rotation == 0.0, "not supported yet: a turned detail view")
+      ignore(region.checked())
       require(view.scale is Some(_), "a detail view has a scale of its own")
       require(
         apart, "a detail view is placed at a point: it isn't lined up with its parent",
       )
-      ignore(region.checked())
     }
   }
 }

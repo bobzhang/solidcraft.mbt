@@ -122,6 +122,8 @@ pub fn frame_cuts() -> String
 
 pub fn frame_sections() -> String
 
+pub fn give_look(String) -> String
+
 pub fn go_back_to(Int32) -> String
 
 pub fn height_map(Double, Double, Double) -> Int32
@@ -187,6 +189,8 @@ pub fn lacks_of_export() -> String
 pub fn link_files(Int32, String) -> String
 
 pub fn links() -> String
+
+pub fn look_of(String) -> String
 
 pub fn marker(Int32) -> Unit
 

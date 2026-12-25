@@ -103,9 +103,10 @@ fn give_shape(
   guard !bodies.is_empty() else { raise Unfit("Click the bodies first.") }
   let shapes = fields_of(root.get("collision_shapes")).copy()
   for body in bodies {
-    guard body is String(name) && s.model.bodies().any(b => b.name == name) else {
+    guard body is String(listed) else {
       raise Unfit("The body is not there any more.")
     }
+    let name = own_name(s, listed)
     if shape == "auto" {
       shapes.remove(name)
     } else {

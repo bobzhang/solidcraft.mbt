@@ -169,7 +169,8 @@ fn with_ids(json : Json, fresh : Map[String, Json]) -> Json {
 ///|
 /// The lists of a drawing's record that are kept in the order of their ids.
 let lists_by_id : ReadOnlyArray[String] = [
-  "images", "tables", "notes", "symbols", "placed_symbols", "sketches", "fills", "patterns",
+  "images", "tables", "notes", "symbols", "placed_symbols", "sketches", "fills",
+  "patterns",
 ]
 
 ///|

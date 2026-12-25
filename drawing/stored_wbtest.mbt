@@ -13,6 +13,7 @@ fn stored(changes : Map[String, Json]) -> Json {
     "name": "D",
     "sources": [{ "id": "0000000000002" }],
     "units": "follow_model",
+    "language": "en",
     "sheets": [
       {
         "id": "0000000000003",
@@ -51,6 +52,8 @@ test "a drawing of a later or an unknown format is refused by name" {
       [
         { "id": "0000000000000" },
         { "name": 3 },
+        { "language": Json::null() },
+        { "language": "not a language" },
         { "sheets": [] },
         { "sheets": 1 },
         { "projection": "second" },

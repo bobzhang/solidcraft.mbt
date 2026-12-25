@@ -232,7 +232,8 @@ fn reference_makers(json : Json) -> Array[Array[UInt64]] {
 ///|
 /// The views' errors that mean there is nothing to draw, rather than that drawing failed.
 fn is_empty_view(why : DrawingError) -> Bool {
-  why is Invalid("the view's source has no bodies")
+  why is Invalid("the view's source has no bodies") ||
+  (why is Invalid(why) && why == KEEPS_NOTHING)
 }
 
 ///|

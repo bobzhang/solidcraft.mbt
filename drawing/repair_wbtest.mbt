@@ -85,6 +85,29 @@ test "a balloon whose edge is gone takes another of its part" {
   guard! d.pick(front, at(94.0, 25.0), bodies) is Some(pin)
   let (d, id) = d.add_balloon(front, plate, at(30.0, 60.0), ids)
   assert_true(fails(() => d.repair_balloon(id, plate, bodies)))
+  let centre = d.view_centre(front)
+  let set = d.change_balloon(
+    id,
+    along=Some(0.25),
+    tip=Some(centre + vec2(3.0, 4.0)),
+  )
+  guard! set.balloons() is [{ along: Some(0.25), tip: Some(tip), at, .. }]
+  assert_eq(tip, vec2(3.0, 4.0))
+  let turn = { ..ViewChanges::none(), rotation: Some(180.0), }
+  guard! set.change_view(front, turn, bodies).balloons() is [turned]
+  assert_eq((turned.at, turned.tip), (-at, Some(vec2(-3.0, -4.0))))
+  assert_eq(
+    set.change_balloon(id, along=None, tip=None).stored("balloons"),
+    d.stored("balloons"),
+  )
+  assert_true(
+    refused_as("0 to 1", () => ignore(d.change_balloon(id, along=Some(1.5)))),
+  )
+  assert_true(
+    refused_as("isn't one of the drawing's parts lists", () => {
+      ignore(d.change_balloon(id, list=Some(77UL)))
+    }),
+  )
   guard! d.stored("balloons") is [Object(record)]
   guard! record.get("edge") is Some(Object(edge))
   let (record, gone) = (record.copy(), edge.copy())
@@ -92,6 +115,8 @@ test "a balloon whose edge is gone takes another of its part" {
   record["edge"] = Json::object(gone)
   let lost = d.with_fields([("balloons", Json::array([Json::object(record)]))])
   assert_true(fails(() => lost.repair_balloon(id, pin, bodies)))
+  assert_eq(lost.lost_balloons(bodies).map(one => one.0), [id])
+  assert_true(d.lost_balloons(bodies).is_empty())
   let d = lost.repair_balloon(id, plate, bodies)
   guard! d.stored("balloons") is [Object(now)]
   assert_true(now.get("edge") == Some(Json::object(edge)))
