@@ -277,6 +277,7 @@ fn Run::loft_step(self : Run, f : Feature) -> Unit raise Failure {
         verified: n.verified && known[i].1,
       }),
       key: "\{key}|\{k}",
+      trace: None,
     }
   })
   self.apply_ready(f, operands, operation, targets, tools.map(t => t.prism))

@@ -490,6 +490,7 @@ fn Picked::note_end(self : Picked) -> (String, Json) raise DrawingError {
       raise Invalid(
         "a leader goes to an edge, a corner or a centre, not to the outline of a round face",
       )
+    OnFlat(_, _) => raise Invalid(NO_MODEL_EDGES)
   }
 }
 

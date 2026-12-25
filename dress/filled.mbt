@@ -53,11 +53,31 @@ fn Draft::hollowed_filled(
   opened : Array[Int32],
   into : Double,
 ) -> Dressed? raise DressError {
-  let pockets = self.sunk_pockets()
-  guard !pockets.is_empty() &&
-    pockets.iter().all(p => p.0.iter().all(i => !opened.contains(i))) else {
+  let holes = self.turned_holes()
+  let pockets = holes.map(h => {
+    let lids = [h.lids.0]
+    if h.lids.1 is Some(l) {
+      lids.push(l)
+    }
+    (h.faces, lids)
+  })
+  for p in self.sunk_pockets() {
+    let inside = p.0.filter(i => holes.iter().any(h => h.faces.contains(i)))
+    if inside.length() == p.0.length() {
+      continue
+    }
+    guard inside.is_empty() else { return None }
+    pockets.push(
+      (p.0, p.1.filter(i => holes.iter().all(h => !h.faces.contains(i)))),
+    )
+  }
+  // an opened face down in a recess stays where it is, with the recess round it
+  let kept = pockets.filter(p => p.0.iter().any(i => opened.contains(i)))
+  guard kept.length() < pockets.length() &&
+    kept.iter().all(p => holes.iter().all(h => h.faces != p.0)) else {
     return None
   }
+  let pockets = pockets.filter(p => kept.iter().all(k => k.0 != p.0))
   let up = 2.0 * into + 1.0
   let about = at(self.vertices, 0).point
   let mut size = 1.0
@@ -70,6 +90,25 @@ fn Draft::hollowed_filled(
   let plugs = []
   for pocket in pockets {
     let (faces, lids) = pocket
+    if holes.iter().find_first(h => h.faces == faces) is Some(hole) {
+      let (plug, plug_from, _) = hole.solid(0.0, 0.0)
+      let (next, origins) = combined(full, plug, Union)
+      let old = from
+      from = origins.map(o => {
+        match o {
+          [(0, i), ..] => at(old, i)
+          [(_, i), ..] => {
+            guard at(plug_from, i) < 0 else {
+              raise NotCovered("walls between faces that don't close")
+            }
+            hole.lids.0
+          }
+          [] => raise Broken("faces of no origin")
+        }
+      })
+      full = next
+      continue
+    }
     let own : Array[(Within, Array[Int32])] = []
     for i in faces {
       guard self.side_at(i, 2.0 * up) is Some(side) else { return None }
@@ -123,7 +162,7 @@ fn Draft::hollowed_filled(
       own.push((side, [i], pockets.iter().any(p => p.0.contains(i))))
     }
   }
-  self.walls_have_room(own, opened, into)
+  self.walls_have_room(own, opened, into, meet_only=true)
   self.edges_stay(pockets.map(p => p.0), into)
   self.lines_stay(pockets, into)
   guard from.iter().all(i => pockets.iter().all(p => !p.0.contains(i))) else {
@@ -133,7 +172,15 @@ fn Draft::hollowed_filled(
   let shown = Array::makei(full.faces.length(), i => i).filter(i => {
     opened.contains(at(from, i))
   })
-  let whole = shell_of(full, draft, shown, Inside, into)
+  let whole = shell_of(full, draft, shown, Inside, into) catch {
+    why => {
+      let made = draft.hollowed_between(full, shown, 0.0, into) catch {
+        _ => None
+      }
+      guard made is Some(made) else { raise why }
+      made
+    }
+  }
   let (cavity, sources) = combined(full, whole.body, Difference)
   let mut tool = cavity
   let mut tool_from = sources.map(o => {
@@ -147,6 +194,21 @@ fn Draft::hollowed_filled(
       [] => -1
     }
   })
+  let outlines : Array[(TurnedHole, Array[(Double, Double)])] = []
+  for hole in holes {
+    let (plug, plug_from, outline) = hole.solid(into, up)
+    outlines.push((hole, outline))
+    let (next, origins) = combined(tool, plug, Difference)
+    let old = tool_from
+    tool_from = origins.map(o => {
+      match o {
+        [(0, i), ..] => at(old, i)
+        [(_, i), ..] => at(plug_from, i)
+        [] => -1
+      }
+    })
+    tool = next
+  }
   for plug in plugs {
     let (own, n) = plug
     let (plug, plug_from) = common_to(
@@ -192,12 +254,13 @@ fn Draft::hollowed_filled(
   made.validate_built() catch {
     e => raise Broken(e.to_string())
   }
+  walls_meet(made, faces, outlines, opened, into)
   Some({ body: made, faces, warning: "", })
 }
 
 ///|
-/// The body's pieces in the order of its own faces, which is the app's where the first is also
-/// the largest; other orders aren't known.
+/// The body's pieces in the order of its own faces. Which of them keeps the body's name is for
+/// the caller to say (`largest_piece` of crates/doc/src/lineage.rs).
 fn in_pieces(
   made : @brep.Brep,
   origins : Array[Array[(Int32, Int32)]],
@@ -236,12 +299,6 @@ fn in_pieces(
       b.1.compare(a.1)
     }
   })
-  let first = at(keyed, 0)
-  for k in keyed[1:] {
-    guard k.1 < first.1 else {
-      raise NotCovered("a shell that comes apart into unlike pieces")
-    }
-  }
   let order = keyed.map(k => k.2)
   if order == ids {
     return made

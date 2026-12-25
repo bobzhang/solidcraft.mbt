@@ -86,12 +86,14 @@ fn sections(
     (Sphere(p, r~), Sphere(q, r=s)) => {
       let v = q.o - p.o
       let d = v.len()
-      // a touch only when the circle is no wider than the tolerance, as in the original's
-      // `intersect_with_sphere`: (2 d h)^2, each factor formed directly
+      // (2 d h)^2, each factor formed directly. A touch when the circle is no wider than the
+      // tolerance, as in the original's `intersect_with_sphere`, or one dips no deeper into
+      // the other than its bodies stay apart with
       let h2 = (d + r + s) * (r + s - d) * (d - r + s) * (d + r - s)
       if d <= eps ||
         d >= r + s ||
         d <= (r - s).abs() ||
+        dmin(r + s - d, d - (r - s).abs()) <= touch_depth(a, b) ||
         h2 <= 4.0 * eps * eps * d * d {
         return []
       }
@@ -121,7 +123,7 @@ fn sections(
           } else if a is Torus(_, ..) || b is Torus(_, ..) {
             searched(a, b, region, known, eps)
           } else {
-            traced(a, b, region, known, eps)
+            traced(a, b, region, known, eps).filter(s => !only_touches(a, b, s))
           }
       }
   }
@@ -132,9 +134,9 @@ fn plane_sphere(p : Srf, s : Srf, eps : Double) -> Array[Section] {
   guard p is Plane(x~, y~, n~, ..) && s is Sphere(a, r~) else { return [] }
   let d = p.dist(a.o)
   // (a touch when the circle is no wider than the tolerance, as in the original's
-  // `intersect_with_plane`)
+  // `intersect_with_plane`, or the ball dips no deeper than its body stays apart with)
   let h2 = (r - d.abs()) * (r + d.abs())
-  if d.abs() >= r || h2 <= eps * eps {
+  if r - d.abs() <= touch_depth(p, s) || h2 <= eps * eps {
     return []
   }
   let h = h2.sqrt()
@@ -793,6 +795,40 @@ fn Srf::roundness(self : Srf, patches : Array[Coords]?) -> Double {
 }
 
 ///|
+/// How far a surface reaches along the unit direction `d`, when that has an end.
+fn Srf::extent(self : Srf, d : @values.Vec3) -> (Double, Double)? {
+  match self {
+    Sphere(a, r~) => Some((a.o.dot(d) - r, a.o.dot(d) + r))
+    Torus(a, big~, r~) => {
+      let l = big * a.z.cross(d).len() + r
+      Some((a.o.dot(d) - l, a.o.dot(d) + l))
+    }
+    Cylinder(a, r~) if a.z.dot(d).abs() < 1.0e-15 =>
+      Some((a.o.dot(d) - r, a.o.dot(d) + r))
+    _ => None
+  }
+}
+
+///|
+/// Whether a plane across a ring's axis parts the two: then they cross nowhere, and touch in
+/// points of it at the most, where the ring's top circle meets a circle or a line.
+fn parted(a : Srf, b : Srf) -> Bool {
+  if joint(a, b) is Some(_) {
+    return false
+  }
+  for s in [a, b] {
+    guard s is Torus(f, ..) else { continue }
+    if a.extent(f.z) is Some((a0, a1)) && b.extent(f.z) is Some((b0, b1)) {
+      let least = 1.0e-13 * (1.0 + dmax(a1.abs(), b1.abs()))
+      if a1 <= b0 + least || b1 <= a0 + least {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
 /// The crossing of two surfaces, one of them at least held as patches, traced from the
 /// points a search finds.
 fn searched(
@@ -804,6 +840,11 @@ fn searched(
   tips~ : Array[Node] = [],
   still~ : Array[(@values.Vec3, Double)] = [],
 ) -> Array[Section] raise BooleanError {
+  if parted(a, b) {
+    return []
+  }
+  let (tips, still) = (tips.copy(), still.copy())
+  tips_on(a, b, region, eps, tips, still)
   let (pa, pb) = (a.patches(region), b.patches(region))
   let (ra, rb) = (a.roundness(pa), b.roundness(pb))
   let small = clamp(0.1 * dmin(ra, rb), 1.0e-3, 1.0)
@@ -877,13 +918,23 @@ fn searched(
   })
   let seeds = known.filter(p => region.holds(p, eps))
   let n = seeds.length()
+  // (a cone's equation holds past its tip as well, where the cone is not)
+  let past = (s : Srf, p : @values.Vec3) => {
+    s is Cone(f, r0~, k~, ..) && r0 + k * f.in_frame(p).2 < -eps
+  }
   for p in found.seeds {
-    seeds.push(p)
+    if !past(a, p) && !past(b, p) {
+      seeds.push(p)
+    }
   }
   // a point found all but where the surfaces touch (a corner of a face, often) can't be
   // traced from: where the crossing crosses itself there, it leaves by that node's ways
   let nodes = tips +
-    found.nodes.filter(n => !tips.iter().any(t => t.p.dist(n.p) < 1.0e-3))
+    found.nodes.filter(n => {
+      !past(a, n.p) &&
+      !past(b, n.p) &&
+      !tips.iter().any(t => t.p.dist(n.p) < 1.0e-3)
+    })
   for p in seeds {
     if a.grad(p).cross(b.grad(p)).len() < 1.0e-3 &&
       !nodes.iter().any(n => n.p.dist(p) < 1.0e-3) &&
@@ -894,7 +945,7 @@ fn searched(
       nodes.push(c.node())
     }
   }
-  trace_all(
+  let traced = trace_all(
     a,
     b,
     region.common(region, found.past + eps),
@@ -904,6 +955,54 @@ fn searched(
     nodes,
     eps,
     still~,
-  ) +
+  )
+  traced.filter(s => !only_touches(a, b, s)) +
   touches.filter(s => s.1).map(s => s.0)
+}
+
+///|
+/// Whether both have equations and one of them bulges against the other, so that they meet in
+/// small rings where they all but touch.
+fn bulging(a : Srf, b : Srf) -> Bool {
+  let plain = (s : Srf) => {
+    s
+    is (Plane(..)
+    | Cylinder(_, ..)
+    | Cone(_, ..)
+    | Sphere(_, ..)
+    | Torus(_, ..))
+  }
+  let bulges = (s : Srf) => s is (Cone(_, ..) | Sphere(_, ..) | Torus(_, ..))
+  plain(a) && plain(b) && (bulges(a) || bulges(b))
+}
+
+///|
+/// Whether a small ring where a ball, a ring or a cone dips into the other surface is so
+/// shallow that they only touch there.
+fn only_touches(a : Srf, b : Srf, s : Section) -> Bool {
+  guard s.closed && !s.tangent && bulging(a, b) else { return false }
+  let mut sum = @values.vec3(0.0, 0.0, 0.0)
+  let at = []
+  for k in 0..<16 {
+    let p = s.crv.at(s.t0 + (s.t1 - s.t0) * k.to_double() / 16.0)
+    at.push(p)
+    sum = sum + p
+  }
+  let mid = sum.scale(1.0 / 16.0)
+  // (how deep: from one surface's nearest point to the other surface)
+  let foot = along(mid, -a.dist(mid), unit_or_z(a.grad(mid)))
+  at.iter().all(p => p.dist(mid) < 0.1) &&
+  b.dist(foot).abs() <= touch_depth(a, b)
+}
+
+///|
+/// Whether two surfaces only touch beside `p`, in one point (as deep as `touch_depth` at most)
+/// from which they part every way: no crossing starts there.
+fn touch_beside(a : Srf, b : Srf, p : @values.Vec3) -> Bool {
+  bulging(a, b) &&
+  unit_or_z(a.grad(p)).cross(unit_or_z(b.grad(p))).len() < 0.02 &&
+  contact_from(a, b, p, 2.0e-2) is Some(c) &&
+  c.p.dist(p) < 2.0e-2 &&
+  c.off.abs() <= touch_depth(a, b) &&
+  c.kind() == -1
 }
