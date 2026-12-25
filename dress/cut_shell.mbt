@@ -237,7 +237,12 @@ fn hollowed_by_cut(
         0.0
       }
     })
-    let moved = base.moved(delta, over * (1.0 + 2.0.sqrt()), i => Inner(i))
+    let moved = base.moved(
+      delta,
+      over * (1.0 + 2.0.sqrt()),
+      i => Inner(i),
+      tips=true,
+    )
     moved.stays_apart(draft, walls, into)
     let mut cavity = moved
     for i in flats {
@@ -245,6 +250,7 @@ fn hollowed_by_cut(
         cavity = cavity.raised(i, into + over)
       }
     }
+    let cavity = cavity.round_tips(base, delta)
     let live = cavity.faces.filter(f => !f.loops.is_empty())
     let made = { ..cavity, faces: live, }.checked(v => v > 0.0)
     let from = made.faces.map(x => {
@@ -280,14 +286,17 @@ fn hollowed_by_cut(
     })
     made = next
   }
-  guard faces.iter().all(x => !(x is Inner(k) && opened.contains(k))) else {
+  // (outside, an opened face pushed up leaves off the walls that rise over it where it stops)
+  guard (out > 0.0 && draft.rises_over(opened)) ||
+    faces.iter().all(x => !(x is Inner(k) && opened.contains(k))) else {
     raise NotCovered("a shell that doesn't open where it should")
   }
-  if @boolean.material_regions(made).length() != 1 {
+  // (outside, a post on an opened face has a wall of its own, clear of the others)
+  if out == 0.0 && @boolean.material_regions(made).length() != 1 {
     let parts = @boolean.lumps(made) catch {
       e => raise NotCovered(e.message())
     }
-    guard out == 0.0 && parts is [a, b] else { raise pieces_apart }
+    guard parts is [a, b] else { raise pieces_apart }
     let ((v, _), (w, _)) = (measure(a.brep), measure(b.brep))
     guard (v - w).abs() <= 1.0e-9 * v else { raise pieces_apart }
   }

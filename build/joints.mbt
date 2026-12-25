@@ -60,7 +60,26 @@ pub fn Model::joint_setting(
   if self.no_joints_with() is Some(why) {
     raise NotCovered(why)
   }
-  self.seats().setting()
+  {
+    ..self.seats().setting(),
+    contact: (assembly, place) => {
+      let scene = self.limits_scene() catch { e => raise e.for_joint() }
+      scene.first_contact(scene.contact_sets(assembly), place)
+    },
+  }
+}
+
+///|
+/// The parts of contact sets that go into each other where they are now, by name. None while contact
+/// is off.
+pub fn Model::contacts(
+  self : Model,
+) -> Array[(String, String)] raise @joints.JointError {
+  let scene = self.limits_scene() catch { e => raise e.for_joint() }
+  guard scene.assembly.rest.get("contact_enabled") is Some(True) else {
+    return []
+  }
+  scene.contacts(scene.contact_sets(scene.assembly))
 }
 
 ///|
@@ -117,6 +136,8 @@ fn Seats::setting(self : Seats) -> @joints.Setting raise @joints.JointError {
     trees,
     poses,
     eval: (e, kind) => document.val(e, kind) catch { e => raise e.for_joint() },
+    parameter: name => document.parameter(name),
+    contact: (_, _) => raise NotCovered("contact here"),
     frame: (setting, o) => {
       if o.snap.is_datum() ||
         o.snap is BetweenFaces(snap=Some(Plane(..) | Axis(..)), ..) {
@@ -727,7 +748,7 @@ fn Document::next_id(self : Document) -> UInt64 {
 ///|
 /// Makes a change of joints and writes it into the design, or leaves the design as it was. `act`
 /// gives what it did, the parts it placed, whether they need no other solve, and what it deleted.
-fn[T] Model::change_joints(
+pub fn[T] Model::change_joints(
   self : Model,
   act : (@joints.Setting, @joints.Assembly, UInt64) -> (
     T,
@@ -824,6 +845,26 @@ fn[T] Model::changed_joints(
     }
   }
   out
+}
+
+///|
+fn Document::parameter(
+  self : Document,
+  name : String,
+) -> @expr.Value raise @expr.ExprError {
+  guard self.values.get(name) is Some(value) else {
+    raise ExprError("unknown parameter `\{name}`")
+  }
+  value
+}
+
+///|
+/// What the names in expressions stand for in `design`.
+pub fn parameters_of(
+  design : @design.Design,
+) -> ((String) -> @expr.Value raise @expr.ExprError) raise @design.DesignError {
+  let document = Document::read(design)
+  name => document.parameter(name)
 }
 
 ///|
