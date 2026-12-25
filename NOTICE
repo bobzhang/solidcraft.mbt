@@ -36,7 +36,8 @@ SolidCraft's branding, icons or other artwork is included.
    dress/, boolean/ and surfaces/, and of frame/ (offset, outlines, stock, plate_samples,
    plate_layout and a part of joint_plate).
    From it too: ellipse.mbt, path.mbt and span.mbt in dxf/ (solidcore-sweep), and cubic.mbt in
-   svg/ (solidcore-kernel), and surface.mbt in inspect/ (solidcore-ops).
+   svg/ (solidcore-kernel), and surface.mbt in inspect/ (solidcore-ops); facets/
+   (solidcore-meshfit), and meshfix/ and reduce/ (solidcore-faceted).
    The comment at the top of each file says what it follows or that it is new.
    Some of the STEP files in the tests of step/ are from SolidCraft's repository, some
    from the step-conformance corpus in it (CC0).
@@ -61,7 +62,7 @@ SolidCraft's branding, icons or other artwork is included.
    the formats' specifications, in place of the Rust crates the original uses.
    They may be used under either licence in 1. So may demo/ (but for the designs, see
    1), and the files that say they are new in between/, boolean/, dress/, faces/,
-   inspect/, step/ and surfaces/.
+   facets/, inspect/, reduce/, step/ and surfaces/.
 
    drawing/ is from SolidCraft's crates doc, engine, geom, io and sketch; hlr/ is from solidcore. fonts/
    was written from the description of the TrueType format (the original uses the
@@ -76,3 +77,14 @@ SolidCraft's branding, icons or other artwork is included.
    - SolidCraft Drawing Symbols, three symbols. Copyright (c) 2016 The Inter Project
      Authors; 2015-2025 Renzhi Li; 2025 Jamie Gravendeel; 2025 Florian Müllner.
      SIL Open Font License 1.1 (drawing-symbols/OFL.txt).
+
+6. untessellate/ is ported from untessellator-rs, crates/untessellator-core, tag v0.4.0
+   (https://github.com/romanjumper/untessellator-rs, commit
+   5934bc113e3aa29a8eee5e523dbc34c1843d6c3d), by way of SolidCraft's
+   crates/feature-mesh-fit/src/untessellator. untessellator-rs is a Rust port of
+   Untessellator (https://github.com/h0witzer/Untessellator).
+
+   Copyright (c) 2026 Derek Van Allen and the Untessellator contributors
+   Copyright (c) 2026 CNCKitchen (Stefan Elitz)
+   Licensed under the MIT License (untessellate/LICENSE-MIT,
+   untessellate/LICENSE-UNTESSELLATOR, the second with an additional disclaimer).

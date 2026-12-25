@@ -1,0 +1,80 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/assembly"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const FINISH_FIRST : String = "Finish Assemble first"
+
+pub fn add_intended_contact(@build.Model, @json.Json, @json.Json, String) -> (Intended, Bool) raise @timeline.Refused
+
+pub fn drag(@build.Model, Array[UInt64], Pull, capture? : Bool, active? : UInt64) -> Array[UInt64] raise @timeline.Refused
+
+pub fn drag_group(@build.Model, Array[UInt64]) -> Array[Array[UInt64]] raise @timeline.Refused
+
+pub fn grip(@build.Model, String, Array[UInt64], scope? : @joints.Scope, assembling? : Bool, active? : Array[UInt64]) -> Grip raise @timeline.Refused
+
+pub fn intended_contacts(@build.Model) -> Array[Intended] raise @timeline.Refused
+
+pub fn remove_intended_contact(@build.Model, @json.Json, @json.Json) -> Intended raise @timeline.Refused
+
+pub fn shown(@build.Model, Side) -> Shown raise @timeline.Refused
+
+pub fn step_while_assembling(String) -> Verdict
+
+pub fn while_assembling(String) -> Verdict
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Grip {
+  ByJoints(Array[UInt64])
+  Loose(Array[UInt64])
+  NeedsMode
+  Stays(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Intended {
+  a : Side
+  b : Side
+  reason : String
+}
+
+pub(all) enum Pull {
+  Shift(at~ : @values.Vec3, to~ : @values.Vec3)
+  Turn(origin~ : @values.Vec3, axis~ : @values.Vec3, angle~ : Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Shown {
+  side : Side
+  name : String
+  found : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Side {
+  Body(String)
+  Occurrence(UInt64)
+  GoneBody(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Verdict {
+  Works
+  Finishes
+  Waits
+}
+
+// Type aliases
+
+// Traits

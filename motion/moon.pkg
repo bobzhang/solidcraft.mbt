@@ -1,11 +1,15 @@
 import {
+  "bobzhang/solidcraft/animation",
   "bobzhang/solidcraft/bom",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/inspect",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/limits",
   "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/math",
 }

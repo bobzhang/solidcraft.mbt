@@ -293,6 +293,18 @@ fn asked_lie(asked : Map[String, Json]) -> @drawing.FlatLie raise Unfit {
 /// `drawing`, `sheet` and `view`.
 #export_name("drawing_do")
 pub fn drawing_do(text : String) -> String {
+  drawing_changed(text, None)
+}
+
+///|
+/// The same with a file of `length` bytes from the memory: a picture, a logo or a template.
+#export_name("drawing_give")
+pub fn drawing_give(length : Int32, text : String) -> String {
+  drawing_changed(text, Some(received(length)))
+}
+
+///|
+fn drawing_changed(text : String, file : Bytes?) -> String {
   let made : Map[String, Json] = Map([])
   let error = changed(s => {
     guard @json.parse(text) is Object({ "do": String(what), .. } as asked) else {
@@ -312,6 +324,18 @@ pub fn drawing_do(text : String) -> String {
       let name = asked_text(asked, "name").unwrap_or(
         "Drawing \{all.length() + 1}",
       )
+      if file is Some(_) || asked_text(asked, "template") is Some(_) {
+        let d = asked_template(asked, file).from_template(
+          name,
+          all.map(d => d.id),
+          ids,
+        )
+        all.push(d)
+        @drawing.keep_drawings(s.model.design, all)
+        made["drawing"] = id_text(d.id)
+        made["sheet"] = id_text(d.sheets[0].id)
+        return
+      }
       let projection = asked_text(asked, "projection").unwrap_or("third")
       guard @drawing.Projection::of_name(projection) is Some(projection) else {
         raise Unfit("There is no such projection.")
@@ -454,6 +478,19 @@ pub fn drawing_do(text : String) -> String {
         d.move_view(view(), at, apart=asked.get("apart") is Some(True))
       }
       "set" => d.set_view(view(), asked_settings(asked))
+      "style" =>
+        d.set_style(
+          view(),
+          match asked_text(asked, "style") {
+            None | Some("") => None
+            Some(name) => {
+              guard @drawing.VisualStyle::named(name) is Some(style) else {
+                raise Unfit("A view can't be drawn as \{name}.")
+              }
+              Some(style)
+            }
+          },
+        )
       "dimension" => {
         let bodies = bodies_to_draw(s)
         let picks = asked_picks(asked).map(at => {
@@ -479,6 +516,33 @@ pub fn drawing_do(text : String) -> String {
           },
           bodies,
           ids,
+          lettering?=sheet_letters.val,
+        )
+        made["dimension"] = id_text(id)
+        next
+      }
+      "dimension_set" => {
+        let bodies = bodies_to_draw(s)
+        let picks = asked_picks(asked).map(at => {
+          guard d.pick(view(), at, bodies) is Some(picked) else {
+            raise Unfit("There is no line of the view there.")
+          }
+          picked
+        })
+        let usual = @drawing.NewDimension::usual()
+        let (next, id) = d.add_dimension_set(
+          view(),
+          asked_text(asked, "kind").unwrap_or("chain"),
+          picks,
+          {
+            ..usual,
+            direction: asked_text(asked, "direction").unwrap_or(usual.direction),
+            at: asked_point(asked),
+            decimals: asked_whole(asked, "decimals").unwrap_or(usual.decimals),
+          },
+          bodies,
+          ids,
+          lettering?=sheet_letters.val,
         )
         made["dimension"] = id_text(id)
         next
@@ -496,6 +560,7 @@ pub fn drawing_do(text : String) -> String {
           text?=asked_text(asked, "text"),
         )
       "remove_dimension" => d.remove_dimension(asked_id(asked, "dimension"))
+      "model_dimensions" => model_dimensions(s, d, asked, ids, made)
       "remove" => d.remove_view(view())
       _ =>
         match marked(s, d, what, asked, ids, made) {
@@ -503,7 +568,20 @@ pub fn drawing_do(text : String) -> String {
           None =>
             match toleranced(s, d, what, asked, ids, made) {
               Some(next) => next
-              None => raise Unfit("There is no such change of a drawing.")
+              None =>
+                match furnished(d, what, asked, file, ids, made) {
+                  Some(next) => next
+                  None =>
+                    match drawn_on(s, d, what, asked, file, ids, made) {
+                      Some(next) => next
+                      None =>
+                        match mended(s, d, what, asked) {
+                          Some(next) => next
+                          None =>
+                            raise Unfit("There is no such change of a drawing.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -675,6 +753,25 @@ fn asked_picture(
 }
 
 ///|
+/// The name of the side a view looks from, or "" when it is none of the usual ones.
+fn seen_from(basis : @values.Plane) -> String {
+  let toward = basis.x.cross(basis.y)
+  for
+    name in [
+      "front", "back", "top", "bottom", "left", "right", "iso_front_right", "iso_front_left",
+      "iso_back_right", "iso_back_left",
+    ] {
+    if @drawing.NamedView::of_name(name) is Some(side) {
+      let own = side.basis()
+      if (own.x.cross(own.y) - toward).len() < 1.0e-6 {
+        return name
+      }
+    }
+  }
+  ""
+}
+
+///|
 /// Roll the history to its end, as a drawing shows the whole design and reads some of it only when
 /// it needs it. The answer puts the history back.
 fn rolled_to_end(s : Session) -> () -> Unit {
@@ -684,9 +781,9 @@ fn rolled_to_end(s : Session) -> () -> Unit {
 }
 
 ///|
-/// A sheet to look at: `{svg, size, views: [{id, name, kind, scale, at, box, error}], missing}`,
-/// or `{error}`. A view's `box` is `[left, bottom, right, top]` in millimetres from the lower left
-/// corner of the paper; one that can't be drawn has `error` and is not in the picture. `missing`
+/// A sheet to look at: `{svg, size, views: [{id, name, kind, side, scale, at, box, error}], missing}`,
+/// or `{error}`. A view's `side` is the name of the side it looks from, or "". Its `box` is `[left, bottom, right, top]` in millimetres from the lower left
+/// corner of the paper, and its `style` how it is drawn; one that can't be drawn has `error` and is not in the picture. `missing`
 /// names what else the sheet holds that isn't in the picture, and `left_out` what the design itself
 /// leaves off it: the page must show both. `written_on` tells the rest of the answer.
 #export_name("drawing_show")
@@ -717,8 +814,17 @@ pub fn drawing_show(text : String) -> String {
           Some(r) => Json::string("\{r.scale}")
           None => Json::null()
         },
+        "side": Json::string(
+          match seen {
+            Some(r) => seen_from(r.basis)
+            None => ""
+          },
+        ),
         "hidden": Json::boolean(seen is Some({ hidden: true, .. })),
         "tangent": Json::boolean(seen is Some({ tangent_edges: true, .. })),
+        "style": Json::string(d.style_of(v.id).name()) catch {
+          _ => Json::string("")
+        },
         "left_out_marks": match (d.automatic_marks(v.id) catch { _ => None }) {
           Some(n) => whole(n)
           None => Json::null()
@@ -740,9 +846,15 @@ pub fn drawing_show(text : String) -> String {
     let out : Map[String, Json] = Map([])
     written_on(d, picture, out)
     toleranced_on(d, picture, out)
+    if @json.parse(text) is Object(asked) {
+      furnished_on(d, asked_sheet(d, asked), picture, out)
+      out["tags"] = Json::array(revision_tags(d, asked_sheet(d, asked)))
+      drawn_there(d, asked_sheet(d, asked), picture, s.model, out)
+      out["spacing"] = number(Some(d.dimension_spacing()))
+    }
     for
       key, value in {
-        "svg": Json::string(picture.scene.to_svg()),
+        "svg": Json::string(picture.scene.to_svg(dpi=120.0)),
         "size": on_paper(picture.scene.size),
         "views": Json::array(views),
         // The bodies a flat pattern view can be made of.
@@ -785,8 +897,10 @@ pub fn drawing_show(text : String) -> String {
 
 ///|
 /// Put a sheet as a file in the memory, `kind` being "svg", "dxf" or "pdf", which holds every sheet
-/// of the drawing when the request names none: what went wrong, or "";
-/// `exported` then has the length. Refused while anything on the sheet can't be drawn.
+/// of the drawing when the request names none, "template", the drawing's formats alone, or "imported",
+/// the template that `drawing_import` read last: what went
+/// wrong, "", or `{without: [{sheet, what: [text]}]}` where the file was made but lacks something;
+/// `exported` then has the length. Refused while this port can't draw something on the sheet.
 #export_name("drawing_file")
 pub fn drawing_file(kind : String, text : String) -> String {
   exported_size.val = 0
@@ -794,18 +908,37 @@ pub fn drawing_file(kind : String, text : String) -> String {
   let back = rolled_to_end(s)
   defer back()
   try {
-    if kind == "pdf" {
-      put(asked_pdf(s, text))
+    if kind == "imported" {
+      guard imported.val is Some(template) else {
+        raise Unfit("No sheet format was read.")
+      }
+      put(template.to_file())
       return ""
     }
-    let (_, picture) = asked_picture(s, text)
+    if kind == "template" {
+      guard @json.parse(text) is Object(asked) else {
+        raise Unfit("Nothing was asked.")
+      }
+      put(asked_drawing(s, asked).as_template().to_file())
+      return ""
+    }
+    if kind == "pdf" {
+      let (file, sheets) = asked_pdf(s, text)
+      put(file)
+      return file_lacks(sheets, dxf=false)
+    }
+    let (d, picture) = asked_picture(s, text)
     let file = match kind {
       "svg" => picture.to_svg()
       "dxf" => picture.to_dxf()
       _ => raise Unfit("There is no such kind of file.")
     }
     put(@utf8.encode(file))
-    ""
+    let name = match @json.parse(text) {
+      Object(asked) => sheet_name(d, asked_sheet(d, asked))
+      _ => ""
+    }
+    file_lacks([(name, picture)], dxf=kind == "dxf")
   } catch {
     e => reason(e)
   }

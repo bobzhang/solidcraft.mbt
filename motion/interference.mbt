@@ -11,6 +11,9 @@ pub(all) struct Colliding {
   /// The most volume they share at a sample, in mm³, and the first step where.
   volume : Double
   deepest : Double
+  /// The deepest they are in each other at a sample, in mm: the farthest any point of either's
+  /// boundary inside the other is from that one's boundary. None where that isn't known, or wasn't asked.
+  depth : Double?
 }
 
 ///|
@@ -35,7 +38,8 @@ pub(all) struct Collisions {
 /// Which parts go into each other at the samples of a study: `asked` has `study`, and may have
 /// `occurrences` and `against` (ids or names, 0 for the bodies of the root; "*" is the rest of the
 /// design) or `contact_sets` (the pairs of the design's), `exclude_pairs` (occurrences, or bodies by
-/// their placed names) and `samples` (2 to 1000). Contact doesn't stop the study.
+/// their placed names), `samples` (2 to 1000) and `depth` (true: also how deep they are in each
+/// other, which can take a second a sample for round parts). Contact doesn't stop the study.
 pub fn interference(
   model : @build.Model,
   asked : Map[String, Json],
@@ -101,6 +105,8 @@ pub fn interference(
   let mut state = study.state_at(0.0)
   let mut fresh = study.changes_model()
   let found : Map[String, (@limits.Clash, Array[Int32], Double, Int32)] = Map([])
+  let deep = asked.get("depth") is Some(True)
+  let depths : Map[String, Double?] = Map([])
   let unchecked : Array[String] = []
   let missed : Set[Int32] = Set([])
   let mut samples = 0
@@ -126,6 +132,22 @@ pub fn interference(
       }
     }
     for clash in clashes {
+      if deep {
+        depths[clash.key] = match depths.get(clash.key) {
+          Some(None) => None
+          known => {
+            let over = known.unwrap_or(None).unwrap_or(0.0)
+            try
+              checks.depth(clash, copy.joint_setting(), copy.joints(), over~)
+            catch {
+              NotCovered(_) => None
+              e => raise e
+            } noraise {
+              depth => Some(depth)
+            }
+          }
+        }
+      }
       match found.get(clash.key) {
         None => found[clash.key] = (clash, [k], clash.volume, k)
         Some((first, at, most, deepest)) => {
@@ -159,6 +181,7 @@ pub fn interference(
       }),
       volume,
       deepest: study.sample_step(deepest, n),
+      depth: depths.get(clash.key).unwrap_or(None),
     }
   })
   {

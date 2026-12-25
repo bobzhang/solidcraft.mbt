@@ -2,6 +2,7 @@
 package "bobzhang/solidcraft/motion"
 
 import {
+  "bobzhang/solidcraft/animation",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/joints",
@@ -11,6 +12,8 @@ import {
 }
 
 // Values
+pub fn animation(@build.Model, Map[String, @json.Json]) -> Animation raise @joints.JointError
+
 pub fn contacts(@build.Model) -> Contacts raise @joints.JointError
 
 pub fn csv(Array[Sample]) -> String
@@ -37,6 +40,8 @@ pub fn save(@build.Model, Map[String, @json.Json]) -> Saved raise @joints.JointE
 
 pub fn save_contacts(@build.Model, Map[String, @json.Json]) -> ContactSet raise @joints.JointError
 
+pub fn stability(@build.Model, Map[String, @json.Json]) -> Stability raise @joints.JointError
+
 pub fn trace(@build.Model, Map[String, @json.Json]) -> Trace raise @joints.JointError
 
 pub fn use_contacts(@build.Model, ContactUse) -> Unit raise @joints.JointError
@@ -44,12 +49,27 @@ pub fn use_contacts(@build.Model, ContactUse) -> Unit raise @joints.JointError
 // Errors
 
 // Types and methods
+pub(all) struct Animation {
+  name : String
+  format : @animation.Format
+  width : Int32
+  height : Int32
+  fps : Double
+  delays : Array[Int32]
+  step : Array[Double]
+  by_step : Bool
+  bodies : Array[Int32]
+  moves : Array[Array[@joints.Mat]]
+  stopped : Stopped
+}
+
 pub(all) struct Colliding {
   a : String
   b : String
   steps : Array[(Double, Double)]
   volume : Double
   deepest : Double
+  depth : Double?
 }
 
 pub(all) struct Collisions {
@@ -183,6 +203,25 @@ pub(all) struct Series {
   acceleration : Array[Double]
 }
 
+pub(all) struct Stability {
+  mass : Double
+  centre : @values.Vec3
+  polygon : Array[(Double, Double)]
+  margin : Double
+  stable : Bool
+  tip : Tip?
+  samples : Array[StabilitySample]
+  warnings : Array[String]
+  skipped : Array[(String, String)]
+}
+
+pub(all) struct StabilitySample {
+  step : Double
+  centre : @values.Vec3
+  margin : Double
+  stable : Bool
+}
+
 pub(all) struct Stopped {
   at : Int32?
   by_loop : (String, Double)?
@@ -200,6 +239,12 @@ pub(all) struct Study {
   params : Array[(Int32, String, String)]
 }
 pub fn Study::changes_model(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tip {
+  about : ((Double, Double), (Double, Double))
+  angle : Double
+}
 
 pub struct Trace {
   occurrence : String

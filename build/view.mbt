@@ -191,6 +191,9 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         None => at
       }
       let mut why = body.not_final
+      if self.crossing_note(body) is Some(note) {
+        why = [..why, note]
+      }
       for id in path {
         if self.run.unplaced.get(id) is Some(reason) {
           why = [..why, reason]

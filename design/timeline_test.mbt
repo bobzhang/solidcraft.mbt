@@ -187,3 +187,36 @@ test "the number of a deleted body is not used again" {
   design.delete_feature(2) |> ignore
   assert_true(json_of(design).get("reserved_body_names") is None)
 }
+
+///|
+/// A flange goes alone, or with the sketch of its outline when nothing else is made from that; and
+/// it goes with the sketch.
+test "a flange is deleted" {
+  let flange = (id : Int32, profile : String) => {
+    "{\"id\": \{id}, \"name\": \"Flange\{id}\", \"type\": \"sheet_flange\", \"suppressed\": false, \"edges\": [[10, 3, 2]], \"height\": \"20\"\{profile}}"
+  }
+  let sketch = (id : Int32) => {
+    "{\"id\": \{id}, \"name\": \"Sketch\{id}\", \"type\": \"sketch\", \"suppressed\": false, \"plane\": {\"type\": \"origin\", \"name\": \"XY\"}, \"sketch\": {\"points\": [], \"curves\": [], \"constraints\": [], \"counters\": {}}}"
+  }
+  let design = (features : Array[String]) => {
+    opened(
+      "{\"format\": \"solidcraft/99\", \"name\": \"c\", \"units\": \"mm\", \"next_id\": 20, \"features\": [\{features.join(", ")}]}",
+    )
+  }
+  let left = (d : @design.Design) => d.history().order
+  let alone = design([sketch(1), flange(2, "")])
+  assert_eq(alone.delete_feature(2), [2])
+  assert_eq(left(alone), [1])
+  let shaped = design([sketch(1), sketch(3), flange(4, ", \"profile\": 3")])
+  assert_eq(shaped.delete_feature(4), [4, 3])
+  assert_eq(left(shaped), [1])
+  let with_sketch = design([sketch(3), flange(4, ", \"profile\": 3")])
+  assert_eq(with_sketch.delete_feature(3), [3, 4])
+  let twice = design([
+    sketch(3),
+    flange(4, ", \"profile\": 3"),
+    flange(5, ", \"profile\": 3"),
+  ])
+  assert_eq(twice.delete_feature(4), [4])
+  assert_eq(left(twice), [3, 5])
+}
