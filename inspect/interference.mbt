@@ -9,6 +9,8 @@ pub struct Interference {
   /// What is not known: nothing found does not mean that these are clear.
   unchecked : Array[Unchecked]
   bodies : Int32
+  /// What the threads on the bodies say of the overlaps.
+  threads : Threading
   /// The pairs that could meet, and how many of them share too little to count.
   pairs : Int32
   below : Int32
@@ -20,11 +22,15 @@ pub struct Interference {
 
 ///|
 /// The volumes that bodies share, in the order of the bodies. Bodies that only touch share none.
+/// With `envelopes` a component's envelope is compared in place of the bodies inside it.
 pub fn interference(
   model : @build.Model,
   among~ : Among = Among::all(),
+  threads~ : ThreadRules = ThreadRules::plain(),
+  envelopes~ : Bool = false,
 ) -> Interference raise Refused {
-  let scene = Scene::of(model, among)
+  let threaded = Threaded::of(model, threads)
+  let scene = Scene::of(model, among, standing=envelopes)
   let (all, close, left_out) = scene.pairs(0.0)
   let combines = combined(model)
   let overlaps = []
@@ -53,17 +59,36 @@ pub fn interference(
       continue
     }
     match shared(a, b) {
-      Err(why) => unknown(why)
+      Err(why) =>
+        // What a thread explains needs no volume.
+        if threaded.stays(a.title, b.title, None) {
+          unknown(why)
+        }
       Ok(None) => ()
       Ok(Some(overlap)) => {
-        let size = a.size.fmax(1.0)
+        let boxed = scene.envelopes.paths.contains(a.title) ||
+          scene.envelopes.paths.contains(b.title)
+        let size = (if boxed { -(-a.size).fmax(-b.size) } else { a.size }).fmax(
+          1.0,
+        )
         if overlap.volume > 1.0e-9 * size * size * size {
+          if !threaded.stays(a.title, b.title, Some(overlap.volume)) {
+            continue
+          }
           overlaps.push(overlap)
           intended.push(
             match scene.meant(a, b) {
               Some(reason) => Some("declared (\{reason})")
-              None => combines(a.title, b.title)
+              None =>
+                match combines(a.title, b.title) {
+                  Some(why) => Some(why)
+                  None => threaded.reason(a.title, b.title)
+                }
             },
+          )
+        } else if overlap.volume > 0.0 && boxed {
+          unknown(
+            "the envelopes share too little to tell from a contact at their size: check the parts inside",
           )
         } else if overlap.volume > 0.0 {
           below += 1
@@ -76,6 +101,7 @@ pub fn interference(
     intended,
     unchecked: scene.unchecked,
     bodies: scene.parts.length(),
+    threads: threaded.found,
     pairs: close.length(),
     below,
     left_out,

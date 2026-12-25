@@ -12,6 +12,8 @@ import {
 // Values
 pub fn and_list(Array[String]) -> String
 
+pub fn canvas_file(BytesView, String) -> String
+
 pub fn checked_body_name(String) -> String raise DesignError
 
 pub fn content_digest(BytesView) -> String raise DesignError
@@ -89,11 +91,14 @@ pub struct Design {
   sketches : Array[SavedSketch]
   // private fields
 }
+pub fn Design::add_canvas(Self, Map[String, @json.Json], Bytes) -> UInt64 raise DesignError
 pub fn Design::add_feature(Self, NewFeature) -> UInt64 raise DesignError
 pub fn Design::add_sketch(Self, @json.Json, among? : Map[String, @json.Json]) -> UInt64 raise DesignError
 pub fn Design::ahead_of_used(Self, History) -> Array[(UInt64, Array[String])] raise DesignError
 pub fn Design::apply_row(Self, RowKey) -> Applied raise DesignError
 pub fn Design::blob(Self, String, limit? : Int32) -> Bytes? raise DesignError
+pub fn Design::canvas_picture(Self, @json.Json) -> Bytes? raise DesignError
+pub fn Design::canvases(Self) -> Array[@json.Json] raise DesignError
 pub fn Design::change_parameters(Self, ArrayView[(String, String)]) -> Followed raise DesignError
 pub fn Design::change_units(Self, String) -> Array[String] raise DesignError
 pub fn Design::check_quantity(Self, String) -> Unit raise DesignError
@@ -113,6 +118,7 @@ pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
 pub fn Design::is_edited(Self) -> Bool
 pub fn Design::keep_body_names(Self, Map[UInt64, Array[String]]) -> Unit raise DesignError
 pub fn Design::kept_rounds(Self) -> Map[UInt64, KeptRound]
+pub fn Design::length_parameter(Self, String) -> Double raise DesignError
 pub fn Design::move_row(Self, RowKey, Int32) -> Unit raise DesignError
 pub fn Design::move_rule(Self, String, Int32?) -> Unit raise DesignError
 pub fn Design::not_in_table(Self, Self) -> Array[String] raise DesignError
@@ -142,8 +148,9 @@ pub fn Design::save(Self, saved_radii? : Map[UInt64, @json.Json]) -> Bytes raise
 pub fn Design::save_section(Self, SavedSection) -> Unit raise DesignError
 pub fn Design::saved_sections(Self) -> Array[SavedSection] raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
+pub fn Design::set_canvases(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
-pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
+pub fn Design::set_drawings(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
 pub fn Design::set_row(Self, RowKey, from? : RowKey, values? : ArrayView[(String, String)], rename? : String) -> UInt64 raise DesignError

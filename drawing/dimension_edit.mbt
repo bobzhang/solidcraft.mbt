@@ -19,7 +19,7 @@ pub struct Picked {
   priv what : PickedPart
   /// Where it is on the sheet: a corner's one point, or an edge's line.
   line : Array[Vec2]
-  /// `corner`, `centre`, `edge`, `circle`, `curve` or `outline`.
+  /// `corner`, `centre`, `edge`, `circle`, `curve` or `outline`, and `bend` on a flat pattern view.
   kind : String
 }
 
@@ -36,6 +36,8 @@ priv enum PickedPart {
   Curved(ModelEdge)
   /// The outline of a cylinder seen from the side.
   Side(OutlinePick)
+  /// A place of a body's flat pattern.
+  OnFlat(String, FlatRef)
 }
 
 ///|
@@ -162,6 +164,9 @@ pub fn Drawing::pick(
   let frame = bodies.view_frame(resolved, centre)
   let eye = resolved.basis.x.cross(resolved.basis.y)
   let (tol, near) = (PICK_MM, at - centre)
+  if resolved.flat is Some(of) {
+    return bodies.pick_flat(of.body, frame, at)
+  }
   // A hidden line that isn't drawn can't be picked, nor a corner of such lines alone.
   let drawn = bodies.picture(resolved).items
   if !drawn
@@ -421,6 +426,20 @@ fn measures_of(picks : Array[Picked], way : Way) -> Measures raise DrawingError 
       None => Aligned
     }
   }
+  let flat = picks.filter_map(p => {
+    if p.what is OnFlat(body, place) {
+      Some((body, place))
+    } else {
+      None
+    }
+  })
+  if !flat.is_empty() {
+    require(
+      flat.length() == picks.length(),
+      "a place on a flat pattern view goes with another on the same view",
+    )
+    return flat_measures(flat, way)
+  }
   match picks.map(p => (p.what, p.line)) {
     [] => raise Invalid("pick an edge, or two corners")
     [(Straight(edge, _), _)] => Length(edge, way, as_model=false)
@@ -502,6 +521,7 @@ fn Picked::corner(self : Picked) -> ModelPoint raise DrawingError {
         end: None,
         found: None,
       }
+    OnFlat(_, _) => raise Invalid(NO_MODEL_EDGES)
     _ => raise Invalid("a chain or a set goes through corners and centres")
   }
 }
@@ -613,6 +633,30 @@ fn Measures::to_json(self : Measures) -> Json {
           "direction": way.to_json(),
         },
       }
+    FlatDistance(body, a, b, way) =>
+      {
+        "flat_distance": {
+          "body": body,
+          "a": a.to_json(),
+          "b": b.to_json(),
+          "direction": way.to_json(),
+        },
+      }
+    FlatLength(body, line, way) =>
+      {
+        "flat_length": {
+          "body": body,
+          "line": line.to_json(),
+          "direction": way.to_json(),
+        },
+      }
+    FlatRadial(body, hole, diameter~) => {
+      let fields : Map[String, Json] = { "body": body, "hole": hole.to_json() }
+      if diameter {
+        fields["diameter"] = true
+      }
+      { "flat_radial": Json::object(fields) }
+    }
     Sphere(face) => { "sphere": { "face": face.to_json() } }
     Cone(face) => { "cone": { "face": face.to_json() } }
     Torus(face) => { "torus": { "face": face.to_json() } }
@@ -671,7 +715,13 @@ fn Measures::placed(
   at : Vec2,
 ) -> (Double, Vec2?) {
   match (self, on) {
-    (Linear(_, _, way, ..) | Length(_, way, ..), [a, b]) => {
+    (
+      Linear(_, _, way, ..)
+      | Length(_, way, ..)
+      | FlatDistance(_, _, _, way)
+      | FlatLength(_, _, way),
+      [a, b],
+    ) => {
       guard LineCoords::forward(way, b - a) is Some(coords) else {
         return (10.0, None)
       }
@@ -685,8 +735,13 @@ fn Measures::placed(
         Some(vertex) => (at.dist(vertex), Some(at))
         None => (10.0, None)
       }
-    (Radial(_, ..) | Sphere(_) | Torus(_), [centre, start, ..]) =>
-      (at.dist(centre) - centre.dist(start), Some(at))
+    (
+      Radial(_, ..)
+      | FlatRadial(_, _, ..)
+      | Sphere(_)
+      | Torus(_),
+      [centre, start, ..],
+    ) => (at.dist(centre) - centre.dist(start), Some(at))
     _ => (10.0, None)
   }
 }
@@ -730,6 +785,8 @@ pub fn Drawing::add_dimension(
   let kind = match measures_of(picks, way) {
     Radial(edge, diameter~) =>
       Measures::Radial(edge, diameter=how.diameter.unwrap_or(diameter))
+    FlatRadial(body, hole, diameter~) =>
+      FlatRadial(body, hole, diameter=how.diameter.unwrap_or(diameter))
     Angle(a, b, as_model~, ..) =>
       Angle(a, b, as_model~, other_side=how.other_side)
     other => other
@@ -794,6 +851,9 @@ fn Drawing::add_measures(
   bodies.check_anchors(id, kind, found, resolved)
   if how.at is Some(at) {
     self.put_line(record, kind, found, resolved, bodies, at)
+  } else if kind is (FlatDistance(body, _, _, way) | FlatLength(body, _, way)) &&
+    self.outside_the_flat(resolved, body, way, found, bodies) is Some(offset) {
+    record["offset_mm"] = number(offset)
   }
   // Read again as it will be: edges of like names must be told apart by the value just saved.
   ignore(bodies.measured(Dimension::read(Json::object(record)), resolved))

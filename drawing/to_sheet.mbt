@@ -238,7 +238,7 @@ pub fn Drawing::copy_view_to_sheet(
         self.base_like(id, fields)
         based = true
       }
-      Base(_, _) | Flat(_) =>
+      Base(_, _) | Flat(_, _) =>
         if view.sheet != sheet && self.borrowed_scale(view) is Some(scale) {
           with_scale(fields, scale)
         }
@@ -266,7 +266,7 @@ pub fn Drawing::copy_view_to_sheet(
     }
     // A copy never shares its original's letter; one that needs none has no label.
     if fields.get("label") is Some(Object(label)) {
-      let lettered = (view.rotation != 0.0 && !(view.kind is Flat(_))) ||
+      let lettered = (view.rotation != 0.0 && !(view.kind is Flat(_, _))) ||
         (!based && { ..view, place, }.needs_letter())
       if lettered {
         let label = label.copy()

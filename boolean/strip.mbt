@@ -256,6 +256,50 @@ fn Work::is_strip(self : Work, s : Sheet, plane : Srf) -> Bool {
 }
 
 ///|
+/// Whether the bodies only touch, and do where a flat stretch in the midst of a wall lies on
+/// a flat face. SolidCraft 0.70.0 failed at 15 of 18 such joins and kept the bodies apart in 3.
+/// (Where the stretch goes on to the wall's end, or the bodies overlap too, it often joins
+/// them.)
+fn Work::rests_on_stretch(self : Work, parts : Array[Part]) -> Bool {
+  !parts.iter().any(p => p.side is Inside) &&
+  parts
+  .iter()
+  .any(p => {
+    let f = self.faces[p.face]
+    p.side is Opposite &&
+    f.srf is Wall(w) &&
+    self.faces
+    .iter()
+    .any(g => {
+      g.op != f.op &&
+      g.srf is Plane(..) &&
+      g.box.meets(f.box, self.eps) &&
+      w
+      .strips(g.srf)
+      .iter()
+      .any(x => {
+        // (the one it touches with: there may be another at the wall's end)
+        let u = w.foot(self.arcs[p.loops[0][0].arc].middle()).u
+        u >= x.0 - 1.0e-4 &&
+        u <= x.1 + 1.0e-4 &&
+        x.0 > w.lo + 1.0e-9 &&
+        x.1 < w.hi - 1.0e-9
+      }) &&
+      self.is_strip(
+        {
+          face: p.face,
+          members: [p.face],
+          forward: f.out,
+          loops: p.loops,
+          whole: false,
+        },
+        g.srf,
+      )
+    })
+  })
+}
+
+///|
 /// The arcs over which a stretch of a wall goes to a flat face it lies in the plane of, with
 /// the two sheets, and the stretches that do.
 fn Work::lent(

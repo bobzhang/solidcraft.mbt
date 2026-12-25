@@ -611,6 +611,14 @@ fn act(
       }
       sk.remove_points(rest)
     }
+    "paste" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      return paste_clip(k, s, asked)
+    }
+    "replace" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      return replaced(k, s, typed(asked, "sketch"))
+    }
     _ => {
       if shifted(k, what, asked) is Some(report) {
         return report

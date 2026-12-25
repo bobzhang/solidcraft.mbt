@@ -172,11 +172,13 @@ pub fn masses(
 }
 
 ///|
-/// What the bodies at these places of `shown` weigh.
+/// What the bodies at these places of `shown` weigh; `all`: also those the user leaves out of
+/// the mass.
 fn weigh(
   model : @build.Model,
   shown : Array[@build.Shown],
   which : Array[Int32],
+  all~ : Bool = false,
 ) -> Masses raise Refused {
   let materials = Materials::of(model)
   let bodies : Array[BodyMass] = []
@@ -195,7 +197,7 @@ fn weigh(
       skip("it encloses no volume")
       continue
     }
-    if !materials.adds_mass(b.name) {
+    if !all && !materials.adds_mass(b.name) {
       skip("it is left out of the mass")
       continue
     }

@@ -21,12 +21,17 @@ pub struct Body {
   name_note : String?
   /// It is a surface even where it closes.
   sheet : Bool
+  /// The threads that are noted on it and not cut, and why these may not be all.
+  threads : Array[NotedThread]
+  threads_doubt : String?
   /// How many features deep the chain is that names its faces.
   priv depth : Int32
   /// The body it was a piece of.
   priv split_from : String?
   /// The body it was parted from by a join because it only touches it, and that join.
   priv separated_from : (String, UInt64)?
+  /// Its colours from the file it came in.
+  priv file_look : FileLook?
 }
 
 ///|
@@ -335,6 +340,7 @@ fn Run::add(
   not_final~ : Array[String] = [],
   name_note~ : String? = None,
   sheet~ : Bool = false,
+  file_look~ : FileLook? = None,
 ) -> Unit {
   self.bodies.push({
     name,
@@ -349,6 +355,9 @@ fn Run::add(
     depth: self.depth,
     split_from: None,
     separated_from: None,
+    threads: [],
+    threads_doubt: None,
+    file_look,
   })
   self.touch(name)
 }
@@ -523,12 +532,19 @@ fn Run::targets(
   named : Array[String],
 ) -> Array[Int32] raise Failure {
   if named is ["*"] {
-    return Array::makei(self.bodies.length(), i => i)
+    let out = []
+    for i, b in self.bodies {
+      if !self.is_envelope(b) {
+        out.push(i)
+      }
+    }
+    return out
   }
   if named.is_empty() {
     let out = []
     for i, b in self.bodies {
-      if b.component == f.component || b.feature == f.id {
+      if (b.component == f.component && !self.is_envelope(b)) ||
+        b.feature == f.id {
         out.push(i)
       }
     }
@@ -557,6 +573,7 @@ fn Run::apply(
     brep: t.brep,
     names: made_names(t.roles, f.id),
     key: "\{key}|\{k}",
+    trace: None,
   })
   self.apply_ready(f, operands, operation, named, tools.map(t => t.prism))
 }
@@ -730,6 +747,8 @@ priv struct Operand {
   brep : @brep.Brep
   names : Array[FaceName]
   key : String
+  /// The faces of the tools it was united from.
+  trace : Trace?
 }
 
 ///|
@@ -755,13 +774,13 @@ fn Run::after_boolean(
   guard shape.brep is Some(brep) else {
     raise NotCovered("`\{body}`, which this step works on,")
   }
-  self.one(
+  let shape = self.one(
     "\{f.id}|\{debug_kind(kind)}|\{shape.revision}|\{tool.key}\{self.naming_key(body)}",
     () => {
-      guard boolean_brep(brep, tool.brep, kind) is Some((made, origins)) else {
+      guard boolean_said(brep, tool.brep, kind) is Some((made, origins, said)) else {
         return nothing
       }
-      let trace = shape.traced(f.id, tool.names, origins)
+      let trace = shape.traced_with(f.id, tool, origins)
       let names = derived_names(
         trace.paths,
         trace.sources,
@@ -773,12 +792,23 @@ fn Run::after_boolean(
       Shape::new(
         Some(made),
         self.names_in(body, names),
-        same=!(kind is Intersect) && nothing_changed(brep, made, origins),
+        same=!(kind is Intersect) && nothing_changed(brep, made, origins, kind),
         origins~,
         trace~,
+        said~,
       )
     },
   )
+  self.note_said(shape)
+  shape
+}
+
+///|
+/// What a boolean warns of, once for a step.
+fn Run::note_said(self : Run, shape : Shape) -> Unit {
+  if shape.said != "" && !self.notes.contains(shape.said) {
+    self.notes.push(shape.said)
+  }
 }
 
 ///|
@@ -926,20 +956,24 @@ fn Run::united(
       guard boolean_brep(was.brep, tool.brep, Join) is Some((made, origins)) else {
         return nothing
       }
+      let trace = {
+        let next = tool.start(f.id)
+        was.start(f.id).and_tool(next.sources, next.paths, origins)
+      }
       let names = derived_names(
-        origins,
-        [was.names, tool.names],
+        trace.paths,
+        trace.sources,
         adjacent_faces(made),
         () => face_middles(made),
         self.document.format >= 29,
         f.id,
       )
-      Shape::new(Some(made), names)
+      Shape::new(Some(made), names, trace~)
     })
     guard shape.brep is Some(brep) else {
       raise NotCovered("tools that leave nothing together")
     }
-    all = { brep, names: shape.faces, key, }
+    all = { brep, names: shape.faces, key, trace: shape.trace, }
   }
   all
 }
@@ -1021,7 +1055,12 @@ fn Run::join(
     for k in met[1:] {
       let (other, shape) = live[k]
       guard shape.brep is Some(brep) else { continue }
-      let operand = { brep, names: shape.faces, key: "body \{shape.revision}", }
+      let operand = {
+        brep,
+        names: shape.faces,
+        key: "body \{shape.revision}",
+        trace: None,
+      }
       joined = self.after_boolean(f, name, joined, operand, Join)
       own = joined.own(own)
       absorbed.push(other)

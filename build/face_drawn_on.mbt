@@ -20,7 +20,7 @@ fn Run::face_drawn_on(self : Run, f : Feature) -> @values.Plane? raise Failure {
   let n = saved.normal()
   // how far along the normal a flat face that looks the plane's way lies
   let along = (brep : @brep.Brep, face : @brep.Face, by : Placement) => {
-    guard flat_side(face.surface) is Some((p, m)) &&
+    guard flat_face(face.surface) is Some((p, m)) &&
       looks_out(brep, face) is Some(out) &&
       by.vector(if out { m } else { -m }).dot(n) > 1.0 - SAME_WAY else {
       return None
