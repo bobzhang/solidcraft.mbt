@@ -47,7 +47,8 @@ pub struct Clearance {
 ///|
 /// The bodies that overlap by `least` mm³ or more and those nearer than `gap` mm. What is nearer
 /// than `touching` is in contact. `nearest` lists so many neighbours of each body.
-/// `ignore_threads` leaves out the screws in holes tapped with their thread.
+/// `ignore_threads` leaves out the screws in holes tapped with their thread. With `envelopes` a
+/// component's envelope is compared in place of the bodies inside it.
 pub fn clearance(
   model : @build.Model,
   among~ : Among = Among::all(),
@@ -56,6 +57,7 @@ pub fn clearance(
   touching~ : Double = 1.0e-6,
   nearest~ : Int32 = 0,
   ignore_threads~ : Bool = false,
+  envelopes~ : Bool = false,
 ) -> Clearance raise Refused {
   let threaded = Threaded::of(model, {
     ignore: ignore_threads,
@@ -72,7 +74,7 @@ pub fn clearance(
   }
   within("The tolerance", touching, 1.0)
   within("The number of neighbours", nearest.to_double(), 1000.0)
-  let scene = Scene::of(model, among)
+  let scene = Scene::of(model, among, standing=envelopes)
   let (all, close, left_out) = scene.pairs(gap)
   let overlaps = []
   let near = []

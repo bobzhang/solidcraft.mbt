@@ -129,7 +129,9 @@ pub fn loose_parts(
     count[b] = count.get(b).unwrap_or(0) + 1
   }
   let place : Map[String, UInt64] = Map([])
-  let shown = model.bodies()
+  let all = model.bodies()
+  let envelopes = Envelopes::of(model, all)
+  let shown = all.filter(b => envelopes.usual(b.title, false))
   let subjects = []
   for b in shown {
     let at = b.path.get(0).unwrap_or(0)
