@@ -342,18 +342,21 @@ Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
 
 Fourth, designs were changed: one size, or one step switched off, here and in the app, and the bodies compared again.
-That is new in this version and not finished. Of the 8,329 small designs with a step or a sketch on a face, 2,498
-have been through, with 6,292 changes, on the engine just before this version's last four corrections:
+All 8,325 small designs with a step or a sketch on a face have been through, with 20,561 changes. The first half ran
+on engines from just before this version's last corrections, the second half on this version:
 
-- 6,071 came out the same; in 848 of these nothing moved
-- 79 differ, and this port says so
-- 11 are the same, with a note all the same
-- 12 differ without a word. One was a wrong body (Offset Face), which is refused now. In the others the app refuses a
-  step that is built here, only a body's name differs, or the difference is in the last digits. The bodies
-  the app refuses were checked by a formula or an integral.
-- 119 weren't judged, because the design differs as opened or is a known case
+- 19,888 came out the same
+- 211 differ and this port says so, or are the same with a note
+- 57 differ without a word. One was a wrong body (Offset Face), which is refused now. In most of the others our body was
+  confirmed by a formula, or only names, the number of faces or the last digits differ. In four it isn't settled which
+  side is right: a round, a shell, and plates in two frames.
+- 405 weren't judged, because the design differs as opened or is a known case
 
-Two changes in a row, and steps moved or deleted, haven't been compared like this.
+Of these designs, 385 were also changed several times: two sizes, undo, and steps left out, deleted, brought back or
+moved. Of 2,787 comparisons, 3 differ without a word; our body is right in two of them and only names differ in the third.
+18 deletions, all of sheet metal flanges, work in the app but not here. Four steps can be moved here to a place where the app
+refuses them; those bodies haven't been checked. After a step of a frame is left out, its other end caps can get other
+names, and in one design its plates stayed broken when the step came back, which the step says.
 
 **The two differences.** In `hairline_slivers_between_picked_regions` the volume, the area and the
 modelled faces, edges and corners are the same; the app shows 8 faces, 14 edges and 10 corners
