@@ -319,6 +319,62 @@ test "which parts go into each other along a study" {
 }
 
 ///|
+test "the pairs checked along a study: contact sets, the rest of the design, pairs left out" {
+  let model = rail()
+  ignore(
+    @motion.save(
+      model,
+      asked(
+        "{\"name\":\"Push\",\"steps\":4,\"keys\":[{\"joint\":50,\"points\":[[0,12],[4,8]]}]}",
+      ),
+    ),
+  )
+  let with_ = (more : String) => {
+    @motion.interference(model, asked("{\"study\":\"Push\",\{more}}"))
+  }
+  let said = (more : String) => refusal(() => ignore(with_(more)))
+  assert_eq(said("\"contact_sets\":true"), "the design has no contact sets")
+  ignore(@motion.save_contacts(model, asked("{\"occurrences\":[\"A\",\"B\"]}")))
+  // The set doesn't stop the study here.
+  for
+    more in [
+      "\"contact_sets\":true", "\"occurrences\":[\"B\"],\"against\":\"*\"", "\"occurrences\":[\"B\"],\"against\":[\"*\"]",
+    ] {
+    let done = with_(more)
+    assert_true(
+      done.pairs == 1 && !done.clear && done.collisions.length() == 1,
+      msg=more,
+    )
+  }
+  for pair in ["[\"A\",\"B\"]", "[\"B:1\",\"A:1\"]"] {
+    let done = with_("\"exclude_pairs\":[\{pair}]")
+    assert_true(done.pairs == 0 && done.clear, msg=pair)
+  }
+  assert_true(with_("\"exclude_pairs\":[[\"A\",0]]").pairs == 1)
+  debug_inspect([
+    said("\"contact_sets\":true,\"occurrences\":[\"A\"]"),
+    said("\"against\":\"*\""),
+    said("\"occurrences\":[],\"against\":\"*\""),
+    said("\"exclude_pairs\":\"A\""),
+    said("\"exclude_pairs\":[[\"A\"]]"),
+    said("\"exclude_pairs\":[[\"A\",\"A:1\"]]"),
+    said("\"exclude_pairs\":[[\"A\",\"Nobody\"]]"),
+    said("\"budget_s\":5"),
+  ], content=(
+    #|[
+    #|  "give `occurrences` or `contact_sets`, not both",
+    #|  "`against` checks the `occurrences` against other parts: list them too",
+    #|  "list the occurrences to check against the rest of the design",
+    #|  "`exclude_pairs` must list pairs: [[a, b]…]",
+    #|  "each of `exclude_pairs` is a pair: [a, b]",
+    #|  "each of `exclude_pairs` names two different occurrences",
+    #|  "`exclude_pairs`: \"Nobody\" names neither an occurrence nor a body in the check",
+    #|  "This port can't do that yet: `budget_s`",
+    #|]
+  ))
+}
+
+///|
 test "how the bodies move along a study, in one answer" {
   let model = rail()
   ignore(

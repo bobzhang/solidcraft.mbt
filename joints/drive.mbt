@@ -182,6 +182,7 @@ pub fn Setting::drive_to(
       },
       stopped_by_loop: None,
       stopped_by_contact: None,
+      early: 0.0,
     }
   } else {
     self.drive(assembly, id, j.clamped(asked), driven)
@@ -221,6 +222,9 @@ pub fn Setting::drive_to(
     }
   }
   warnings.append(after.links_at_limits())
+  if run.early > 0.0 {
+    warnings.push(earlier(run.early))
+  }
   let held = []
   if !hold {
     let got = after.joint_values().get(id).unwrap_or(now.values)
@@ -257,4 +261,12 @@ pub fn Setting::drive_to(
     reason = Some(first.why)
   }
   { ..out, held, reason, warnings, }
+}
+
+///|
+/// What to say where SolidCraft may stop `off` mm earlier.
+fn earlier(off : Double) -> String {
+  let hundredths = (off * 100.0).ceil().to_int()
+  let tail = hundredths % 100
+  "the parts stop where they touch; SolidCraft stops round parts up to \{hundredths / 100}.\{tail / 10}\{tail % 10} mm earlier"
 }

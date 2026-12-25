@@ -479,6 +479,25 @@ pub fn shell(
   if side == Inside {
     draft.holes_have_room(opened, thickness)
   }
+  let made = shell_by_any(body, draft, opened, side, thickness, out, into)
+  guard side == Inside && made.warning == "" && draft.left_solid(opened, into) else {
+    return made
+  }
+  { ..made, warning: LEFT_SOLID_NOTE, }
+}
+
+///|
+/// `shell` with the faces to open known, in the first way that makes it. The walls reach `out` of
+/// the body and `into` it.
+fn shell_by_any(
+  body : @brep.Brep,
+  draft : Draft,
+  opened : Array[Int32],
+  side : ShellSide,
+  thickness : Double,
+  out : Double,
+  into : Double,
+) -> Dressed raise DressError {
   if out > 0.0 && draft.rises_over(opened) {
     return hollowed_by_cut(body, draft, opened, out, into)
   }

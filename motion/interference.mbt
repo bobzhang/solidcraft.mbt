@@ -33,8 +33,9 @@ pub(all) struct Collisions {
 
 ///|
 /// Which parts go into each other at the samples of a study: `asked` has `study`, and may have
-/// `occurrences` and `against` (ids or names, 0 for the bodies of the root) and `samples` (2 to
-/// 1000). Contact doesn't stop the study.
+/// `occurrences` and `against` (ids or names, 0 for the bodies of the root; "*" is the rest of the
+/// design) or `contact_sets` (the pairs of the design's), `exclude_pairs` (occurrences, or bodies by
+/// their placed names) and `samples` (2 to 1000). Contact doesn't stop the study.
 pub fn interference(
   model : @build.Model,
   asked : Map[String, Json],
@@ -47,26 +48,54 @@ pub fn interference(
   if study.steps == 0 {
     raise Invalid("the study has no steps")
   }
-  for name in ["contact_sets", "exclude_pairs", "budget_s"] {
-    if asked.get(name) is Some(value) && !(value is (Null | False)) {
-      raise NotCovered("This port can't do that yet: `\{name}`")
-    }
+  if asked.get("budget_s") is Some(value) && !(value is Null) {
+    raise NotCovered("This port can't do that yet: `budget_s`")
   }
   let n = sample_count(asked, study.steps, 2, 1000)
-  let listed = (name : String) => {
-    match asked.get(name) {
-      None | Some(Null) => None
-      Some(Array(list)) => Some(list.map(one => occurrence_of(setting, one)))
-      Some("*") =>
-        raise @joints.JointError::NotCovered(
-          "This port can't check against the rest of the design yet: list the parts",
-        )
-      Some(_) => raise @joints.JointError::Invalid("`\{name}` must be a list")
+  let checks_of = (model : @build.Model) => {
+    let setting = model.joint_setting()
+    let listed = (name : String) => {
+      match asked.get(name) {
+        None | Some(Null) => None
+        Some(Array(list)) => Some(list.map(one => occurrence_of(setting, one)))
+        Some(_) =>
+          raise @joints.JointError::Invalid("`\{name}` must list occurrences")
+      }
+    }
+    let among = listed("occurrences")
+    let everything = match asked.get("against") {
+      Some("*") => true
+      Some(["*"]) =>
+        try occurrence_of(setting, "*") catch {
+          _ => true
+        } noraise {
+          _ => false
+        }
+      _ => false
+    }
+    let against = match among {
+      Some(among) if everything => Some(@limits.rest_of(setting, among))
+      None if everything => Some([])
+      _ => listed("against")
+    }
+    let contact_sets = asked.get("contact_sets") is Some(True)
+    // What is wrong with the parts is said before what is wrong with the pairs.
+    let exclude : Result[_, @joints.JointError] = Ok(
+      excluded(setting, asked.get("exclude_pairs")),
+    ) catch {
+      why => Err(why)
+    }
+    let checks = model.clash_checks(
+      among?,
+      against?,
+      contact_sets~,
+      exclude=exclude.unwrap_or([]),
+    )
+    match exclude {
+      Ok(_) => checks
+      Err(why) => raise why
     }
   }
-  let among = listed("occurrences")
-  let against = listed("against")
-  let checks_of = (model : @build.Model) => model.clash_checks(among?, against?)
   let mut checks = checks_of(model)
   let intended = checks.intended.copy()
   let mut state = study.state_at(0.0)
@@ -75,7 +104,7 @@ pub fn interference(
   let unchecked : Array[String] = []
   let missed : Set[Int32] = Set([])
   let mut samples = 0
-  let stopped = study.sampled(model, n, (copy, k, step) => {
+  let stopped = study.sampled(model, n, through=true, (copy, k, step) => {
     if fresh || study.state_at(step) != state {
       fresh = false
       state = study.state_at(step)
@@ -142,4 +171,37 @@ pub fn interference(
     unchecked,
     stopped,
   }
+}
+
+///|
+/// Most pairs left out.
+const MOST_EXCLUDED = 10000
+
+///|
+/// The pairs `exclude_pairs` lists: each side an occurrence, by id or name, or else a body.
+fn excluded(
+  setting : @joints.Setting,
+  list : Json?,
+) -> Array[(@limits.Excluded, @limits.Excluded)] raise @joints.JointError {
+  let list = match list {
+    None | Some(Null) => return []
+    Some(Array(list)) => list
+    Some(_) => raise Invalid("`exclude_pairs` must list pairs: [[a, b]…]")
+  }
+  if list.length() > MOST_EXCLUDED {
+    raise Invalid("`exclude_pairs` lists more than \{MOST_EXCLUDED} pairs")
+  }
+  let side = (one : Json) => {
+    @limits.Excluded::Part(occurrence_of(setting, one)) catch {
+      e => if one is String(name) { Body(name) } else { raise e }
+    }
+  }
+  list.map(pair => {
+    guard pair is [a, b] else {
+      raise @joints.JointError::Invalid(
+        "each of `exclude_pairs` is a pair: [a, b]",
+      )
+    }
+    (side(a), side(b))
+  })
 }

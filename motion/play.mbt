@@ -234,13 +234,20 @@ priv struct Moved {
 }
 
 ///|
-/// Moves joints to the values `want` gives, of which those `driven` are set by hand.
+/// Moves joints to the values `want` gives, of which those `driven` are set by hand; `through` contact
+/// sets, which stop them otherwise.
 fn drive_to(
   model : @build.Model,
   want : (@joints.Setting, @joints.Assembly) -> Array[(UInt64, Array[Double])] raise @joints.JointError,
   driven : Array[(UInt64, Int32)],
+  through~ : Bool = false,
 ) -> Moved raise @joints.JointError {
   model.change_joints((setting, assembly, _) => {
+    let setting = if through {
+      { ..setting, contact: (_, _) => None, }
+    } else {
+      setting
+    }
     let run = setting.drive_all(assembly, want(setting, assembly), driven)
     let after = run.placed.written.assembly
     let moved = {
@@ -258,6 +265,7 @@ fn Study::drive(
   self : Study,
   model : @build.Model,
   step : Double,
+  through~ : Bool = false,
 ) -> Played raise @joints.JointError {
   let { run, after, unmoved, moved, } = drive_to(
     model,
@@ -270,6 +278,7 @@ fn Study::drive(
       self.values_at(setting, assembly, step)
     },
     self.keys.map(key => (key.joint, key.index)),
+    through~,
   )
   let values = after.joint_values()
   {

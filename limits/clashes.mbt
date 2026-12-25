@@ -26,8 +26,10 @@ pub fn Scene::checks(
   self : Scene,
   among : Array[UInt64]?,
   against : Array[UInt64]?,
+  contact_sets~ : Bool = false,
+  exclude~ : Array[(Excluded, Excluded)] = [],
 ) -> Checks raise @joints.JointError {
-  let ask = { ..Ask::of(0), among, against, }
+  let ask = { ..Ask::of(0), among, against, contact_sets, exclude, }
   let (geometry, intended) = self.checked(ask).set_aside()
   { geometry, intended, }
 }

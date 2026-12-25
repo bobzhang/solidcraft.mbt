@@ -48,7 +48,7 @@ pub fn Scene::first_contact(
   self : Scene,
   sets : Array[Array[UInt64]],
   place : (Double) -> (@joints.Setting, @joints.Assembly) raise @joints.JointError,
-) -> (String, String, Double)? raise @joints.JointError {
+) -> @joints.Touch? raise @joints.JointError {
   guard Contact::of(self, sets, place) is Some(contact) else { return None }
   contact.look()
 }
@@ -419,9 +419,7 @@ fn one_way(
 }
 
 ///|
-fn Contact::look(
-  self : Contact,
-) -> (String, String, Double)? raise @joints.JointError {
+fn Contact::look(self : Contact) -> @joints.Touch? raise @joints.JointError {
   let pose = (t : Double) => {
     let (setting, assembly) = (self.place)(t)
     Pose::{ setting, assembly, }
@@ -461,7 +459,7 @@ fn Contact::look(
         let resting = rest_at == Some(lo) &&
           (rest_known || self.at_rest(from.frames, hits))
         if resting {
-          return self.names(hits, lo)
+          return self.met_at(hits, lo)
         }
         return self.close(from, there, hits)
       }
@@ -535,12 +533,21 @@ fn Contact::look(
 }
 
 ///|
-fn Contact::names(
-  _ : Contact,
+fn Contact::met_at(
+  self : Contact,
   hits : Array[Hit],
   t : Double,
-) -> (String, String, Double)? {
-  Some((hits[0].pair.ma.name, hits[0].pair.mb.name, t))
+) -> @joints.Touch? {
+  let mut early = 0.0
+  for hit in hits {
+    if hit.met is None {
+      let off = self.geometry.solid(hit.pair.a).chord +
+        self.geometry.solid(hit.pair.b).chord
+      early = fmax(early, off)
+    }
+  }
+  let pair = hits[0].pair
+  Some({ a: pair.ma.name, b: pair.mb.name, fraction: t, early, })
 }
 
 ///|
@@ -606,7 +613,7 @@ fn Contact::close(
   lo : Stand,
   hi : Stand,
   hits : Array[Hit],
-) -> (String, String, Double)? raise @joints.JointError {
+) -> @joints.Touch? raise @joints.JointError {
   let watched = hits.filter(h => h.met is Some(_)).map(h => h.pair)
   let mut lo = lo
   let mut hi = hi
@@ -614,11 +621,11 @@ fn Contact::close(
   while true {
     let rest = self.close_in(lo, hi, hits)
     if rest.t <= lo.t || watched.is_empty() {
-      return self.names(hits, rest.t)
+      return self.met_at(hits, rest.t)
     }
     // Of flat parts only the layers that met are measured: others may have met before.
     match self.met_before(lo, rest, watched, hits) {
-      None => return self.names(hits, rest.t)
+      None => return self.met_at(hits, rest.t)
       Some((a, b, met)) => {
         lo = a
         hi = b

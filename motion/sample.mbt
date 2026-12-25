@@ -64,12 +64,14 @@ fn Sampler::settle(
 
 ///|
 /// Plays `n` samples from the start to the end; `each` sees the copy at every one, with its
-/// number and its step. Gives where a loop stopped it short, and the joints that can move nothing.
+/// number and its step. Gives where a loop stopped it short, or a contact unless it goes `through`
+/// them, and the joints that can move nothing.
 fn Study::sampled(
   self : Study,
   model : @build.Model,
   n : Int32,
   each : (@build.Model, Int32, Double) -> Unit raise @joints.JointError,
+  through~ : Bool = false,
 ) -> Stopped raise @joints.JointError {
   let sampler = Sampler::new(model, self)
   let mut unmoved = []
@@ -85,7 +87,7 @@ fn Study::sampled(
     let (by_loop, by_contact) = if self.keys.is_empty() {
       (None, None)
     } else {
-      let played = self.drive(sampler.model, step)
+      let played = self.drive(sampler.model, step, through~)
       if k == 0 {
         unmoved = played.unmoved
         stopped = { ..stopped, unmoved, }

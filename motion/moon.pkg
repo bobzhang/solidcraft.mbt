@@ -12,6 +12,8 @@ import {
 
 import {
   "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/values",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/math",

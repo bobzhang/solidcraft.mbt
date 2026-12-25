@@ -203,7 +203,7 @@ pub fn Model::cam_edges(Self, UInt64, Array[@values.Vec3]) -> @joints.CamProfile
 pub fn Model::cam_sketch(Self, UInt64, index? : Int32) -> @joints.CamProfile raise @joints.JointError
 pub fn[T] Model::change_joints(Self, (@joints.Setting, @joints.Assembly, UInt64) -> (T, @joints.Placed, Bool, Array[UInt64]) raise @joints.JointError) -> T raise @joints.JointError
 pub fn Model::check_mirrored(Self, Array[UInt64]) -> Unit raise @joints.JointError
-pub fn Model::clash_checks(Self, among? : Array[UInt64], against? : Array[UInt64]) -> @limits.Checks raise @joints.JointError
+pub fn Model::clash_checks(Self, among? : Array[UInt64], against? : Array[UInt64], contact_sets? : Bool, exclude? : Array[(@limits.Excluded, @limits.Excluded)]) -> @limits.Checks raise @joints.JointError
 pub fn Model::components(Self) -> Array[Component]
 pub fn Model::constrain(Self, @joints.NewConstraint) -> @joints.Edited raise @joints.JointError
 pub fn Model::constraint_side(Self, JointPick) -> @joints.Origin raise @joints.JointError

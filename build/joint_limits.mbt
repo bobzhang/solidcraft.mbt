@@ -42,6 +42,42 @@ pub fn Model::sweep_joint(
 }
 
 ///|
+/// Bodies read for the limits of joints last, each a record and whether it is a surface.
+let read_for_limits : Array[((@brep.Brep, Bool), @limits.Solid)] = []
+
+///|
+/// Bodies made ready to measure from last.
+let ready_to_measure : Array[((@brep.Brep, Bool), @between.Solid)] = []
+
+///|
+/// Most bodies remembered.
+const MOST_REMEMBERED = 32
+
+///|
+/// What `make` gives for a body; the same record (not one like it) isn't made again while it is
+/// among the last ones.
+fn[T, E : Error] remembered(
+  known : Array[((@brep.Brep, Bool), T)],
+  body : (@brep.Brep, Bool),
+  make : ((@brep.Brep, Bool)) -> T raise E,
+) -> T raise E {
+  for i, one in known {
+    if physical_equal(one.0.0, body.0) && one.0.1 == body.1 {
+      if i + 1 < known.length() {
+        known.push(known.remove(i))
+      }
+      return one.1
+    }
+  }
+  let made = make(body)
+  if known.length() >= MOST_REMEMBERED {
+    ignore(known.remove(0))
+  }
+  known.push((body, made))
+  made
+}
+
+///|
 fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
   let setting = self.joint_setting() catch { e => raise from_joint(e) }
   let assembly = self.joints() catch { e => raise from_joint(e) }
@@ -52,7 +88,13 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
       raise NotCovered("the limits of a joint with \{body.name} not made")
     }
     breps.push((brep, body.is_surface()))
-    solids.push(body.for_limits(brep))
+    solids.push({
+      ..remembered(read_for_limits, (brep, body.is_surface()), _ => {
+        body.for_limits(brep)
+      }),
+      name: body.name,
+      component: body.component,
+    })
   }
   let shared = (a : Int32, at : @joints.Mat, b : Int32, bt : @joints.Mat) => {
     shared_volume(breps[a], at, breps[b], bt) catch {
@@ -68,9 +110,11 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
     match measured.get(i) {
       Some(solid) => solid
       None => {
-        let solid = @between.Solid::of(breps[i].0) catch {
-          MeasureError(why) => raise @joints.JointError::NotCovered(why)
-        }
+        let solid = remembered(ready_to_measure, breps[i], one => {
+          @between.Solid::of(one.0) catch {
+            MeasureError(why) => raise @joints.JointError::NotCovered(why)
+          }
+        })
         measured[i] = solid
         solid
       }
@@ -83,7 +127,7 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
     solids,
     shared,
     apart: (a, at, b, bt) => {
-      bodies_apart(measure(a), breps[a].0, at, breps[b].0, bt)
+      bodies_apart(measure(a), breps[a].0, at, measure(b), breps[b].0, bt)
     },
     outlines: i => {
       match read.get(i) {
@@ -114,9 +158,11 @@ pub fn Model::clash_checks(
   self : Model,
   among? : Array[UInt64],
   against? : Array[UInt64],
+  contact_sets~ : Bool = false,
+  exclude~ : Array[(@limits.Excluded, @limits.Excluded)] = [],
 ) -> @limits.Checks raise @joints.JointError {
   let scene = self.limits_scene() catch { e => raise e.for_joint() }
-  scene.checks(among, against)
+  scene.checks(among, against, contact_sets~, exclude~)
 }
 
 ///|
@@ -126,18 +172,18 @@ fn bodies_apart(
   a : @between.Solid,
   first : @brep.Brep,
   at : @joints.Mat,
+  b : @between.Solid,
   second : @brep.Brep,
   bt : @joints.Mat,
 ) -> (Double, Double) raise @joints.JointError {
   guard at.inverse() is Some(back) else {
     raise Invalid("occurrence transform")
   }
-  let moved = moved_brep(second, { columns: back.times(bt).columns(), }) catch {
+  let to = back.times(bt)
+  let moved = moved_brep(second, { columns: to.columns(), }) catch {
     e => raise e.for_joint()
   }
-  let b = @between.Solid::of(moved) catch {
-    MeasureError(why) => raise NotCovered(why)
-  }
+  let b = b.moved(moved, p => to.point(p))
   guard a.nearest(b, @double.infinity) is Some((mm, _, _, exact)) else {
     raise NotCovered("the distance of two bodies")
   }

@@ -60,10 +60,18 @@ pub fn Model::joint_setting(
   if self.no_joints_with() is Some(why) {
     raise NotCovered(why)
   }
+  let mut scene : @limits.Scene? = None
   {
     ..self.seats().setting(),
     contact: (assembly, place) => {
-      let scene = self.limits_scene() catch { e => raise e.for_joint() }
+      let scene = match scene {
+        Some(scene) => scene
+        None => {
+          let made = self.limits_scene() catch { e => raise e.for_joint() }
+          scene = Some(made)
+          made
+        }
+      }
       scene.first_contact(scene.contact_sets(assembly), place)
     },
   }

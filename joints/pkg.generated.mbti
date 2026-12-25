@@ -171,6 +171,7 @@ pub(all) struct Driven {
   placed : Placed
   stopped_by_loop : (String, Double)?
   stopped_by_contact : (String, String, Double)?
+  early : Double
 }
 
 #derive(Eq, @debug.Debug)
@@ -450,6 +451,7 @@ pub(all) struct Reached {
   joints : Array[UInt64]
   limits : Array[(UInt64, Int32, Bool)]
   stopped_by_loop : UInt64?
+  stopped_by_contact : (String, String, Double)?
   reason : String?
 }
 
@@ -493,7 +495,7 @@ pub(all) struct Setting {
   parameter : (String) -> @expr.Value raise @expr.ExprError
   frame : (Setting, Origin) -> Mat raise JointError
   radius : (Origin) -> Double raise JointError
-  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> (String, String, Double)? raise JointError
+  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> Touch? raise JointError
   names : Map[UInt64, String]
   sketch_owner : (UInt64) -> UInt64 raise JointError
   outline : (UInt64, CamProfile, Mat) -> (Array[@values.Vec3], Double) raise JointError
@@ -539,7 +541,7 @@ pub fn Setting::pick_on(Self, Array[UInt64], Pick) -> Origin raise JointError
 pub fn Setting::pivots(Self, Joint) -> (@values.Vec3, @values.Vec3) raise JointError
 pub fn Setting::placed_joints(Self, Assembly) -> Assembly
 pub fn Setting::positions(Self) -> Array[(String, Mat)]?
-pub fn Setting::reach(Self, Assembly, Target, carry? : Carry) -> Reached raise JointError
+pub fn Setting::reach(Self, Assembly, Target, carry? : Carry, shown? : Written) -> Reached raise JointError
 pub fn Setting::refreshed(Self, Assembly) -> Assembly raise JointError
 pub fn Setting::relation_values(Self, Joint) -> Array[Double]?
 pub fn Setting::resolve(Self, Assembly, count? : Bool) -> Placed raise JointError
@@ -608,6 +610,13 @@ pub(all) struct Target {
   from : Array[(UInt64, Array[Double])]
 }
 pub fn Target::new(UInt64, @values.Vec3, @values.Vec3) -> Self
+
+pub(all) struct Touch {
+  a : String
+  b : String
+  fraction : Double
+  early : Double
+}
 
 pub(all) struct Written {
   transforms : Array[(UInt64, Mat)]

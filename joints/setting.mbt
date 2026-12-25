@@ -1,6 +1,17 @@
 // What a solve asks of the design its joints are in.
 
 ///|
+/// Two parts of a contact set that met on the way of a drive.
+pub(all) struct Touch {
+  a : String
+  b : String
+  /// How far of the way that is, from 0 to 1.
+  fraction : Double
+  /// How much earlier SolidCraft may stop, mm: it measures round parts on their meshes.
+  early : Double
+}
+
+///|
 /// An occurrence: a component placed in another one (0 for the design itself).
 #derive(Eq, Debug)
 pub(all) struct Part {
@@ -40,11 +51,7 @@ pub(all) struct Setting {
   radius : (Origin) -> Double raise JointError
   /// How far along a drive the parts of contact sets first touch, and the two that do; it is given
   /// the design a part of the way along, from 0 to 1.
-  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> (
-    String,
-    String,
-    Double,
-  )? raise JointError
+  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> Touch? raise JointError
   /// Component names.
   names : Map[UInt64, String]
   /// The component a sketch is in.

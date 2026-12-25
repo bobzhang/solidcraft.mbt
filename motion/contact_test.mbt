@@ -348,3 +348,131 @@ test "contact sets made, renamed, listed and deleted" {
     ),
   )
 }
+
+///|
+/// A, grounded, and B on a slider toward it, 10 mm clear, in one contact set; C on B, on a slider
+/// square to that, and a grounded D, which C meets after 18 mm (`blocks_on_a_rail`).
+fn rail_and_cross_slide(meets_d~ : Bool = false) -> @build.Model raise {
+  let part = (id : Int32, name : String, lo, hi) => {
+    "{\"id\":\{id},\"name\":\"S\{id}\",\"component\":\{id - 9},\{block(lo, hi)},\"body_names\":[\"\{name}\"]}"
+  }
+  let slider = (id : Int32, name, a : Int32, b : Int32, z, limits) => {
+    let side = (o : Int32) => {
+      "{\"occurrence\":\{o},\"snap\":{\"type\":\"frame\",\"origin\":[0,0,0],\"z\":\{z},\"x\":[0,0,1]}}"
+    }
+    "{\"id\":\{id},\"name\":\"\{name}\",\"kind\":\"slider\",\"a\":\{side(a)},\"b\":\{side(b)},\"values\":[0],\"flip\":true\{limits}}"
+  }
+  let names = ["A", "B", "C", "D"]
+  let sets = "{\"id\":52,\"name\":\"One\",\"occurrences\":[20,21]}" +
+    (if meets_d {
+      ",{\"id\":53,\"name\":\"Two\",\"occurrences\":[22,23]}"
+    } else {
+      ""
+    })
+  @build.Model::open(
+    @utf8.encode(
+      "{\"format\":\"solidcraft/99\",\"name\":\"m\",\"units\":\"mm\",\"next_id\":60,\"params\":[],\"components\":[\{names.mapi((i, n) => "{\"id\":\{i + 1},\"name\":\"\{n}\",\"parent\":0}").join(",")}],\"occurrences\":[\{names.mapi((i, n) => "{\"id\":\{20 + i},\"component\":\{i + 1},\"parent\":0,\"name\":\"\{n}:1\",\"grounded\":\{n == "A" || n == "D"},\"transform\":[\{still}]}").join(",")}],\"assembly\":{\"joints\":[\{slider(50, "Rail", 20, 21, "[1,0,0]", ",\"limits\":[[-20,90]]")},\{slider(51, "Cross", 21, 22, "[0,1,0]", "")}],\"contact_sets\":[\{sets}],\"contact_enabled\":true},\"features\":[\{part(10, "A", (0, 0, 0), (10, 10, 10))},\{part(11, "B", (20, 0, 0), (30, 10, 10))},\{part(12, "C", (20, 20, 0), (30, 30, 10))},\{part(13, "D", (0, 48, 0), (40, 58, 10))}]}",
+    ),
+  )
+}
+
+///|
+test "a part pulled by a point stops at a contact" {
+  let model = rail_and_cross_slide()
+  let pull = () => {
+    model.reach_point(
+      @joints.Target::new(21, @values.vec3(25, 5, 5), @values.vec3(0, 5, 5)),
+    )
+  }
+  let r = pull()
+  assert_true(r.stopped_by_contact is Some(_) && r.limits.is_empty())
+  assert_true(!r.reached && r.moved)
+  assert_true(r.point.x >= 15.0 - 1.0e-6 && r.point.x < 15.001)
+  debug_inspect(model.contacts(), content="[]")
+  // Off, it goes through A to the slider's limit.
+  let model = rail_and_cross_slide()
+  @motion.use_contacts(model, Off)
+  let r = model.reach_point(
+    @joints.Target::new(21, @values.vec3(25, 5, 5), @values.vec3(0, 5, 5)),
+  )
+  assert_true(r.stopped_by_contact is None && r.limits.length() == 1)
+  assert_true((r.point.x - 5.0).abs() < 1.0e-6)
+}
+
+///|
+test "past a contact the joints go on that move neither part" {
+  for meets_d in [false, true] {
+    let y = if meets_d { 43.0 } else { 55.0 }
+    let model = rail_and_cross_slide(meets_d~)
+    let from = @values.vec3(25, 25, 5)
+    let to = @values.vec3(0, 55, 5)
+    let mut at = from
+    for _ in 0..<2 {
+      let r = model.reach_point(@joints.Target::new(22, at, to))
+      assert_true(meets_d || r.stopped_by_contact is Some(_))
+      at = r.point
+      assert_true(
+        (at.x - 15.0).abs() < 1.0e-2 && at.y < y + 1.0e-6 && at.y > y - 1.0e-2,
+        msg="\{at.x} \{at.y}",
+      )
+    }
+    // Dragged there by frames, the design unchanged until it is let go.
+    let model = rail_and_cross_slide(meets_d~)
+    let setting = model.joint_setting()
+    let assembly = model.joints()
+    let drag = model.take_hold(22, from)
+    for t in [0.2, 0.5, 0.8, 1.0, 1.0] {
+      let r = setting.drag_frame(assembly, drag, from + (to - from).scale(t))
+      at = r.point
+    }
+    assert_true(
+      (at.x - 15.0).abs() < 1.0e-2 && at.y < y + 1.0e-6 && at.y > y - 1.0e-2,
+      msg="dragged \{at.x} \{at.y}",
+    )
+    let r = model.let_go(drag)
+    assert_true(
+      r.moved &&
+      (r.point.x - at.x).abs() < 1.0e-9 &&
+      (r.point.y - at.y).abs() < 1.0e-9,
+    )
+    let values = model.joints().joints.map(j => j.values[0])
+    assert_true(
+      (values[0] + 10.0).abs() < 1.0e-2 &&
+      (values[1] - (y - 25.0)).abs() < 1.0e-2,
+    )
+    debug_inspect(model.contacts(), content="[]")
+  }
+}
+
+///|
+test "a drive says how much earlier SolidCraft stops round parts" {
+  let model = jointed("slider", (1, 0, 0), [block((0, 0, 0), (10, 10, 10))], [
+    ball((20, 5, 5), 5),
+  ])
+  let moved = model.drive_joint(50, Index(0, "-20"))
+  debug_inspect(
+    (moved.held.map(h => h.why), moved.warnings),
+    content=(
+      #|(
+      #|  ["distance stopped at contact"],
+      #|  ["the parts stop where they touch; SolidCraft stops round parts up to 0.02 mm earlier"],
+      #|)
+    ),
+  )
+}
+
+///|
+test "a contact set doesn't stop the check of what goes into each other along a study" {
+  let model = rail_and_cross_slide()
+  ignore(
+    @motion.save(model, {
+      "name": "In",
+      "steps": 4,
+      "keys": [{ "joint": 50, "points": [[0, 0], [4, -16]] }],
+    }),
+  )
+  let done = @motion.interference(model, { "study": "In" })
+  assert_true(done.stopped.at is None && !done.clear && done.samples == 5)
+  debug_inspect(done.collisions.map(c => (c.a, c.b, c.steps, c.volume)), content=(#|[("A:1", "B:1", [(3, 4)], 600)]
+  ))
+}

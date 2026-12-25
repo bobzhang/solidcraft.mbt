@@ -280,6 +280,8 @@ pub(all) struct Driven {
   stopped_by_loop : (String, Double)?
   /// The two parts of a contact set that met, and how far of the way that is.
   stopped_by_contact : (String, String, Double)?
+  /// How much earlier SolidCraft may stop there, mm.
+  early : Double
 }
 
 ///|
@@ -384,16 +386,16 @@ pub fn Setting::drive_all(
     }
     placed
   }
-  let mut stopped = None
+  let mut touch : Touch? = None
   if assembly.rest.get("contact_enabled") is Some(True) {
-    stopped = (self.contact)(assembly, t => {
+    touch = (self.contact)(assembly, t => {
       let written = set(t).written
       (self.moved(written), written.assembly)
     })
   }
-  let reached = match stopped {
-    Some((_, _, t)) => t
-    None => 1.0
+  let (reached, stopped, early) = match touch {
+    Some(t) => (t.fraction, Some((t.a, t.b, t.fraction)), t.early)
+    None => (1.0, None, 0.0)
   }
   let mut placed = set(reached)
   if placed.solution.ran_out {
@@ -402,7 +404,12 @@ pub fn Setting::drive_all(
     )
   }
   if placed.solution.conflicts.is_empty() {
-    return { placed, stopped_by_contact: stopped, stopped_by_loop: None, }
+    return {
+      placed,
+      stopped_by_contact: stopped,
+      early,
+      stopped_by_loop: None,
+    }
   }
   let open_at_start = set(0.0).solution.conflicts.map(c => c.joint)
   let opened = (p : Placed) => {
@@ -411,7 +418,12 @@ pub fn Setting::drive_all(
     .find_first(c => !open_at_start.contains(c.joint))
   }
   guard opened(placed) is Some(first) else {
-    return { placed, stopped_by_contact: stopped, stopped_by_loop: None, }
+    return {
+      placed,
+      stopped_by_contact: stopped,
+      early,
+      stopped_by_loop: None,
+    }
   }
   let mut name = first.name
   let mut lo = 0.0
@@ -427,7 +439,12 @@ pub fn Setting::drive_all(
     }
   }
   placed = set(lo)
-  { placed, stopped_by_contact: None, stopped_by_loop: Some((name, lo)), }
+  {
+    placed,
+    stopped_by_contact: None,
+    early: 0.0,
+    stopped_by_loop: Some((name, lo)),
+  }
 }
 
 ///|

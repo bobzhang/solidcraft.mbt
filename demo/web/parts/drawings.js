@@ -49,7 +49,7 @@ export default page => {
 
   /** What of the view `v` is at `p`, and where: a finger is not as sure as a mouse, so around it is looked too. */
   const pickAt = (v, p, around = [6, 12]) => long(async d => {
-    const since = Date.now(), ask = async at_ => ({ at: at_, ...(await d.call("drawing_pick", JSON.stringify({ drawing: at.drawing, view: v.id, at: at_ }))) }), good = f => ["corner", "centre", "circle", "edge", "curve"].indexOf(f.kind);
+    const since = Date.now(), ask = async at_ => ({ at: at_, ...(await d.call("drawing_pick", JSON.stringify({ drawing: at.drawing, view: v.id, at: at_ }))) }), good = f => ["corner", "centre", "circle", "edge", "outline", "curve", f.kind].indexOf(f.kind);
     const first = await ask(p);
     if (first.error || first.kind || !finger) return first;
     for (const far of around) {
