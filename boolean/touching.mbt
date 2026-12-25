@@ -177,3 +177,58 @@ fn level(a : Srf, b : Srf, p : @values.Vec3, reach : Double) -> @values.Vec3 {
   }
   p
 }
+
+///|
+/// Whether the bodies meet nowhere but where two round faces dip into each other by about as
+/// much as the original lets them touch with. Of 32 such pairs 2.2e-6 to 4.6e-6 deep it joined
+/// some and kept others apart, with no rule to be seen in the kinds of face, their sizes or
+/// their order.
+fn Work::hangs_by_a_hair(self : Work, parts : Array[Part]) -> Bool {
+  let close = (
+    f : Fac,
+    g : Fac,
+    start : @values.Vec3,
+    reach : Double,
+    most : Double,
+  ) => {
+    bulging(f.srf, g.srf) &&
+    touch_depth(f.srf, g.srf) < 5.0e-6 &&
+    contact_from(f.srf, g.srf, start, reach) is Some(c) &&
+    c.kind() == -1 &&
+    c.off.abs() > 1.9e-6 &&
+    c.off.abs() < most &&
+    f.box.holds(c.p, self.eps) &&
+    g.box.holds(c.p, self.eps)
+  }
+  let inside = parts.filter(p => p.side is Inside)
+  if !inside.is_empty() {
+    return inside
+      .iter()
+      .all(p => {
+        let f = self.faces[p.face]
+        let at = self.arcs[p.loops[0][0].arc].middle()
+        self.faces
+        .iter()
+        .any(g => {
+          g.op != f.op &&
+          g.box.holds(at, self.eps) &&
+          close(f, g, at, 2.0e-2, 5.0e-6)
+        })
+      })
+  }
+  if parts.iter().any(p => p.side is (Same | Opposite)) {
+    return false
+  }
+  for f in self.faces[0:self.split] {
+    for g in self.faces[self.split:] {
+      if f.box.meets(g.box, self.eps) {
+        let both = f.box.common(g.box, self.eps)
+        let start = both.center()
+        if close(f, g, start, both.diagonal(), touch_depth(f.srf, g.srf)) {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
