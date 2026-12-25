@@ -14,17 +14,18 @@ vec4 bodyColor(uint b){ return texelFetch(bodies, ivec2(int(b & 1023u) * 2, int(
 vec4 bodyFlags(uint b){ return texelFetch(bodies, ivec2(int(b & 1023u) * 2 + 1, int(b >> 10u)), 0); }
 `;
 const CUT = `
-uniform vec4 cut; // the section: what is past this plane is left out (no normal: nothing)
-bool gone(vec3 p){ return dot(cut.xyz, p) > cut.w; }
+uniform vec4 cut[6]; uniform int cuts; // the section: what is past any of these planes is left out
+bool gone(vec3 p){ for (int k = 0; k < cuts; k++) if (dot(cut[k].xyz, p) > cut[k].w) return true; return false; }
 `;
 const FACE_VS = HEAD + BODY + `
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uvec2 id;
-layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2; layout(location=6) in uint whose;
+layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2; layout(location=6) in uint whose; layout(location=7) in float k;
 uniform mat4 vp; uniform int pass; // 0: opaque, 1: see-through
+out float bend; // the greatest curvature there, below 0 where it isn't known
 out vec3 wn; out vec3 wp; flat out uvec2 vid; flat out vec4 color; flat out vec4 flags;
 void main(){
   uint b = id.x + whose; vec4 q = vec4(p, 1.0);
-  color = bodyColor(b); flags = bodyFlags(b); vid = uvec2(b, id.y);
+  color = bodyColor(b); flags = bodyFlags(b); vid = uvec2(b, id.y); bend = k;
   wn = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)); wp = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
   bool glass = color.a < 0.996;
   gl_Position = (color.a <= 0.0 || glass != (pass == 1)) ? vec4(2.0,2.0,2.0,1.0) : vp * vec4(wp,1.0);
@@ -35,19 +36,26 @@ layout(location=0) out vec4 normal; layout(location=1) out uvec2 id;
 void main(){
   if (gone(wp)) discard;
   // The inside of a closed body, seen first past the section, says that the section cuts it there.
-  bool inside = cut.xyz != vec3(0.0) && !gl_FrontFacing && flags.g < 0.5;
+  bool inside = cuts > 0 && !gl_FrontFacing && flags.g < 0.5;
   normal = vec4(normalize(wn)*0.5+0.5, inside ? 0.7 : 1.0); id = vid + 1u;
 }`;
 // The cut faces: where the inside of a body is seen, the point of the section before it. The colour
 // and the stripes follow `cap_color` of viewport.wgsl.
 const CAP_FS = HEAD + BODY + `
-uniform sampler2D normal; uniform usampler2D ids; uniform sampler2D depth; uniform vec4 plane; uniform vec4 ink; uniform float dot_; out vec4 o;
-float zAt(vec2 c){ vec2 q = c / vec2(textureSize(depth, 0)) * 2.0 - 1.0; return -(plane.x * q.x + plane.y * q.y + plane.w) / plane.z; }
+uniform sampler2D normal; uniform usampler2D ids; uniform sampler2D depth; uniform vec4 plane[6]; uniform int cuts; uniform bool stripes; uniform vec4 ink; uniform float dot_; out vec4 o;
+// Where the line of sight comes to what every plane keeps; -2 when nothing hides its beginning.
+float zAt(vec2 c){
+  vec2 q = c / vec2(textureSize(depth, 0)) * 2.0 - 1.0; float z = -2.0;
+  for (int k = 0; k < cuts; k++) {
+    vec4 p = plane[k]; float a = p.x * q.x + p.y * q.y + p.w;
+    if (a - p.z > 0.0 && p.z < 0.0) z = max(z, -a / p.z);
+  }
+  return z;
+}
 uint capAt(ivec2 c){
   if (any(lessThan(c, ivec2(0))) || any(greaterThanEqual(c, textureSize(depth, 0)))) return 0u;
   float a = texelFetch(normal, c, 0).a; if (a < 0.5 || a > 0.85) return 0u;
-  vec2 q = (vec2(c) + 0.5) / vec2(textureSize(depth, 0)) * 2.0 - 1.0;
-  if (plane.x * q.x + plane.y * q.y - plane.z + plane.w <= 0.0) return 0u; // seen from the side that is kept
+  if (zAt(vec2(c) + 0.5) < -1.0) return 0u; // seen from the side that is kept
   return texelFetch(ids, c, 0).r;
 }
 void main(){
@@ -58,7 +66,7 @@ void main(){
   vec3 tint = hatch < 2u ? vec3(0.86, 0.55, 0.30) : hatch < 4u ? vec3(0.80, 0.68, 0.32) : vec3(0.78, 0.42, 0.40);
   vec2 s = vec2(1.0, (hatch & 1u) == 1u ? -1.0 : 1.0) / (12.0 * dot_);
   vec3 base = mix(bodyFlags(b - 1u).r > 0.5 ? vec3(0.431, 0.667, 0.922) : bodyColor(b - 1u).rgb, tint, 0.35);
-  if (fract(dot(gl_FragCoord.xy, s)) < 0.16) base *= 0.72;
+  if (stripes && fract(dot(gl_FragCoord.xy, s)) < 0.16) base *= 0.72;
   int w = int(max(1.0, floor(dot_ + 0.5)));
   if (ink.a > 0.5 && (capAt(c + ivec2(w,0)) != b || capAt(c - ivec2(w,0)) != b || capAt(c + ivec2(0,w)) != b || capAt(c - ivec2(0,w)) != b)) base = ink.rgb;
   o = vec4(base, 1.0);
@@ -67,10 +75,49 @@ const FACE_FS = HEAD + CUT + `
 in vec3 wn; in vec3 wp; flat in uvec2 vid; flat in vec4 color; flat in vec4 flags;
 uniform vec3 back; uniform sampler2D ao; uniform bool hasAo; uniform bool glass; uniform bool outlines;
 uniform uvec2 hover; uniform uvec2 picked; uniform vec3 pickedColor; uniform vec3 bodyPicked;
+// What the surfaces are looked at for, as in viewport.wgsl: 1 draft, 2 zebra, 3 environment, 4 curvature, 5 access, 6 overhang.
+in float bend; uniform int look; uniform vec3 pull; uniform float limit; uniform sampler2D heights; uniform vec4 acrossU; uniform vec4 acrossV; uniform vec3 seen;
 out vec4 o;
+// Leans outwards by more than the limit, and doesn't lie on the plate; seen.z: the plate below the origin.
+bool hangs(){
+  vec3 out_ = normalize(wn); float a = radians(limit);
+  return -dot(out_, pull) * cos(a) - length(cross(out_, pull)) * sin(a) > 2e-6 && dot(wp, pull) - seen.z > max(1e-3, 2e-6 * length(wp));
+}
+vec3 shades(vec3 v, vec3 n, float k){
+  float lit = 0.55 + 0.45 * max(dot(n, v), 0.0);
+  if (look == 1) {
+    float a = degrees(asin(clamp(dot(normalize(wn), pull), -1.0, 1.0)));
+    return (a >= limit ? vec3(0.20, 0.75, 0.30) : a <= -limit ? vec3(0.85, 0.22, 0.20) : vec3(0.95, 0.80, 0.15)) * lit;
+  }
+  vec3 r = reflect(-v, n);
+  if (look == 2) {
+    vec3 side = cross(v, pull); if (length(side) < 1e-3) side = vec3(1.0, 0.0, 0.0);
+    float x = dot(r, normalize(side));
+    return vec3(fract(x * limit * 0.5) < 0.5 || abs(x) < 1e-4 ? 0.95 : 0.08);
+  }
+  if (look == 3) {
+    vec3 c = mix(vec3(0.32, 0.34, 0.38), vec3(0.80, 0.86, 0.95), smoothstep(-0.05, 0.6, r.z)) + 0.6 * exp(-abs(r.z) * 40.0);
+    float side = atan(r.y, r.x);
+    c += 0.9 * smoothstep(0.92, 0.98, cos(side * 2.0)) * smoothstep(0.1, 0.3, r.z) * (1.0 - smoothstep(0.6, 0.8, r.z));
+    if (r.z < -0.02) c = mix(vec3(0.55, 0.56, 0.60), vec3(0.20, 0.20, 0.22), clamp(-r.z * 1.6, 0.0, 1.0)) + 0.35 * smoothstep(0.95, 0.99, cos(side * 3.0));
+    return min(c, vec3(1.0));
+  }
+  if (look == 4) {
+    float t = clamp((bend >= 0.0 ? bend : k) * limit, 0.0, 1.0);
+    vec3 mid = vec3(0.53, 0.51, 0.425);
+    return (t < 0.5 ? mix(vec3(0.08, 0.12, 0.45), mid, t * 2.0) : mix(mid, vec3(0.98, 0.90, 0.40), t * 2.0 - 1.0)) * lit;
+  }
+  if (look == 6) return vec3(0.85, 0.22, 0.20) * lit;
+  float cn = dot(normalize(wn), pull), top = -1e30; // seen: pixels to a mm, pixels to a side, the origin's own height
+  ivec2 at = ivec2(floor(vec2(dot(wp, acrossU.xyz) + acrossU.w, dot(wp, acrossV.xyz) + acrossV.w) * seen.x));
+  if (at.x >= 0 && at.y >= 0 && at.x < int(seen.y) && at.y < int(seen.y)) top = texelFetch(heights, at, 0).r;
+  float slack = 1.5 / seen.x * (1.0 + sqrt(max(1.0 - cn * cn, 0.0)) / max(cn, 0.05));
+  return (cn > 0.02 && dot(wp, pull) + seen.z >= top - slack ? vec3(0.20, 0.75, 0.30) : vec3(0.85, 0.22, 0.20)) * lit;
+}
 void main(){
   vec3 v = normalize(back), n = normalize(wn);
   float ndv = dot(n, v), fw = fwidth(ndv);
+  float turns = length(vec2(length(dFdx(n)), length(dFdy(n)))) / max(length(vec2(length(dFdx(wp)), length(dFdy(wp)))), 1e-12);
   if (gone(wp)) discard;
   if (ndv < 0.0) n = -n;
   float visibility = hasAo && !glass ? texelFetch(ao, ivec2(gl_FragCoord.xy), 0).r : 1.0;
@@ -84,9 +131,13 @@ void main(){
   float spec = pow(max(dot(n, normalize(key + v)), 0.0), 40.0) * 0.25;
   float k = 0.42 + 0.38 * diff + 0.25 * fill - (0.42 + 0.25 * fill) * (1.0 - visibility);
   vec3 c = min(base * k + spec, vec3(1.0));
+  if (look > 0 && (look != 6 || hangs())) c = vid == picked ? mix(shades(v, n, turns), pickedColor, 0.5) : shades(v, n, turns);
   if (outlines && fw > 1e-6) c = mix(c, vec3(0.07, 0.08, 0.10), 1.0 - smoothstep(fw * 0.8, fw * 2.0, abs(ndv)));
   o = vec4(c, glass ? color.a : 1.0);
 }`;
+const TINT_FS = HEAD + CUT + `
+in vec3 wn; in vec3 wp; uniform vec3 back; uniform vec3 ink; out vec4 o;
+void main(){ if (gone(wp)) discard; o = vec4(ink * (0.55 + 0.45 * abs(dot(normalize(wn), normalize(back)))), 1.0); }`;
 const EDGE_VS = HEAD + BODY + `
 layout(location=0) in vec3 a; layout(location=1) in vec3 b; layout(location=2) in uint id;
 uniform mat4 vp; uniform vec2 px; uniform float width; uniform float lift; uniform vec4 turn[3]; uniform uint whose;
@@ -236,7 +287,9 @@ export class View {
     this.box = null;
     this.hover = [NONE, NONE];
     this.picked = [NONE, NONE];
-    this.cut = null; // {normal, at}: what is past the plane is left out
+    this.cuts = []; // {normal, at, stripes}: what is past any of the planes is left out
+    this.shading = null; // what the surfaces are looked at for, see setShading
+    this.lines = []; this.tints = []; // see draw
     this.onCamera = () => {};
     this.programs = {};
     this.dirty = { scene: true, looks: true, shadow: true, frame: true };
@@ -272,6 +325,7 @@ export class View {
   #setup() {
     this.#program("pre", FACE_VS, PRE_FS);
     this.#program("face", FACE_VS, FACE_FS);
+    this.#program("tint", FACE_VS, TINT_FS);
     this.#program("edge", EDGE_VS, EDGE_FS);
     this.#program("cap", FULL_VS, CAP_FS);
     this.#program("ao", FULL_VS, AO_FS);
@@ -331,17 +385,30 @@ export class View {
     this.#changed();
   }
   #changed() {
+    if (this.shading) this.shading.plate = null;
     this.dirty.scene = this.dirty.looks = this.dirty.shadow = true;
     if (this.marks?.length) this.mark(this.marks);
+    if (this.drawn) this.draw(this.drawn);
     this.redraw();
   }
   setLooks(looks) {
     if (this.base) { this.base.looks = looks; return; }
     this.looks = looks;
+    if (this.shading) this.shading.plate = null;
     this.dirty.looks = this.dirty.shadow = true;
     this.redraw();
   }
 
+  /** How far down what is shown goes along `dir`. */
+  lowest(dir) {
+    let low = Infinity;
+    for (const [i, m] of this.meshes) {
+      if (!this.looks[i]?.shown) continue;
+      const P = m.positions, t = m.turn, d = t ? [0, 1, 2].map(k => t[k] * dir[0] + t[k + 4] * dir[1] + t[k + 8] * dir[2]) : dir, off = t ? t[3] * dir[0] + t[7] * dir[1] + t[11] * dir[2] : 0;
+      for (let k = 0; k < P.length; k += 3) { const h = P[k] * d[0] + P[k + 1] * d[1] + P[k + 2] * d[2] + off; if (h < low) low = h; }
+    }
+    return low;
+  }
   /** The box round what is shown (all bodies when nothing is), or round the bodies given. */
   bounds(only) {
     const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
@@ -388,6 +455,7 @@ export class View {
     }
     if (this.buffers) {
       for (const b of this.buffers.list) gl.deleteBuffer(b);
+      for (const p of this.buffers.parts) if (p.bend) gl.deleteBuffer(p.bend);
       for (const v of this.buffers.arrays) gl.deleteVertexArray(v);
     }
     const make = (target, data) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
@@ -407,7 +475,7 @@ export class View {
     // Where nothing else is said, a body is where its mesh is.
     for (let r = 0; r < 3; r++) gl.vertexAttrib4f(3 + r, ...STAY.slice(r * 4, r * 4 + 4));
     gl.vertexAttribI4ui(6, 0, 0, 0, 0);
-    const many = [], parts = [{ faces: faceBuffer(buf, idx), lines: lineBuffer(eb), ni, ne, places: null }];
+    const many = [], parts = [{ faces: faceBuffer(buf, idx), lines: lineBuffer(eb), ni, ne, places: null, of: single }];
     this.counts = { triangles: ni / 3, vertices: nv, segments: ne };
     for (const l of shapes.values()) {
       const m = l[0][1], c = V.mul(V.add(m.min, m.max), 0.5), base = m.turn ? null : c;
@@ -433,7 +501,7 @@ export class View {
         for (let r = 0; r < 3; r++) { gl.enableVertexAttribArray(3 + r); gl.vertexAttribPointer(3 + r, 4, gl.FLOAT, false, 52, r * 16); gl.vertexAttribDivisor(3 + r, 1); }
         gl.enableVertexAttribArray(6); gl.vertexAttribIPointer(6, 1, gl.UNSIGNED_INT, 52, 48); gl.vertexAttribDivisor(6, 1);
         gl.bindVertexArray(null);
-        return { faces, lines: lineBuffer(lf.buffer), ni: m.triangles.length, ne, where, places: [] };
+        return { faces, lines: lineBuffer(lf.buffer), ni: m.triangles.length, ne, where, places: [], of: [[l[0][0], m]] };
       };
       const size = m.positions.reduce((r, _, k, P) => (k % 3 ? r : Math.max(r, Math.hypot(P[k] - mid[0], P[k + 1] - mid[1], P[k + 2] - mid[2]))), 0);
       const fine = level(m), rough = m.rough ? level(m.rough) : fine;
@@ -445,6 +513,9 @@ export class View {
     }
     gl.bindVertexArray(null);
     this.buffers = { parts, many, list, arrays };
+    gl.vertexAttrib1f(7, -1);
+    this.dirty.scene = false;
+    if (this.shading?.bends) this.#bend();
   }
 
   #moved(m, from, w = 1) {
@@ -508,17 +579,72 @@ export class View {
     this.box = this.bounds();
   }
 
-  /** Leave out what is past a plane, `normal · p = at`, and show the cut; null: show all. */
+  /** Leave out what is past a plane, `normal · p = at`, or past any of up to six, and show the cut; null: show all. */
   setCut(cut) {
-    this.cut = cut;
+    this.cuts = [cut || []].flat().slice(0, 6);
     this.dirty.shadow = true;
     this.redraw(true);
   }
-  /** The plane for the shaders, a hair further out so that a face lying in it stays. */
-  #plane() {
-    if (!this.cut) return [0, 0, 0, 0];
-    const { normal: n, at } = this.cut, b = this.box;
-    return [...n, at - V.dot(n, this.origin) + (b ? 1e-6 * V.len(V.sub(b.max, b.min)) : 0)];
+  /** Whether the section leaves a point out. */
+  #gone(p, by = 0) { return this.cuts.some(c => V.dot(c.normal, p) > c.at + by); }
+  /** The planes for the shaders, a hair further out so that a face lying in one stays. */
+  #planes() {
+    const b = this.box, hair = b ? 1e-6 * V.len(V.sub(b.max, b.min)) : 0;
+    return this.cuts.map(({ normal: n, at }) => [...n, at - V.dot(n, this.origin) + hair]);
+  }
+  #cut(at, planes = this.#planes()) {
+    if (planes.length) this.gl.uniform4fv(at["cut[0]"], planes.flat());
+    this.gl.uniform1i(at.cuts, planes.length);
+  }
+
+  /** Colour the surfaces by what they are looked at for; null: as they are. `kind` is
+   *  "draft" (`pull`, `limit` in degrees), "zebra" (`limit` stripes along `pull`), "environment",
+   *  "curvature" (`limit` the radius that is sharpest, `bends`: a body to a number for each vertex)
+   *  "overhang" (built along `pull`, `limit` in degrees from upright, on a plate at the lowest point shown) or "access" (`pull`, and `map` as the engine's height_map gives it). */
+  setShading(to) {
+    this.shading = to;
+    if (to?.map) {
+      const gl = this.gl, m = to.map, n = m[12];
+      if (this.heights) gl.deleteTexture(this.heights);
+      this.heights = this.#texture(gl.R32F, n, n, gl.NEAREST);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RED, gl.FLOAT, m.subarray(13, 13 + n * n));
+    }
+    if (to?.bends) this.#bend();
+    this.redraw();
+  }
+  /** Give the vertices on the card the curvatures there. */
+  #bend() {
+    const gl = this.gl;
+    if (this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
+    for (const p of this.buffers.parts) {
+      const out = new Float32Array(p.of.reduce((n, [, m]) => n + m.positions.length / 3, 0)).fill(-1);
+      let at = 0;
+      for (const [i, m] of p.of) { const n = m.positions.length / 3, k = this.shading.bends.get(i); if (k?.length === n) out.set(k, at); at += n; }
+      gl.bindVertexArray(p.faces);
+      if (p.bend) gl.deleteBuffer(p.bend);
+      p.bend = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, p.bend);
+      gl.bufferData(gl.ARRAY_BUFFER, out, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(7); gl.vertexAttribPointer(7, 1, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null);
+  }
+  /** The numbers of what the surfaces are looked at for, for the program in use. */
+  #shade(at) {
+    const gl = this.gl, s = this.shading, o = this.origin;
+    gl.uniform1i(at.look, s ? ["draft", "zebra", "environment", "curvature", "access", "overhang"].indexOf(s.kind) + 1 : 0);
+    if (!s) return;
+    gl.uniform3f(at.pull, ...(s.pull || [0, 0, 1]));
+    gl.uniform1f(at.limit, s.limit || 0);
+    if (s.kind === "overhang") gl.uniform3f(at.seen, 0, 0, (s.plate ??= this.lowest(s.pull)) - V.dot(s.pull, o));
+    if (s.map) {
+      const m = s.map, u = [...m.subarray(3, 6)], v = [...m.subarray(7, 10)];
+      gl.uniform3f(at.pull, ...m.subarray(0, 3));
+      gl.uniform4f(at.acrossU, ...u, m[6] + V.dot(u, o));
+      gl.uniform4f(at.acrossV, ...v, m[10] + V.dot(v, o));
+      gl.uniform3f(at.seen, m[11], m[12], V.dot([...m.subarray(0, 3)], o));
+    }
   }
 
   /** Ask for a new picture; many calls in one frame draw once. */
@@ -554,7 +680,7 @@ export class View {
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     let at = this.#use("mask", { bodies: this.bodyTex });
     gl.uniform4f(at.frame, lo[0], lo[1], 1 / extent, 1 / extent);
-    gl.uniform4f(at.cut, ...this.#plane());
+    this.#cut(at);
     this.#sort();
     this.#drawFaces();
     gl.bindVertexArray(this.empty);
@@ -597,10 +723,10 @@ export class View {
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
     gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
     gl.clearBufferfv(gl.DEPTH, 0, [1]);
-    const cut = this.#plane();
+    const cut = this.#planes();
     let at = this.#use("pre", { bodies: this.bodyTex });
     gl.uniformMatrix4fv(at.vp, false, VP);
-    gl.uniform4f(at.cut, ...cut);
+    this.#cut(at, cut);
     for (const pass of this.glass ? [0, 1] : [0]) { gl.uniform1i(at.pass, pass); this.#drawFaces(); }
 
     const ao = this.style.ao && this.style.faces && box && inv;
@@ -630,25 +756,33 @@ export class View {
     if (this.style.faces) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 2);
-      at = this.#use("face", { bodies: this.bodyTex, ao: this.maps.tex.ao });
+      at = this.#use("face", { bodies: this.bodyTex, ao: this.maps.tex.ao, heights: this.heights || this.maps.tex.ao });
+      this.#shade(at);
       gl.uniformMatrix4fv(at.vp, false, VP);
       gl.uniform3f(at.back, ...back);
       gl.uniform1i(at.hasAo, ao ? 1 : 0);
       gl.uniform1i(at.outlines, this.style.edges ? 1 : 0);
-      gl.uniform4f(at.cut, ...cut);
+      this.#cut(at, cut);
       gl.uniform2ui(at.hover, ...this.hover);
       gl.uniform2ui(at.picked, ...this.picked);
       gl.uniform3f(at.pickedColor, ...rgb([76, 127, 203]));
       gl.uniform3f(at.bodyPicked, ...rgb([110, 170, 235]));
       gl.uniform1i(at.pass, 0); gl.uniform1i(at.glass, 0);
       this.#drawFaces();
+      gl.polygonOffset(0.5, 1);
+      this.#drawTints(VP, back, cut);
       gl.disable(gl.POLYGON_OFFSET_FILL);
-      if (this.cut && inv) {
-        // The plane as the screen sees it: `plane · (x, y, z, 1)` has the sign it has in space.
-        const seen = [0, 1, 2, 3].map(c => cut[0] * inv[c * 4] + cut[1] * inv[c * 4 + 1] + cut[2] * inv[c * 4 + 2] - cut[3] * inv[c * 4 + 3]);
-        const most = Math.max(...seen.map(Math.abs)) || 1;
+      if (cut.length && inv) {
+        // The planes as the screen sees them: `plane · (x, y, z, 1)` has the sign it has in space.
+        const seen = cut.flatMap(cut => {
+          const p = [0, 1, 2, 3].map(c => cut[0] * inv[c * 4] + cut[1] * inv[c * 4 + 1] + cut[2] * inv[c * 4 + 2] - cut[3] * inv[c * 4 + 3]);
+          const most = Math.max(...p.map(Math.abs)) || 1;
+          return p.map(v => v / most);
+        });
         at = this.#use("cap", { bodies: this.bodyTex, normal: this.maps.tex.normal, ids: this.maps.tex.id, depth: this.maps.tex.depth });
-        gl.uniform4f(at.plane, ...seen.map(v => v / most));
+        gl.uniform4fv(at["plane[0]"], seen);
+        gl.uniform1i(at.cuts, cut.length);
+        gl.uniform1i(at.stripes, this.cuts[0].stripes === false ? 0 : 1);
         gl.uniform4f(at.ink, ...rgb(theme.edge), this.style.edges ? 1 : 0);
         gl.uniform1f(at.dot_, dpr);
         gl.bindVertexArray(this.empty);
@@ -677,15 +811,19 @@ export class View {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     if (this.style.edges) this.#lines(b.parts, VP, w, h, EDGE_WIDTH * dpr, [...rgb(this.style.faces ? theme.edge : this.theme === "dark" ? [200, 206, 216] : theme.edge), 1], cut);
+    // In front of the faces by a little, as the lines are not quite where the triangles are.
+    const lift = (diag * 1.5e-3 * 2) / (far - near) * (this.cam.fov > 0 ? (near * far) / Math.max(this.cam.distance, near) ** 2 : 1);
+    for (const l of this.lines) this.#lines([l], VP, w, h, l.width * dpr, [...rgb(l.color), 1], l.over ? [] : cut, lift);
     if (this.marked) {
       gl.disable(gl.DEPTH_TEST);
       this.#lines([{ lines: this.marked.vao, ne: this.marked.n }], VP, w, h, 3.2 * dpr, [...rgb([0, 127, 255]), 1]);
       gl.enable(gl.DEPTH_TEST);
     }
     if (this.glass && this.style.faces) {
-      at = this.#use("face", { bodies: this.bodyTex, ao: this.maps.tex.ao });
+      at = this.#use("face", { bodies: this.bodyTex, ao: this.maps.tex.ao, heights: this.heights || this.maps.tex.ao });
+      this.#shade(at);
       gl.uniform1i(at.pass, 1); gl.uniform1i(at.glass, 1);
-      gl.uniform4f(at.cut, ...cut);
+      this.#cut(at, cut);
       this.#drawFaces();
     }
     gl.depthMask(true);
@@ -723,6 +861,61 @@ export class View {
     }
     this.redraw();
   }
+  /** Draw lines and coloured faces beside the design, until the next call. `lines`: { body, points: [[x, y, z], …],
+   *  color: [r, g, b] up to 255, width, over } where `over` draws through the section; `tints`: { body, faces: Set, color }. */
+  draw({ lines = [], tints = [] } = {}) {
+    const gl = this.gl;
+    this.drawn = lines.length || tints.length ? { lines, tints } : null;
+    for (const l of this.lines) { gl.deleteVertexArray(l.lines); gl.deleteBuffer(l.b); }
+    for (const l of this.tints) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.b); }
+    this.lines = []; this.tints = [];
+    if (this.drawn && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
+    const o = this.origin, own = this.base?.meshes || this.meshes;
+    for (const same of Map.groupBy(lines, l => [l.color, l.width, !!l.over].join()).values()) {
+      const n = same.reduce((n, l) => n + Math.max(0, l.points.length - 1), 0), f = new Float32Array(n * 7), u = new Uint32Array(f.buffer);
+      let at = 0;
+      for (const { body = 0, points: P } of same) for (let k = 1; k < P.length; k++, at += 7) {
+        for (let a = 0; a < 3; a++) { f[at + a] = P[k - 1][a] - o[a]; f[at + 3 + a] = P[k][a] - o[a]; }
+        u[at + 6] = body;
+      }
+      if (!n) continue;
+      const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false } = same[0];
+      this.lines.push({ lines: vao, b, ne: n, color, width, over });
+    }
+    for (const { body, faces, color } of tints) {
+      const m = own.get(body), corners = [];
+      if (!m) continue;
+      for (const v of m.triangles) if (faces.has(m.faces[v])) corners.push(v);
+      const buf = new ArrayBuffer(corners.length * 28), f = new Float32Array(buf), s = new Int16Array(buf), u = new Uint32Array(buf);
+      corners.forEach((v, i) => {
+        const p = placed(m, [...m.positions.subarray(v * 3, v * 3 + 3)]), w = placed(m, [...m.normals.subarray(v * 3, v * 3 + 3)], 0);
+        for (let a = 0; a < 3; a++) { f[i * 7 + a] = p[a] - o[a]; s[i * 14 + 6 + a] = w[a] * 32767; }
+        u[i * 7 + 5] = body; u[i * 7 + 6] = m.faces[v];
+      });
+      const vao = gl.createVertexArray(), b = gl.createBuffer();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.SHORT, true, 28, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_INT, 28, 20);
+      gl.bindVertexArray(null);
+      this.tints.push({ vao, b, n: corners.length, color });
+    }
+    this.redraw();
+  }
+  #drawTints(VP, back, cut) {
+    if (!this.tints.length) return;
+    const gl = this.gl, at = this.#use("tint", { bodies: this.bodyTex });
+    gl.uniformMatrix4fv(at.vp, false, VP);
+    gl.uniform3f(at.back, ...back);
+    this.#cut(at, cut);
+    for (const t of this.tints) {
+      gl.uniform3f(at.ink, ...rgb(t.color));
+      gl.bindVertexArray(t.vao);
+      for (const pass of this.glass ? [0, 1] : [0]) { gl.uniform1i(at.pass, pass); gl.drawArrays(gl.TRIANGLES, 0, t.n); }
+    }
+  }
   /** The edge within a few pixels of a point of the page, of the body there: {body, edge}, or null.
    *  With `seen`, none that runs behind the face there. */
   pickEdge(x, y, reach = 9, seen = false) {
@@ -740,7 +933,7 @@ export class View {
     const least = face ? V.dot(face, back) - (reach * 2.5 * 2 * this.cam.halfHeight()) / r.height : -Infinity;
     const deep = (i, t) => { const p = k => V.dot(placed(m, [...m.edges.subarray(i + k, i + k + 3)]), back); return p(0) + (p(3) - p(0)) * t; };
     for (let k = 0; k < m.edgeOf.length; k++) {
-      if (this.cut) { const E = m.edges, past = i => V.dot(this.cut.normal, placed(m, [E[i], E[i + 1], E[i + 2]])) > this.cut.at + 1e-6; if (past(k * 6) && past(k * 6 + 3)) continue; }
+      if (this.cuts.length) { const E = m.edges, past = i => this.#gone(placed(m, [E[i], E[i + 1], E[i + 2]]), 1e-6); if (past(k * 6) && past(k * 6 + 3)) continue; }
       const a = at(m.edges, k * 6), b = at(m.edges, k * 6 + 3), dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
       const t = l > 0 ? Math.min(Math.max(((sx - a[0]) * dx + (sy - a[1]) * dy) / l, 0), 1) : 0;
       const d = Math.hypot(a[0] + dx * t - sx, a[1] + dy * t - sy);
@@ -753,14 +946,14 @@ export class View {
     return { body: under.body, edge: near[0][2] };
   }
 
-  #lines(parts, VP, w, h, width, ink, cut = [0, 0, 0, 0]) {
+  #lines(parts, VP, w, h, width, ink, cut = [], lift = 0) {
     const gl = this.gl, at = this.#use("edge", { bodies: this.bodyTex });
     gl.uniformMatrix4fv(at.vp, false, VP);
     gl.uniform2f(at.px, 2 / w, 2 / h);
     gl.uniform1f(at.width, width);
-    gl.uniform1f(at.lift, this.cam.fov > 0 ? 0 : 1e-6);
+    gl.uniform1f(at.lift, lift || (this.cam.fov > 0 ? 0 : 1e-6));
     gl.uniform4f(at.ink, ...ink);
-    gl.uniform4f(at.cut, ...cut);
+    this.#cut(at, cut);
     for (const p of parts) {
       if (!p.ne) continue;
       gl.bindVertexArray(p.lines);
@@ -812,7 +1005,7 @@ export class View {
     const id = new Uint32Array(4), way = new Uint8Array(4);
     gl.readPixels(px, py, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, id);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    if (this.cut) gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, way);
+    if (this.cuts.length) gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, way);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // On the cut there is a body but no face of it.
     return id[0] ? { body: id[0] - 1, face: way[3] > 127 && way[3] < 217 ? null : id[1] - 1 } : null;
@@ -831,6 +1024,14 @@ export class View {
     }
     return best && { body: best.body, face: best.face };
   }
+  /** Which way a flat face looks, outwards; null for one that isn't flat. */
+  flat(body, face) {
+    const m = (this.base?.meshes || this.meshes).get(body), at = m ? m.faces.indexOf(face) : -1;
+    if (at < 0) return null;
+    const n = [...m.normals.subarray(at * 3, at * 3 + 3)];
+    for (let k = at; k < m.faces.length; k++) if (m.faces[k] === face && V.dot(n, [...m.normals.subarray(k * 3, k * 3 + 3)]) < 1 - 1e-6) return null;
+    return V.unit(placed(m, n, 0));
+  }
   /** Where the ray through a point of the page meets a body, from its triangles. */
   hit(x, y, body) {
     const m = (this.base?.meshes || this.meshes).get(body);
@@ -841,10 +1042,11 @@ export class View {
   #ray(m, o, d) {
     // The stretch of the ray the section keeps.
     let lo = -Infinity, hi = Infinity;
-    if (this.cut) {
-      const k = V.dot(this.cut.normal, d), s = this.cut.at - V.dot(this.cut.normal, o);
-      if (Math.abs(k) < 1e-12) { if (s < 0) return null; } else if (k < 0) lo = s / k; else hi = s / k;
+    for (const c of this.cuts) {
+      const k = V.dot(c.normal, d), s = c.at - V.dot(c.normal, o);
+      if (Math.abs(k) < 1e-12) { if (s < 0) return null; } else if (k < 0) lo = Math.max(lo, s / k); else hi = Math.min(hi, s / k);
     }
+    if (lo > hi) return null;
     if (m.turn) { // the ray, seen from where the mesh is
       const t = m.turn, back = p => [0, 1, 2].map(c => t[c] * p[0] + t[c + 4] * p[1] + t[c + 8] * p[2]);
       o = back(V.sub(o, [t[3], t[7], t[11]])); d = back(d);
@@ -898,6 +1100,14 @@ export class View {
     const [r, u] = c.basis(), k = (2 * c.halfHeight()) / all.height;
     c.target = V.add(c.target, V.add(V.mul(r, ((right - left) / 2) * k), V.mul(u, (-bottom / 2) * k)));
     return c;
+  }
+  /** Look straight along `normal` at `at`; upwards or downwards with the screen turned as it is. */
+  square(normal, at) {
+    const c = (this.anim?.to || this.cam).copy(), n = V.unit(normal);
+    c.pitch = Math.asin(Math.min(1, Math.max(-1, n[2])));
+    if (Math.hypot(n[0], n[1]) > 1e-9) c.yaw = Math.atan2(-n[0], -n[1]);
+    if (at) c.target = [...at];
+    this.moveTo(c);
   }
   look(name) {
     const c = (this.anim?.to || this.cam).copy();

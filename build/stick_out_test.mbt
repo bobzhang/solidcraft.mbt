@@ -108,3 +108,18 @@ test "a floor farther than the wall from a face opened in a recess" {
   assert_eq(why, None)
   assert_true((volume - 13699.9896077).abs() < 1.0e-6 * volume)
 }
+
+///|
+test "a pocket whose wall would stand in a slanted one where that ends" {
+  let (why, _) = hollowed(
+    (
+      #|{"format":"solidcraft/99","name":"slant2in","units":"mm","next_id":50,"params":[],"features":[{"type":"box","corner":["0","0","0"],"length":"60","width":"40","height":"20","operation":"new_body","body_names":["A"],"id":1,"name":"S1","suppressed":false},{"type":"chamfer","edges":[[60,20,0]],"distance":"9","id":2,"name":"S2","suppressed":false},{"type":"box","corner":["36","10","1.9"],"length":"12","width":"12","height":"20","operation":"cut","participants":["A"],"id":3,"name":"S3","suppressed":false},{"type":"shell","body":"A","faces":[[5,5,0]],"thickness":"1.5","id":4,"name":"S4","suppressed":false}]}
+    ),
+  )
+  assert_eq(
+    why,
+    Some(
+      "Not rebuilt: hollowing walls that run into each other can't be rebuilt yet.",
+    ),
+  )
+}

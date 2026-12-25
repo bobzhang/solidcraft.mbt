@@ -703,6 +703,10 @@ fn blend_canals_on(
     }
   }
   let picked = run.map(c => c.1)
+  let mut off = 0.0
+  for edge in picked {
+    off = fmax(off, draft.edge_off(edge))
+  }
   // the runs' ends
   let meets : Map[Int32, Int32] = Map([])
   for edge in picked {
@@ -1217,6 +1221,13 @@ fn blend_canals_on(
       })
     }
   }
+  if first.cut is Flat(_, _) {
+    for i, f in draft.faces {
+      if f.from is Blend(edge~, ..) && picked.contains(edge) {
+        draft.faces[i] = f.laid_flat(draft)
+      }
+    }
+  }
   let expected = if first.convex { before - volume } else { before + volume }
   // the face a wall goes on in is by the blend's end, yet in none of the spaces: up to the end
   // face the last one's, the others' only on their walls' outer sides
@@ -1263,14 +1274,17 @@ fn blend_canals_on(
   }
   draft.check_clear([canal_taken(canals, ribs, [..beside, ..onward]), ..taken])
   // The body as it was is known only as well as its walls' outlines follow the edges there: a
-  // ten-millionth off all along, at the body's far side.
+  // ten-millionth off all along, or as far as the edges are off, at the body's far side.
   let (lo, hi) = bounds(draft)
   let mut long = 0.0
   for rib in ribs {
     long += length_of(Spline(knots=rib.knots, points=rib.e), 0.0, 1.0)
   }
   let slack = 1.0e-9 * before.abs() +
-    fmin(1.0e-7 * long * (hi - lo).len() / 3.0, 1.0e-3 * volume.abs())
+    fmin(
+      fmax(1.0e-7, off) * long * (hi - lo).len() / 3.0,
+      1.0e-3 * volume.abs(),
+    )
   draft.checked(v => (v - expected).abs() <= slack)
 }
 

@@ -47,17 +47,15 @@ fn Drawing::with_fields(
   for change in changes {
     record[change.0] = change.1
   }
-  // Dimensions keep the standard they are written in when the first sheet's paper is another now.
+  // What is written in a standard keeps it when the first sheet's paper is another now.
   if given(record, "gdt_standard") is None &&
-    record.get("dimensions") is Some(Array([_, ..])) &&
+    ["dimensions", "feature_frames", "datum_features"]
+    .iter()
+    .any(key => record.get(key) is Some(Array([_, ..]))) &&
     record.get("sheets") is Some(Array([first, ..])) {
     let asme = self.is_asme()
     if read_sheet(first).paper.is_iso_a() == asme {
-      record["gdt_standard"] = if asme {
-        "asme_y14_5_2018"
-      } else {
-        "iso1101_2017_iso5459_2024"
-      }
+      record["gdt_standard"] = gdt_standard_word(asme)
     }
   }
   try Drawing::read(Json::object(record)) catch {
@@ -495,9 +493,7 @@ pub fn Drawing::boundary(
 ) -> Aabb2 raise DrawingError {
   let resolved = self.resolve(id)
   let bodies = self.source_bodies(resolved, () => Ok(bodies))
-  bodies
-  .view_frame(resolved, self.view_centre(id))
-  .boundary(bodies.shown_box(resolved))
+  bodies.boundary_at(resolved, self.view_centre(id))
 }
 
 ///|
@@ -672,7 +668,8 @@ pub fn Drawing::remove_view(
   let names = [..gone.iter()].map(encode_id)
   // The lists whose records go with their view.
   let with_view = [
-    "dimensions", "balloons", "centre_marks", "centre_lines", "centre_circles",
+    "dimensions", "balloons", "centre_marks", "centre_lines", "centre_circles", "feature_frames",
+    "datum_features",
   ]
   for key, value in self.record {
     if key != "views" && !with_view.contains(key) && value is Array(items) {

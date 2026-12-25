@@ -131,6 +131,7 @@ priv struct Piece {
 /// The view a dimension stands on.
 priv struct OnView {
   frame : ViewFrame
+  view : ResolvedView
   /// The view's lines, its middle at the origin.
   items : Array[Item]
   rotation : Double
@@ -145,6 +146,10 @@ priv struct Laid {
   items : Array[Item]
   lines : Array[Array[Vec2]]
   boxes : Array[(Vec2, Vec2, Vec2, Vec2)]
+  /// Its dimension lines whole, up to the arrows' tips.
+  measured : Array[Array[Vec2]]
+  /// Its edges were told from others of like names by what it measured when it was saved.
+  by_size : Bool
 }
 
 ///|
@@ -352,6 +357,14 @@ fn OnView::pieces(
       None => Across(offset)
     }
   }
+  let broken = self.view.broken(self.frame)
+  let shown = (p : Vec3) => {
+    let paper = self.frame.to_paper(p)
+    match broken {
+      Some(broken) => broken.point(paper)
+      None => Some(paper)
+    }
+  }
   match (d.kind, on) {
     (Linear(_, _, way, ..), [a, b]) => {
       guard LineCoords::forward(way, b - a) is Some(coords) else { return None }
@@ -360,12 +373,13 @@ fn OnView::pieces(
         _ => (false, false)
       }
       let end = (p : Vec2, segments : Array[(Vec3, Vec3)], centre : Bool) => {
-        let segments = segments.map(s => {
-          (
-            turn.back(self.frame.to_paper(s.0)),
-            turn.back(self.frame.to_paper(s.1)),
-          )
-        })
+        let kept = []
+        for s in segments {
+          if (shown(s.0), shown(s.1)) is (Some(from), Some(to)) {
+            kept.push((turn.back(from), turn.back(to)))
+          }
+        }
+        let segments = kept
         let named = extend_reach(p, coords, segments, before=None)
         let reached = if centre {
           let marks = self.marks.map(s => (turn.back(s.0), turn.back(s.1)))
@@ -650,7 +664,15 @@ fn OnView::dimension(
   let width = self.group.narrow()
   let (sin, cos) = turn_sin_cos(self.rotation)
   let turn : Turn = { sin, cos, }
-  let on = found.points.map(p => turn.back(self.frame.to_paper(p)))
+  // The numbers are the model's; a break moves only where they stand.
+  guard self.view.anchors(self.frame, found) is Some(on) else { return None }
+  let broken = self.view.broken(self.frame)
+  if d.kind is Angle(_, _, ..) &&
+    broken is Some(broken) &&
+    !broken.keeps_edges(self.frame, found) {
+    return None
+  }
+  let on = on.map(p => turn.back(p))
   guard self.pieces(d, found, turn, on, text, each, cap) is Some(pieces) else {
     return None
   }
@@ -706,6 +728,7 @@ fn OnView::dimension(
       )
     }
   }
+  let measured = lines.filter(one => one.1).map(one => one.0.copy())
   let marks = []
   for arrow in arrows {
     let (tip, dir, style) = arrow
@@ -751,5 +774,5 @@ fn OnView::dimension(
     }
   }
   items.append(texts)
-  Some({ items, lines: painted, boxes, })
+  Some({ items, lines: painted, boxes, measured, by_size: found.by_size, })
 }
