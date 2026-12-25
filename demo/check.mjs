@@ -327,6 +327,24 @@ if (!names.length) {
   console.log(wrong.length ? `drawings differ: ${wrong.join("; ")}` : "drawings: made beside the page's engine, they come in as one step and never over a newer change");
   if (wrong.length) failed++;
 }
+// The page's two fonts are there, a sheet shows its dimensions with them, reads the same once saved and opened again, and names a dimension whose hole is gone.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;
+  const [letters, signs] = ["liberation-sans/LiberationSans-Regular.ttf", "drawing-symbols/SolidCraftDrawingSymbols.ttf"].map(f => fs.readFileSync(new URL("web/fonts/" + f, import.meta.url)));
+  const start = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports, give = b => { e.reserve(b.length); new Uint8Array(e.memory.buffer, 0, b.length).set(b); }; give(Buffer.concat([letters, signs])); check("the fonts can be read", e.drawing_fonts(letters.length, signs.length) === ""); give(bytes); check("it opens", e.open(bytes.length, "plate") === ""); e.state(); return e; };
+  const e = await start(fs.readFileSync(new URL("plate.solidcraft", designs))), act = o => JSON.parse(e.drawing_do(J({ seed: 11 + o.n, ...o })));
+  const made = act({ n: 0, do: "new", paper: "a3", projection: "third" }), on = { drawing: made.drawing, sheet: made.sheet }, based = act({ n: 1, do: "base", ...on, direction: "top", at: [200, 150], scale: "1:1" });
+  const show = e => JSON.parse(e.drawing_show(J(on))), view = show(e).views[0], [l, b, r, t] = view.box, at = (x, y) => [l + x * (r - l) / 90, b + y * (t - b) / 60];
+  const put = act({ n: 2, do: "dimension", drawing: on.drawing, view: view.id, picks: [at(12.75, 10), at(82.75, 10)], at: at(45, -10), direction: "horizontal", other_side: false, decimals: 2 }), before = show(e);
+  check(`a dimension from hole to hole: ${J([based, put, before.missing])}`, before.dimensions.length === 1 && !before.missing.length);
+  const again = await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())));
+  check("it reads the same once opened again", J(show(again)) === J(before));
+  e.suppress(JSON.parse(e.state()).features.findIndex(f => f.name === "Hole3"), true); e.state();
+  const without = show(e);
+  check(`a dimension without its hole is named: ${J(without.missing)}`, !without.dimensions.length && without.missing.length === 1 && /dimension/.test(without.missing[0]));
+  console.log(wrong.length ? `a sheet's dimensions: ${wrong.join("; ")}` : "a sheet shows its dimensions with the page's fonts, the same once opened again, and names one whose hole is gone");
+  if (wrong.length) failed++;
+}
 // An arm turning on a plate follows it, undo puts both back, and trying the joint changes nothing. Where the joints can't be solved, it is said.
 {
   const wrong = [], check = (what, good) => { if (!good) wrong.push(what); };

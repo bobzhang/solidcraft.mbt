@@ -188,13 +188,59 @@ fn along_v(
 }
 
 ///|
+/// Where the point of a cone goes when the cone moves by its `delta`, if the vertex is one.
+fn Draft::moved_point(
+  self : Draft,
+  vertex : Int32,
+  delta : Array[Double],
+) -> @values.Vec3? raise DressError {
+  let here = at(self.vertices, vertex).point
+  let mut found : @values.Vec3? = None
+  for i, f in self.faces {
+    if !f.loops
+      .iter()
+      .any(l => {
+        l
+        .iter()
+        .any(q => {
+          let e = self.edges[q.edge].ends
+          e.0 == vertex || e.1 == vertex
+        })
+      }) {
+      continue
+    }
+    guard found is None &&
+      f.round_shape() is Some(Slope(center~, axis~, radius~, slope~) as shape) &&
+      slope.abs() > 1.0e-9 else {
+      return None
+    }
+    let place = (r : Double) => center - axis.scale(r / slope)
+    guard (place(radius) - here).len() < 1.0e-9 * (1.0 + radius.abs()) else {
+      return None
+    }
+    let ((u0, u1), (v0, v1)) = f.domain
+    let (p, su, sv) = surface_at(
+      f.nurbs.unwrap_or(f.surface),
+      0.5 * (u0 + u1),
+      0.5 * (v0 + v1),
+    )
+    let bulge = (su.cross(sv).dot(shape.away(p)) > 0.0) == f.forward
+    let by = if bulge { at(delta, i) } else { -at(delta, i) }
+    found = Some(place(radius + by * (1.0 + slope * slope).sqrt()))
+  }
+  found
+}
+
+///|
 /// The body with face i moved out by `delta[i]`, every index kept. Flat faces and whole or
-/// tangent cylinders; `reach`: how much further than its source an edge's own line runs.
+/// tangent cylinders; `reach`: how much further than its source an edge's own line runs; `tips`:
+/// the points of cones move too, for `round_tips` to finish.
 fn Draft::moved(
   self : Draft,
   delta : Array[Double],
   reach : Double,
   from : (Int32) -> FaceFrom,
+  tips~ : Bool = false,
 ) -> Draft raise DressError {
   let self = self.sharpened(delta)
   let out = Draft::new(self.tolerance)
@@ -228,6 +274,10 @@ fn Draft::moved(
   }
   for i, v in self.vertices {
     if at(round_vertex, i).is_empty() {
+      if tips && self.moved_point(i, delta) is Some(p) {
+        ignore(out.vertex(p, fmin(v.tolerance, place)))
+        continue
+      }
       ignore(out.vertex(v.point, v.tolerance))
       continue
     }

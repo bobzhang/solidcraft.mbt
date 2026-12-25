@@ -370,7 +370,8 @@ fn blend_past_islands(
         hangs = at(hanging, n)
       } else if !straight {
         // else the original leaves some of the edge between them, or beyond the one, as it was
-        guard one_on_a_rim else {
+        // (and beside a straight part of a chain it does as beside a straight edge)
+        guard one_on_a_rim || draft.beside_straight(cuts, islands) else {
           raise NotCovered("a round of a curved edge that ends within a boss")
         }
       }
@@ -477,6 +478,67 @@ fn blend_past_islands(
     e => raise Broken(e.to_string())
   }
   { body: solid, faces: names, warning: made.warning, }
+}
+
+///|
+/// Whether of a chain's rounds just one straight one ends within a boss: with nothing else near,
+/// the curved ones only have to miss that; else nothing may be within two and a half times their
+/// size.
+fn Draft::beside_straight(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  islands : Array[Beside],
+) -> Bool raise DressError {
+  let mut over = 0
+  let mut width = 0.0
+  for i in islands {
+    width = fmax(width, i.width)
+    if i.reach is Over {
+      over += 1
+    }
+  }
+  let mut size = 0.0
+  let faces : Array[Int32] = []
+  for c in cuts {
+    size = fmax(
+      size,
+      match c.2 {
+        Cut::Round(r) => r
+        Flat(a, b) => fmax(a, b)
+      },
+    )
+    let (a, b) = self.edge_faces(c.1)
+    for f in [a, b] {
+      if !faces.contains(f) {
+        faces.push(f)
+      }
+    }
+  }
+  let mut others = 0
+  let mut from_arcs = @double.infinity
+  for f in faces {
+    for l in at(self.faces, f).loops {
+      if l.iter().any(q => cuts.iter().any(c => c.1 == q.edge)) {
+        continue
+      }
+      let mut near = @double.infinity
+      for p in self.loop_points(l, 16) {
+        for c in cuts {
+          let e = at(self.edges, c.1)
+          let d = e.nearest(p)
+          near = fmin(near, d)
+          if !(e.curve is Line(..)) {
+            from_arcs = fmin(from_arcs, d)
+          }
+        }
+      }
+      if near < 2.5 * size {
+        others += 1
+      }
+    }
+  }
+  over == 1 &&
+  from_arcs > (if others < 2 { 1.001 * fmax(size, width) } else { 2.5 * size })
 }
 
 ///|
