@@ -36,6 +36,8 @@ pub fn extrude_sheet(@values.Plane, Array[Array[@values.Seg2]], Double, Double, 
 
 pub fn face_on(@brep.Brep, @values.Vec3) -> Int32? raise SurfacesError
 
+pub fn facing_inside(@brep.Brep, Int32) -> (@values.Vec3, @values.Vec3) raise SurfacesError
+
 pub fn loft_blend(Array[BlendSection], (Int32, Int32), (Double, Double), in_space? : Bool) -> Made raise SurfacesError
 
 pub fn match_surface(@brep.Brep, Array[@values.Vec3], @brep.Brep, Array[@values.Vec3], Int32) -> Made raise SurfacesError

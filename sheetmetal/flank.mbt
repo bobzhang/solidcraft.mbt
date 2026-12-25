@@ -137,8 +137,8 @@ fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
   let place : @geom.Rigid3 = { x, y, z, shift: origin, }
   let back = place.inverse()
   let flat = (p : @values.Vec3) => {
-    let q = back.point(p)
-    v2(q.x, q.y)
+    let q = p - origin
+    v2(q.dot(x), q.dot(y))
   }
   let beyond = []
   let loops : Array[@values.Loop2] = []

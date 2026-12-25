@@ -22,3 +22,23 @@ pub fn reverse_faces(
   }
   net.made()
 }
+
+///|
+/// A point of a face of the sheet `body`, and the way the face faces there: inside it, or for a
+/// spline face in the middle of its surface.
+pub fn facing_inside(
+  body : @brep.Brep,
+  face : Int32,
+) -> (@values.Vec3, @values.Vec3) raise SurfacesError {
+  let net = Net::of(body, 0)
+  let f = at(net.faces, face)
+  let (surface, domain) = (f.nurbs.unwrap_or(f.surface), f.domain)
+  if surface is (Spline(_) | RationalSpline(_)) {
+    let ((a, b), (c, d)) = domain
+    let (p, du, dv) = surface_at(surface, (a + b) / 2.0, (c + d) / 2.0)
+    let n = unit_of(du.cross(dv))
+    return (p, if f.forward { n } else { -n })
+  }
+  let p = net.inner_point(f)
+  (p, f.facing(p))
+}

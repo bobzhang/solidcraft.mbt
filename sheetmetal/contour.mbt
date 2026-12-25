@@ -199,6 +199,7 @@ pub fn contour(
     bend_reliefs: [],
     loose: [],
     laid: 0,
+    laid_by_size: false,
     flat_place: None,
     roots: [],
     beads: [],
@@ -210,19 +211,10 @@ pub fn contour(
   // laid out from the panel with the most material, of like ones the lowest
   let mut laid = 0
   let places = sheet.places()
-  let lower = (a : @values.Vec3, b : @values.Vec3) => {
-    if a.x != b.x {
-      a.x < b.x
-    } else if a.y != b.y {
-      a.y < b.y
-    } else {
-      a.z < b.z
-    }
-  }
   for i, p in sheet.panels {
     let (now, best) = (p.region.area(), at(sheet.panels, laid).region.area())
     if now > best ||
-      (now == best && lower(at(places, i).shift, at(places, laid).shift)) {
+      (now == best && lies_lower(at(places, i).shift, at(places, laid).shift)) {
       laid = i
     }
   }

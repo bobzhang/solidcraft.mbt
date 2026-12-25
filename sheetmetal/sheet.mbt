@@ -169,6 +169,8 @@ struct Sheet {
   loose : Array[(Int32, @values.Region2)]
   /// The panel the flat is laid out from: unfolded, it stays where it is folded.
   laid : Int32
+  /// Whether it was chosen as the largest of a converted body's.
+  laid_by_size : Bool
   /// Where that panel's chart lies in the flat, once a fold has turned the panel itself.
   flat_place : @geom.Rigid3?
   /// The first panel of each further piece no bend joins to panel 0's, and where its chart lies.
@@ -306,6 +308,22 @@ fn Sheet::places(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
     let step = if forward { b_in_a } else { b_in_a.inverse() }
     step.then(from)
   })
+}
+
+///|
+/// Whether a panel's place comes before another's, by x, y and z, nought with a minus sign before
+/// nought without (`total_cmp`): of panels with as much material the flat lies in the first.
+fn lies_lower(a : @values.Vec3, b : @values.Vec3) -> Bool {
+  let before = (a : Double, b : Double) => {
+    if a == 0.0 && b == 0.0 {
+      (1.0 / b < 0.0).compare(1.0 / a < 0.0)
+    } else {
+      a.compare(b)
+    }
+  }
+  let x = before(a.x, b.x)
+  let y = before(a.y, b.y)
+  x < 0 || (x == 0 && (y < 0 || (y == 0 && before(a.z, b.z) < 0)))
 }
 
 ///|
