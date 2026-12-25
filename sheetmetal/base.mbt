@@ -105,6 +105,7 @@ pub fn base(
     bend_reliefs: [],
     loose: [],
     laid: 0,
+    laid_by_size: false,
     flat_place: None,
     roots: [],
     beads: [],

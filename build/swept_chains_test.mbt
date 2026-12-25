@@ -401,7 +401,7 @@ test "what isn't built as SolidCraft builds it is not built" {
         ]),
       ),
       2,
-    ).contains("ahead of its path or behind it"),
+    ).contains("a line of the path too short for the mitres at its ends"),
   )
   assert_true(
     reason(

@@ -1093,6 +1093,12 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
         body: loose_shells(body, "a shell"),
         faces: from.filter_map(i => made.faces.get(i)),
       }
+      let (inwards, outwards) = match direction {
+        "both" => (thickness * 0.5, thickness * 0.5)
+        "outside" => (0.0, thickness)
+        _ => (thickness, 0.0)
+      }
+      check_hollow(brep, made.body, points, inwards~, outwards~)
       let names = dressed_names(
         target.shape,
         brep,
