@@ -542,6 +542,7 @@ pub fn Setting::take_hold(Self, Assembly, UInt64, @values.Vec3, corners? : Array
 pub fn Setting::values_holding_poses(Self, Joint) -> Array[Double]?
 pub fn Setting::without_link(Self, Assembly, Int32) -> Assembly raise JointError
 pub fn Setting::world(Self, UInt64) -> Mat
+pub fn Setting::worlds(Self) -> Map[UInt64, Mat]
 pub fn Setting::write(Self, Assembly, Solution) -> Written
 
 #derive(Eq, @debug.Debug)

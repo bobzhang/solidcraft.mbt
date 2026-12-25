@@ -528,7 +528,7 @@ fn scope(
   }
   for j in tree.joint_list() {
     let (a, b) = sides(j)
-    if [a, b].any(side => names_one(side, inner)) &&
+    if [a, b].any(side => @design.names_one(side, inner)) &&
       ![a, b].all(side => sc.holds(side)) {
       refuse(
         "joint \{text_at(j, "name")} connects a part of \{name} to the rest of the design",
@@ -1589,7 +1589,7 @@ fn clear_history(model : @build.Model, sc : Scope) -> Unit raise {
   }
   tree.keep_component_looks(owners, children)
   let assembly = fields_of(root, "assembly")
-  let on_inner = (item : Json) => names_one(item, sc.inner)
+  let on_inner = (item : Json) => @design.names_one(item, sc.inner)
   let joints = objects(assembly, "joints")
     .filter(j => {
       let (a, b) = sides(j)
@@ -1626,7 +1626,7 @@ fn clear_history(model : @build.Model, sc : Scope) -> Unit raise {
     tree.remove_components(children, children)
   }
   if !sc.inner.is_empty() {
-    tree.remove_occurrences(sc.inner) |> ignore
+    @design.remove_occurrences(tree.root, sc.inner) |> ignore
   }
   let own_key = sc.comp.to_string()
   keep_entries(root, "gears", key => key != own_key)
@@ -1897,9 +1897,16 @@ fn still_there(model : @build.Model, feature : UInt64) -> Array[String] {
 /// Write down the names of the bodies there are now: a step whose body has left makes one of its
 /// own.
 fn pin_names(model : @build.Model) -> Unit raise {
+  // A frame member's body has the name of its profile.
+  let members = Set([])
+  for f in objects(model.design.root(), "features") {
+    if text_at(f, "type") == "frame_member" {
+      members.insert(id_at(f, "id"))
+    }
+  }
   let names = Map([])
   for f in model.features() {
-    if f.outcome is Made {
+    if f.outcome is Made && !members.contains(f.id) {
       let made = f.after.filter(b => b.feature == f.id).map(b => b.name)
       if !made.is_empty() {
         names[f.id] = made

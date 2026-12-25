@@ -309,10 +309,13 @@ fn Numbering::next(self : Numbering, component : UInt64) -> String {
 /// Puts the copies of every pattern of components where its counts and spacings say. One
 /// that can't be worked out keeps the copies it has, `unplaced`, as does one that copies it.
 fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
-  guard self.placing is ByPatterns else { return }
+  let (joined, marked) = match self.placing {
+    AsSaved => return
+    Marked => (self.document.joined(), true)
+    ByPatterns(jointed) => (jointed, false)
+  }
   let document = self.document
   let occurrences = document.occurrences
-  let joined = document.joined()
   let held : Map[UInt64, Placement] = Map([])
   for o in occurrences {
     if joined.contains(o.id) {
@@ -435,6 +438,12 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
           let block = previous[c * per:(c + 1) * per].to_owned()
           match document.pattern_seed_at(components, seeds, c) {
             Some(o) => {
+              // It would move on by a spacing each time it is placed.
+              if previous.contains(o.id) {
+                raise Failure::Invalid(
+                  "the placement it copied is gone, and `\{o.name}` is a copy of its own",
+                )
+              }
               left.push(components[c])
               blocks.push((o, block))
             }
@@ -534,11 +543,11 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
     self.placed_by[f.id] = made
     all[f.id] = full
   }
-  // Joints may have put these there: they stay, marked.
   for i, o in occurrences {
     if held.get(o.id) is Some(transform) && transform != o.transform {
-      if transform.moved_to(o.transform) {
-        self.unplaced[o.id] = "It may stand elsewhere: a joint or a rigid group holds it, and joints in a design with a pattern of components can't be worked out yet."
+      if marked && transform.moved_to(o.transform) {
+        self.held_back.insert(o.id)
+        self.unplaced[o.id] = "It may stand elsewhere: a joint or a rigid group holds it, and the joints are not solved."
       }
       occurrences[i] = { ..o, transform, }
     }
@@ -553,11 +562,7 @@ fn Run::unplaced_at(self : Run, marker : Int32) -> Set[UInt64] {
   let out = Set([])
   for i, f in self.document.features {
     if f.kind == "pattern" && (i >= marker || f.suppressed) {
-      let copies = match self.placed_by.get(f.id) {
-        Some(copies) => copies
-        None => numbers_in(f.fields, "occurrences")
-      }
-      for id in copies {
+      for id in self.copies_of(f) {
         out.insert(id)
       }
     }
@@ -570,6 +575,37 @@ fn Run::unplaced_at(self : Run, marker : Int32) -> Set[UInt64] {
         left.contains(id) {
         out.insert(id)
       }
+    }
+  }
+  out
+}
+
+///|
+/// The occurrences that aren't placed when only the first `marker` features count
+/// (`inactive_pattern_occurrences`): with those a configuration leaves out, those that only
+/// they hold.
+fn Run::inactive_at(self : Run, marker : Int32) -> Set[UInt64] {
+  let out = self.unplaced_at(marker)
+  let configs = object_in(self.document.root.get("configs"))
+  if list_in(configs, "suppressed_occurrences").is_empty() {
+    return out
+  }
+  let reached : Set[UInt64] = Set([])
+  let pending = [0UL]
+  while pending.pop() is Some(parent) {
+    if reached.contains(parent) {
+      continue
+    }
+    reached.insert(parent)
+    for o in self.document.occurrences {
+      if o.parent == parent && !out.contains(o.id) {
+        pending.push(o.component)
+      }
+    }
+  }
+  for o in self.document.occurrences {
+    if !reached.contains(o.parent) {
+      out.insert(o.id)
     }
   }
   out

@@ -67,7 +67,9 @@ function between(a, b) {
   }
   return t;
 }
-/** The meshes of the bodies that `skip` doesn't let out. Another place of a body whose mesh the page has is sent as that. */
+const undrawn = new Set(); // the bodies, each with its revision, that are built but have no mesh
+const nameOf = b => b.key + "@" + b.revision;
+/** The meshes of the bodies that `skip` doesn't let out. Another place of a body whose mesh the page has is sent as that. A body that is right but can't be drawn says so. */
 function collect(bodies, skip, drawn, each) {
   const out = [], keys = new Map(bodies.map(b => [b.key, b.revision]));
   const places = new Map();
@@ -79,11 +81,13 @@ function collect(bodies, skip, drawn, each) {
     const base = b.at && drawn.get(b.own);
     if (base && base.key !== b.key) return out.push([b.key, { of: base.key, turn: between(b.at, base.at) }]);
     const m = mesh(i);
-    if (!m) return;
+    undrawn.delete(nameOf(b));
+    if (!m) return void undrawn.add(nameOf(b));
     if (places.get(b.own) >= 100) m.rough = mesh(i, true); // for those far away
     out.push([b.key, m]);
     if (b.at) drawn.set(b.own, { key: b.key, revision: b.revision, at: b.at });
   });
+  for (const b of bodies) if (undrawn.has(nameOf(b)) && !b.note) { b.undrawn = true; b.note = "This body is built, but this port can't draw it yet."; }
   return out;
 }
 let drawn = new Map(); // body, wherever it is -> the place whose mesh the page has
@@ -155,7 +159,7 @@ async function reopen(say, then) {
   for (const [from, calls] of tries) {
     engine = null;
     revisions = new Map();
-    drawn = new Map();
+    drawn = new Map(); undrawn.clear();
     drawing = [];
     pasts.clear();
     try {
@@ -205,7 +209,7 @@ async function handle(data) {
   const began = performance.now();
   if (data.type === "open") {
     revisions = new Map();
-    drawn = new Map();
+    drawn = new Map(); undrawn.clear();
     const bytes = new Uint8Array(data.bytes);
     put(bytes);
     const error = engine.open(bytes.length, data.name);
@@ -291,7 +295,12 @@ async function handle(data) {
       const bytes = get(size);
       return postMessage({ type: "part", id: data.id, value: bytes }, [bytes.buffer]);
     }
-    const text = engine[data.call](...data.args), error = data.as === "question" ? "" : refusal(text);
+    if (data.as === "numbers") {
+      // The export puts them in the memory and says how many bytes they take.
+      const value = new Float32Array(get(engine[data.call](...data.args)).buffer);
+      return postMessage({ type: "part", id: data.id, value }, [value.buffer]);
+    }
+    const text = String(engine[data.call](...data.args)), error = data.as === "question" ? "" : refusal(text);
     if (error) throw new Error(error);
     if (data.as === "file") {
       const bytes = get(engine.exported());
@@ -310,7 +319,7 @@ async function handle(data) {
     const size = engine.save();
     if (size < 0) throw new Error("The design could not be saved.");
     const bytes = get(size);
-    postMessage({ type: "file", bytes, name: last.name + ".solidcraft", note }, [bytes.buffer]);
+    postMessage({ type: "file", bytes, name: last.name + ".solidcraft", note, design: true }, [bytes.buffer]);
   }
 }
 
