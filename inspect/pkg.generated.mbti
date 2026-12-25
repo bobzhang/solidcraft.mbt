@@ -32,6 +32,8 @@ pub fn clearance_pairs(@build.Model, among? : Among, gap? : Double, nearest? : I
 
 pub fn compare(@brep.Brep, @brep.Brep, rules? : CompareRules) -> Compared raise Refused
 
+pub fn compare_picture(Silhouette, BytesView, Int32, Int32, crop? : Crop, whole? : Bool, fit? : PictureFit) -> PictureMatch raise Refused
+
 pub fn continuity(@brep.Brep, edges? : Array[Int32], samples? : Int32, limits? : SeamLimits) -> Seams raise Refused
 
 pub fn control_net(@brep.Brep, Int32) -> ControlNet raise Refused
@@ -280,6 +282,11 @@ pub struct CreaseRun {
   parameter : Double
   multiplicity : Int32
   midpoint : @values.Vec3
+}
+
+pub(all) enum Crop {
+  Pixels(Double, Double, Double, Double)
+  Fraction(Double, Double, Double, Double)
 }
 
 pub struct Deviation {
@@ -807,6 +814,25 @@ pub struct Passing {
   first : Double?
   unchecked : Int32
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PictureFit {
+  Width
+  Height
+}
+
+pub struct PictureMatch {
+  overlap : Double
+  top : Array[Double?]
+  bottom : Array[Double?]
+  left : Array[Double?]
+  right : Array[Double?]
+  aspect_mismatch : Double
+  mm_per_px : (Double, Double)
+  // private fields
+}
+pub fn PictureMatch::overlay(Self) -> (Int32, Int32, Bytes)
+pub fn PictureMatch::size(Self) -> (Int32, Int32)
 
 pub struct Placed {
   class : Class

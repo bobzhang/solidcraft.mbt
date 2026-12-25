@@ -13,11 +13,10 @@ priv struct Envelopes {
 
 ///|
 fn Envelopes::of(
-  _model : @build.Model,
+  model : @build.Model,
   shown : Array[@build.Shown],
 ) -> Envelopes {
-  // None yet: build/ does not make them.
-  let made : Array[String] = []
+  let made = model.envelopes()
   let out : Envelopes = {
     paths: Map([]),
     body_paths: Map([]),
