@@ -514,7 +514,11 @@ fn blend_edges(
               let pcurve = if f.surface is Plane(..) {
                 plane_pcurve(f.surface, e)
               } else {
-                recut(q.pcurve, e.interval)
+                recut(q.pcurve, e.interval) catch {
+                  // one that runs on past what the wall had of it
+                  NotCovered(_) => f.recut_use(q.pcurve, e)
+                  e => raise e
+                }
               }
               out.push({ ..q, pcurve, })
               changed = true
