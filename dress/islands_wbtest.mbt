@@ -305,3 +305,27 @@ test "a rim's round under several posts" {
   )
   measures("inside", made.body, 2149.72264794, 962.810454983, 1.0e-8)
 }
+
+///|
+/// A chain of straight edges and one arc round a box's rounded corner: the post stands beside a
+/// straight one, clear of the arc. The app's volume and area (f461083 of the recorded designs);
+/// of two such posts, or one the arc's round ends within, it makes something else at times.
+test "a chain's round under a post beside a straight part of it" {
+  let pin = (x : Double, y : Double) => {
+    @primitives.make_box(v3(x, y, 11.0), v3(0.3, 1.0, 6.0)).brep
+  }
+  let block = block_of(28.0, 10.0, 12.0)
+  let edge = at_points([(0.0, 5.0, 12.0)])
+  let with_corner = (pins : Array[@brep.Brep]) => {
+    let mut body = block
+    for p in pins {
+      body = with_pin(body, p, Union)
+    }
+    fillet(body, at_points([(0.0, 0.0, 6.0)]), 1.9).body
+  }
+  let one = with_corner([pin(21.0, 0.8)])
+  let made = fillet(one, edge, 1.0, tangent_chain=true)
+  measures("one", made.body, 3344.299282474746, 1457.1729278868663, 1.0e-10)
+  let two = with_corner([pin(21.0, 0.8), pin(12.0, 0.8)])
+  refused_too_large(() => fillet(two, edge, 1.0, tangent_chain=true))
+}

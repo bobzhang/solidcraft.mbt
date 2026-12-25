@@ -700,8 +700,9 @@ fn adjacent_faces(brep : @brep.Brep) -> Array[(Int32, Int32)] {
 }
 
 ///|
-/// About the middle of each face: of its edges' ends. The original takes the middle of
-/// its mesh's outline; both only number pieces that nothing else tells apart.
+/// The middle of each face, weighted by its area, or of its edges' ends where that can't be
+/// told. The original takes it of the triangles of its mesh, which come to the same but in the
+/// last digits; both only number pieces that nothing else tells apart.
 fn face_middles(brep : @brep.Brep) -> Array[@values.Vec3] {
   let sums = Array::make(brep.faces.length(), (@values.vec3_zero, 0))
   for edge in brep.edges {
@@ -718,7 +719,11 @@ fn face_middles(brep : @brep.Brep) -> Array[@values.Vec3] {
       sums[one.face] = (sum, n)
     }
   }
-  sums.map(s => if s.1 == 0 { s.0 } else { s.0.scale(1.0 / s.1.to_double()) })
+  sums.mapi((i, s) => {
+    @tess.face_centre(brep, i).1 catch {
+      _ => if s.1 == 0 { s.0 } else { s.0.scale(1.0 / s.1.to_double()) }
+    }
+  })
 }
 
 ///|

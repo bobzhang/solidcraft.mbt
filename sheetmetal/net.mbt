@@ -151,6 +151,16 @@ priv struct Net {
   vertices : Array[@values.Vec3]
   edges : Array[NEdge]
   faces : Array[NFace]
+  /// The corners by the cube of space they lie in.
+  cubes : Map[(Int64, Int64, Int64), Array[Int32]]
+  /// The edges at each corner, of the first `known` of them.
+  around : Array[Array[Int32]]
+  mut known : Int32
+}
+
+///|
+fn Net::new() -> Net {
+  { vertices: [], edges: [], faces: [], cubes: Map([]), around: [], known: 0, }
 }
 
 ///|
@@ -159,13 +169,38 @@ const WELD : Double = 1.0e-6
 
 ///|
 fn Net::vertex(self : Net, p : @values.Vec3) -> Int32 {
-  for i, q in self.vertices {
-    if p.dist(q) <= WELD {
-      return i
+  // All that lies too far out to count in cubes, or nowhere, is in one.
+  let cube = (x : Double) => {
+    if x.abs() < 1.0e15 {
+      x.floor().to_int64()
+    } else {
+      0L
     }
   }
+  let mut found : Int32? = None
+  for x in cube(p.x - WELD)..<=cube(p.x + WELD) {
+    for y in cube(p.y - WELD)..<=cube(p.y + WELD) {
+      for z in cube(p.z - WELD)..<=cube(p.z + WELD) {
+        for i in self.cubes.get((x, y, z)).unwrap_or([]) {
+          if p.dist(self.vertices[i]) <= WELD && !(found is Some(k) && k < i) {
+            found = Some(i)
+          }
+        }
+      }
+    }
+  }
+  if found is Some(i) {
+    return i
+  }
+  let i = self.vertices.length()
   self.vertices.push(p)
-  self.vertices.length() - 1
+  self.around.push([])
+  let key = (cube(p.x), cube(p.y), cube(p.z))
+  match self.cubes.get(key) {
+    Some(all) => all.push(i)
+    None => self.cubes[key] = [i]
+  }
+  i
 }
 
 ///|
@@ -176,7 +211,16 @@ fn Net::find(
   b : Int32,
   middle : @values.Vec3,
 ) -> (Int32, Bool)? {
-  for i, e in self.edges {
+  while self.known < self.edges.length() {
+    let (from, to) = self.edges[self.known].ends
+    self.around[from].push(self.known)
+    if to != from {
+      self.around[to].push(self.known)
+    }
+    self.known += 1
+  }
+  for i in self.around[a] {
+    let e = self.edges[i]
     if ((e.ends.0 == a && e.ends.1 == b) || (e.ends.0 == b && e.ends.1 == a)) &&
       e.middle.dist(middle) <= WELD * 4.0 {
       return Some((i, e.ends.0 == a))
@@ -325,7 +369,12 @@ fn Net::parted(self : Net, owner : Array[Int32]) -> Net raise SheetError {
       }
     }
   }
-  { vertices, edges: edges.mapi((i, e) => { ..e, ends: at(to, i), }), faces, }
+  {
+    ..Net::new(),
+    vertices,
+    edges: edges.mapi((i, e) => { ..e, ends: at(to, i), }),
+    faces,
+  }
 }
 
 ///|
@@ -339,25 +388,27 @@ fn Net::finish(self : Net) -> (@brep.Brep, Array[Int32]) raise SheetError {
   }
   // the faces that hang together
   let of = Array::makei(self.faces.length(), i => i)
+  let head = (i : Int32) => {
+    let mut i = i
+    while of[i] != i {
+      of[i] = of[of[i]]
+      i = of[i]
+    }
+    i
+  }
   let first : Array[Int32?] = self.edges.map(_ => None)
   for i, f in self.faces {
     for l in f.loops {
       for u in l {
         match at(first, u.edge) {
           None => put(first, u.edge, Some(i))
-          Some(j) => {
-            let (a, b) = (at(of, i), at(of, j))
-            if a != b {
-              for k, x in of {
-                if x == b {
-                  of[k] = a
-                }
-              }
-            }
-          }
+          Some(j) => of[head(j)] = head(i)
         }
       }
     }
+  }
+  for i in 0..<of.length() {
+    of[i] = head(i)
   }
   let lumps : Array[Int32] = []
   let order : Array[Int32] = []

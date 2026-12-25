@@ -441,6 +441,23 @@ fn straight_strokes(groups : Array[Group]) -> Array[(Vec2, Vec2)] {
 }
 
 ///|
+/// View `view` as what stands on it is found and drawn; none when it isn't drawn.
+fn Drawing::view_marked(
+  self : Drawing,
+  sheet : Sheet,
+  view : UInt64,
+  on_views : Map[UInt64, (ResolvedView, ViewPicture)],
+  bodies : () -> Result[Bodies, DrawingError],
+) -> MarkedView? raise DrawingError {
+  guard on_views.get(view) is Some((resolved, _)) else { return None }
+  let whole = self.source_bodies({ ..resolved, cut: None, }, bodies)
+  let frame = self
+    .source_bodies(resolved, bodies)
+    .view_frame(resolved, vec2(0.0, 0.0))
+  Some({ view: resolved, frame, bodies: whole, iso: sheet.paper.is_iso_a(), })
+}
+
+///|
 /// The centre marks and centre lines of a sheet's drawn views, the marks first, each with its view
 /// and round that view's middle. Why one isn't drawn goes to `missing`.
 fn Drawing::centre_groups(
@@ -450,16 +467,11 @@ fn Drawing::centre_groups(
   bodies : () -> Result[Bodies, DrawingError],
   missing : Array[String],
 ) -> Array[(UInt64, Group)] {
-  let iso = sheet.paper.is_iso_a()
   let marked = (view : UInt64) => {
-    guard on_views.get(view) is Some((resolved, _)) else {
+    guard self.view_marked(sheet, view, on_views, bodies) is Some(on) else {
       raise Invalid("its view isn't drawn")
     }
-    let whole = self.source_bodies({ ..resolved, cut: None, }, bodies)
-    let frame = self
-      .source_bodies(resolved, bodies)
-      .view_frame(resolved, vec2(0.0, 0.0))
-    ({ view: resolved, frame, bodies: whole, iso, } : MarkedView)
+    on
   }
   let out : Array[(UInt64, Group)] = []
   for one in self.centres_on(sheet.id) {
