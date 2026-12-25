@@ -108,9 +108,14 @@ test "a blind hole's floor and a countersink's faces moved" {
     12000.0 - 25.0 * PI * 8.0,
     faces=8,
   )
-  // out through the underside: a through hole
+  // onto the underside, or out through it, SolidCraft's app refuses
+  check(
+    moved(blind, [(20.0, 15.0, 4.0)], -3.999),
+    12000.0 - 25.0 * PI * 9.999,
+    faces=8,
+  )
   for d in [-4.0, -6.0] {
-    check(moved(blind, [(20.0, 15.0, 4.0)], d), 12000.0 - 250.0 * PI, faces=7)
+    ignore(not_moved(blind, [(20.0, 15.0, 4.0)], d))
   }
   // the wall under a chamfer: the cone meets it lower
   let cone = chamfered_hole(5.0, 10.0, 1.0)
@@ -401,18 +406,24 @@ test "a ball about a corner grown and shrunk" {
 }
 
 ///|
-/// A wall or a gap moved to no thickness at all is gone, by the count: the wall over a pocket,
-/// the one beside a slot, and the slot itself.
+/// A wall or a gap moved to no thickness at all is gone, by the count: the wall over a pocket, and
+/// a slot. (SolidCraft's app refuses both, the first for want of room it can show, the second as its
+/// kernel fails its own check.) The wall beside the slot, which ends at the same faces as the slot
+/// does, is refused as it is there; all three are built 1 mm before.
 test "a face moved right onto the back of another" {
   let b = block((0.0, 0.0, 0.0), (40.0, 30.0, 20.0))
   let pocket = cut(b, block((10.0, 7.0, 0.0), (30.0, 23.0, 12.0)))
   let slot = cut(b, block((10.0, -5.0, 8.0), (16.0, 35.0, 20.0)))
-  check(
-    moved(pocket, [(5.0, 5.0, 20.0)], -8.0),
-    (1200.0 - 320.0) * 12.0,
-    area=2.0 * 880.0 + (140.0 + 72.0) * 12.0,
-    counts=(10, 24, 16),
-  )
+  ignore(not_moved(slot, [(0.0, 15.0, 15.0)], -10.0))
+  for
+    case in [
+      (pocket, (5.0, 5.0, 20.0), -7.0, 11760.0, 5084.0, (11, 24, 16)),
+      (slot, (10.0, 15.0, 15.0), 5.0, 23640.0, 5896.0, (10, 24, 16)),
+      (slot, (0.0, 15.0, 15.0), -9.0, 16440.0, 4876.0, (10, 24, 16)),
+    ] {
+    let (body, at, d, volume, area, counts) = case
+    check(moved(body, [at], d), volume, area~, counts~)
+  }
   check(
     moved(slot, [(10.0, 15.0, 15.0)], 6.0),
     24000.0,
@@ -420,30 +431,63 @@ test "a face moved right onto the back of another" {
     counts=(6, 12, 8),
   )
   check(
-    moved(slot, [(0.0, 15.0, 15.0)], -10.0),
-    30.0 * (30.0 * 8.0 + 24.0 * 12.0),
-    counts=(8, 18, 12),
+    moved(pocket, [(5.0, 5.0, 20.0)], -8.0),
+    (1200.0 - 320.0) * 12.0,
+    area=2.0 * 880.0 + (140.0 + 72.0) * 12.0,
+    counts=(10, 24, 16),
   )
 }
 
 ///|
-/// A top lowered onto a slot's ceiling, or past it, opens the slot. The block then counts 10, 24,
-/// 16 as it did before: the area tells that no skin is left over the slot (it would add 480).
-test "a top lowered to a slot's ceiling and past it opens the slot" {
+/// `a_pocket_floor_that_breaks_through_keeps_a_separate_piece` of the original's
+/// transform_face_through_saved.rs without its cube: a pocket's floor moved past the ceiling of one
+/// from below that lies behind its corner, 6 down (58068). Where that lies behind the whole
+/// floor, SolidCraft's app refuses it.
+test "a pocket's floor breaks through into one below" {
+  let b = cut(
+    block((0.0, 0.0, 0.0), (60.0, 50.0, 20.0)),
+    block((16.0, 15.0, 8.0), (26.0, 25.0, 38.0)),
+  )
+  let corner = cut(b, block((22.0, 12.0, -1.0), (30.0, 18.0, 3.0)))
+  check(
+    moved(corner, [(25.0, 24.0, 8.0)], -6.0),
+    58068.0,
+    area=11166.0,
+    counts=(16, 42, 28),
+  )
+  check(
+    moved(corner, [(25.0, 24.0, 8.0)], -7.9),
+    57900.8,
+    area=11215.4,
+    counts=(16, 42, 28),
+  )
+  // one behind all of it
+  inspect(
+    not_moved(
+      cut(b, block((10.0, 10.0, -1.0), (40.0, 40.0, 3.0))),
+      [(25.0, 24.0, 8.0)],
+      -6.0,
+    ),
+    content="offset faces: the face may move in too far: no room could be shown inside the body behind it; try a smaller distance",
+  )
+}
+
+///|
+/// A top lowered onto a slot's ceiling, or past it. SolidCraft's app refuses both.
+test "a top lowered to a slot's ceiling and past it is refused" {
   let b = block((0.0, 0.0, 0.0), (40.0, 30.0, 20.0))
   let slot = cut(b, block((12.0, -5.0, 8.0), (20.0, 35.0, 14.0)))
   check(
-    moved(slot, [(5.0, 5.0, 20.0)], -6.0),
-    30.0 * (40.0 * 14.0 - 8.0 * 6.0),
-    area=960.0 + 1200.0 + 840.0 + 1024.0 + 240.0 + 360.0,
+    moved(slot, [(5.0, 5.0, 20.0)], -5.0),
+    16560.0,
+    area=5244.0,
     counts=(10, 24, 16),
   )
-  check(
-    moved(slot, [(5.0, 5.0, 20.0)], -7.0),
-    30.0 * (40.0 * 13.0 - 8.0 * 5.0),
-    area=960.0 + 1200.0 + 780.0 + 960.0 + 240.0 + 300.0,
-    counts=(10, 24, 16),
+  inspect(
+    not_moved(slot, [(5.0, 5.0, 20.0)], -6.0),
+    content="offset faces: the walls would meet along a line (between a hole and the side, for example), which leaves no solid there; use a thinner or thicker wall, or move the feature",
   )
+  ignore(not_moved(slot, [(5.0, 5.0, 20.0)], -7.0))
 }
 
 ///|
@@ -513,4 +557,179 @@ test "a_plates_top_beside_two_close_bosses_moves_with_both_rounds" {
       assert_eq(from, Array::makei(plate.faces.length(), i => i))
     }
   }
+}
+
+///|
+test "a face whose foot's round runs past its edge doesn't move" {
+  // a boss beside the plate's edge, its foot's round cut off there: what is left of the round
+  // touches the plate in two pieces
+  let boss = join(
+    block((0.0, 0.0, 0.0), (40.0, 30.0, 10.0)),
+    rod((20.0, 6.5, 10.0), (0.0, 0.0, 1.0), 5.0, 12.0),
+  )
+  let foot = rounded(boss, [at3(15.0, 6.5, 10.0)], 2.5)
+  for d in [1.0, -1.0] {
+    assert_eq(
+      not_moved(foot, [(37.0, 27.0, 10.0)], d),
+      "not supported yet: SMLib offset faces: a blend on a moved face has its contact line in pieces: it cannot be taken off and put back",
+    )
+  }
+  // the boss's top does
+  let was = @tess.measure(foot).volume
+  check(moved(foot, [(20.0, 6.5, 22.0)], 1.0), was + 25.0 * PI, faces=9)
+}
+
+///|
+/// A flat face moved in as far as a wall that faces the other way, or past it: SolidCraft refuses
+/// both, though the wall between them is all that goes.
+test "a face moved onto a wall that faces the other way" {
+  let block = block((0.0, 0.0, 0.0), (40.0, 30.0, 20.0))
+  let tube = cut(
+    block,
+    @primitives.make_box(at3(2.0, 2.0, -1.0), at3(36.0, 26.0, 30.0)).brep,
+  )
+  let cup = cut(
+    block,
+    @primitives.make_box(at3(2.0, 2.0, 2.0), at3(36.0, 26.0, 30.0)).brep,
+  )
+  let pocket = cut(
+    block,
+    @primitives.make_box(at3(10.0, 5.0, 12.0), at3(28.0, 20.0, 30.0)).brep,
+  )
+  let slot = cut(
+    block,
+    @primitives.make_box(at3(10.0, -1.0, -1.0), at3(28.0, 20.0, 30.0)).brep,
+  )
+  let step = cut(
+    block,
+    @primitives.make_box(at3(38.0, -1.0, 10.0), at3(10.0, 40.0, 30.0)).brep,
+  )
+  let touch = "the walls would meet along a line"
+  for
+    case in [
+      (tube, (40.0, 15.0, 10.0), 4380.0),
+      (cup, (40.0, 15.0, 10.0), 6252.0),
+      (pocket, (40.0, 15.0, 6.0), 18620.0),
+      (slot, (40.0, 15.0, 10.0), 12460.0),
+    ] {
+    let (body, at, less) = case
+    check(moved(body, [at], -1.5), less)
+    assert_true(not_moved(body, [at], -2.0).contains(touch))
+    ignore(not_moved(body, [at], -2.5))
+  }
+  assert_true(not_moved(tube, [(38.0, 15.0, 10.0)], -2.0).contains(touch))
+  // one that comes to lie in the plane of a wall that faces the same way is made
+  check(moved(step, [(40.0, 15.0, 4.0)], -2.0), 22800.0, counts=(6, 12, 8))
+  // the walls beside it aslant: a three-sided tube, 1 thick
+  let outer = [(19.0, -10.0), (31.0, -5.0), (25.0, 10.0)]
+  let tube = cut(prism(outer, 0.0, 10.0), prism(inset(outer, 1.0), -1.0, 11.0))
+  let side = (22.0, 0.0, 5.0)
+  ignore(moved(tube, [side], -0.5))
+  assert_true(not_moved(tube, [side], -1.0).contains(touch))
+}
+
+///|
+/// A three-sided outline given counter-clockwise, `d` further in.
+fn inset(p : Array[(Double, Double)], d : Double) -> Array[(Double, Double)] {
+  let side = i => {
+    let (a, b) = (p[i % 3], p[(i + 1) % 3])
+    let (x, y) = (b.0 - a.0, b.1 - a.1)
+    let l = (x * x + y * y).sqrt()
+    (-y / l, x / l, (-y * a.0 + x * a.1) / l + d)
+  }
+  [0, 1, 2].map(i => {
+    let (a, b, c) = side(i + 2)
+    let (e, f, g) = side(i)
+    let w = a * f - b * e
+    ((c * f - b * g) / w, (a * g - c * e) / w)
+  })
+}
+
+///|
+test "a round side moved out until the notch in it opens through the top" {
+  // The volume is the cylinder's less an integral of lenses; past 13.6 the notch's edge would
+  // run on over the top's own, and the app refuses too.
+  let notch = @primitives.make_cone(
+      at3(30.0, 0.5, 4.0),
+      at3(0.0, 0.0, 1.0),
+      8.0,
+      2.5,
+      8.5,
+    ).brep
+  let body = cut(rod((15.0, 11.5, 0.0), (0.0, 0.0, 1.0), 11.5, 9.0), notch)
+  let side = [(3.5, 11.5, 4.0)]
+  check(moved(body, side, 2.0), 5117.7288720067, faces=5)
+  for d in [2.5, 3.495] {
+    assert_true(
+      not_moved(body, side, d).contains(
+        "a move by which one edge of a face runs over another",
+      ),
+    )
+  }
+}
+
+///|
+test "a cone's top moved up until the hole beside its middle is outside it" {
+  let cone = @primitives.make_cone(
+      at3(0.0, 0.0, 0.0),
+      at3(0.0, 0.0, 1.0),
+      13.54,
+      7.777,
+      11.3,
+    ).brep
+  let body = cut(cone, rod((5.407, 0.0, -1.0), (0.0, 0.0, 1.0), 1.05, 60.0))
+  let top = [(-3.8885, 1.0, 11.3)]
+  // the hole keeps clear of the rim: the taller cone less the hole
+  let r = 7.777 - 5.763 / 11.3
+  let whole = PI /
+    3.0 *
+    12.3 *
+    (13.54 * 13.54 + 13.54 * r + r * r - 3.0 * 1.05 * 1.05)
+  check(moved(body, top, 1.0), whole)
+  // past the rim it opens in the side: the taller cone made at once and drilled
+  let taller = d => {
+    let r = 7.777 - 5.763 / 11.3 * d
+    let cone = @primitives.make_cone(
+        at3(0.0, 0.0, 0.0),
+        at3(0.0, 0.0, 1.0),
+        13.54,
+        r,
+        11.3 + d,
+      ).brep
+    cut(cone, rod((5.407, 0.0, -1.0), (0.0, 0.0, 1.0), 1.05, 60.0))
+  }
+  for d in [5.0, 6.8] {
+    let made = moved(body, top, d)
+    let direct = @tess.measure(taller(d))
+    check(made, direct.volume, area=direct.area, faces=4)
+    inspect(made.body.edges.length(), content="9")
+  }
+  check(moved(body, top, 6.8), 4877.6554909082)
+}
+
+///|
+test "a top moved up until two countersinks in it run into each other is refused" {
+  let plate = block((0.0, 0.0, 0.0), (40.0, 26.0, 12.0))
+  let sink = x => {
+    @primitives.make_cone(
+      at3(x, 13.0, 7.0),
+      at3(0.0, 0.0, 1.0),
+      2.0,
+      22.0,
+      40.0,
+    ).brep
+  }
+  // 4.5 round each at the top and 10 apart: they touch once it is 1 higher
+  let body = cut(cut(plate, sink(15.0)), sink(25.0))
+  let ring = d => {
+    PI /
+    3.0 *
+    (5.0 + d) *
+    (4.0 + 2.0 * (4.5 + 0.5 * d) + (4.5 + 0.5 * d) * (4.5 + 0.5 * d))
+  }
+  let top = [(1.0, 1.0, 12.0)]
+  check(moved(body, top, 0.8), 40.0 * 26.0 * 12.8 - 2.0 * ring(0.8), faces=10)
+  assert_true(
+    not_moved(body, top, 2.0).contains("one edge of a face runs over another"),
+  )
 }

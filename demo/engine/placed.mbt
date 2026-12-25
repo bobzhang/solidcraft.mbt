@@ -312,7 +312,7 @@ fn copies_from(
 ///|
 /// The millimetres of the design's unit.
 fn unit_size(s : Session) -> Double {
-  match @expr.unit_info(s.units) {
+  match @expr.unit_info(s.units()) {
     Some((_, scale)) => scale
     None => 1.0
   }
@@ -340,14 +340,14 @@ fn read_parameter(
 /// A length as typed, with the design's unit written out where it has none: a number stored
 /// alone is millimetres (`with_design_unit`, and `expression` of SolidCraft's dialogs).
 fn in_units(s : Session, text : String) -> String {
-  if s.units == "mm" {
+  if s.units() == "mm" {
     return text
   }
   if @expr.definition(text) is Some((name, right)) && right.trim() != "" {
     return "\{name} = \{in_units(s, right)}"
   }
   if @expr.is_bare_number(text) {
-    return "\{text.trim()} \{s.units}"
+    return "\{text.trim()} \{s.units()}"
   }
   let plain = try {
     @expr.eval_with(text, name => read_parameter(s, name)).to_kind(Unitless)
@@ -357,7 +357,7 @@ fn in_units(s : Session, text : String) -> String {
     _ => false
   }
   if plain {
-    "(\{text.trim()}) * 1 \{s.units}"
+    "(\{text.trim()}) * 1 \{s.units()}"
   } else {
     text
   }
@@ -366,7 +366,7 @@ fn in_units(s : Session, text : String) -> String {
 ///|
 /// The lengths typed into a new step, each with its unit.
 fn step_in_units(s : Session, feature : @design.NewFeature) -> Unit {
-  if s.units == "mm" {
+  if s.units() == "mm" {
     return
   }
   let whole = feature.fields.copy()

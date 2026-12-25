@@ -7,6 +7,8 @@ export default page => {
   let sent = null; // the files as the engine has them
   let all = [], mode = "list", why = "", told = "", on = false;
   let put = null; // the design to insert: { file, bytes, path, name, structure, flexible }
+  let out = null; // the component to make a file of: { component, path, no, busy, bytes }
+  let same = null; // { of, copies, chosen: Set }: components that build the same as a linked one
   let used = null; // { files: Map, of, found, busy, helper }
 
   const p = (textContent, className = "dim") => el("p", { className, textContent });
@@ -151,13 +153,57 @@ export default page => {
     const row = l => el("li", {}, el("button", { className: "link", textContent: title(l.component), title: "Its places and bodies", onclick: () => page.part("components").one(l.component) }), el("p", { className: "dim", textContent: `${l.path || "no file"} · ${state(l)}` }),
       ...(l.path ? [tick(`keep-${l.component}`, "Keep its components", l.structure, x => settle(l, { structure: x })),
         ...(l.structure ? page.part("components").places(l.component).slice(0, 50).map(o => tick(`flexible-${o.id}`, `The joints in ${o.name} move here`, l.flexible.includes(o.id), x => settle(l, { occurrence: o.id, flexible: x }))) : [])] : []),
-      acts(...(l.path ? [b(l.changed === null ? "Update from its file…" : "Update", "The bodies as its file has them now; what was set here stays", () => updateFrom(l), l.changed === false)] : []), b("Another design…", "Show another file in all its places", () => relink(l)),
+      acts(...(l.path ? [b(l.changed === null ? "Update from its file…" : "Update", "The bodies as its file has them now; what was set here stays", () => updateFrom(l), l.changed === false)] : []), b("Another design…", "Show another file in all its places", () => relink(l)), b("Find equal parts", "Components that build the same bodies", () => equals(l)),
         b("Break the link", "It keeps the bodies it has, and can be changed here", async () => { if (await change("Breaking the link", { act: "break_link", component: l.component })) read(); })));
     return [el("h3", { textContent: "Linked designs" }),
       p(all.length ? "They stay as they were read until they are updated. The browser can't look for files by itself: choose them, all at once if you like." : "This design has no linked designs."),
       acts(...(all.length ? [b("Choose their files…", "To see which have changed", () => choose("links-files", take, { multiple: true }))] : []), ...(old > 1 ? [b(`Update all ${old}`, "Those whose file has changed", updateAll)] : []), b("Insert a design…", "One more, from a file", insert)),
-      el("ul", { className: "list", style: "margin-top:12px" }, ...all.slice(0, 200).map(row)), ...said()];
+      el("ul", { className: "list", style: "margin-top:12px" }, ...all.slice(0, 200).map(row)), ...said(), ...paneSame()];
   }
+
+  // ---- a component made a design of its own
+  async function extract(id) {
+    const mine = { component: id, name: title(id), path: title(id).replace(/[\\/:*?"<>|]+/g, "-").trim() + ".sc", no: null };
+    show("extract");
+    out = mine; same = null;
+    page.redraw();
+    const no = await page.call("extract_refusal", String(id)).catch(e => e.message);
+    if (mine === out) { mine.no = no; page.redraw(); }
+  }
+  const saveOut = () => page.save(out.bytes.slice(), last(out.path));
+  async function extracted() {
+    const mine = out;
+    mine.busy = true;
+    page.redraw();
+    const made = await change(`Making a file of ${mine.name}`, { act: "extract", component: mine.component, path: mine.path });
+    mine.busy = false;
+    if (!made) return page.redraw();
+    try { mine.bytes = await page.taken("used_file", made.path); keep(made.path, mine.bytes); saveOut(); } catch (e) { why = `The file could not be saved: ${e.message} Undo the step, so that nothing is lost.`; }
+    if (made.copies.length) same = { of: mine.component, copies: made.copies, chosen: new Set(made.copies) };
+    page.redraw();
+  }
+  function paneExtract() {
+    const main = (...x) => Object.assign(b(...x), { className: "primary" });
+    if (out.bytes) return [el("h3", { textContent: out.name }), p(`It is linked to ${out.path} now. Keep that file: its sketches and steps are only there.`), ...said(), ...paneSame(), acts(b("Save the file again", "", saveOut), b("Linked designs", "", list), main("Done", "", () => page.close()))];
+    return [el("h3", { textContent: `Make a file of ${out.name}` }), p("Its sketches and steps go into a design of their own. Here a link to that file takes its place, and its joints stay."),
+      page.field("The file", out.path, x => { out.path = x; }, "As seen from the folder of this design. It ends in .sc, .scprt or .scasm."),
+      ...(out.no ? [p(out.no, "bad")] : []), ...said(), ...(out.busy ? [p("Building it on its own…")] : []),
+      acts(main("Make the file", "", extracted, out.no !== "" || out.busy), b("Cancel", "", () => page.close()))];
+  }
+  /** The components that could give way to a link. */
+  function paneSame() {
+    if (!same) return [];
+    if (!same.copies.length) return [p(`No other component builds the same bodies as ${title(same.of)}.`)];
+    return [el("h4", { textContent: `The same as ${title(same.of)}` }), p("These build the same bodies. The link can take their places; their own steps go."),
+      ...same.copies.slice(0, 200).map(id => tick(`same-${id}`, title(id), same.chosen.has(id), x => { x ? same.chosen.add(id) : same.chosen.delete(id); page.redraw(); })),
+      acts(b("Replace them with the link", "", async () => { const mine = same, made = await change("Replacing equal parts", { act: "replace_with_link", component: mine.of, components: [...mine.chosen] }); if (made) { told = [`${mine.chosen.size === 1 ? "One gave" : mine.chosen.size + " gave"} way to the link.`, told].filter(Boolean).join(" "); same = null; if (mode === "list") read(); page.redraw(); } }, !same.chosen.size))];
+  }
+  const equals = async l => {
+    why = told = ""; same = null;
+    const got = await page.call("component_copies", String(l.component)).catch(e => ({ error: e.message }));
+    if (got.error) why = got.error; else same = { of: l.component, copies: got.copies, chosen: new Set(got.copies) };
+    page.redraw();
+  };
 
   // ---- where a design is used
   const lookFor = async dry => {
@@ -209,10 +255,10 @@ export default page => {
       ["link", "Linked designs", "Update them, or link others", list],
       ["link", "Where a design is used", "Among the files of a folder", () => show("used")],
     ] },
-    list,
-    render: () => (mode === "insert" && put ? paneInsert() : mode === "used" ? paneUsed() : paneList()),
-    changed(opened) { if (opened) { files = new Map(); all = []; put = null; if (mode === "insert") mode = "list"; } if (on && mode === "list") read(); },
-    closed() { on = false; mode = "list"; put = null; why = told = ""; leaveUsed(); },
+    list, extract,
+    render: () => (mode === "extract" && out ? paneExtract() : mode === "insert" && put ? paneInsert() : mode === "used" ? paneUsed() : paneList()),
+    changed(opened) { if (opened) { files = new Map(); all = []; put = out = same = null; if (mode !== "used") mode = "list"; } if (on && mode === "list") read(); },
+    closed() { on = false; mode = "list"; put = out = same = null; why = told = ""; leaveUsed(); },
   };
   return me;
 };

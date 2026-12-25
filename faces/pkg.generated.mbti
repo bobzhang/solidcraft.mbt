@@ -14,7 +14,7 @@ pub fn distances(@brep.Brep, @values.Vec3) -> Array[Double] raise FacesError
 
 pub fn draft_faces(@brep.Brep, Array[Int32], @values.Vec3, @values.Vec3, @values.Vec3, Double, apart? : Array[Int32]) -> Edited raise FacesError
 
-pub fn offset_faces(@brep.Brep, Array[Int32], Double, apart? : Array[Int32]) -> Edited raise FacesError
+pub fn offset_faces(@brep.Brep, Array[Int32], Double, apart? : Array[Int32], canvases? : Array[Array[Canvas]]) -> Edited raise FacesError
 
 pub fn offset_sheet(@brep.Brep, Double) -> (@brep.Brep, Array[Int32]) raise FacesError
 
@@ -39,12 +39,22 @@ pub fn FacesError::to_string(Self) -> String
 pub impl Show for FacesError
 
 // Types and methods
+pub(all) struct Canvas {
+  centre : @values.Vec3
+  half : (@values.Vec3, @values.Vec3)
+}
+pub fn Canvas::cap(@values.Vec3, @values.Vec3, @values.Vec3) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Edited {
   body : @brep.Brep
   faces : Array[Array[Int32]]
   added : Array[Int32]
 }
+
+type Nearness
+pub fn Nearness::distances(Self, @values.Vec3) -> Array[Double] raise FacesError
+pub fn Nearness::of(@brep.Brep) -> Self raise FacesError
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Skin {

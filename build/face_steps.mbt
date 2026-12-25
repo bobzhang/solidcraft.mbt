@@ -83,6 +83,25 @@ fn face_distances(
 }
 
 ///|
+/// A body made ready for `far_from`.
+fn skin_of(brep : @brep.Brep) -> @faces.Nearness raise Failure {
+  @faces.Nearness::of(brep) catch {
+    e => raise faces_failure(e, "finding a picked face:")
+  }
+}
+
+///|
+/// `face_distances` of one point of many.
+fn far_from(
+  skin : @faces.Nearness,
+  p : @values.Vec3,
+) -> Array[Double] raise Failure {
+  skin.distances(p) catch {
+    e => raise faces_failure(e, "finding a picked face:")
+  }
+}
+
+///|
 /// Which of a body's `faces` the point lies on, within `reach`.
 fn FaceFinder::on(
   self : FaceFinder,
@@ -542,6 +561,12 @@ fn Run::picked_faces(
       }
       if self.bodies.length() > 1 {
         for other in 0..<b {
+          // A Thread looks at the bodies of its own component first.
+          if title == "Thread" &&
+            self.bodies[b].component == f.component &&
+            self.bodies[other].component != f.component {
+            continue
+          }
           let near = face_distances(finder.table(other).brep, p)
           if near.any(d => d <= 1.0e-6) {
             raise NotCovered("a face picked where two bodies touch")
@@ -822,21 +847,59 @@ fn FaceFinder::face_under(
   title : String,
   p : @values.Vec3,
 ) -> Int32 raise Failure {
-  let table = self.table(body)
-  let far = face_distances(table.brep, p)
-  let mut best = 0
-  for i, d in far {
-    if d < far[best] {
-      best = i
-    }
-  }
-  guard far.get(best) is Some(near) && near <= fmax(table.size * 0.05, 1.0e-3) else {
+  let far = self.distances_from(body, p)
+  let size = self.table(body).size
+  let near = far.fold(init=@double.infinity, fmin)
+  guard near <= fmax(size * 0.05, 1.0e-3) else {
     raise Invalid("\{title}: no face of \{self.run.bodies[body].name} at \{p}")
   }
+  self.only_one(body, far, near + 1.0e-6 * (1.0 + size))
+}
+
+///|
+/// How far `p` is from the faces of a body, those a little farther than the nearest by their edges
+/// too: a round rim is a chain of chords to `face_distances`.
+fn FaceFinder::distances_from(
+  self : FaceFinder,
+  body : Int32,
+  p : @values.Vec3,
+) -> Array[Double] raise Failure {
+  let table = self.table(body)
+  let far = face_distances(table.brep, p)
+  let near = far.fold(init=@double.infinity, fmin)
+  let about = near + 0.01 * table.size
+  for edge in table.brep.edges {
+    if edge.uses.iter().all(u => !(far.get(u.face) is Some(d) && d > near)) ||
+      edge_reach(edge.parameters(), p) > about {
+      continue
+    }
+    let d = edge_distance(edge, p)
+    for u in edge.uses {
+      if far.get(u.face) is Some(was) && d < was {
+        far[u.face] = d
+      }
+    }
+  }
+  far
+}
+
+///|
+/// The nearest face, refused where one that isn't a half of it is within `reach` too: SolidCraft
+/// takes one of them by its own rounding.
+fn FaceFinder::only_one(
+  self : FaceFinder,
+  body : Int32,
+  far : Array[Double],
+  reach : Double,
+) -> Int32 raise Failure {
   let alike = []
+  let mut best = 0
   for i, d in far {
-    if d - near <= 1.0e-6 * (1.0 + table.size) {
+    if d <= reach {
       alike.push(i)
+    }
+    if d < far[best] {
+      best = i
     }
   }
   if alike.length() > 1 {
@@ -850,28 +913,17 @@ fn FaceFinder::face_under(
 }
 
 ///|
-/// Refuses a pick as near to one face of the body as to another: SolidCraft takes one by its own
-/// rounding.
+/// Refuses a pick on an edge.
 fn FaceFinder::single(
   self : FaceFinder,
   body : Int32,
   p : @values.Vec3,
 ) -> Unit raise Failure {
-  let table = self.table(body)
-  let far = face_distances(table.brep, p)
+  let far = self.distances_from(body, p)
   let near = far.fold(init=@double.infinity, fmin)
-  let mut first : Array[Int32]? = None
-  for i, d in far {
-    if d - near <= 1.0e-9 * (1.0 + table.size) {
-      match first {
-        None => first = Some(self.halves(body, i))
-        Some(one) =>
-          if !one.contains(i) {
-            raise NotCovered("a face picked on an edge")
-          }
-      }
-    }
-  }
+  ignore(
+    self.only_one(body, far, near + 1.0e-6 * (1.0 + self.table(body).size)),
+  )
 }
 
 ///|
@@ -1097,7 +1149,8 @@ fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
     points: () => pick_points(shape, picked),
     again: (brep, faces, names, _) => {
       let apart = divided_faces(names)
-      @faces.offset_faces(brep, faces, distance, apart~) catch {
+      let canvases = self.canvases(names)
+      @faces.offset_faces(brep, faces, distance, apart~, canvases~) catch {
         e => raise faces_failure(e, "offsetting faces:")
       }
     },
