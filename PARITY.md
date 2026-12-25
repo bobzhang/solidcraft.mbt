@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 483 can be done in it and 50 partly; designs made with 11 more open and rebuild. 585 are not there.
+Of 1129 commands that make sense in a web page, 513 can be done in it and 58 partly; designs made with 11 more open and rebuild. 547 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -21,25 +21,25 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
 | Sheet metal | 22 | 13 | 4 | 1 | 4 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
-| Components | 40 | 23 | 2 | 0 | 15 | 0 |
+| Components | 40 | 26 | 3 | 0 | 11 | 0 |
 | Assembly joints | 21 | 20 | 0 | 0 | 1 | 0 |
 | Configurations | 10 | 8 | 0 | 0 | 2 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
 | Inspect | 44 | 32 | 0 | 2 | 10 | 0 |
-| Files | 37 | 9 | 3 | 0 | 17 | 8 |
+| Files | 37 | 10 | 3 | 0 | 16 | 8 |
 | Documents | 5 | 4 | 0 | 0 | 1 | 0 |
-| Edit | 5 | 3 | 0 | 0 | 2 | 0 |
+| Edit | 5 | 5 | 0 | 0 | 0 | 0 |
 | appearance | 10 | 3 | 1 | 0 | 6 | 0 |
-| assembly | 12 | 2 | 1 | 0 | 9 | 0 |
+| assembly | 12 | 3 | 1 | 0 | 8 | 0 |
 | body | 9 | 1 | 1 | 0 | 7 | 0 |
-| browser | 19 | 7 | 5 | 0 | 7 | 0 |
+| browser | 19 | 9 | 4 | 0 | 6 | 0 |
 | canvas | 8 | 0 | 0 | 0 | 8 | 0 |
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 48 | 9 | 0 | 68 | 0 |
+| drawing | 125 | 56 | 10 | 0 | 59 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
-| explode | 4 | 3 | 1 | 0 | 0 | 0 |
+| explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
 | face | 1 | 1 | 0 | 0 | 0 | 0 |
 | form | 45 | 0 | 0 | 0 | 45 | 0 |
@@ -49,19 +49,19 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | material | 8 | 4 | 2 | 0 | 2 | 0 |
 | mesh | 3 | 0 | 0 | 0 | 3 | 0 |
 | model | 7 | 0 | 0 | 0 | 7 | 0 |
-| motion | 13 | 7 | 1 | 0 | 5 | 0 |
+| motion | 13 | 8 | 1 | 0 | 4 | 0 |
 | note | 4 | 4 | 0 | 0 | 0 | 0 |
-| occurrence | 9 | 7 | 0 | 0 | 2 | 0 |
+| occurrence | 9 | 7 | 1 | 0 | 1 | 0 |
 | panel | 25 | 0 | 0 | 0 | 25 | 0 |
-| parameters | 18 | 10 | 0 | 0 | 8 | 0 |
+| parameters | 18 | 12 | 3 | 0 | 3 | 0 |
 | parts | 6 | 0 | 0 | 0 | 6 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
 | pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
 | pulley | 1 | 0 | 0 | 0 | 1 | 0 |
 | render | 65 | 0 | 0 | 0 | 65 | 0 |
 | scan | 1 | 0 | 0 | 0 | 1 | 0 |
-| select | 12 | 2 | 0 | 0 | 10 | 0 |
-| selection | 2 | 0 | 0 | 0 | 2 | 0 |
+| select | 12 | 5 | 3 | 0 | 4 | 0 |
+| selection | 2 | 0 | 1 | 0 | 1 | 0 |
 | settings | 7 | 0 | 0 | 0 | 7 | 0 |
 | shaft_spline | 1 | 0 | 0 | 0 | 1 | 0 |
 | storage | 5 | 0 | 0 | 0 | 0 | 5 |
@@ -77,8 +77,8 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | generator | 6 | 0 | 0 | 0 | 6 | 0 |
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
-| named_selection | 6 | 0 | 0 | 0 | 6 | 0 |
-| **All** | 1182 | 483 | 50 | 11 | 585 | 53 |
+| named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
+| **All** | 1182 | 513 | 58 | 11 | 547 | 53 |
 
 ## Sketch
 
@@ -380,13 +380,17 @@ Not there: `plastic.assign_rule`, `plastic.manage_rules`, `plastic.rules`.
 | Move Features to Component | `component.move_features` | page |  |
 | Move Sketches to Component | `component.move_sketches` | page |  |
 | Move Sketches to Their Parts | `component.move_sketches.to_parts` | page |  |
+| Paste New | `component.paste_new` | page | It stands in the same place first; Move takes it elsewhere. |
+| Mass Override | `component.physical_override` | partly | Mass and centre; not the inertia. |
+| Component Physical Properties | `component.properties` | page |  |
 | Relink Source | `component.relink` | partly | In all its places at once; the bodies keep their names. |
 | Rename Component | `component.rename` | page |  |
 | Replace with Link | `component.replace_with_link` | page |  |
 | Unlock Contents | `component.unlock` | page |  |
 | Update Links | `component.update_links` | page |  |
+| Mirror Components | `component.mirror` | page |  |
 
-Not there: `component.edit_in_place`, `component.finish_edit`, `component.hide_history`, `component.paste_from_design`, `component.paste_new`, `component.physical_override`, `component.properties`, `component.revert_position`, `component.show_history`, `component.set_color`, `component.mirror`, `component.set_link_parameters`, `component.link_mode`, `component.save_part`, `component.split_all`.
+Not there: `component.edit_in_place`, `component.finish_edit`, `component.hide_history`, `component.paste_from_design`, `component.revert_position`, `component.show_history`, `component.set_color`, `component.set_link_parameters`, `component.link_mode`, `component.save_part`, `component.split_all`.
 
 ## Assembly joints
 
@@ -515,11 +519,12 @@ Not there: `inspect.classify_points`, `inspect.compare_picture`, `inspect.silhou
 | Import with Plugin | `file.import` | partly | Opens a STEP file as a design; not into one that is open. |
 | Insert STEP | `file.insert_step` | partly | Opens a STEP file as a design; not into one that is open. |
 | New Design (Ctrl+N) | `file.new` | page |  |
+| Revert to Saved | `file.revert_saved` | page | To what this page saved or opened last. |
 | Save (Ctrl+S) | `file.save` | partly | Saves a copy to the downloads. |
 | Save As (Ctrl+Shift+S) | `file.save_as` | page |  |
 | Save As Mesh | `file.save_mesh` | page | STEP, STL, 3MF and OBJ. |
 
-Not there: `file.copy`, `file.export_mjcf`, `file.export_sdf`, `file.export_urdf`, `file.export_urdf_options`, `file.export_view_dxf`, `file.gerber_files`, `file.import_cache_clear`, `file.insert_gerber`, `file.insert_mesh`, `file.move`, `file.revert_saved`, `file.stl_to_step`, `file.verify`, `file.verify_export`, `file.package`, `file.save_all`.
+Not there: `file.copy`, `file.export_mjcf`, `file.export_sdf`, `file.export_urdf`, `file.export_urdf_options`, `file.export_view_dxf`, `file.gerber_files`, `file.import_cache_clear`, `file.insert_gerber`, `file.insert_mesh`, `file.move`, `file.stl_to_step`, `file.verify`, `file.verify_export`, `file.package`, `file.save_all`.
 
 Outside: `file.gpg_keys`, `file.open_in_easyprint`, `file.send_to_slicer`, `file.slicers`, `file.trash`, `file.send_to_app`, `file.apps`, `file.locks`. Starts or asks other programs on the computer. Programs, files and windows of the computer, out of reach of a web page.
 
@@ -538,11 +543,11 @@ Not there: `doc.info`.
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Checkpoint | `edit.checkpoint` | page |  |
 | Redo (Ctrl+Y) | `edit.redo` | page |  |
 | Repeat Last Command (Shift+R) | `edit.repeat` | page |  |
+| Restore Checkpoint | `edit.restore_checkpoint` | page | Undo brings back what was there before. |
 | Undo (Ctrl+Z) | `edit.undo` | page |  |
-
-Not there: `edit.checkpoint`, `edit.restore_checkpoint`.
 
 ## appearance
 
@@ -562,8 +567,9 @@ Not there: `appearance.chain`, `appearance.favorite`, `appearance.library`, `app
 | Bill of Materials | `assembly.bom` | partly | As a file, and as a parts list on a sheet. |
 | Constrain | `assembly.constraint.create` | page |  |
 | Edit Constraint | `assembly.constraint.edit` | page |  |
+| Mass Properties | `assembly.mass_properties` | page |  |
 
-Not there: `assembly.bom.item.set`, `assembly.bom.renumber`, `assembly.mass_properties`, `assembly.stability`, `assembly.drag_scope`, `assembly.intended_contact.add`, `assembly.intended_contact.remove`, `assembly.intended_contact.list`, `assembly.propagate`.
+Not there: `assembly.bom.item.set`, `assembly.bom.renumber`, `assembly.stability`, `assembly.drag_scope`, `assembly.intended_contact.add`, `assembly.intended_contact.remove`, `assembly.intended_contact.list`, `assembly.propagate`.
 
 ## body
 
@@ -589,9 +595,10 @@ Not there: `body.collision`, `body.edge_lines`, `body.print_face`, `body.print_f
 | Ungroup | `browser.ungroup` | partly | Bodies only. |
 | Exit Isolation (Ctrl+Shift+I) | `browser.unisolate` | page |  |
 | Show/Hide | `browser.visibility` | page |  |
-| Show All | `browser.show_all` | partly | It ends showing one body alone; hidden ones come back one by one. |
+| Show All | `browser.show_all` | page |  |
+| Swap Shown and Hidden | `browser.swap_visibility` | page |  |
 
-Not there: `browser.order`, `browser.reparent`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.show_hidden_at`, `browser.swap_visibility`, `browser.expand_visible`.
+Not there: `browser.order`, `browser.reparent`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.show_hidden_at`, `browser.expand_visible`.
 
 ## canvas
 
@@ -647,11 +654,15 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Add Drawing Dimension | `drawing.dimension.add` | partly | Lengths, distances, angles, diameters and radii; no chains, ordinates or tolerances. |
 | Edit Drawing Dimension | `drawing.dimension.edit` | partly | Its place, text and decimals. |
 | Export Sheet | `drawing.export` | page |  |
+| Add Image | `drawing.image.add` | page |  |
 | List Drawings | `drawing.list` | page |  |
 | Add Note | `drawing.note.add` | page |  |
 | Delete Note | `drawing.note.delete` | page |  |
 | Edit Note | `drawing.note.edit` | partly | Its text and place; its size and direction only when it is made. |
 | Open Drawing | `drawing.open` | page |  |
+| Drawing Properties | `drawing.properties` | page |  |
+| Remove Drawing Property | `drawing.properties.remove` | page |  |
+| Change Drawing Properties | `drawing.properties.set` | page |  |
 | Add Drawing Revision | `drawing.revision` | page |  |
 | Add Revision | `drawing.revision.add` | page |  |
 | Delete Revision | `drawing.revision.delete` | page |  |
@@ -664,6 +675,10 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Add Table | `drawing.table.add` | partly | Parts lists and tables of revisions. |
 | Delete Table | `drawing.table.delete` | page |  |
 | Edit Table | `drawing.table.edit` | partly | The text of its cells, its place, and the levels of a parts list. |
+| Apply Drawing Template | `drawing.template.apply` | page |  |
+| List Drawing Templates | `drawing.template.list` | page |  |
+| Save as Drawing Template | `drawing.template.save` | page |  |
+| Title Block Logo | `drawing.title_block.logo` | page |  |
 | Auxiliary View | `drawing.view.auxiliary` | page |  |
 | Base View | `drawing.view.base` | page |  |
 | Break View | `drawing.view.break` | page |  |
@@ -686,8 +701,9 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Set GD&T Standard | `drawing.gdt.standard` | page |  |
 | GD&T Choices | `drawing.gdt.choices` | page |  |
 | Move on Sheet | `drawing.object.move` | partly | One thing at a time, dragged on the sheet. |
+| Import Drawing Template | `drawing.template.import` | partly | A template is taken from its file each time; the page keeps no list of your own. |
 
-Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.check`, `drawing.dimension.from_model`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.hole_callout`, `drawing.image.add`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.print`, `drawing.properties`, `drawing.properties.remove`, `drawing.properties.set`, `drawing.revise`, `drawing.revision.edit`, `drawing.revision.tag.add`, `drawing.revision.tag.delete`, `drawing.revision.tag.edit`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.inspect`, `drawing.template.apply`, `drawing.template.list`, `drawing.template.save`, `drawing.title_block.logo`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.attach`, `drawing.dimension_spacing.set`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`, `drawing.symbol.place`, `drawing.symbol.placed.edit`, `drawing.symbol.placed.delete`, `drawing.symbol.placed.inspect`, `drawing.template.import`.
+Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.check`, `drawing.dimension.from_model`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.hole_callout`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.print`, `drawing.revise`, `drawing.revision.edit`, `drawing.revision.tag.add`, `drawing.revision.tag.delete`, `drawing.revision.tag.edit`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.inspect`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.attach`, `drawing.dimension_spacing.set`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`, `drawing.symbol.place`, `drawing.symbol.placed.edit`, `drawing.symbol.placed.delete`, `drawing.symbol.placed.inspect`.
 
 Only planned in SolidCraft: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.balloon`, `drawing.balloon.auto`, `drawing.centre_mark`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model.planned`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.chamfer`, `drawing.parts_list`, `drawing.replace_model`, `drawing.resources`, `drawing.revise.planned`, `drawing.revision.tag.add.planned`, `drawing.sheet_sketch`, `drawing.surface_texture`, `drawing.table.edit.planned`, `drawing.update.planned`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.section.planned`, `drawing.views.align`, `drawing.weld`, `drawing.centre_line`.
 
@@ -699,7 +715,7 @@ Outside: `engine.commands`, `engine.describe`, `engine.script_types`. Describes 
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Exploded View | `explode.create` | partly | All parts by one number; not each part by its own way. |
+| Exploded View | `explode.create` | page |  |
 | Delete Exploded View | `explode.delete` | page |  |
 | List Exploded Views | `explode.list` | page |  |
 | Show Exploded View | `explode.show` | page |  |
@@ -777,6 +793,7 @@ Not there: `model.body_features`, `model.edges`, `model.faces`, `model.mesh`, `m
 | --- | --- | --- | --- |
 | Delete Motion Study | `motion.delete` | page |  |
 | Export Motion Study | `motion.export` | page |  |
+| Export Motion Animation | `motion.export_animation` | page |  |
 | Motion Interference | `motion.interference` | page |  |
 | List Motion Studies | `motion.list` | page |  |
 | Play Motion Study | `motion.play` | page |  |
@@ -784,7 +801,7 @@ Not there: `model.body_features`, `model.edges`, `model.faces`, `model.mesh`, `m
 | Motion Study | `motion.study` | page |  |
 | Motion Trace | `motion.trace` | partly | The way of a point is shown, but not kept in the design. |
 
-Not there: `motion.export_animation`, `motion.simulate`, `motion.trace.edit`, `motion.trace.keep`, `motion.load_case`.
+Not there: `motion.simulate`, `motion.trace.edit`, `motion.trace.keep`, `motion.load_case`.
 
 ## note
 
@@ -805,9 +822,10 @@ Not there: `motion.export_animation`, `motion.simulate`, `motion.trace.edit`, `m
 | Drag Occurrence | `occurrence.drag` | page |  |
 | Ground | `occurrence.ground` | page |  |
 | Move Occurrence | `occurrence.move` | page |  |
+| Occurrence Physical Properties | `occurrence.properties` | partly | Of a component at its first place, not of each place. |
 | Move to Component | `occurrence.reparent` | page |  |
 
-Not there: `occurrence.properties`, `occurrence.enable`.
+Not there: `occurrence.enable`.
 
 ## panel
 
@@ -825,10 +843,15 @@ Not there: `panel.action`, `panel.activate`, `panel.close`, `panel.collapse`, `p
 | Favorite Parameter | `parameters.favorite` | page |  |
 | Import Parameters | `parameters.import` | page |  |
 | List Parameters | `parameters.list` | page |  |
+| Move Parameter | `parameters.move` | page |  |
 | Rename Parameter | `parameters.rename` | page |  |
 | Parameter Users | `parameters.users` | page |  |
+| New Parameter Group | `parameters.group.create` | partly | Groups whose name is part of their parameters' names are shown, but can't be made or changed yet. |
+| Rename Parameter Group | `parameters.group.rename` | partly | Groups whose name is part of their parameters' names are shown, but can't be made or changed yet. |
+| Delete Parameter Group | `parameters.group.delete` | partly | Groups whose name is part of their parameters' names are shown, but can't be made or changed yet. |
+| Assign Parameter to Group | `parameters.group.assign` | page |  |
 
-Not there: `parameters.complete`, `parameters.graph`, `parameters.move`, `parameters.group.create`, `parameters.group.rename`, `parameters.group.delete`, `parameters.group.assign`, `parameters.name_driven`.
+Not there: `parameters.complete`, `parameters.graph`, `parameters.name_driven`.
 
 ## parts
 
@@ -858,14 +881,24 @@ Not there: `scan.align`.
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Select All (Ctrl+A) | `select.all` | partly | All shown bodies, for a tool that takes bodies. |
 | Clear Selection | `select.clear` | page | One face or body at a time. |
+| Select Edge Loop | `select.edge_loop` | page | For Fillet, Chamfer and the flange tools. |
+| Invert Selection | `select.invert` | partly | The other bodies, for a tool that takes bodies. |
+| Select Same Look | `select.same_look` | partly | Bodies by their colour, for a tool that takes bodies. |
 | Select | `select.set` | page | One face or body at a time. |
+| Select Sharp Edges | `select.sharp_edges` | page | For Fillet and Chamfer, at 30 degrees. |
+| Select Parallel Edges | `select.parallel_edges` | page | For Fillet, Chamfer and the flange tools. |
 
-Not there: `select.all`, `select.boundary`, `select.edge_loop`, `select.filter`, `select.invert`, `select.mode`, `select.same_look`, `select.sharp_edges`, `select.dimensions_on_click`, `select.parallel_edges`.
+Not there: `select.boundary`, `select.filter`, `select.mode`, `select.dimensions_on_click`.
 
 ## selection
 
-Not there: `selection.delete`, `selection.get`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Delete | `selection.delete` | partly | Steps, components and single places, each in its own panel. |
+
+Not there: `selection.get`.
 
 ## settings
 
@@ -970,4 +1003,11 @@ Not there: `route.check`, `route.create`, `route.list`, `route.edit`, `route.acc
 
 ## named_selection
 
-Not there: `named_selection.save`, `named_selection.apply`, `named_selection.update`, `named_selection.rename`, `named_selection.delete`, `named_selection.list`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Save Named Selection | `named_selection.save` | page |  |
+| Select Named Selection | `named_selection.apply` | page |  |
+| Update Named Selection | `named_selection.update` | page |  |
+| Rename Named Selection | `named_selection.rename` | page |  |
+| Delete Named Selection | `named_selection.delete` | page |  |
+| List Named Selections | `named_selection.list` | page |  |
