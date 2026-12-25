@@ -174,49 +174,70 @@ fn images_of(drawings : ArrayView[Json]) -> Set[String] {
 }
 
 ///|
-/// The files given that the drawings name.
-fn Design::new_files(self : Design) -> Map[String, Bytes] {
+/// The files given that the drawings or the canvases name: `text` is the design's.
+fn Design::new_files(
+  self : Design,
+  text : String,
+) -> Map[String, Bytes] raise DesignError {
   let out = Map([])
-  if self.drawn is Some(drawings) {
-    for name in images_of(drawings) {
-      if self.files.get(name) is Some(bytes) {
-        out[name] = bytes
-      }
+  if self.files.is_empty() {
+    return out
+  }
+  let named = images_of(self.drawn.unwrap_or([]))
+  if parse(text) is Object(root) {
+    for name in canvas_files(canvases_in(root)) {
+      named.insert(name)
+    }
+  }
+  for name in named {
+    if self.files.get(name) is Some(bytes) {
+      out[name] = bytes
     }
   }
   out
 }
 
 ///|
-/// The files of the package that its own drawings had as images, and that nothing names now, in
-/// any field: `text` is the design's.
+/// The files of the package that its own drawings had as images, or its canvases as pictures, and
+/// that nothing names now, in any field: `text` is the design's.
 fn Design::dropped_files(
   self : Design,
   archive : @zip.Archive,
   text : String,
 ) -> Set[String] raise DesignError {
-  guard self.drawn is Some(drawings) else { return Set([]) }
-  let before = []
+  let before = Set([])
+  let old = text_part(archive, "document.json", MAX_DESIGN)
+  if old.contains("\"canvases\"") && parse(old) is Object(root) {
+    for name in canvas_files(canvases_in(root)) {
+      before.insert(name)
+    }
+  }
+  before.retain(name => name.has_prefix("blobs/") && !text.contains(name))
+  if before.is_empty() && self.drawn is None {
+    return before
+  }
+  let kept = []
   for entry in archive.entries {
     if entry.name.has_prefix(DRAWINGS) {
-      before.push(parse(text_part(archive, entry.name, MAX_DRAWING)))
+      kept.push(text_part(archive, entry.name, MAX_DRAWING))
     }
   }
-  let kept = drawings.map(d => d.stringify())
-  let gone = Set([])
-  for name in images_of(before) {
-    if name.has_prefix("blobs/") &&
-      !text.contains(name) &&
-      !kept.any(d => d.contains(name)) {
-      gone.insert(name)
+  if self.drawn is Some(drawings) {
+    for name in images_of(kept.map(d => parse(d))) {
+      if name.has_prefix("blobs/") && !text.contains(name) {
+        before.insert(name)
+      }
     }
+    kept.clear()
+    kept.append(drawings.map(d => d.stringify()))
   }
-  gone
+  before.retain(name => !kept.any(d => d.contains(name)))
+  before
 }
 
 ///|
-/// A plain design's file: its text, or a package when its drawings have images whose files it was
-/// given, which a plain design can't hold.
+/// A plain design's file: its text, or a package when its drawings or canvases have pictures whose
+/// files it was given, which a plain design can't hold.
 fn Design::packed(
   self : Design,
   text : String,
@@ -227,10 +248,21 @@ fn Design::packed(
   }
   let plain = self.with_text(text)
   let drawings = plain.inline_drawings()
-  let named = images_of(drawings)
-  if named.is_empty() {
+  let canvases = plain.canvases()
+  let drawn = images_of(drawings)
+  if drawn.is_empty() && canvas_files(canvases).is_empty() {
     return document
   }
+  let files : Map[String, Bytes] = Map([])
+  let edits = plain.edits()
+  if !canvases.is_empty() {
+    edits.set_field(
+      [],
+      "canvases",
+      Json::array(canvases.map(c => canvas_packed(c, files))),
+    )
+  }
+  let plain = plain.with_edits(edits)
   let edits = plain.edits()
   edits.thin_object([], name => name == "drawings")
   let parts : Array[(String, Bytes)] = [
@@ -238,10 +270,19 @@ fn Design::packed(
     ("document.json", @utf8.encode(plain.with_edits(edits).text)),
   ]
   parts.append(entries_of(drawings))
-  for name in named {
+  for name in drawn {
     guard self.files.get(name) is Some(bytes) else {
       raise Invalid("a drawing's image has lost its file `\{name}`")
     }
+    files[name] = bytes
+  }
+  for name in canvas_files(canvases) {
+    guard self.files.get(name) is Some(bytes) else {
+      raise Invalid("a canvas has lost its picture `\{name}`")
+    }
+    files[name] = bytes
+  }
+  for name, bytes in files {
     parts.push((name, bytes))
   }
   @zip.write(parts.map(part => (part.0, part.1[:]))) catch {

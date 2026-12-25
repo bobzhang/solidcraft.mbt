@@ -167,10 +167,10 @@ fn with_document(
     for drawing in drawings {
       parts.push(New(drawing.0, drawing.1))
     }
-    for name, bytes in files {
-      if !archive.entries.any(e => e.name == name) {
-        parts.push(New(name, bytes))
-      }
+  }
+  for name, bytes in files {
+    if !archive.entries.any(e => e.name == name) {
+      parts.push(New(name, bytes))
     }
   }
   archive.rewrite(parts, MAX_STEP) catch {

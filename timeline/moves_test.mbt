@@ -179,3 +179,25 @@ test "copies go where the timeline is rolled to" {
     content="Box1 Box1 (2) Box2 Fillet7 Combine8 Box9; Body1 13, Body1 (2) 6, Body3 6",
   )
 }
+
+///|
+/// A sketch on a face of `Box1`, held to that body, as 0.70.0 refuses to move it before the body.
+test "a sketch stays after the body it lies on" {
+  let sketch =
+    #|{"id": 2, "name": "S2", "suppressed": false, "type": "sketch",
+    #| "plane": {"type": "face", "plane": {"origin": [0, 0, 2], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]},
+    #|  "at": [0, 0, 2], "name": "F1:top",
+    #|  "anchor": {"target": {"body": "Body1", "origin_feature": 1, "name": "F1:top", "point": [0, 0, 2]},
+    #|   "component": 0, "path": [], "author_path": [], "coordinates": [0, 0], "x_axis": [1, 0]}},
+    #| "sketch": {"points": [{"id": "q0", "pos": [0, 0], "fixed": false}],
+    #|  "curves": [{"id": "c0", "type": "circle", "c": 0, "r": 0.5, "construction": false}],
+    #|  "constraints": [], "counters": {}}}
+  let m = model([boxed(1, "\"0\",\"0\",\"0\"", sizes(2, 2, 2)), sketch])
+  let before = m.design.save()
+  inspect(
+    refused(() => @timeline.reorder(m, 2, Position(0)) |> ignore),
+    content="moving S2 to position 0 breaks S2 (unknown anchored body `Body1`); if it uses a feature that would now come after it, move that feature earlier first",
+  )
+  assert_eq(m.design.save(), before)
+  assert_eq(@timeline.dependents(m, 1).would_fail, ["S2"])
+}

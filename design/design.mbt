@@ -373,7 +373,7 @@ pub fn Design::save(
         archive,
         document,
         self.drawing_parts(),
-        self.new_files(),
+        self.new_files(text),
         self.dropped_files(archive, text),
       )
     None => self.packed(text, document)
