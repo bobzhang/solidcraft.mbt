@@ -41,7 +41,7 @@ pub struct SheetPicture {
   /// What is on the sheet that this port doesn't draw, in words.
   missing : Array[String]
   /// What the sheet is without by its own design, which doesn't keep it from being written: the
-  /// leader of a note that stands on what it points at.
+  /// leader of a note that stands on what it points at, a dimension whose edge is gone.
   left_out : Array[String]
   /// What is drawn but needs a look, in words: a dimension whose edge was told from others of like
   /// names by its size alone, a tolerance frame its standard refuses.
@@ -83,12 +83,18 @@ pub fn Drawing::picture(
     raise Invalid("no sheet \{encode_id(id)}")
   }
   let layout = self.layout(sheet)
-  let missing = self.missing_on(id)
+  let missing = []
   let left_out = []
   let to_check = []
   let groups : Array[(Int32, Group)] = []
   let join = (group : Group) => groups.push((group.kind.band(), group))
   let mut unset = false
+  let block = match (layout, sheet.title_block) {
+    (Some(layout), Some(block)) => Some(block.layout(layout))
+    _ => None
+  }
+  let (pictures, logos) = self.pictures_on(sheet, block, missing)
+  pictures.each(join)
   if layout is Some(layout) {
     let border = layout.paper(id)
     // The border's letters belong to its first group.
@@ -101,7 +107,8 @@ pub fn Drawing::picture(
     border.each(join)
     if sheet.title_block is Some(block) {
       let placed = block.layout(layout)
-      let items = block.lines(placed)
+      // Logos lie under the lines.
+      let items = [..logos, ..block.lines(placed)]
       for cell in placed.cells {
         if cell.symbol is Some(h) {
           let width = if sheet.paper.is_iso_a() {
@@ -130,9 +137,6 @@ pub fn Drawing::picture(
             ),
           )
         None => unset = true
-      }
-      if block.cells.iter().any(c => c.kind is Value({ logo: true, .. })) {
-        missing.push("the logo of the title block")
       }
       join({ object: id, kind: TitleBlock, items, })
     }
@@ -191,11 +195,17 @@ pub fn Drawing::picture(
         }
         None => []
       }
-      (resolved, picture, notes)
+      let under = drawn.shadings(
+        view.id,
+        resolved,
+        centre,
+        fmin(sheet.dpi, MAX_PICTURE_DPI),
+      )
+      (resolved, picture, under, notes)
     } catch {
       e => shown.push({ ..one, failed: Some(e), })
     } noraise {
-      (resolved, picture, notes) => {
+      (resolved, picture, under, notes) => {
         wide[view.id] = resolved.line_group.wide()
         on_views[view.id] = (resolved, picture)
         drawn.push(
@@ -204,9 +214,12 @@ pub fn Drawing::picture(
             {
               object: view.id,
               kind: View,
-              items: [..picture.items, ..notes].filter_map(item => {
-                moved(item, centre)
-              }),
+              items: [
+                ..under,
+                ..[..picture.items, ..notes].filter_map(item => {
+                  moved(item, centre)
+                }),
+              ],
             },
           ),
         )
@@ -239,7 +252,7 @@ pub fn Drawing::picture(
   let shown_dimensions = []
   // The dimensions and notes on views, which are painted by view and id.
   let annotations : Array[(UInt64, UInt64, Group)] = []
-  let marks = self.centre_groups(sheet, on_views, bodies, missing)
+  let marks = self.centre_groups(sheet, on_views, bodies, missing, left_out)
   let strokes : Map[UInt64, Array[(Vec2, Vec2)]] = Map([])
   for mark in marks {
     let (view, group) = mark
@@ -291,7 +304,7 @@ pub fn Drawing::picture(
       (d, laid.items.filter_map(item => moved(item, centre)), centre)
     } catch {
       e => {
-        missing.push("a dimension (\{e.message()})")
+        e.told("a dimension", missing, left_out)
         continue
       }
     }
@@ -353,7 +366,7 @@ pub fn Drawing::picture(
       )
     } catch {
       e => {
-        missing.push("a note (\{e.message()})")
+        e.told("a note", missing, left_out)
         continue
       }
     }
@@ -393,7 +406,7 @@ pub fn Drawing::picture(
       lettering,
     ) catch {
       e => {
-        missing.push("a balloon (\{e.message()})")
+        e.told("a balloon", missing, left_out)
         continue
       }
     }
@@ -461,7 +474,7 @@ pub fn Drawing::picture(
       }
       (items, shown)
     } catch {
-      e => missing.push("a \{name} (\{e.message()})")
+      e => e.told("a \{name}", missing, left_out)
     } noraise {
       (items, shown) => {
         shown_tables.push(shown)
@@ -518,7 +531,7 @@ pub fn Drawing::picture(
       group.items.filter_map(item => moved(item, centre)),
     ) catch {
       e => {
-        missing.push("a centre mark (\{e.message()})")
+        e.told("a centre mark", missing, left_out)
         continue
       }
     }
@@ -687,7 +700,8 @@ fn Drawing::source_bodies(
 ) -> Bodies raise DrawingError {
   guard self.sources.iter().find_first(s => s.id == view.source)
     is Some({ path: None, .. }) else {
-    raise NotYet("a view of another design's file")
+    // SolidCraft can't either, and says so.
+    raise Invalid("not supported yet: reading a linked design (#3890)")
   }
   let bodies = bodies().unwrap_or_error()
   if view.flat is Some(_) {
@@ -754,6 +768,8 @@ fn moved(item : Item, by : Vec2) -> Item? {
     }
     Fill(loops) => Some(Fill(loops.map(shift)))
     Text(run) => Some(Text({ ..run, origin: run.origin + by, }))
+    // A view has its pictures where they belong from the start.
+    Picture(_) => Some(item)
   }
 }
 
@@ -853,10 +869,10 @@ fn ResolvedView::key(self : ResolvedView) -> String {
     .map(v => v.to_string())
     .join(","),
     "\{self.scale}",
-    self.hidden.to_string(),
+    self.style.name(),
     self.tangent_edges.to_string(),
     self.line_group.name(),
-    "\{self.reference.hidden} \{self.reference.hides_model} \{self.reference.shown_percent}",
+    "\{self.reference_style.name()} \{self.reference.hides_model} \{self.reference.shown_percent}",
     match self.detail {
       Some((region, border)) => "\{region.to_json().stringify()} \{border}"
       None => ""
@@ -908,6 +924,7 @@ fn Bodies::draw(
     let items = self.flat_lines(view, of).items(frame, view.line_group)
     return { items, boundary: self.boundary(view), }
   }
+  view.unshaded()
   let chord = view.chord()
   let lines = view_lines(
     self.bodies,
@@ -920,6 +937,20 @@ fn Bodies::draw(
       self.shows(view.drawn(), view.reference.shown_percent),
     ),
   )
+  // A body shaded without lines still hides those behind it.
+  let drawn = (body : Int32) => {
+    let style = if self.bodies[body].reference {
+      view.reference_style
+    } else {
+      view.style
+    }
+    style != Shaded
+  }
+  let lines = {
+    ..lines,
+    lines: lines.lines.filter(line => drawn(line.body)),
+    threads: lines.threads.filter(piece => drawn(piece.body)),
+  }
   let all = self.hatching(frame, view.line_group)
   all.append(lines.strokes(view.line_group).map(stroke => stroke.0))
   let items = match view.detail {
@@ -945,6 +976,19 @@ fn Bodies::draw(
     None => items
   }
   { items, boundary: self.boundary(view), }
+}
+
+///|
+/// Says why `what` isn't on the sheet: SolidCraft leaves it out too and writes the sheet, unless it
+/// is this port that can't draw it.
+fn DrawingError::told(
+  self : DrawingError,
+  what : String,
+  missing : Array[String],
+  left_out : Array[String],
+) -> Unit {
+  let list = if self is NotYet(_) { missing } else { left_out }
+  list.push("\{what} (\{self.message()})")
 }
 
 ///|

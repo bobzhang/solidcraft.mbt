@@ -23,3 +23,37 @@ test "the widest gap between runs on a circle" {
   assert_true(gap([(3.5, 5.0), (1.5, 2.0)]) is Some((2.0, 3.5)))
   assert_true(gap([(0.0, 4.0)]) is None)
 }
+
+///|
+test "a chamfer round nearly all of a post, past a seam beside its bar" {
+  let body = post_and_arm((23.9, 25.7), (70.6, 7.6, 11.8))
+  let picks = at_points([(-23.9, 0.0, 0.0)])
+  // by formula
+  let made = chamfer(body, picks, 10.7, tangent_chain=true).body
+  assert_eq(counted(made), (8, 18, 12))
+  let (volume, _) = Draft::of(made).measure()
+  assert_true((volume / 48148.06679466366 - 1.0).abs() < 1.0e-11)
+  // f481116: as high as the bar, with the app's volume and counts, and the area by formula (the
+  // app's is 2.2e-9 larger)
+  let made = chamfer(body, picks, 11.8, tangent_chain=true).body
+  measures("f481116", made, 46922.24592795121, 9046.660228846806, 1.0e-9)
+  assert_eq(counted(made), (8, 16, 10))
+}
+
+///|
+test "a chamfer that leaves a fifth of a post's foot" {
+  // xj-cham-15 of the random designs, with the app's volume, area and counts
+  let body = with_pin(
+    pin(17.46, 21.2, 0.0, 0.0, 0.0),
+    @primitives.make_box(v3(-41.5, -1.86, 0.0), v3(41.5, 3.72, 17.2)).brep,
+    Union,
+  )
+  let made = chamfer(
+      body,
+      at_points([(17.46, 0.0, 0.0)]),
+      14.27,
+      tangent_chain=true,
+    ).body
+  measures("sharp", made, 14097.9262675, 4306.31320436, 1.0e-8)
+  assert_eq(@counts.merged(made).edges, 18)
+}

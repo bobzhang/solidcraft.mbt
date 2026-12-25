@@ -679,6 +679,21 @@ export class View {
     this.queued = requestAnimationFrame(now => { this.queued = 0; this.#frame(now); });
   }
 
+  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn. */
+  picture(width, height, cam) {
+    if (this.lost) return null;
+    const { cam: was, anim, moving, hover } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
+    this.setHover(null);
+    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height } });
+    try {
+      this.#frame(performance.now());
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, up);
+    } finally { Object.assign(this, { cam: was, anim, moving, exact: null }); this.setHover(hover); this.redraw(); }
+    for (let y = 0; y < height; y++) px.set(up.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
+    return px;
+  }
+
   #use(name, tex = {}) {
     const gl = this.gl, { p, at } = this.programs[name];
     gl.useProgram(p);
@@ -721,7 +736,7 @@ export class View {
       if (t >= 1) { this.cam = this.anim.to; this.anim = null; }
       this.redraw(true);
     }
-    const gl = this.gl, css = this.canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? 1 : Math.min(devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(css.width * dpr)), h = Math.max(1, Math.round(css.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     this.#targets(w, h);
