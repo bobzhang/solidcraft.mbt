@@ -6,6 +6,7 @@ import {
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/faces",
   "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/network",
   "bobzhang/solidcraft/nurbs",
   "bobzhang/solidcraft/primitives",

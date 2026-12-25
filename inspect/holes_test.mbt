@@ -299,3 +299,79 @@ test "a hole step of which less than half is left is named, not passed over" {
   let more = @inspect.holes_of(cut(31.0))
   assert_eq((more.holes.length(), more.broken.length()), (2, 0))
 }
+
+///|
+test "a hole closed at both ends is named apart" {
+  let model = holed([
+    drilled(2, "Open", 10.0, "4"),
+    drilled(
+      3,
+      "Lidded",
+      30.0,
+      "4",
+      more="\"hole\":{\"type\":\"simple\"},\"depth\":\"6\"",
+    ),
+    "{\"id\":4,\"name\":\"Lid\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[20,10,10],\"length\":\"20\",\"width\":\"20\",\"height\":\"5\",\"operation\":\"join\"}",
+  ])
+  let found = @inspect.holes_of(model)
+  assert_eq(found.holes.map(h => h.source.map(s => s.1)), [Some("Open")])
+  guard found.closed is [shut] else { fail("not named") }
+  assert_eq(shut.source.map(s => s.1), Some("Lidded"))
+  assert_eq((short(shut.diameter), short(shut.at.x)), (4.0, 30.0))
+  // Outside the box asked for it isn't named.
+  let near = @inspect.holes_of(
+    model,
+    within=(@values.vec3(0, 0, 0), @values.vec3(20, 40, 20)),
+  )
+  assert_eq((near.holes.length(), near.closed.length()), (1, 0))
+}
+
+///|
+test "a hole of a perforation that a counterbore nicks is named" {
+  let sheet = "{\"format\":\"solidcraft/99\",\"name\":\"t\",\"units\":\"mm\",\"next_id\":90,\"params\":[],\"sheet\":{\"active\":\"M\",\"rules\":[{\"name\":\"M\",\"thickness\":\"2 mm\",\"bend_radius\":\"2 mm\",\"k_factor\":\"0.4\",\"gap\":\"Thickness\",\"relief_width\":\"2 mm\",\"relief_depth\":\"1 mm\",\"corner_relief\":\"Thickness * 4.0\",\"corner_relief_shape\":\"notch\",\"hem_gap\":\"0.01 mm\"}]},\"features\":[{\"id\":1,\"name\":\"Outline\",\"type\":\"sketch\",\"plane\":{\"type\":\"origin\",\"name\":\"XY\"},\"sketch\":{\"constraints\":[],\"points\":[{\"id\":\"q0\",\"pos\":[30,20]},{\"id\":\"q1\",\"pos\":[70,20]},{\"id\":\"q2\",\"pos\":[70,50]},{\"id\":\"q3\",\"pos\":[30,50]}],\"curves\":[{\"id\":\"l0\",\"type\":\"line\",\"a\":0,\"b\":1},{\"id\":\"l1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"l2\",\"type\":\"line\",\"a\":2,\"b\":3},{\"id\":\"l3\",\"type\":\"line\",\"a\":3,\"b\":0}]}},{\"id\":2,\"name\":\"Sheet\",\"type\":\"sheet_base\",\"sketch\":1,\"profiles\":{\"type\":\"all\"},\"body_names\":[\"P\"]},{\"id\":4,\"name\":\"Rows\",\"type\":\"sheet_perforate\",\"diameter\":\"4\",\"pitch\":\"8\",\"margin\":\"2\",\"cut\":\"model\"},"
+  // 7.856 mm lie between the middles of the two.
+  for case in [("11", 16, 0), ("12", 15, 1), ("16", 15, 1)] {
+    let (d, whole, nicked) = case
+    let seat = "{\"id\":5,\"name\":\"Seat\",\"type\":\"hole\",\"position\":[50,30,2],\"direction\":[0,0,-1],\"diameter\":\"5\",\"hole\":{\"type\":\"counterbore\",\"cb_diameter\":\"\{d}\",\"cb_depth\":\"0.9\"}}]}"
+    let found = @inspect.holes_of(
+      @build.Model::open(@utf8.encode(sheet + seat)),
+    )
+    assert_eq((found.holes.length(), found.broken.length()), (whole, nicked))
+    for h in found.broken {
+      assert_eq(
+        (h.source.1, short(h.at.x), short(h.at.y)),
+        ("Rows", 50.0, 37.856),
+      )
+      assert_eq(short(h.diameter), 4.0)
+    }
+  }
+}
+
+///|
+/// Round walls that no hole step and no single cut made are named too: one of a body cut out of
+/// another, and one of two cuts together.
+test "what is left of a round wall is named, whatever made it" {
+  let tool = holed([
+    "{\"id\":2,\"name\":\"Rod\",\"type\":\"cylinder\",\"base\":[30,20,-1],\"axis\":[0,0,1],\"radius\":\"3\",\"height\":\"12\",\"operation\":\"new_body\",\"body_names\":[\"Tool\"]}",
+    "{\"id\":3,\"name\":\"Combine\",\"type\":\"combine\",\"target\":\"Plate\",\"tools\":[\"Tool\"],\"keep_tools\":false,\"operation\":\"cut\"}",
+    "{\"id\":4,\"name\":\"Slit\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[30,19,-1],\"length\":\"60\",\"width\":\"2\",\"height\":\"20\",\"operation\":\"cut\"}",
+  ])
+  let found = @inspect.holes_of(tool)
+  let named = (table : @inspect.HoleTable) => {
+    table.holes.length() + table.broken.length()
+  }
+  assert_eq(named(found), 1)
+  // Half of it by one step, the other half by another in what was filled in between.
+  let round = (id : Int32) => {
+    "{\"id\":\{id},\"name\":\"Round\{id}\",\"participants\":[\"Plate\"],\"type\":\"cylinder\",\"base\":[30,20,-1],\"axis\":[0,0,1],\"radius\":\"3\",\"height\":\"12\",\"operation\":\"cut\"}"
+  }
+  let two = @inspect.holes_of(
+    holed([
+      round(2),
+      "{\"id\":3,\"name\":\"Fill\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[30,10,0],\"length\":\"10\",\"width\":\"20\",\"height\":\"10\",\"operation\":\"join\"}",
+      round(4),
+      "{\"id\":5,\"name\":\"Slit\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[32,19,-1],\"length\":\"60\",\"width\":\"2\",\"height\":\"20\",\"operation\":\"cut\"}",
+    ]),
+  )
+  assert_eq(named(two), 1)
+}
