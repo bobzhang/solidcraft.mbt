@@ -383,3 +383,26 @@ pub fn Sheet::flat_of(
   }
   Some(out)
 }
+
+///|
+/// `drawing`, this sheet's, with round openings cut through it: each the panel it is in, its centre
+/// in the panel's chart and its radius.
+pub fn Sheet::opened(
+  self : Sheet,
+  drawing : FlatDrawing,
+  openings : Array[(Int32, @values.Vec2, Double)],
+) -> FlatDrawing raise SheetError {
+  if openings.is_empty() {
+    return drawing
+  }
+  let flat = self.settle().0.flat()
+  let read = self.reader(flat)
+  let discs = openings.map(o => {
+    let (panel, center, radius) = o
+    let outer : @values.Loop2 = {
+      segs: [Arc(center~, radius~, start=0.0, sweep=2.0 * PI)],
+    }
+    read(carried(at(flat.places, panel), { outer, holes: [], }))
+  })
+  { ..drawing, regions: minus(drawing.regions, discs), }
+}

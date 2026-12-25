@@ -96,6 +96,10 @@ pub struct Shown {
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
   not_final : String?
+  /// The threads on it, noted and cut, where it is in the design.
+  threads : Array[NotedThread]
+  /// Why it may have others.
+  threads_doubt : String?
   /// Why its name may be another body's, in a plain sentence. Its shape is not in doubt for that.
   name_note : String?
 }
@@ -441,6 +445,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
         self.order_pieces(f, after)
         self.follow_sheets(f, after)
         self.follow_sides(f)
+        self.follow_threads(f, after)
         outcome
       } catch {
         e => {

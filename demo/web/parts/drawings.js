@@ -8,8 +8,11 @@ const PAPERS = [["a4", "A4"], ["a3", "A3"], ["a2", "A2"], ["a1", "A1"], ["a0", "
 const SIDES = [["left", "Left of it"], ["right", "Right of it"], ["above", "Above it"], ["below", "Below it"]];
 
 // What needs the shapes of the bodies: work for the second engine.
-const LONG = new Set(["base", "standard", "projected", "detail", "section", "auxiliary", "dimension", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list"]);
+const LONG = new Set(["base", "standard", "projected", "detail", "section", "auxiliary", "dimension", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list", "datum", "frame", "break", "mend"]);
 const LEVELS = [["flat", "The parts, all together"], ["top", "What the design is made of at first"], ["all", "Every level, one inside the other"]];
+
+const CHARACTERISTICS = { straightness: "Straightness", flatness: "Flatness", roundness: "Roundness", cylindricity: "Cylindricity", line_profile: "Profile of a line", surface_profile: "Profile of a surface", parallelism: "Parallelism", perpendicularity: "Perpendicularity", angularity: "Angularity", position: "Position", concentricity: "Concentricity", symmetry: "Symmetry", circular_runout: "Circular run-out", total_runout: "Total run-out" };
+const MATERIALS = [["none", "At any size"], ["maximum", "At maximum material Ⓜ"], ["least", "At least material Ⓛ"]], WAYS = { M: "maximum", L: "least" };
 
 export default page => {
   const { el } = page;
@@ -21,6 +24,9 @@ export default page => {
   let hand = null; // what is being put on the sheet by clicks: { kind of HANDS, view, picks, line: [[x, y], …] }
   const note = { text: "", cap: "", wrap: "", align: "left", leader: false }, bill = { levels: "flat" }, change = { description: "", designer: "", checker: "", date: "" };
   let dim = null; // the one being made: { view, picks: [{ at, kind, line }] }
+  const frameNew = { characteristic: "position", tolerance: "0.1", diameter: false, material: "none", projected: "", datums: "" }, shorten = { gap: "5" }, over_ = { sheet: "", linked: false };
+  let letter = ""; // of a new datum; empty: the next free one
+  let framed = null; // the frame being changed: { id, ...the fields of frameNew }
   let part = null; // the detail or, with `cut`, the section being made: { view, from, to, cut }, from and to in millimetres on the sheet
   const enlarge = { shape: "circle", scale: "" };
   const slice = { left: true }; // the side of its cutting line a new section looks to
@@ -30,7 +36,7 @@ export default page => {
   const drawing = () => list.find(d => d.id === at?.drawing);
   const chosen = () => sheet?.views?.find(v => v.id === view);
   /** What can be chosen on the sheet beside its views, each with `what` it is. */
-  const things = () => (sheet ? [["dimension", sheet.dimensions], ["centre", sheet.centres], ["note", sheet.notes], ["balloon", sheet.balloons], ["table", sheet.tables]].flatMap(([what, all]) => (all || []).map(x => ({ ...x, what }))) : []);
+  const things = () => (sheet ? [["dimension", sheet.dimensions], ["centre", sheet.centres], ["note", sheet.notes], ["balloon", sheet.balloons], ["table", sheet.tables], ["gdt", sheet.gdt]].flatMap(([what, all]) => (all || []).map(x => ({ ...x, what }))) : []);
   const thing = () => things().find(x => x.id === picked);
   const seed = () => { const [a, b] = crypto.getRandomValues(new Uint32Array(2)); return (a & 0x1fffff) * 4294967296 + b || 1; };
 
@@ -117,7 +123,9 @@ export default page => {
   }
 
   /** A change of the drawings: one step for undo. */
+  /** Make a change of the drawing; false when it was refused, and `why` says so. */
   async function act(what, change) {
+    let fine = true;
     why = "";
     stopped = false;
     acting = true;
@@ -138,15 +146,16 @@ export default page => {
         await page.change(what, "drawing_keep", JSON.stringify({ from: from.drawings, to: to.drawings }));
       } else made = await page.change(what, "drawing_do", text);
       if ((made.drawing || made.sheet) && change.do !== "delete") at = { drawing: made.drawing || at.drawing, sheet: made.sheet || at?.sheet };
-      const put = made.dimension || made.note || made.balloon || made.table || made.centre || made.centres?.at(-1);
+      const put = made.gdt || made.dimension || made.note || made.balloon || made.table || made.centre || made.centres?.at(-1);
       if (made.view) { view = made.view; picked = null; }
       if (put) { picked = put; cell = null; view = null; }
     } catch (e) {
       if (stopped || !open) return;
-      why = e.message || String(e);
+      why = e.message || String(e); fine = false;
       if (/^Balloon \S+: .*points at a part placed as a component/.test(why)) why = "A balloon tells the number of a component. Make a component of the part first (Assembly).";
     } finally { acting = false; }
     await refresh();
+    return fine;
   }
 
   // ---- dimensions
@@ -187,16 +196,27 @@ export default page => {
     note: { title: "New note", get picks() { return note.leader ? 1 : 0; }, place: true, ask: () => (hand.picks.length < HANDS.note.picks ? "Click the line that the note is about." : "Click where the note begins."), what: "Adding the note",
       more: () => ({ text: note.text, align: note.align, ...(note.cap ? { cap: +note.cap } : {}), ...(note.wrap ? { wrap: +note.wrap } : {}) }) },
     balloon: { title: "New balloon", picks: 1, place: true, ask: n => (n ? "Click where the balloon goes." : "Click a line of the part."), what: "Adding the balloon", more: () => { const l = (sheet.tables || []).find(t => t.kind === "parts_list"); return l ? { table: l.id } : {}; } },
+    frame: { title: "New tolerance frame", picks: 1, place: true, sizes: true, ask: n => (n ? "Click where the frame goes." : { size: "Click a dimension: this is for a size, such as the diameter of a hole.", surface: "Click the line of a surface." }[only(frameNew.characteristic)] || "Click the line of a surface, or a dimension for its size."), what: "Adding the tolerance frame", more: () => asFrame(frameNew) },
+    datum: { title: "New datum", picks: 1, place: true, sizes: true, ask: n => (n ? "Click where its letter goes." : "Click the line of a surface, or a dimension for its size."), what: "Adding the datum", more: () => (letter.trim() ? { letters: letter.trim().toUpperCase() } : {}) },
+    break: { title: "Shorten the view", picks: 2, free: true, ask: n => (n ? "Click where the view goes on." : "Click where the part that isn't wanted begins."), what: "Shortening the view", more: () => ({ gap: +shorten.gap }) },
     section: { title: "New section with corners", line: true, done: "Cut along it", ask: n => (n < 2 ? "Click the points of the cutting line, from one side of the part to the other." : n === 2 ? "Click on for a half section, with one corner, or for a stepped one." : "Click on, or cut along it."), what: "Adding the section" },
   };
   function begin_(kind) { hand = { kind, view: HANDS[kind].line || kind === "section" ? view : null, picks: [], line: [] }; dim = part = null; view = HANDS[kind].line ? view : null; picked = null; why = ""; marks(); page.redraw(); }
   function handOff() { if (!hand) return false; hand = null; why = ""; marks(); page.redraw(); return true; }
-  function handDone(p) {
-    const h = HANDS[hand.kind], { kind, view: on, picks, line } = hand;
+  async function handDone(p) {
+    const was = hand, h = HANDS[hand.kind], { kind, view: on, picks, line } = hand;
     if (kind === "note" && !note.text.trim()) { why = "Type the text of the note first."; return page.redraw(); }
     for (const [key, name] of [["cap", "The height of the text"], ["wrap", "The width of the text"]]) if (kind === "note" && note[key] && !(+note[key] > 0)) { why = `${name} is a number of millimetres.`; return page.redraw(); }
+    const dimension = picks.find(q => q.dimension)?.dimension;
+    let more;
+    try {
+      if (kind === "break" && !(+shorten.gap > 0)) throw new Error("The gap is a number of millimetres.");
+      more = h.more?.() || {};
+    } catch (e) { why = e.message; if (!h.place) hand.picks = []; marks(); return page.redraw(); }
     hand = null;
-    act(h.what, { do: kind, drawing: at.drawing, ...(on ? { view: on } : { sheet: at.sheet }), ...(h.line ? { line, left: slice.left } : {}), ...(picks.length ? { picks: picks.map(q => q.at) } : {}), ...(p ? { at: p } : {}), ...(h.more?.() || {}) });
+    const fine = await (dimension ? act(h.what, { do: kind, drawing: at.drawing, view: on, dimension, at: p, ...more }) : act(h.what, { do: kind, drawing: at.drawing, ...(on ? { view: on } : { sheet: at.sheet }), ...(h.line ? { line, left: slice.left } : {}), ...(picks.length ? { picks: picks.map(q => q.at) } : {}), ...(p ? { at: p } : {}), ...more }));
+    // Refused: what was picked stays, to be put right.
+    if (fine === false && h.place && open && !hand && !dim && !part) { hand = was; view = null; marks(); page.redraw(); }
   }
   async function handClick(p) {
     const h = HANDS[hand.kind], mine = hand;
@@ -208,6 +228,16 @@ export default page => {
       return page.redraw();
     }
     if (h.place && hand.picks.length >= h.picks) return handDone(p);
+    const size = h.sizes && over(p);
+    if (size?.what === "dimension") { hand.view = size.view; hand.picks.push({ at: p, dimension: size.id, line: [p] }); why = ""; marks(); return page.redraw(); }
+    if (h.free) {
+      const v = hand.view ? sheet.views.find(v => v.id === hand.view) : over(p, true);
+      if (!v || v.error) return;
+      why = ""; hand.view = v.id; hand.picks.push({ at: p, line: [p] });
+      if (hand.picks.length === h.picks) return handDone();
+      marks();
+      return page.redraw();
+    }
     if (busy) { why = "The sheet is still being drawn. Click again when it is done."; return page.redraw(); }
     const v = hand.picks.length ? sheet.views.find(v => v.id === hand.view) : over(p, true);
     if (!v || v.error) return;
@@ -300,7 +330,7 @@ export default page => {
       const onView = hit && !hit.what ? hit.id : null, onThing = hit?.what ? hit.id : null;
       const in_ = b => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3], row = hit?.rows?.find(r => in_(r.box)), one = row?.cells.find(c => in_(c.box));
       const onCell = one ? { row: row.key, ...one } : null;
-      if (onView !== view || onThing !== picked || onCell?.row !== cell?.row || onCell?.column !== cell?.column) { view = onView; picked = onThing; cell = onCell; marks(); page.redraw(); }
+      if (onView !== view || onThing !== picked || onCell?.row !== cell?.row || onCell?.column !== cell?.column) { view = onView; picked = onThing; cell = onCell; why = ""; marks(); page.redraw(); }
     };
     desk.onpointermove = e => {
       if (part?.from) { part.to = spot(e); return marks(); }
@@ -341,6 +371,7 @@ export default page => {
     if (x.what === "centre") { why = "A centre mark stays with its circle."; marks(); return page.redraw(); }
     if (x.what === "dimension") return act("Moving the dimension", { do: "move_dimension", ...on, at: to });
     if (x.what === "table") return act("Moving the table", { do: "move_table", ...on, at: plus([l, t]) });
+    if (x.what === "gdt") return act(x.datum ? "Moving the datum" : "Moving the frame", { do: "move_gdt", ...on, at: x.datum ? plus([(l + r) / 2, b]) : plus([l, b]) });
     // Where these are is counted from the middle of their view.
     const all = (await page.call("drawing_text")).drawings, own = all?.find(d => d.id === at.drawing)?.[x.what + "s"]?.find(o => o.id === x.id)?.at;
     const base = x.view ? sheet?.views.find(v => v.id === x.view)?.at : [0, 0], now = Array.isArray(own) && base ? plus([own[0] + base[0], own[1] + base[1]]) : to;
@@ -447,6 +478,8 @@ export default page => {
       ...(v.kind === "detail" ? [] : [el("p", { className: "dim", textContent: "Add the view from another side:" }),
       row(...SIDES.map(([side, text]) => page.button(text, () => act("Adding the view", { do: "projected", drawing: at.drawing, view: v.id, side }))))]),
       ...(v.error || v.kind === "detail" ? [] : [row(page.button("Show a part of it larger", () => { part = { view: v.id, from: null }; why = ""; page.redraw(); }), ...(v.kind === "section" ? [] : [page.button("Cut through it", () => { part = { view: v.id, from: null, cut: true }; why = ""; page.redraw(); }), page.button("Cut with corners", () => begin_("section"))]), page.button("Square to an edge", () => begin_("auxiliary")))]),
+      ...(v.error || v.kind !== "base" ? [] : [row(page.button("Leave a piece out", () => begin_("break")), ...(v.breaks ? [page.button("Whole again", () => act("Making the view whole", { do: "mend", drawing: at.drawing, view: v.id }))] : []))]),
+      ...toSheet(v),
       ...(v.error || v.left_out_marks === undefined ? [] : [
         tick("Centre marks on its holes", v.left_out_marks !== null, on => act("Changing the view", { do: "automatic_marks", drawing: at.drawing, view: v.id, on })),
         ...(v.left_out_marks !== null ? [row(page.button("Leave out a mark", () => begin_("leave_out_mark")), ...(v.left_out_marks ? [page.button("All marks back", () => act("Bringing the marks back", { do: "restore_marks", drawing: at.drawing, view: v.id }))] : []))] : []),
@@ -458,10 +491,12 @@ export default page => {
   function ofHand() {
     const h = HANDS[hand.kind], n = h.line ? hand.line.length : hand.picks.length, put = (key, text, dim) => page.field(text, note[key], v => { note[key] = v; }, dim);
     return [
-      el("h4", { textContent: h.title }),
+      el("h4", { textContent: h.title }), el("p", { id: "drawings-hand", role: "status", textContent: h.ask(n) }),
       ...(hand.kind === "note" ? [words("New text", note.text, v => { note.text = v; }), tick("With a line to a part of a view", note.leader, v => { note.leader = v; hand.picks = []; hand.view = null; marks(); page.redraw(); }), put("cap", "Height of the text, in mm", "Empty: as the sheet's"), put("wrap", "Width of the text, in mm", "Empty: as long as its lines"), aligned(note.align, v => { note.align = v; })] : []),
+      ...(hand.kind === "frame" ? frameFields(frameNew, hand.picks.length ? !!hand.picks[0].dimension : undefined) : []),
+      ...(hand.kind === "datum" ? [page.field("Its letters", letter, v => { letter = v; }, "Empty: the next free ones")] : []),
+      ...(hand.kind === "break" ? [page.field("Gap on the paper, in mm", shorten.gap, v => { shorten.gap = v; })] : []),
       ...(h.line ? [tick("Look to the left of the line", slice.left, left => { slice.left = left; })] : []),
-      el("p", { id: "drawings-hand", role: "status", textContent: h.ask(n) }),
       row(...(h.done && n >= (h.line ? 2 : 1) ? [page.button(h.done, () => handDone(), true)] : []), page.button("Leave it", handOff)),
     ];
   }
@@ -470,6 +505,7 @@ export default page => {
 
   function ofThing(x) {
     if (x.what === "dimension") return ofDimension(x);
+    if (x.what === "gdt") return ofGdt(x);
     const on = { drawing: at.drawing, [x.what]: x.id }, drag = text => el("p", { className: "dim", textContent: text });
     if (x.what === "centre") {
       let over = "2";
@@ -491,12 +527,64 @@ export default page => {
     ];
   }
 
+  /** What a frame says as the engine takes it; it tells what is wrong with what was typed. */
+  function asFrame(f) {
+    const n = x => +String(x).trim().replace(",", "."), tolerance = n(f.tolerance);
+    if (!(tolerance > 0)) throw new Error("The tolerance is a number of millimetres above 0.");
+    const long = String(f.projected).trim();
+    if (long && !(n(long) > 0)) throw new Error("The height it is held at is a number of millimetres above 0.");
+    const datums = f.datums.split(/[\s,;|]+/).filter(Boolean).map(t => {
+      const m = /^([A-Z]{1,3})(?:\((M|L)\)|(Ⓜ|Ⓛ))?$/i.exec(t);
+      if (!m) throw new Error(`"${t}" is no datum: type its letters, with (M) or (L) behind them for a material condition.`);
+      return [m[1].toUpperCase(), WAYS[(m[2] || { "Ⓜ": "M", "Ⓛ": "L" }[m[3]] || "").toUpperCase()] || "none"];
+    });
+    return { characteristic: f.characteristic, tolerance, diameter: f.diameter, material: f.material, ...(long ? { projected: n(long) } : {}), datums };
+  }
+  /** What alone a characteristic can be for: "size" or "surface"; "" for both. */
+  const only = name => { const c = (sheet?.characteristics || []).find(c => c[0] === name); return c?.[1] && !c[2] ? "size" : c?.[2] && !c[1] ? "surface" : ""; };
+  /** The fields of a frame; what the standard doesn't allow on a surface, or on a `size`, says why. Both are open while `size` is not known. */
+  function frameFields(f, size) {
+    const id = "drawings-characteristic", all = sheet.characteristics || [], bar = c => (size == null ? c[1] && c[2] : c[size ? 2 : 1]), of = all.find(c => c[0] === f.characteristic), kind = only(f.characteristic);
+    const no = of && bar(of) && (kind ? `This is for a ${kind}, and the frame is on a ${size ? "size" : "surface"}.` : bar(of));
+    return [
+      el("div", { className: "field" }, el("label", { htmlFor: id, textContent: "It limits" }), el("select", { id, onchange: e => { f.characteristic = e.target.value; page.redraw(); } }, ...all.map(c => el("option", { value: c[0], textContent: CHARACTERISTICS[c[0]] || c[0], title: bar(c) || "", disabled: !!bar(c), selected: c[0] === f.characteristic })))),
+      ...(no ? [bad(no)] : []),
+      page.field("Tolerance, in mm", f.tolerance, v => { f.tolerance = v; }),
+      tick("Its zone is round (⌀)", f.diameter, v => { f.diameter = v; }),
+      page.field("Datums", f.datums, v => { f.datums = v; }, "Such as A, B(M); the first comes first"),
+      pick("It holds", f.material, MATERIALS, v => { f.material = v; }),
+      page.field("Held at a height of, in mm", f.projected, v => { f.projected = v; }, "Empty: at the surface itself"),
+    ];
+  }
+  function ofGdt(x) {
+    const on = { drawing: at.drawing, gdt: x.id }, off = page.button(x.datum ? "Remove the datum" : "Remove the frame", () => act(x.datum ? "Removing the datum" : "Removing the frame", { do: "remove_gdt", ...on }));
+    const head = [el("h4", { textContent: x.datum ? `Datum ${x.text}` : `Tolerance frame ${x.text}` }), ...(x.attention ? [bad(x.attention)] : [])], tail = el("p", { className: "dim", textContent: "Drag it to put it elsewhere." });
+    if (x.datum) { let letters = x.text; return [...head, page.field("Its letters", letters, v => { letters = v; }), row(page.button("Change the letters", () => act("Changing the datum", { do: "set_datum", ...on, letters: letters.trim().toUpperCase() })), off), tail]; }
+    if (framed?.id !== x.id) return [...head, row(page.button("Change the frame", () => change_(x)), off), tail];
+    return [...head, ...frameFields(framed, framed.size), row(page.button("Set the frame", () => { let more; try { more = asFrame(framed); } catch (e) { why = e.message; return page.redraw(); } framed = null; act("Changing the frame", { do: "set_frame", ...on, ...more }); }, true), page.button("Leave it as it is", () => { framed = null; why = ""; page.redraw(); }))];
+  }
+  /** Fill the fields with what a frame says now. */
+  async function change_(x) {
+    const f = (await page.call("drawing_text")).drawings?.find(d => d.id === at.drawing)?.feature_frames?.find(f => f.id === x.id), way = m => ({ maximum: "maximum", least: "least" }[typeof m === "string" ? m : ""] || "none"), short = m => ({ maximum: "(M)", least: "(L)" }[way(m)] || "");
+    if (!f) return;
+    framed = { id: x.id, size: !!f.controls?.dimension, characteristic: f.characteristic, tolerance: String(f.zone.value_mm), diameter: f.zone.shape === "diameter", material: way(f.zone.material), projected: f.zone.projected_height_mm == null ? "" : String(f.zone.projected_height_mm), datums: (f.datums || []).map(d => d.identifier + short(d.material)).join(", ") };
+    page.redraw();
+  }
+  /** The view on another sheet, or a copy of it there. */
+  function toSheet(v) {
+    const others = drawing().sheets.filter(s => s.id !== at.sheet), to = others.find(s => s.id === over_.sheet) || others[0];
+    if (!to) return [];
+    const go = copy => act(copy ? "Copying the view" : "Moving the view", { do: "to_sheet", drawing: at.drawing, sheet: to.id, view: v.id, copy, linked: over_.linked });
+    return [pick("Another sheet", to.id, others.map(s => [s.id, s.name]), id => { over_.sheet = id; }), tick("With the views lined up with it", over_.linked, on => { over_.linked = on; }), row(page.button("Move it there", () => go(false)), page.button("Copy it there", () => go(true)))];
+  }
+
   /** What can be put on the sheet beside its views. */
   function ofMarks() {
     const b = (kind, text) => page.button(text, () => begin_(kind));
     return [
       el("h4", { textContent: "Add to the sheet" }),
       row(b("note", "Note"), ...(sheet?.views.length ? [b("centres", "Centre marks"), b("centre_line", "Centre line")] : [])),
+      ...(sheet?.views.length ? [row(b("frame", "Tolerance frame"), b("datum", "Datum")), pick("Tolerances read by", sheet.asme ? "asme" : "iso", [["iso", "ISO 1101 and ISO 5459"], ["asme", "ASME Y14.5"]], v => act("Changing the standard", { do: "gdt_standard", drawing: at.drawing, asme: v === "asme" }))] : []),
       row(page.button("Parts list", () => act("Adding the parts list", { do: "parts_list", drawing: at.drawing, sheet: at.sheet, levels: bill.levels })), ...(sheet?.views.length && sheet.tables?.some(t => t.kind === "parts_list") ? [b("balloon", "Balloon")] : [])),
     ];
   }
@@ -574,6 +662,7 @@ export default page => {
       ...(stopped ? [el("p", { className: "warn", textContent: "The drawing was stopped: what is shown may be older than the design." }), row(page.button("Draw it now", () => { stopped = false; refresh(); }, true))] : []),
       ...(noLetters ? [bad(noLetters)] : []),
       ...(left.length ? [el("div", { id: "drawings-missing", className: "warn" }, el("p", { textContent: "This sheet holds more than is drawn here:" }), el("ul", {}, ...left.map(textContent => el("li", { textContent }))))] : []),
+      ...(sheet?.to_check?.length ? [el("div", { id: "drawings-to-check", className: "warn" }, el("p", { textContent: "To check: these are drawn, but may be wrong." }), el("ul", {}, ...sheet.to_check.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length ? [pick("View", view || "", [["", "None chosen"], ...sheet.views.map(v => [v.id, called(v)])], id => { view = id || null; marks(); page.redraw(); })] : []),
       ...(sheet?.left_out?.length ? [el("div", { id: "drawings-left-out", className: "warn" }, el("p", { textContent: "By its own design the sheet is without:" }), el("ul", {}, ...sheet.left_out.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length && !part && !hand ? newDimension() : []),
@@ -617,6 +706,8 @@ export default page => {
       if (opened) { list = []; at = sheet = view = null; why = ""; place = null; stopped = false; dim = picked = cell = hand = part = null; release(); }
       if (open && !acting) refresh();
     },
+    /** What it waits for. */
+    mode: () => (hand ? "hand " + hand.kind : dim ? "dimension" : part ? "part" : at?.drawing || ""),
     back: () => dimOff() || handOff() || (!!part && (partOff(), true)),
     closed: () => { open = false; dim = part = hand = null; turn++; drag = null; release(); show(); },
   };

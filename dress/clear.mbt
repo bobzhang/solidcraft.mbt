@@ -109,6 +109,11 @@ fn Strip::taken(self : Strip) -> Taken raise DressError {
   let mut lo = 0.0
   let mut hi = self.length
   for e in self.ends {
+    if e.how is Peak(apex~, ..) {
+      let s = (apex - self.start).dot(self.d)
+      lo = fmin(lo, s)
+      hi = fmax(hi, s)
+    }
     for s in [e.reach.0, e.reach.1, e.reach.2] {
       lo = fmin(lo, s)
       hi = fmax(hi, s)
