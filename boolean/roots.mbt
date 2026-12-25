@@ -10,13 +10,17 @@ priv enum Meets {
 }
 
 ///|
-/// Where the piece `[t0, t1]` of `c` meets the surface `s`.
+/// Where the piece `[t0, t1]` of `c` meets the surface `s`. `seam` where `c` is the seam of a
+/// face that bulges against it; a dip no deeper than `shallow` has it there is a
+/// touch however wide it is.
 fn curve_surface(
   c : Crv,
   t0 : Double,
   t1 : Double,
   s : Srf,
   eps : Double,
+  seam~ : Bool = false,
+  shallow~ : (@values.Vec3) -> Double = _ => 0.0,
 ) -> Meets raise BooleanError {
   if s is Wall(w) {
     return w.curve(c, t0, t1, eps)
@@ -30,8 +34,15 @@ fn curve_surface(
   if s is Cap(w) {
     return w.curve(c, t0, t1, eps)
   }
+  // (a shallow cap of a ball or of a ring's bulge is far wider than deep, and the original cuts
+  // it off as long as its rim is wider than the tolerance. So does a seam that runs over it.)
+  let wide = if seam || s is (Sphere(_, ..) | Torus(_, ..)) {
+    2.0 * eps
+  } else {
+    inf
+  }
   if s is Torus(_, ..) {
-    match curve_equation(c, t0, t1, s, eps) {
+    match curve_equation(c, t0, t1, s, eps, wide, shallow) {
       Some(m) => return m
       None => return At([])
     }
@@ -41,10 +52,16 @@ fn curve_surface(
     (Line(_, _), Cone(_, ..)) => 2
     _ => 1
   }
-  // (a shallow cap of a sphere is far wider than deep, and the original cuts it off as long
-  // as its rim is wider than the tolerance)
-  let wide = if s is Sphere(_, ..) { 2.0 * eps } else { inf }
-  curve_field(c, t0, t1, p => (s.dist(p), s.grad(p)), kind, eps, wide~)
+  curve_field(
+    c,
+    t0,
+    t1,
+    p => (s.dist(p), s.grad(p)),
+    kind,
+    eps,
+    wide~,
+    shallow~,
+  )
 }
 
 ///|
@@ -61,6 +78,7 @@ fn curve_field(
   kind : Int32,
   eps : Double,
   wide~ : Double = inf,
+  shallow~ : (@values.Vec3) -> Double = _ => 0.0,
   at? : Array[Double],
 ) -> Meets {
   // along it: every probe within the tolerance
@@ -146,8 +164,16 @@ fn curve_field(
     a = b
     fa = fb
   }
-  let met = one_touch(c, out, t => value(t).0, t => value(t).1, eps, wide)
-  At(met.map(t => at_an_end(c, t, t0, t1, t => value(t).0, eps, wide)))
+  let met = one_touch(
+    c,
+    out,
+    t => value(t).0,
+    t => value(t).1,
+    eps,
+    wide,
+    shallow,
+  )
+  At(met.map(t => at_an_end(c, t, t0, t1, t => value(t).0, eps, wide, shallow)))
 }
 
 ///|
@@ -161,10 +187,16 @@ fn at_an_end(
   value : (Double) -> Double,
   eps : Double,
   wide : Double,
+  shallow : (@values.Vec3) -> Double,
 ) -> Double {
   for end in [t0, t1] {
-    if (end - t).abs() > 0.5 * (t1 - t0) || c.at(end).dist(c.at(t)) > wide {
+    if (end - t).abs() > 0.5 * (t1 - t0) {
       continue
+    }
+    let eps = if c.at(end).dist(c.at(t)) > wide {
+      dmin(eps, shallow(c.at(t)))
+    } else {
+      eps
     }
     let mut most = 0.0
     for k in 1..<17 {
@@ -259,6 +291,7 @@ fn one_touch(
   slope : (Double) -> Double,
   eps : Double,
   wide : Double,
+  shallow : (@values.Vec3) -> Double,
 ) -> Array[Double] {
   let merged = []
   let mut i = 0
@@ -277,7 +310,11 @@ fn one_touch(
           where_ = t
         }
       }
-      if most > eps || c.at(out[j]).dist(c.at(out[j + 1])) > wide {
+      if most > eps ||
+        (
+          c.at(out[j]).dist(c.at(out[j + 1])) > wide &&
+          most > shallow(c.at(where_))
+        ) {
         break
       }
       if most >= deep {

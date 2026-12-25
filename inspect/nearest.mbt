@@ -54,14 +54,20 @@ fn EdgeKit::of(edge : @brep.Edge) -> EdgeKit? {
 }
 
 ///|
-fn FaceKit::of(body : @brep.Brep, i : Int32) -> FaceKit? {
+/// `among`: the edges it has, where they are known.
+fn FaceKit::of(body : @brep.Brep, i : Int32, among? : Array[Int32]) -> FaceKit? {
   let face = body.faces[i]
+  let own = match among {
+    Some(list) => list.map(e => body.edges[e])
+    None =>
+      body.edges.filter(edge => {
+        edge.uses.filter(used => used.face == i).length() == 1
+      })
+  }
   let edges = []
-  for edge in body.edges {
-    if edge.uses.filter(used => used.face == i).length() == 1 {
-      guard EdgeKit::of(edge) is Some(kit) else { return None }
-      edges.push(kit)
-    }
+  for edge in own {
+    guard EdgeKit::of(edge) is Some(kit) else { return None }
+    edges.push(kit)
   }
   let surf = Surf::of(face) catch { _ => return None }
   let trims = Trims::of(body, i) catch { _ => return None }

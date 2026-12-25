@@ -260,6 +260,83 @@ fn Run::with_pockets(
 }
 
 ///|
+/// The pockets of a recognized sheet, as the tools that cut them in their panels' charts
+/// (`recessed` and `countersunk_named` of `crates/doc/src/sheet_surface_convert.rs`).
+fn sunk_pockets(made : @sheetmetal.Made) -> Array[Pocket] raise Failure {
+  made.sunk.mapi((k, x) => {
+    let t = x.thickness
+    let margin = t * 1.0e-3 + 2.0 * made.body.tolerance
+    let at = if x.far { t } else { 0.0 }
+    // out of the face it opens from
+    let up = if x.far { 1.0 } else { -1.0 }
+    let brep = match x.shape {
+      Flat(region) => {
+        let (lo, hi) = if x.far {
+          (t - x.depth, t + margin)
+        } else {
+          (-margin, x.depth)
+        }
+        let plane : @values.Plane = {
+          origin: @values.vec3_zero,
+          x: @values.vec3(1.0, 0.0, 0.0),
+          y: @values.vec3(0.0, 1.0, 0.0),
+        }
+        let tool = @extrude.extrude_region(plane, region, lo, hi) catch {
+          Invalid(m) | Failed(m) => raise Failure::Kernel(m)
+        }
+        tool.brep
+      }
+      Countersink(centre~, radius~, end~) => {
+        let slope = (radius - end) / x.depth
+        let full = x.depth >= t - 1.0e-4
+        // A little past its end, into the bore below it or out of the other face.
+        let extra = if end <= 1.0e-6 {
+          0.0
+        } else if full {
+          fmin(margin, 0.5 * end / slope)
+        } else {
+          fmin(end * 0.1 / slope, (t - x.depth) * 0.5)
+        }
+        let long = x.depth + extra
+        let tip = fmax(radius - long * slope, 0.0)
+        let (sin, cos) = @det.sin_cos(0.613)
+        let points = [@values.vec2(radius, 0.0)]
+        if tip > 1.0e-9 {
+          points.push(@values.vec2(tip, -long))
+        }
+        points.push(@values.vec2(0.0, -long))
+        points.push(@values.vec2(0.0, margin))
+        points.push(@values.vec2(radius, margin))
+        let tool = @primitives.revolve_region(
+          {
+            origin: @values.vec3(centre.x, centre.y, at),
+            x: @values.vec3(cos, sin, 0.0),
+            y: @values.vec3(0.0, 0.0, up),
+          },
+          { outer: @values.Loop2::polygon(points), holes: [], },
+          @values.vec2_zero,
+          @values.vec2(0.0, 1.0),
+          6.283185307179586,
+        ) catch {
+          e => raise Failure::Kernel(e.message())
+        }
+        tool.brep
+      }
+    }
+    {
+      panel: x.panel,
+      tool: {
+        brep,
+        names: brep.faces.map(_ => FaceName::unverified("")),
+        key: "sunk|\{k}|\{brep.vertices.map(v => vec_key(v.point)).join(";")}",
+        trace: None,
+      },
+      volume: 0.0,
+    }
+  })
+}
+
+///|
 /// The shape of a sheet just built, its faces named and its pockets cut.
 fn Run::sheet_shape(
   self : Run,
@@ -309,7 +386,14 @@ fn Run::sheet_kept(
 ) -> Shape raise Failure {
   let shape = self.one("sheet|\{f.id}|\{key}\{self.naming_key(body)}", () => {
     let made = finish(make() catch { e => raise metal_failure(e) })
-    let shape = self.sheet_shape(f, body, made, metal(made.sheet), anew~)
+    let metal = metal(made.sheet)
+    let metal = if made.sunk.is_empty() {
+      metal
+    } else {
+      { ..metal, pockets: sunk_pockets(made), }
+    }
+    let anew = anew || !made.sunk.is_empty()
+    let shape = self.sheet_shape(f, body, made, metal, anew~)
     { ..shape, said: made.notes.join("; "), }
   })
   if shape.said != "" {
@@ -1626,6 +1710,18 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
     }
     _ => AllBut(points("skip"))
   }
+  // Each pick in the order of its name.
+  let on_faces = match faces {
+    OneSide(face~, skip~) => [..face.map_or([], p => [p]), ..skip]
+    Picked(of) => of
+    AllBut(skip) => skip
+  }
+  let known : Array[(@values.Vec3, Int32)] = []
+  for k, hit in self.named_picks(f, i, on_faces, f.names("face_names")) {
+    if hit is Some(face) {
+      known.push((on_faces[k], face))
+    }
+  }
   let outward = !recognize && f.text("direction", "") == "outside"
   let names = was.shape.faces.map(n => n.name)
   let own = if recognize {
@@ -1644,7 +1740,7 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
     Picked(of) => "of \{list(of)}"
     OneSide(face~, skip~) => "side \{face.map_or("", vec_key)} \{list(skip)}"
   }
-  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}"
+  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}|\{known.map(x => x.1.to_string()).join(",")}"
   let born = (self.at, 0)
   let shape = self.sheet_kept(f, key, own, s => Metal::of(s, rule_name, born), () => {
     @sheetmetal.from_faces(
@@ -1654,6 +1750,7 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
       faces,
       bends~,
       outward~,
+      known~,
       feature="F\{f.id}",
     )
   })
@@ -1977,8 +2074,10 @@ fn Metal::read(
     feature="F\{f.id}",
   ) catch {
     NotCovered(what) => raise Failure::NotCovered("\{why} (\{what})")
-    Refused(what) if what.has_prefix("reaches the edge of ") ||
-      what.has_prefix("leaves a recess in ") =>
+    Refused(what) if [
+        "reaches the edge of ", "leaves a recess ", "leaves walls that ", "a fold of a wall ",
+        "a wall of the cut ", "the cut's outline ", "its walls on ",
+      ].any(start => what.has_prefix(start)) =>
       raise Failure::Invalid("`\{body}`: what \{f.name} cut \{what}")
     e => raise metal_failure(e)
   }

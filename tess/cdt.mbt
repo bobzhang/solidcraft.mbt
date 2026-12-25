@@ -89,6 +89,9 @@ priv struct Fill {
   /// A flat face with no size asked of it (no `refine`): Ruppert refinement for shape
   /// alone.
   flat : Flat?
+  /// A side crossing one already kept is left out instead of refusing the loops: the last
+  /// resort for a face whose boundary crosses itself in (u, v), so that a picture has no hole.
+  lenient : Bool
 }
 
 ///|
@@ -117,7 +120,8 @@ fn triangulate(
   let to = (p : @values.Vec2) => {
     no_underflow({ x: p.x * scale.x, y: p.y * scale.y, })
   }
-  guard bounded(boundary.map(to), loops) is Some({ cdt, index, slits, }) else {
+  guard bounded(boundary.map(to), loops, fill.lenient)
+    is Some({ cdt, index, slits, }) else {
     return None
   }
   for s in fill.seeds {
@@ -169,10 +173,12 @@ priv struct Bounded {
 
 ///|
 /// The constrained Delaunay triangulation of `points` with the sides of `loops` as
-/// constraints. `None` when a side crosses one already kept.
+/// constraints. `None` when a side crosses one already kept, unless `lenient`: then it is left
+/// out.
 fn bounded(
   points : Array[@values.Vec2],
   loops : Array[(Int32, Int32)],
+  lenient : Bool,
 ) -> Bounded? {
   guard spread_vertices(points) is Some((cdt, handles)) else { return None }
   let index = Array::make(cdt.vertices(), -1)
@@ -200,7 +206,7 @@ fn bounded(
     if cdt.has_constraint(a, b) {
       continue
     }
-    if !cdt.constrain(a, b) {
+    if !cdt.constrain(a, b) && !lenient {
       return None
     }
   }

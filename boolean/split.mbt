@@ -100,13 +100,31 @@ fn parting(
 ) -> Double {
   let (s, c) = @det.sin_cos(angle)
   let left = along(y.scale(c), -s, x)
-  // how far to the left the point a length on is
+  let ahead = along(x.scale(c), s, y)
+  // how far to the left the point a length on is, the length being told straight ahead: along
+  // the curves it differs by more than two that bend alike part
   let step = (q : Arc, start : Bool, l : Double) => {
     let t = if start { q.t0 } else { q.t1 }
-    let (_, d, _) = q.crv.ders(t)
+    let (p, d, _) = q.crv.ders(t)
     let to = if start { q.t1 } else { q.t0 }
-    let dt = dmin(l / d.len(), 0.5 * (to - t).abs())
-    q.crv.at(if start { t + dt } else { t - dt }).dot(left)
+    let most = 0.5 * (to - t).abs()
+    let at = (dt : Double) => q.crv.at(if start { t + dt } else { t - dt })
+    let mut dt = dmin(l / d.len(), most)
+    if l > 0.0 {
+      for _ in 0..<12 {
+        let on = (at(dt) - p).dot(ahead)
+        if !(on > 0.2 * l) {
+          break
+        }
+        let next = dmin(dt * l / on, most)
+        let still = (next - dt).abs() <= 1.0e-14 * most
+        dt = next
+        if still {
+          break
+        }
+      }
+    }
+    at(dt).dot(left)
   }
   let reach = dmin(a.box.diagonal(), b.box.diagonal())
   let apart = 3.0 * (step(a, a_start, 0.0) - step(b, b_start, 0.0)).abs()
