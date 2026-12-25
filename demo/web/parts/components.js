@@ -78,8 +78,9 @@ export default page => {
       acts(b("Move bodies into it", "They stay where they are", () => begin("move_bodies")), b("Copy bodies into it", "The bodies themselves stay", () => begin("copy_bodies")), b("Take steps into it", "Sketches and steps, with the bodies they make", () => { show("steps"); steps = []; page.redraw(); }), b("For the part list", "Its part number, material and how it counts", () => { show("texts"); texts = {}; page.redraw(); }), color, b("Next colour", "The one after its own", () => change("Colouring the component", { act: "next_color", component: c.id }))),
       ...(all.occurrences.some(o => o.parent === c.id) ? [acts(b("Unlock what is in it", "Its parts can move on their own again", () => change("Unlocking it", { act: "unlock", component: c.id })))] : []),
       ...(c.linked !== null ? [p(`Linked to ${c.linked || "a design without a file"}, and as that file was when it was last read.`), acts(b("Its link", "Update it, link another design, or break the link", () => page.part("links").list()))] : []),
+      ...(c.linked === null && !c.virtual && !c.kept ? [acts(b("Make it a file…", "A design of its own, linked here in its place", () => page.part("links").extract(c.id)))] : []),
       el("h4", { textContent: own.length === 1 ? "Its place" : `Its ${own.length} places` }),
-      ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Bring to", "Click a place on it and one on another part: they meet", () => { show("align"); line = { occurrence: o.id, name: o.name, spots: [], same: false }; page.redraw(); }, o.grounded), b("Place again", "One more of the same", () => start("place", o)), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded }))), inside(o))),
+      ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed; free it to move it" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Bring to", "Click a place on it and one on another part: they meet", () => { show("align"); line = { occurrence: o.id, name: o.name, spots: [], same: false }; page.redraw(); }, o.grounded), b("Place again", "One more of the same", () => start("place", o)), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded }))), inside(o))),
       said(), acts(b("Delete", "The component, all its places and the steps in it", async () => { if (await change("Deleting the component", { act: "delete", component: c.id })) show("list", 0); }), b("Back", "To the list of components", () => show("list", 0)))];
   }
 
@@ -114,7 +115,7 @@ export default page => {
     return [el("h3", { textContent: "Bodies into components" }),
       pick("What to do", fill.act, Object.entries(FILL), v => { fill.act = v; page.redraw(); }),
       ...(into ? [pick("Component", String(fill.component), [["0", page.state.name || "Design"], ...order().map(([c, depth]) => [String(c.id), "\u00a0".repeat(depth * 2) + c.name])], v => { fill.component = +v; })] : []),
-      p(n ? `${n} ${n === 1 ? "body" : "bodies"}: ${fill.bodies.slice(0, 6).map(k => page.state.bodies.find(b => b.key === k)?.name).join(", ")}${n > 6 ? "…" : ""}. Click one again to leave it out.` : "Click the bodies in the view. They stay where they are."),
+      p(n ? `${n} ${n === 1 ? "body" : "bodies"}: ${fill.bodies.slice(0, 6).map(k => page.state.bodies.find(b => b.key === k)?.name).join(", ")}${n > 6 ? "…" : ""}. Click one again to leave it out.` : "Click the bodies, in the view or in the browser. They stay where they are."),
       said(), acts(Object.assign(b("Do it", "", async () => {
         const made = await change("Filling the components", { act: fill.act, ...(into ? { component: fill.component } : {}), bodies: fill.bodies.map(key => ({ key })) });
         if (made) show(into && fill.component ? "one" : "list", into ? fill.component : 0);
@@ -165,6 +166,7 @@ export default page => {
       }],
     ] },
     render: () => (mode === "one" && comp(chosen) ? paneOne() : mode === "fill" && fill ? paneFill() : mode === "steps" && steps ? paneSteps() : mode === "texts" && texts && comp(chosen) ? paneTexts() : mode === "move" && move ? paneMove() : mode === "align" && line ? paneLine() : paneList()),
+    bodies: () => mode === "fill" && !!fill,
     click(hit) {
       if (mode === "align" && line && hit.body != null && line.spots.length < 2) {
         const { key: body, path } = page.state.bodies[hit.body], { point } = hit;

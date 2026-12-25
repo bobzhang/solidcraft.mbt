@@ -30,7 +30,15 @@ fn Picked::point(self : Picked) -> ModelPoint raise DrawingError {
   match self.what {
     Point(point) => point
     Round({ body, feature, name, path, }, ..) =>
-      { body, feature, edges: [name], path, centre: true, end: None, }
+      {
+        body,
+        feature,
+        edges: [name],
+        path,
+        centre: true,
+        end: None,
+        found: None,
+      }
     _ => raise Invalid("pick a corner or the centre of a hole")
   }
 }

@@ -82,8 +82,43 @@ fn Document::placements(
 }
 
 ///|
+/// Where every occurrence stands at the marker, by the path of occurrences down to it, those
+/// further out first.
+pub fn Model::standings(self : Model) -> Array[(Array[UInt64], Placement)] {
+  let document = self.run.document
+  let out = []
+  for _, places in document.placements(self.run.unplaced_at(self.marker)) {
+    for place in places {
+      if !place.0.is_empty() {
+        out.push(place)
+      }
+    }
+  }
+  out.sort_by_key(place => place.0.length())
+  out
+}
+
+///|
+/// The box of the body where it is shown, as tight as it is: its least and greatest corner.
+pub fn Shown::bounds(self : Shown) -> (@values.Vec3, @values.Vec3)? {
+  guard self.brep is Some(brep) else { return None }
+  let box = exact_box(brep) catch { _ => return None }
+  if box.lo.x <= box.hi.x {
+    Some((box.lo, box.hi))
+  } else {
+    None
+  }
+}
+
+///|
 /// The most placements shown.
 const MAX_SHOWN : Int32 = 100000
+
+///|
+/// A part of the design's file at the top, such as its `materials`, as the model was built from it.
+pub fn Model::setting(self : Model, name : String) -> Json? {
+  self.run.document.root.get(name)
+}
 
 ///|
 /// The bodies at the marker as the design shows them, in the model's order, a component
@@ -119,8 +154,6 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   }
   let places = document.placements(self.run.unplaced_at(self.marker))
   let names = WorldNames::new(document, self.own_bodies())
-  let images = document.mirror_images()
-  let shifted = document.expressed_moves()
   let out = []
   for body in self.own_bodies() {
     let look = match look_in(body_looks.get(body.name)) {
@@ -154,11 +187,11 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
       if self.run.astray && !path.is_empty() {
         why = [..why, MAY_STAND_ELSEWHERE]
       }
-      if self.run.edited && path.any(id => images.contains(id)) {
-        why = [..why, IMAGE_NOT_FOLLOWED]
-      }
-      if self.run.edited && path.any(id => shifted.contains(id)) {
-        why = [..why, MOVE_NOT_FOLLOWED]
+      for id in path {
+        if self.run.behind.get(id) is Some(reason) {
+          why = [..why, reason]
+          break
+        }
       }
       let mut stands = at
       let shape = body.shape.at(at) catch {
@@ -211,41 +244,11 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         } else {
           Some(why.join(" "))
         },
+        threads: body.threads.map(t => t.moved(stands).unwrap_or(t)),
+        threads_doubt: body.threads_doubt,
         name_note: body.name_note,
       })
     }
   }
   out
 }
-
-///|
-/// The occurrences placed as mirror images of others (`assembly.mirrors`).
-fn Document::mirror_images(self : Document) -> Set[UInt64] {
-  let out : Set[UInt64] = Set([])
-  for item in list_in(object_in(self.root.get("assembly")), "mirrors") {
-    if item is Object(mirror) && whole(mirror.get("occurrence")) is Some(id) {
-      out.insert(id)
-    }
-  }
-  out
-}
-
-///|
-const IMAGE_NOT_FOLLOWED : String = "It may stand elsewhere: it is the mirror image of another part, and following that after a change can't be done yet."
-
-///|
-/// The occurrences moved by expressions (`expressed_moves`).
-fn Document::expressed_moves(self : Document) -> Set[UInt64] {
-  let out : Set[UInt64] = Set([])
-  for item in list_in(self.root, "occurrences") {
-    if item is Object(o) &&
-      !list_in(o, "expressed_moves").is_empty() &&
-      whole(o.get("id")) is Some(id) {
-      out.insert(id)
-    }
-  }
-  out
-}
-
-///|
-const MOVE_NOT_FOLLOWED : String = "It may stand elsewhere: it was moved by an expression, and following that after a change can't be done yet."

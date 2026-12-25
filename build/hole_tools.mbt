@@ -213,14 +213,45 @@ fn on_skin(
 }
 
 ///|
-/// Where a line from `p` along `dir` first goes into the body or comes out of it, if ahead.
+/// Where along the line from `p` it runs through the tip of a cone, if it does.
+fn tip_met(
+  surface : @brep.Surface,
+  p : @values.Vec3,
+  dir : @values.Vec3,
+) -> Double? {
+  guard surface is Cone(frame~, radius_at_origin~, half_angle~) else {
+    return None
+  }
+  let axis = frame.x_axis.cross(frame.y_axis)
+  let tip = frame.origin -
+    axis.scale(radius_at_origin / @det.tan(half_angle)) -
+    p
+  let t = tip.dot(dir) / dir.dot(dir)
+  if (tip - dir.scale(t)).len() <= 1.0e-7 * (1.0 + tip.len()) {
+    Some(t)
+  } else {
+    None
+  }
+}
+
+///|
+/// Where a line from `p` along `dir` first goes into the body or comes out of it, if ahead. `None`
+/// where that is in the tip of a cone, as a drill's: the original's ray doesn't meet the body then.
 fn skin_ahead(
   brep : @brep.Brep,
   p : @values.Vec3,
   dir : @values.Vec3,
 ) -> Double? raise Failure {
   let at = []
+  let tips = []
   for face in brep.faces {
+    if tip_met(face.surface, p, dir) is Some(t) {
+      if t > 0.0 && @values.is_finite(t) {
+        at.push(t)
+        tips.push(t)
+      }
+      continue
+    }
     guard line_meets(face.surface, p, dir) is Some(meets) else {
       raise NotCovered("telling where a hole starts beside such a curved face")
     }
@@ -245,7 +276,7 @@ fn skin_ahead(
   let inside = within(brep, points)
   for i, t in at {
     if inside.get(i) != inside.get(i + 1) {
-      return Some(t)
+      return if tips.contains(t) { None } else { Some(t) }
     }
   }
   None
@@ -829,6 +860,7 @@ fn Run::hole_tools(
         }),
       ),
       key: "\{key}|\{tools.length()}|\{vec_key(start)}|\{vec_key(dir)}|\{bits(top)}|\{bits(end)}|\{bits(size)}|\{drill.key()}",
+      trace: None,
     })
   }
   let round = (radius : Double, lo : Double, name : String) => {

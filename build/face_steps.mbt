@@ -83,6 +83,25 @@ fn face_distances(
 }
 
 ///|
+/// A body made ready for `far_from`.
+fn skin_of(brep : @brep.Brep) -> @faces.Nearness raise Failure {
+  @faces.Nearness::of(brep) catch {
+    e => raise faces_failure(e, "finding a picked face:")
+  }
+}
+
+///|
+/// `face_distances` of one point of many.
+fn far_from(
+  skin : @faces.Nearness,
+  p : @values.Vec3,
+) -> Array[Double] raise Failure {
+  skin.distances(p) catch {
+    e => raise faces_failure(e, "finding a picked face:")
+  }
+}
+
+///|
 /// Which of a body's `faces` the point lies on, within `reach`.
 fn FaceFinder::on(
   self : FaceFinder,
@@ -101,6 +120,27 @@ fn FaceFinder::on(
 /// How near a pick lies to a face it is on.
 fn on_reach(size : Double) -> Double {
   fmax(size * 1.0e-3, 1.0e-3)
+}
+
+///|
+/// How far from its face a pick may lie for Offset Face, Transform Face, Draft and Shell
+/// (`exact_pick_reach`).
+fn kernel_reach(size : Double) -> Double {
+  2.0 * (size * 1.0e-3 + 1.0e-6)
+}
+
+///|
+/// Refuses a pick farther from the body than `kernel_reach`.
+fn FaceFinder::within_kernel_reach(
+  self : FaceFinder,
+  body : Int32,
+  p : @values.Vec3,
+) -> Unit raise Failure {
+  let table = self.table(body)
+  let near = face_distances(table.brep, p).fold(init=@double.infinity, fmin)
+  guard near <= kernel_reach(table.size) else {
+    raise Kernel("no face at \{p}")
+  }
 }
 
 ///|
@@ -521,6 +561,12 @@ fn Run::picked_faces(
       }
       if self.bodies.length() > 1 {
         for other in 0..<b {
+          // A Thread looks at the bodies of its own component first.
+          if title == "Thread" &&
+            self.bodies[b].component == f.component &&
+            self.bodies[other].component != f.component {
+            continue
+          }
           let near = face_distances(finder.table(other).brep, p)
           if near.any(d => d <= 1.0e-6) {
             raise NotCovered("a face picked where two bodies touch")
@@ -536,6 +582,9 @@ fn Run::picked_faces(
   }
   if !loose.is_empty() {
     for p in loose {
+      if title is ("Offset Face" | "Draft") {
+        finder.within_kernel_reach(body, p)
+      }
       hits.push((body, finder.face_under(body, title, p), p))
     }
   }
@@ -600,6 +649,77 @@ fn Run::named_picks(
       }
     }
   })
+}
+
+///|
+/// For the steps that find their faces by the points alone: the names saved with them must still
+/// mean the faces the points are on (`with_named_face_points`). Trimming and extending a surface
+/// don't look at them.
+fn Run::check_face_names(self : Run, f : Feature) -> Unit raise Failure {
+  let names = f.names("face_names")
+  if names.all(n => n == "") {
+    return
+  }
+  // each pick, with the only body it may be on
+  let picks : Array[(@values.Vec3, String?)] = []
+  let add = (at : Json?, on : String?) => {
+    guard at is Some(at) && points_in(Some([at])) is Some([p]) else { return }
+    picks.push((p, on))
+  }
+  match f.kind {
+    "surface_fillet" | "surface_chamfer" =>
+      for side in ["a", "b"] {
+        let side = object_in(f.fields.get(side))
+        add(side.get("point"), text_in(side, "body"))
+      }
+    "surface_untrim" => {
+      let face = object_in(f.fields.get("face"))
+      add(face.get("point"), text_in(face, "body"))
+    }
+    _ => {
+      add(field(f.fields, "face"), None)
+      for list in ["faces", "exclude", "skip"] {
+        for at in list_in(f.fields, list) {
+          add(Some(at), None)
+        }
+      }
+    }
+  }
+  let finder = FaceFinder::new(self, f)
+  let owner = text_in(f.fields, "body").bind(name => self.find(name))
+  for k, pick in picks {
+    let stored = names.get(k).unwrap_or("")
+    if stored == "" {
+      continue
+    }
+    let name = face_written_now(stored)
+    let hit = match pick.1.bind(on => self.find(on)) {
+      Some(b) => finder.among([b], name, pick.0)
+      None => finder.locate(owner, name, pick.0)
+    }
+    match hit {
+      At(b, i) => {
+        // The original moves a point that is off the face onto it first: that changes nothing
+        // where no other face is nearer.
+        let away = face_distances(finder.table(b).brep, pick.0)
+        let least = away
+          .iter()
+          .fold(init=@double.infinity, (m, d) => fmin(m, d))
+        let own = finder
+          .halves(b, i)
+          .iter()
+          .filter_map(k => away.get(k))
+          .fold(init=@double.infinity, (m, d) => fmin(m, d))
+        if self.bodies[b].component == f.component &&
+          !(own <= least + saved_reach(finder.table(b).size)) {
+          raise NotCovered("finding the face `\{elided(stored)}` again")
+        }
+      }
+      Gone if !self.suppressed_makers(f, name) && !finder.unsure(name) =>
+        raise reselect(f, stored)
+      _ => raise NotCovered("finding the face `\{elided(stored)}` again")
+    }
+  }
 }
 
 ///|
@@ -727,21 +847,59 @@ fn FaceFinder::face_under(
   title : String,
   p : @values.Vec3,
 ) -> Int32 raise Failure {
-  let table = self.table(body)
-  let far = face_distances(table.brep, p)
-  let mut best = 0
-  for i, d in far {
-    if d < far[best] {
-      best = i
-    }
-  }
-  guard far.get(best) is Some(near) && near <= fmax(table.size * 0.05, 1.0e-3) else {
+  let far = self.distances_from(body, p)
+  let size = self.table(body).size
+  let near = far.fold(init=@double.infinity, fmin)
+  guard near <= fmax(size * 0.05, 1.0e-3) else {
     raise Invalid("\{title}: no face of \{self.run.bodies[body].name} at \{p}")
   }
+  self.only_one(body, far, near + 1.0e-6 * (1.0 + size))
+}
+
+///|
+/// How far `p` is from the faces of a body, those a little farther than the nearest by their edges
+/// too: a round rim is a chain of chords to `face_distances`.
+fn FaceFinder::distances_from(
+  self : FaceFinder,
+  body : Int32,
+  p : @values.Vec3,
+) -> Array[Double] raise Failure {
+  let table = self.table(body)
+  let far = face_distances(table.brep, p)
+  let near = far.fold(init=@double.infinity, fmin)
+  let about = near + 0.01 * table.size
+  for edge in table.brep.edges {
+    if edge.uses.iter().all(u => !(far.get(u.face) is Some(d) && d > near)) ||
+      edge_reach(edge.parameters(), p) > about {
+      continue
+    }
+    let d = edge_distance(edge, p)
+    for u in edge.uses {
+      if far.get(u.face) is Some(was) && d < was {
+        far[u.face] = d
+      }
+    }
+  }
+  far
+}
+
+///|
+/// The nearest face, refused where one that isn't a half of it is within `reach` too: SolidCraft
+/// takes one of them by its own rounding.
+fn FaceFinder::only_one(
+  self : FaceFinder,
+  body : Int32,
+  far : Array[Double],
+  reach : Double,
+) -> Int32 raise Failure {
   let alike = []
+  let mut best = 0
   for i, d in far {
-    if d - near <= 1.0e-6 * (1.0 + table.size) {
+    if d <= reach {
       alike.push(i)
+    }
+    if d < far[best] {
+      best = i
     }
   }
   if alike.length() > 1 {
@@ -752,6 +910,20 @@ fn FaceFinder::face_under(
     }
   }
   best
+}
+
+///|
+/// Refuses a pick on an edge.
+fn FaceFinder::single(
+  self : FaceFinder,
+  body : Int32,
+  p : @values.Vec3,
+) -> Unit raise Failure {
+  let far = self.distances_from(body, p)
+  let near = far.fold(init=@double.infinity, fmin)
+  ignore(
+    self.only_one(body, far, near + 1.0e-6 * (1.0 + self.table(body).size)),
+  )
 }
 
 ///|
@@ -1094,6 +1266,7 @@ fn Run::transform_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let finder = FaceFinder::new(self, f)
   let stored = f.names("face_names").get(0).unwrap_or("")
   let face = if stored == "" {
+    finder.within_kernel_reach(owner, at)
     finder.face_under(owner, "Transform Face", at)
   } else {
     // On its own body or nowhere.
@@ -1232,6 +1405,9 @@ fn Run::copy_faces(
     }
     let faces = []
     for p in moved {
+      if source.kind is ("offset_face" | "draft") {
+        finder.within_kernel_reach(body, p)
+      }
       let face = finder.face_under(body, source.name, p)
       for i in finder.halves(body, face) {
         if !faces.contains(i) {

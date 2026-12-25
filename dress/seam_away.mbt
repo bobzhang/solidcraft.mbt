@@ -48,7 +48,8 @@ fn blend_seam_away(
   }
   // and those that a seam has cut in two there
   for k, f in draft.faces {
-    if f.surface is Cylinder(..) &&
+    if further &&
+      f.surface is Cylinder(..) &&
       !walls.contains(k) &&
       f.loops
       .iter()

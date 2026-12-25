@@ -1,10 +1,11 @@
 // Shells whose wall can't stand as it was built. New in this port: the original cuts what is round
-// a pocket off where the body is opened, this port doesn't yet.
+// a pocket off where the body is opened and joins walls that meet, this port doesn't yet.
 
 ///|
-/// The faces a shell opens: the planes of the flat ones, each a point on it and the way out of the
-/// body, and whether any is round.
+/// The faces a shell opens: which, the planes of the flat ones, each a point on it and the way out
+/// of the body, and whether any is round.
 priv struct Openings {
+  faces : Array[Int32]
   planes : Array[(@values.Vec3, @values.Vec3)]
   round : Bool
 }
@@ -15,6 +16,7 @@ fn Openings::of(
   solid : @brep.Brep,
   picks : Array[@values.Vec3],
 ) -> Openings raise Failure {
+  let faces = []
   let planes = []
   let mut round = false
   let size = exact_size(solid)
@@ -23,6 +25,7 @@ fn Openings::of(
     let near = far.fold(init=@double.infinity, fmin)
     for i, d in far {
       if d <= near + saved_reach(size) && solid.faces.get(i) is Some(face) {
+        faces.push(i)
         match flat_side(face.surface) {
           Some((on, n)) => {
             let q = @faces.point_inside(solid, i) catch { _ => p }
@@ -33,7 +36,7 @@ fn Openings::of(
       }
     }
   }
-  { planes, round, }
+  { faces, planes, round, }
 }
 
 ///|
@@ -60,7 +63,59 @@ fn check_hollow(
         "hollowing a pocket that ends nearer to an opened face than the wall is thick",
       )
     }
+    if crowds(solid, hollow, open, hair, inwards) {
+      raise NotCovered("hollowing walls that run into each other")
+    }
   }
+}
+
+///|
+/// Whether a corner of `hollow` near an opened face, not on it, stands inside the wall of a flat face that ends
+/// at that opening: nearer to its plane than the wall is thick, past where the face itself ends.
+fn crowds(
+  solid : @brep.Brep,
+  hollow : @brep.Brep,
+  open : Openings,
+  hair : Double,
+  wall : Double,
+) -> Bool raise Failure {
+  // The flat walls beside an opened face: a point of each, the way in, and their edge there.
+  let beside = []
+  for edge in solid.edges {
+    guard edge.curve is Line(..) &&
+      edge.uses.map(u => u.face)[:] is [f, g] &&
+      open.faces.contains(f) != open.faces.contains(g) else {
+      continue
+    }
+    let i = if open.faces.contains(f) { g } else { f }
+    guard solid.faces.get(i) is Some(face) &&
+      flat_side(face.surface) is Some((on, n)) &&
+      solid.vertices.get(edge.vertices.0) is Some(a) &&
+      solid.vertices.get(edge.vertices.1) is Some(b) else {
+      continue
+    }
+    let q = @faces.point_inside(solid, i) catch { _ => a.point }
+    let into = if enters(solid, q, n) { n } else { -n }
+    beside.push((on, into, a.point, b.point - a.point))
+  }
+  for v in hollow.vertices {
+    for wall_ in beside {
+      let (on, into, a, along) = wall_
+      let deep = (v.point - on).dot(into)
+      let foot = v.point - into.scale(deep)
+      let at = (foot - a).dot(along)
+      if deep > 10.0 * hair &&
+        deep < wall - 10.0 * hair &&
+        at > 0.0 &&
+        at < along.dot(along) &&
+        open.beyond(foot, 10.0 * hair) &&
+        !open.beyond(v.point, -10.0 * hair) &&
+        (foot - a).cross(along).len() < wall * along.len() {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -82,13 +137,14 @@ fn sticks_out(
     ways.append([@values.vec3_x, @values.vec3_y, @values.vec3_z])
   }
   let step = skin_step(solid)
+  let skin = skin_of(solid)
   // The wall can only come out through an opened face.
   let ask = []
   for p in outer_spots(hollow, ways) {
     if !open.round && !open.beyond(p, hair) {
       continue
     }
-    let away = face_distances(solid, p).fold(init=@double.infinity, fmin)
+    let away = far_from(skin, p).fold(init=@double.infinity, fmin)
     if out > 0.0 && away > out - hair {
       // On the wall's own outside.
       continue
@@ -125,6 +181,7 @@ fn outer_spots(
       turning_points(edge, way, p => spots.push(p))
     }
   }
+  let skin = skin_of(brep)
   for i, face in brep.faces {
     let own = match face.surface {
       Sphere(frame={ origin: centre, .. }, radius~)
@@ -156,7 +213,7 @@ fn outer_spots(
       _ => []
     }
     for p in own {
-      if face_distances(brep, p).get(i) is Some(far) &&
+      if far_from(skin, p).get(i) is Some(far) &&
         far <= 1.0e-7 * (1.0 + p.len()) {
         spots.push(p)
       }

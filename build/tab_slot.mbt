@@ -1278,6 +1278,7 @@ fn Run::plate_tool(
       brep,
       names: made_names(brep.faces.map(_ => []), f.id),
       key: "\{key}|\{k}",
+      trace: None,
     }),
   )
 }

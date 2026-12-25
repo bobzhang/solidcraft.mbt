@@ -10,6 +10,7 @@ import {
   "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/faces",
+  "bobzhang/solidcraft/flats",
   "bobzhang/solidcraft/frame",
   "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/joints",
@@ -39,6 +40,7 @@ import {
 
 import {
   "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/counts",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
