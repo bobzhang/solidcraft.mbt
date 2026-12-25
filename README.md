@@ -364,6 +364,7 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   its name is lost: click inside the face. This will be mended in the next version.
 - Recognize Sheet Metal can lose a counterbore on the inside of a tray, and nothing says so. Compare the holes
   before and after the step. This will be mended in the next version.
+- Hole stacks, in the Inspect menu, can miss a hole, and doesn't say so. Don't count on it for a complete list.
 - **Check countersunk and counterbored holes in flat patterns and their DXF files before cutting.** Many are too
   small there: the flat was wrong in 78 of 167 designs with such holes, most of them made to provoke this, at worst
   with a hole of 3 mm instead of 8.27. A hole that just touches the start of a bend or the edge of the sheet can be missing. The
