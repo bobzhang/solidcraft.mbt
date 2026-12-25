@@ -10,7 +10,7 @@ fn file_unit(s : Session, name : String) -> @dxf.LengthUnit raise Unfit {
     "cm" => Centimetre
     "m" => Metre
     "design" =>
-      match s.units.to_lower() {
+      match s.units().to_lower() {
         "in" | "inch" => Inch
         "ft" => Foot
         "cm" => Centimetre
