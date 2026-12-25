@@ -26,6 +26,8 @@ priv struct Measured {
   points : Array[Vec3]
   /// The straight edges at a linear dimension's two ends, which its extension lines clear.
   reach : (Array[(Vec3, Vec3)], Array[(Vec3, Vec3)])
+  /// Its edges were told from others of like names by the value saved.
+  by_size : Bool
 }
 
 ///|
@@ -476,7 +478,7 @@ fn Bodies::measured(
   guard meant is [first, .. rest] && rest.iter().all(one => one.same(first)) else {
     raise unsure
   }
-  first
+  { ..first, by_size: true, }
 }
 
 ///|
@@ -555,6 +557,7 @@ fn Bodies::measured_as_named(
     members: [],
     points,
     reach: ([], []),
+    by_size: false,
   }
   match d.kind {
     Linear(a, b, way, as_model~) => {
