@@ -73,6 +73,12 @@ pub(all) struct BeadShape {
   end_length : Double
 }
 
+pub(all) struct BendAxis {
+  number : Int32
+  at : @values.Vec3
+  along : @values.Vec3
+}
+
 pub(all) struct BendLine {
   number : Int32
   start : @values.Vec2
@@ -153,6 +159,11 @@ pub fn FlatFloor::volume(Self) -> Double
 pub(all) struct FlatHoles {
   diameter : Double
   centres : Array[@values.Vec2]
+}
+
+pub(all) struct FlatMakers {
+  bends : Array[String?]
+  holes : Array[(@values.Seg2, String)]
 }
 
 pub(all) struct FlatPattern {
@@ -255,6 +266,7 @@ pub fn Rule::of_thickness(Double) -> Self
 
 type Sheet
 pub fn Sheet::bead(Self, @values.Plane, Array[(String, @values.Vec3, @values.Vec3)], BeadShape, margin? : Double, flip? : Bool, pockets? : Array[Footprint], feature~ : String) -> Made raise SheetError
+pub fn Sheet::bend_axes(Self) -> Array[BendAxis] raise SheetError
 pub fn Sheet::bend_between(Self, (Array[String], Array[String])) -> Int32?
 pub fn Sheet::body(Self, feature~ : String) -> Made raise SheetError
 pub fn Sheet::charts(Self) -> Array[@geom.Rigid3] raise SheetError
@@ -262,6 +274,7 @@ pub fn Sheet::corner_join(Self, Int32, Int32, Join, Double?, feature~ : String) 
 pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String, slack? : Double) -> Made raise SheetError
 pub fn Sheet::flange(Self, Array[FlangeEdge], height~ : Double, angle? : Double, radius? : Double, position? : Position, height_from? : HeightFrom, flip? : Bool, offset? : Double, setback? : (Double, Double), extension? : (Double, Double), corner_relief? : (CornerRelief, Double), bend_relief? : BendRelief, k_factor? : Double, allowance? : Double, feature~ : String) -> Made raise SheetError
 pub fn Sheet::flat_drawing(Self) -> FlatDrawing raise SheetError
+pub fn Sheet::flat_makers(Self) -> FlatMakers raise SheetError
 pub fn Sheet::flat_of(Self, @values.Plane, Array[@values.Region2]) -> Array[@values.Region2]? raise SheetError
 pub fn Sheet::flat_pattern(Self) -> FlatPattern raise SheetError
 pub fn Sheet::floors(Self, @brep.Brep) -> Array[FlatFloor] raise SheetError
@@ -275,6 +288,7 @@ pub fn Sheet::is_order_open(Self, FlatDrawing) -> Bool raise SheetError
 pub fn Sheet::is_unfolded(Self) -> Bool
 pub fn Sheet::jog(Self, @values.Vec3, @values.Vec3, offset~ : Double, measure~ : String, angle~ : Double, radius? : Double, position~ : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
 pub fn Sheet::moved(Self, @geom.Rigid3) -> Self
+pub fn Sheet::opened(Self, FlatDrawing, Array[(Int32, @values.Vec2, Double)]) -> FlatDrawing raise SheetError
 pub fn Sheet::path_flange(Self, @values.Vec3, Array[@values.Vec3], Array[String], Double, feature~ : String) -> Made raise SheetError
 pub fn Sheet::perforate(Self, diameter~ : Double, pitch~ : Double, margin? : Double, square? : Bool, outline? : Array[@values.Region2], model? : Bool, feature? : String) -> Self raise SheetError
 pub fn Sheet::perforated(Self) -> Perforated raise SheetError
@@ -286,9 +300,11 @@ pub fn Sheet::refold(Self, feature~ : String) -> Made raise SheetError
 pub fn Sheet::refuses_tab(Self, @values.Plane, Array[@values.Region2]) -> SheetError?
 pub fn Sheet::renamed(Self, (String) -> String) -> Self
 pub fn Sheet::rule(Self) -> Rule
+pub fn Sheet::side_kept(Self, @values.Vec3, @values.Vec3, angle~ : Double, radius~ : Double, position~ : String, flip? : Bool, fixed? : @values.Vec3, as_before? : Bool, pockets? : Array[Footprint]) -> FoldSide raise SheetError
 pub fn Sheet::tab(Self, @values.Plane, Array[@values.Region2], feature~ : String) -> Made raise SheetError
 pub fn Sheet::takes_bead(Self, @values.Plane, @values.Vec3, @values.Vec3) -> Bool raise SheetError
 pub fn Sheet::takes_fold(Self, @values.Vec3, @values.Vec3) -> Bool raise SheetError
+pub fn Sheet::touches(Self, @values.Vec3, Double) -> Bool raise SheetError
 pub fn Sheet::unfold(Self, fixed? : @values.Vec3, feature~ : String) -> Made raise SheetError
 pub fn Sheet::with_bores(Self) -> Self
 pub fn Sheet::without_bores(Self) -> Self

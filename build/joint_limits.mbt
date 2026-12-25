@@ -63,7 +63,88 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
   let called = (solid : Int32, path : Array[UInt64]) => {
     names.name(solids[solid].name, solids[solid].component, path)
   }
-  { setting, assembly, solids, shared, called, }
+  let measured : Map[Int32, @between.Solid] = Map([])
+  let measure = (i : Int32) => {
+    match measured.get(i) {
+      Some(solid) => solid
+      None => {
+        let solid = @between.Solid::of(breps[i].0) catch {
+          MeasureError(why) => raise @joints.JointError::NotCovered(why)
+        }
+        measured[i] = solid
+        solid
+      }
+    }
+  }
+  let read : Map[Int32, Array[@flats.Outline]] = Map([])
+  {
+    setting,
+    assembly,
+    solids,
+    shared,
+    apart: (a, at, b, bt) => {
+      bodies_apart(measure(a), breps[a].0, at, breps[b].0, bt)
+    },
+    outlines: i => {
+      match read.get(i) {
+        Some(found) => found
+        None => {
+          let (brep, surface) = breps[i]
+          let found = if surface {
+            []
+          } else {
+            @flats.outlines(brep, solids[i].size, flat_side, edge => {
+              let (from, to) = edge.interval
+              Some(curve_point(edge, 0.5 * (from + to)))
+            })
+          }
+          read[i] = found
+          found
+        }
+      }
+    },
+    called,
+  }
+}
+
+///|
+/// Which parts to check against which wherever the joints put them, as `find_joint_limits` checks
+/// them: 0 stands for the bodies of the root, without `among` every part.
+pub fn Model::clash_checks(
+  self : Model,
+  among? : Array[UInt64],
+  against? : Array[UInt64],
+) -> @limits.Checks raise @joints.JointError {
+  let scene = self.limits_scene() catch { e => raise e.for_joint() }
+  scene.checks(among, against)
+}
+
+///|
+/// How far apart two bodies are where the frames put them, and how far off that may be: the second
+/// is measured where it stands to the first.
+fn bodies_apart(
+  a : @between.Solid,
+  first : @brep.Brep,
+  at : @joints.Mat,
+  second : @brep.Brep,
+  bt : @joints.Mat,
+) -> (Double, Double) raise @joints.JointError {
+  guard at.inverse() is Some(back) else {
+    raise Invalid("occurrence transform")
+  }
+  let moved = moved_brep(second, { columns: back.times(bt).columns(), }) catch {
+    e => raise e.for_joint()
+  }
+  let b = @between.Solid::of(moved) catch {
+    MeasureError(why) => raise NotCovered(why)
+  }
+  guard a.nearest(b, @double.infinity) is Some((mm, _, _, exact)) else {
+    raise NotCovered("the distance of two bodies")
+  }
+  let chord = (brep : @brep.Brep) => {
+    fmax(@tess.body_size(brep) * 1.0e-3, 1.0e-3)
+  }
+  (mm, if exact { 0.0 } else { chord(first) + chord(second) })
 }
 
 ///|

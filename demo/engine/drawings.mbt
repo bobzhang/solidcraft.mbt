@@ -473,7 +473,11 @@ pub fn drawing_do(text : String) -> String {
       _ =>
         match marked(s, d, what, asked, ids, made) {
           Some(next) => next
-          None => raise Unfit("There is no such change of a drawing.")
+          None =>
+            match toleranced(s, d, what, asked, ids, made) {
+              Some(next) => next
+              None => raise Unfit("There is no such change of a drawing.")
+            }
         }
     }
     @drawing.keep_drawings(
@@ -675,6 +679,10 @@ pub fn drawing_show(text : String) -> String {
           Some(n) => whole(n)
           None => Json::null()
         },
+        "breaks": match seen {
+          Some({ breaks: Some(b), .. }) => whole(b.bands.length())
+          _ => whole(0)
+        },
         "at": on_paper(v.centre),
         "box": box,
         "error": Json::string(
@@ -687,6 +695,7 @@ pub fn drawing_show(text : String) -> String {
     })
     let out : Map[String, Json] = Map([])
     written_on(d, picture, out)
+    toleranced_on(d, picture, out)
     for
       key, value in {
         "svg": Json::string(picture.scene.to_svg()),

@@ -404,6 +404,7 @@ fn numbered_prism(
       bits(lo),
       bits(hi),
     ].join("|"),
+    trace: None,
   }
 }
 

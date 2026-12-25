@@ -1977,8 +1977,10 @@ fn Metal::read(
     feature="F\{f.id}",
   ) catch {
     NotCovered(what) => raise Failure::NotCovered("\{why} (\{what})")
-    Refused(what) if what.has_prefix("reaches the edge of ") ||
-      what.has_prefix("leaves a recess in ") =>
+    Refused(what) if [
+        "reaches the edge of ", "leaves a recess in ", "leaves walls that ", "a fold of a wall ",
+        "a wall of the cut ", "the cut's outline ", "its walls on ",
+      ].any(start => what.has_prefix(start)) =>
       raise Failure::Invalid("`\{body}`: what \{f.name} cut \{what}")
     e => raise metal_failure(e)
   }

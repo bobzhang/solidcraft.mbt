@@ -791,6 +791,63 @@ pub fn Sheet::takes_fold(
 }
 
 ///|
+/// Which side of the line from `a` to `b` stays where it is when the sheet is folded there: the
+/// one `fixed` lies on, else the one a fold decides on (`fold_side` of
+/// crates/doc/src/sheet_surface.rs). A jog asks with `position` "start".
+pub fn Sheet::side_kept(
+  self : Sheet,
+  a : @values.Vec3,
+  b : @values.Vec3,
+  angle~ : Double,
+  radius~ : Double,
+  position~ : String,
+  flip~ : Bool = false,
+  fixed? : @values.Vec3,
+  as_before~ : Bool = false,
+  pockets~ : Array[Footprint] = [],
+) -> FoldSide raise SheetError {
+  guard angle.is_finite() &&
+    radius.is_finite() &&
+    a.is_finite() &&
+    b.is_finite() else {
+    raise Broken("a fold's length that is no number")
+  }
+  self.fold_side_of(
+    self.fold_setup(a, b, angle, radius, flip),
+    position,
+    fixed,
+    as_before,
+    pockets,
+  )
+}
+
+///|
+/// Whether a point lies on the material of a flat panel, or within `near` of it (`touches`).
+pub fn Sheet::touches(
+  self : Sheet,
+  p : @values.Vec3,
+  near : Double,
+) -> Bool raise SheetError {
+  for i, place in self.places() {
+    let q = place.inverse().point(p)
+    if !(q.z >= -near && q.z <= self.rule.thickness + near) {
+      continue
+    }
+    let q = v2(q.x, q.y)
+    let region = at(self.panels, i).region
+    if region.holds(q) ||
+      [region.outer, ..region.holes].any(ring => {
+        ring.segs.any(s => {
+          s.point_at(fmin(fmax(s.closest_param(q), 0.0), 1.0)).dist2(q) <= near
+        })
+      }) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// The panels in whose plane the line lies, on either face, and across whose material it runs:
 /// the panel, the line in its chart, and whether the stretch drawn meets the panel's.
 fn Sheet::panels_under(
@@ -939,8 +996,8 @@ const ALIKE_SIDES : String = "the sheet is the same size on both sides of the li
 
 ///|
 /// The note of a fold no fixed point or saved side decides, where its line halves the sheet and
-/// the last digit of the halves isn't known: it is where the line lies along an axis of a panel
-/// alone, between edges square to it.
+/// the last digit of the halves isn't known: it is where the line and every edge of a panel alone
+/// lie along its axes.
 fn Sheet::side_notes(
   self : Sheet,
   f : FoldSetup,
@@ -958,11 +1015,7 @@ fn Sheet::side_notes(
   let known = self.panels.length() == 1 &&
     region.holes.is_empty() &&
     (n.x == 0.0 || n.y == 0.0) &&
-    region.outer.segs.all(s => {
-      let (p, q) = (s.start(), s.end())
-      let square = if n.x == 0.0 { p.x == q.x } else { p.y == q.y }
-      s is Line(..) && (square || (p.dot2(n) - from) * (q.dot2(n) - from) > 0.0)
-    })
+    region.outer.segs.all(s => s is Line(a~, b~) && (a.x == b.x || a.y == b.y))
   if known || !(along == against || nearly_equal(along, against)) {
     []
   } else {

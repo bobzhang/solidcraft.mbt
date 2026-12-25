@@ -219,6 +219,64 @@ fn Curved::shifted(self : Curved, t : @values.Vec3) -> Curved {
 }
 
 ///|
+const CONTACT_IN_PIECES = "not supported yet: SMLib offset faces: a blend on a moved face has its contact line in pieces: it cannot be taken off and put back"
+
+///|
+/// Whether the round `g` touches the face `h` along one line: one edge, or some that join where
+/// nothing else meets but the round's own seam (`one_line_rail` of offset_faces.rs).
+fn Model::in_one_line(
+  self : Model,
+  g : Int32,
+  h : Int32,
+  users : Array[Array[Int32]],
+) -> Bool raise FacesError {
+  let own : Array[Int32] = []
+  for l in self.face(g).loops {
+    for u in l {
+      if !own.contains(u.edge) {
+        own.push(u.edge)
+      }
+    }
+  }
+  let pieces = own.filter(e => at(users, e).contains(h))
+  if pieces.length() < 2 {
+    return true
+  }
+  let seams = own.filter(e => at(users, e).iter().all(k => k == g))
+  let joined = Array::make(pieces.length(), false)
+  joined[0] = true
+  let mut grew = true
+  while grew {
+    grew = false
+    for i, a in pieces {
+      for j in (i + 1)..<pieces.length() {
+        let b = at(pieces, j)
+        let (p, q) = self.edge(a).ends
+        for v in [p, q] {
+          let ends = self.edge(b).ends
+          guard ends.0 == v || ends.1 == v else { continue }
+          for k, e in self.edges {
+            if (e.ends.0 == v || e.ends.1 == v) &&
+              !at(users, k).is_empty() &&
+              k != a &&
+              k != b &&
+              !seams.contains(k) {
+              return false
+            }
+          }
+          if at(joined, i) != at(joined, j) {
+            joined[i] = true
+            joined[j] = true
+            grew = true
+          }
+        }
+      }
+    }
+  }
+  joined.iter().all(j => j)
+}
+
+///|
 /// The rounds that go along with the faces in `movers`, each moved `d` along its outward
 /// normal.
 fn Model::followers(
@@ -252,6 +310,14 @@ fn Model::followers(
         continue
       }
       let round = self.face(g)
+      if round.sup is (Cyl(_, _, _) | Ring(_, _, _, _)) &&
+        !f.sup.same(round.sup, self.edge(e).path.at(0.5).0, self.size, 1.0e-6) {
+        for p in next(g) {
+          if self.smooth(p.1, g, p.0) && !self.in_one_line(g, p.0, users) {
+            raise Refused(CONTACT_IN_PIECES)
+          }
+        }
+      }
       match (f.sup, round.sup) {
         (Plane(_, _), Plane(_, _)) => continue
         // the rest of a round face divided on purpose

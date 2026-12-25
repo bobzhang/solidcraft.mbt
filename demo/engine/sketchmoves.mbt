@@ -13,14 +13,7 @@ fn shifted(
     return None
   }
   guard session.val is Some(s) else { raise Unfit("No design is open.") }
-  let ids = indexes(asked.get("curves"), sk.curves.length())
-    .map(c => sk.curves[c].id)
-    ..append(
-      indexes(asked.get("points"), sk.points.length()).map(p => sk.points[p].id),
-    )
-  if ids.is_empty() {
-    raise Unfit("Click the curves first.")
-  }
+  let ids = picked_ids(sk, asked)
   let centre = match asked.get("at") {
     Some(Object({ "x": Number(x, ..), "y": Number(y, ..), .. })) =>
       Some(@values.vec2(x, y))

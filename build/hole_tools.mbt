@@ -860,6 +860,7 @@ fn Run::hole_tools(
         }),
       ),
       key: "\{key}|\{tools.length()}|\{vec_key(start)}|\{vec_key(dir)}|\{bits(top)}|\{bits(end)}|\{bits(size)}|\{drill.key()}",
+      trace: None,
     })
   }
   let round = (radius : Double, lo : Double, name : String) => {
