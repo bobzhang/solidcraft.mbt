@@ -450,6 +450,9 @@ fn Run::follow_link(
   link : Map[String, Json],
   placed : Map[Int32, @values.Vec2],
 ) -> Unit? {
+  if text_in(link, "kind") is Some("intersect") {
+    return self.follow_cut(f, plane, sketch, link, placed)
+  }
   if link.get("source") is Some(Object(source)) &&
     text_in(source, "type") is Some("vertex") {
     return self.vertex_stays(plane, sketch, link, source, placed)

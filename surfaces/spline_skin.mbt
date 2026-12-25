@@ -832,7 +832,13 @@ fn thicken_skins(
       raise NotCovered("thickening a spline surface with a slit along its seam")
     }
   }
-  let least = if symmetric {
+  let least = if net
+    .skins()
+    .iter()
+    .all(s => s.turned() is Some({ round: Some(_), .. })) {
+    // turned arcs are moved exactly
+    0.0
+  } else if symmetric {
     THIN_BOTH
   } else if net.skins().iter().any(s => s.turned() is Some(_)) {
     THIN_TURNED

@@ -44,7 +44,7 @@ test "the footprint is the width, the centreline and the base bends' setbacks" {
 test "a folded bead has its 26 faces where their parts say" {
   for far in [false, true] {
     let b = rib_along_y(far, plain_rib)
-    let net : Net = { vertices: [], edges: [], faces: [], }
+    let net = Net::new()
     let place : @geom.Rigid3 = {
       x: v3(1.0, 0.0, 0.0),
       y: v3(0.0, 1.0, 0.0),

@@ -59,6 +59,8 @@ fn TextAlign::start(self : TextAlign, width : Double) -> Double {
 /// A glyph on its run's baseline, in millimetres, with its outline in font units.
 #derive(Eq, @debug.Debug)
 pub(all) struct PlacedGlyph {
+  /// Its number in the run's font.
+  id : Int32
   x : Double
   advance : Double
   outline : Array[Array[Seg2]]
@@ -69,6 +71,9 @@ pub(all) struct PlacedGlyph {
 #derive(Eq, @debug.Debug)
 pub(all) struct TextRun {
   text : String
+  /// Set in the font of the symbols, and not in the text's own.
+  symbols : Bool
+  units_per_em : Int32
   /// Millimetres to the font unit.
   scale : Double
   /// Where the baseline starts on the sheet.
@@ -85,17 +90,23 @@ fn TextRun::reach(self : TextRun) -> Double {
 }
 
 ///|
+/// Where a point of a glyph's outline, in font units, lands on the sheet.
+fn TextRun::placement(self : TextRun, g : PlacedGlyph) -> (Vec2) -> Vec2 {
+  let turn = from_angle(self.angle)
+  p => {
+    let along = p.x * self.scale + g.x
+    let up = p.y * self.scale
+    self.origin +
+    vec2(along * turn.x - up * turn.y, along * turn.y + up * turn.x)
+  }
+}
+
+///|
 /// The glyphs' outlines on the sheet, closed loops filled where they wind round at all.
 pub fn TextRun::outlines(self : TextRun) -> Array[Array[Seg2]] {
-  let turn = from_angle(self.angle)
   let out = []
   for g in self.glyphs {
-    let place = (p : Vec2) => {
-      let along = p.x * self.scale + g.x
-      let up = p.y * self.scale
-      self.origin +
-      vec2(along * turn.x - up * turn.y, along * turn.y + up * turn.x)
-    }
+    let place = self.placement(g)
     for l in g.outline {
       out.push(
         l.map(seg => {
@@ -246,6 +257,8 @@ fn Lettering::lay(
     if !glyphs.is_empty() {
       runs.push({
         text: text.to_string(),
+        symbols: in_font == 1,
+        units_per_em: fonts[in_font].units_per_em,
         scale: scale(in_font),
         origin: vec2(0.0, 0.0),
         angle: 0.0,
@@ -273,7 +286,7 @@ fn Lettering::lay(
     let outline = font.outline(id) catch {
       BadFont(why) => raise Invalid("font: \{why}")
     }
-    glyphs.push({ x: start + along, advance, outline, })
+    glyphs.push({ id, x: start + along, advance, outline, })
     pen = start + along + advance
     along += advance
     text.write_char(c)

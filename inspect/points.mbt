@@ -35,8 +35,8 @@ pub struct Placed {
 /// A body's faces, to look from.
 priv struct Skin {
   brep : @brep.Brep
-  /// The triangles of its mesh by face, with a box round each.
-  faces : Array[(Array[Tri], Box3)]
+  /// Its mesh.
+  tree : Tree
   /// How far at most the mesh is off the faces.
   off : Double
   size : Double
@@ -50,20 +50,13 @@ fn Skin::of(brep : @brep.Brep) -> Skin raise Refused {
   let mesh = @tess.tessellate(brep, spec) catch {
     _ => raise Refused("The body has no mesh to look from.")
   }
+  Skin::on(brep, mesh, spec)
+}
+
+///|
+/// The body's faces by a mesh of it made to `spec`.
+fn Skin::on(brep : @brep.Brep, mesh : @tess.BodyMesh, spec : @tess.Spec) -> Skin {
   let size = @tess.body_size(brep)
-  let faces = Array::makei(brep.faces.length(), _ => ([], no_box))
-  for i, t in mesh.triangles {
-    let f = mesh.face_of_triangle[i]
-    guard faces.get(f) is Some((list, box)) else { continue }
-    let tri : Tri = {
-      a: mesh.positions[t.0],
-      b: mesh.positions[t.1],
-      c: mesh.positions[t.2],
-    }
-    list.push(tri)
-    let own = tri.box()
-    faces[f] = (list, box.join(own.lo, own.hi))
-  }
   let outward = Array::make(brep.faces.length(), 1.0)
   for shell in brep.shells {
     if shell is Faces(faces~, ..) {
@@ -76,7 +69,7 @@ fn Skin::of(brep : @brep.Brep) -> Skin raise Refused {
   }
   {
     brep,
-    faces,
+    tree: Tree::of(mesh),
     off: 2.0 * spec.tolerance(size).chord,
     size,
     kits: Map([]),
@@ -93,19 +86,43 @@ fn Skin::foot(
   p : @values.Vec3,
   from : @values.Vec3,
 ) -> (Double, @values.Vec3, Bool)? {
-  let kit = self.kits.get_or_init(f, () => FaceKit::of(self.brep, f))
-  guard kit is Some(kit) else { return None }
+  guard self.kit(f) is Some(kit) else { return None }
   let about = (from - p).len()
   let mut best : (Double, @values.Vec3, Bool)? = None
+  let take = (d : Double, q : @values.Vec3, square : Bool) => {
+    if (d - about).abs() <= self.off && !(best is Some(old) && old.0 <= d) {
+      best = Some((d, q, square))
+    }
+  }
+  let mut past = None
   for place in kit.places(from, self.off) {
-    guard settle(Fixed(p), place, self.size) is Some((d, _, q)) else {
-      continue
+    match settle_free(Fixed(p), place, self.size) {
+      Some((d, _, q, true)) => take(d, q, place is OnFace(_, _, _))
+      Some((d, _, _, false)) if place is OnFace(surf, _, uv) &&
+        place.holds([uv.0, uv.1]) &&
+        surf.partials(uv.0, uv.1, 0) is Some(e) => past = Some((d, e[0][0]))
+      _ => ()
     }
-    if (d - about).abs() > self.off {
-      continue
+  }
+  if best is None && past is Some((least, start)) {
+    // From near the middle of a round face all of it is about as near, and the nearest place
+    // can be on an edge far from the start.
+    let most = (start - p).len()
+    for edge in kit.edges {
+      let mut near = edge.seeds[0]
+      for s in edge.seeds {
+        if (s.1 - p).len() < (near.1 - p).len() {
+          near = s
+        }
+      }
+      if settle(Fixed(p), OnEdge(edge.curve, edge.interval, near.0), self.size)
+        is Some((d, _, q)) &&
+        d <= most {
+        take(d, q, false)
+      }
     }
-    if !(best is Some(old) && old.0 <= d) {
-      best = Some((d, q, place is OnFace(_, _, _)))
+    if best is None && most - least <= 0.1 * TOUCHING {
+      take(most, start, true)
     }
   }
   best
@@ -137,35 +154,12 @@ fn Skin::nearest(
   self : Skin,
   p : @values.Vec3,
 ) -> (Double, @values.Vec3, Int32, Bool, Array[(Int32, @values.Vec3)])? {
-  // How far each face's mesh is, for those near enough to matter.
-  let far = []
-  let mut least = 1.0 / 0.0
-  for f, face in self.faces {
-    let (tris, box) = face
-    if tris.is_empty() || box.away(p).sqrt() > least + 2.0 * self.off {
-      continue
-    }
-    let mut near = tris[0].closest(p)
-    let mut d = (near - p).len()
-    for i in 1..<tris.length() {
-      let q = tris[i].closest(p)
-      let e = (q - p).len()
-      if e < d {
-        d = e
-        near = q
-      }
-    }
-    least = least.fmin(d)
-    far.push((d, f, near))
-  }
+  let far = self.tree.near(p, 2.0 * self.off)
   let mut best = None
   let mut unknown = 1.0 / 0.0
   let on = []
   for item in far {
-    let (d, f, from) = item
-    if d > least + 2.0 * self.off {
-      continue
-    }
+    let (f, d, from) = item
     match self.foot(f, p, from) {
       None => unknown = unknown.fmin(d - self.off)
       Some((d, q, square)) => {
@@ -188,9 +182,7 @@ fn Skin::nearest(
 /// Whether `p`, not on the skin, is inside. The ball round it up to the skin is on one side, so
 /// where the nearest point is on an edge the look is from further off in that ball.
 fn Skin::has(self : Skin, p : @values.Vec3) -> Bool? {
-  let box = self.faces
-    .iter()
-    .fold(init=no_box, (b, f) => b.join(f.1.lo, f.1.hi))
+  let box = self.tree.branches[0].box
   let mut at = p
   for _ in 0..<60 {
     // Clear of all of it.

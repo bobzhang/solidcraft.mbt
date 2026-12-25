@@ -18,6 +18,7 @@ import {
   "bobzhang/solidcraft/numerics",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
   "moonbitlang/core/bigint",

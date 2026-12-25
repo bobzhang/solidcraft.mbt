@@ -84,7 +84,7 @@ fn FaceKit::beside_tip(
   let least = 1.0e-6 * across.0.fmax(across.1)
   let round = across.0 <= least
   guard round || across.1 <= least else { return }
-  if self.trims.contains(uv) {
+  if self.trims.covers(uv) {
     out.push(Fixed(d[0][0]))
   }
   // A little way in from the tip.
@@ -203,7 +203,7 @@ fn Spot::jet(self : Spot, at : Array[Double]) -> Jet? {
 /// Whether the place is on the body: in the face's outline.
 fn Spot::holds(self : Spot, at : Array[Double]) -> Bool {
   match self {
-    OnFace(_, trims, _) => trims.contains((at[0], at[1]))
+    OnFace(_, trims, _) => trims.covers((at[0], at[1]))
     OnEdge(_, _, _) | Fixed(_) => true
   }
 }
@@ -252,6 +252,31 @@ fn settle(
   b : Spot,
   size : Double,
 ) -> (Double, @values.Vec3, @values.Vec3)? {
+  match settle_free(a, b, size) {
+    Some((d, p, q, true)) => Some((d, p, q))
+    _ => None
+  }
+}
+
+///|
+/// The same on the whole surfaces, and whether both points lie on the faces themselves.
+fn settle_free(
+  a : Spot,
+  b : Spot,
+  size : Double,
+) -> (Double, @values.Vec3, @values.Vec3, Bool)? {
+  settle_from(a, b, size, [..a.start(), ..b.start()], 4)
+}
+
+///|
+/// The same from the parameters `start`, turning at poles at most `hops` times.
+fn settle_from(
+  a : Spot,
+  b : Spot,
+  size : Double,
+  start : Array[Double],
+  hops : Int32,
+) -> (Double, @values.Vec3, @values.Vec3, Bool)? {
   let split = a.start().length()
   let ranges = [..a.ranges(), ..b.ranges()]
   let n = ranges.length()
@@ -261,11 +286,12 @@ fn settle(
       _ => None
     }
   }
-  let mut at = [..a.start(), ..b.start()]
+  let mut at = start
   guard jets(at) is Some(first) else { return None }
   let mut here = first
   let mut damp = 0.0
   let mut rests = false
+  let gaps = [(here.0.p - here.1.p).len()]
   for _ in 0..<200 {
     let (x, y) = here
     let r = x.p - y.p
@@ -273,6 +299,9 @@ fn settle(
     let way = [..x.d, ..y.d.map(d => -d)]
     let g = way.map(d => r.dot(d))
     let held = Array::makei(n, i => {
+      if way[i].len() <= 1.0e-12 * size {
+        return true
+      }
       match ranges[i] {
         Some((lo, hi)) =>
           (at[i] <= lo && g[i] >= 0.0) || (at[i] >= hi && g[i] <= 0.0)
@@ -318,7 +347,15 @@ fn settle(
         at = next
         here = there
         damp = if damp < 1.0e-9 { 0.0 } else { damp * 0.1 }
-        if moved <= 1.0e-12 * size {
+        // From near the middle of a ball every way is about as near, and the steps go on.
+        gaps.push(gap.len())
+        let slowed = (steps : Int32, by : Double) => {
+          let k = gaps.length() - 1 - steps
+          k >= 0 && gaps[k] - gap.len() <= by * size
+        }
+        if moved <= 1.0e-12 * size ||
+          slowed(8, 1.0e-11) ||
+          (gaps.length() > 50 && slowed(25, 1.0e-8)) {
           rests = true
           break
         }
@@ -334,11 +371,54 @@ fn settle(
       break
     }
   }
-  if rests && a.holds(at[:split].to_owned()) && b.holds(at[split:].to_owned()) {
-    Some(((here.0.p - here.1.p).len(), here.0.p, here.1.p))
-  } else {
-    None
+  if !rests {
+    return None
   }
+  let (x, y) = here
+  // At a pole one parameter does nothing, and another value of it can lead nearer.
+  let r = x.p - y.p
+  for k, jet in [x, y] {
+    guard jet.d is [du, dv] else { continue }
+    let (still, other) = if du.len() <= 1.0e-12 * size {
+      (0, 1)
+    } else if dv.len() <= 1.0e-12 * size {
+      (1, 0)
+    } else {
+      continue
+    }
+    let (spot, from, away) = if k == 0 { (a, 0, r) } else { (b, split, -r) }
+    guard spot.ranges()[other] is Some((lo, hi)) else { return None }
+    let into = if at[from + other] - lo <= hi - at[from + other] {
+      1.0
+    } else {
+      -1.0
+    }
+    let all = match spot.ranges()[still] {
+      Some(range) => range
+      None => (0.0, 2.0 * PI)
+    }
+    let mut most = 1.0e-8 * size
+    let mut turned = None
+    for i in 0..<16 {
+      let to = at[from:from + 2].to_owned()
+      to[still] = all.0 + (all.1 - all.0) * i.to_double() / 16.0
+      guard spot.jet(to) is Some(there) else { continue }
+      let way = there.d[other]
+      let gain = -into * away.dot(way) / way.len()
+      if gain > most {
+        most = gain
+        turned = Some(to[still])
+      }
+    }
+    if turned is Some(to) {
+      guard hops > 0 else { return None }
+      let next = at.copy()
+      next[from + still] = to
+      return settle_from(a, b, size, next, hops - 1)
+    }
+  }
+  let held = a.holds(at[:split].to_owned()) && b.holds(at[split:].to_owned())
+  Some(((x.p - y.p).len(), x.p, y.p, held))
 }
 
 ///|

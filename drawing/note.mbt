@@ -481,11 +481,15 @@ fn NoteLook::write(self : NoteLook, record : Map[String, Json]) -> Unit {
 
 ///|
 /// What a leader is put on by a pick: the corner or centre, or the edge.
-fn Picked::note_end(self : Picked) -> (String, Json) {
+fn Picked::note_end(self : Picked) -> (String, Json) raise DrawingError {
   match self.what {
     Point(point) => ("corner", point.to_json())
     Straight(edge, _) | Round(edge, ..) | Curved(edge) =>
       ("edge", edge.to_json())
+    Side(_) =>
+      raise Invalid(
+        "a leader goes to an edge, a corner or a centre, not to the outline of a round face",
+      )
   }
 }
 
