@@ -97,7 +97,7 @@ fn stock_boolean(
   guard boolean_brep(brep, tool, kind) is Some((made, origins)) else {
     return None
   }
-  let same = !(kind is Join) && nothing_changed(brep, made, origins)
+  let same = !(kind is Join) && nothing_changed(brep, made, origins, kind)
   if same {
     return Some((shape, false))
   }

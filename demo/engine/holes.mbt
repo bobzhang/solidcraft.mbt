@@ -1,6 +1,7 @@
 ///|
 /// `bodies` (none: all but standard parts), `diameters` (`[[from, to], …]`), `slots`, `touching`
-/// and `axis_tolerance`. The answer has the names the original's has.
+/// and `axis_tolerance`. The answer has the names the original's has, and `broken`: what hole steps
+/// left that is in no list, being open to the side by half a turn or more.
 fn hole_stacks(model : @build.Model, fields : Map[String, Json]) -> Json raise {
   let usual = @inspect.StackRules::usual()
   let length = (key : String, usual : Double, most : Double) => {
@@ -82,6 +83,17 @@ fn hole_stacks(model : @build.Model, fields : Map[String, Json]) -> Json raise {
   Json::object({
     "stacks": Json::array(stacks),
     "lone": Json::array(lone),
+    // The original's answer says nothing of these.
+    "broken": Json::array(
+      found.broken.map(h => {
+        "body": Json::string(h.body),
+        "feature": Json::number(h.source.0.to_double()),
+        "name": Json::string(h.source.1),
+        "at": at(h.at),
+        "axis": at(h.axis),
+        "d_mm": round(h.diameter),
+      }),
+    ),
     "unchecked": reasons(found.unchecked),
   })
 }

@@ -495,7 +495,7 @@ fn both_hands(
       ..holes.map(h => "\{bits(h.x)},\{bits(h.y)},\{h.vertical}"),
     ].join("|")
     let names = numbered_names(brep, f.id)
-    ({ brep, names, key, } : Operand)
+    ({ brep, names, key, trace: None, } : Operand)
   }
   let right = if ends.any(e => e.hand > 0.0) {
     Some(built(p, holes))

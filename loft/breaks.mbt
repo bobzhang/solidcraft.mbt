@@ -178,3 +178,34 @@ fn Skin::pieces(
   out.push(rest)
   out
 }
+
+///|
+/// Whether two pieces of a profile that meet are swept along a spline as one wall: the kernel cuts the swept
+/// surface where it is at most G1, each piece kept in its own parameter from 0 to 1. So a line runs on into an
+/// arc where both have one speed.
+fn swept_as_one(a : @values.Seg2, b : @values.Seg2) -> Bool raise LoftError {
+  let plane : @values.Plane = {
+    origin: @values.vec3_zero,
+    x: v3(1.0, 0.0, 0.0),
+    y: v3(0.0, 1.0, 0.0),
+  }
+  let derivs = (s : @values.Seg2, at_end : Bool) => {
+    let (spans, widths) = beziers(segment_curve(plane, s, false))
+    let k = if at_end { spans.length() - 1 } else { 0 }
+    span_end_derivs(at(spans, k), at(widths, k), at_end)
+  }
+  !at_most_g1(derivs(a, true), derivs(b, false), CONTINUITY_ANGLE)
+}
+
+///|
+/// Which pieces of loops run on into the next one's wall, by their numbers counted through the loops. The seam
+/// of a loop stays a crease.
+fn runs_on(loops : Array[@values.Loop2]) -> Array[Bool] raise LoftError {
+  let out = []
+  for l in loops {
+    for i, s in l.segs {
+      out.push(i + 1 < l.segs.length() && swept_as_one(s, at(l.segs, i + 1)))
+    }
+  }
+  out
+}

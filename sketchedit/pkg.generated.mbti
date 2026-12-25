@@ -28,6 +28,8 @@ pub fn clean_text(String) -> String
 
 pub fn connect_new(@sketch.Sketch, Int32) -> Array[String] raise Refused
 
+pub fn copied(@sketch.Sketch, Array[String]) -> Taken raise Refused
+
 pub fn copy_entities(@sketch.Sketch, Array[String], @values.Vec2, angle? : Double, center? : @values.Vec2) -> Array[String] raise Refused
 
 pub fn detach_point(@sketch.Sketch, Int32, Int32) -> Int32 raise Refused
@@ -60,6 +62,10 @@ pub fn offset(@sketch.Sketch, Array[String], Double, side? : @values.Vec2, chain
 
 pub fn offset_leaves_out(@sketch.Sketch, Array[String], String, chain? : Bool) -> Bool
 
+pub fn paste(@sketch.Sketch, @sketch.Sketch, Array[String], @values.Vec2, kin? : Kin) -> Pasted raise Refused
+
+pub fn paste_step(Double) -> Double
+
 pub fn polygon(@sketch.Sketch, @values.Vec2, Double, Double, Int32, outside? : Bool) -> Polygon raise Refused
 
 pub fn polygon_on_edge(@sketch.Sketch, @values.Vec2, @values.Vec2, Int32) -> Polygon raise Refused
@@ -67,6 +73,8 @@ pub fn polygon_on_edge(@sketch.Sketch, @values.Vec2, @values.Vec2, Int32) -> Pol
 pub fn project(@sketch.Sketch, Map[String, @json.Json], Array[Trace], Array[String]) -> String raise
 
 pub fn rectangular_pattern(@sketch.Sketch, Array[String], Int32, Double, count2? : Int32, spacing2? : Double, along? : String) -> (String, Array[String]) raise Refused
+
+pub fn replace_contents(@sketch.Sketch, @sketch.Sketch, kin? : Kin) -> Pasted raise Refused
 
 pub fn resolve(@sketch.Sketch, before? : Map[String, Double]) -> @sketch.SolveReport raise Refused
 
@@ -114,6 +122,12 @@ pub(all) struct Cornered {
 }
 pub fn Cornered::warning(Self) -> String?
 
+pub(all) enum Kin {
+  SameSketch
+  SameDesign
+  OtherDesign
+}
+
 pub struct LooseEnds {
   open : Array[Int32]
   untied : Array[Touch]
@@ -139,6 +153,12 @@ pub struct OffsetSide {
   second : Bool
 }
 
+pub(all) struct Pasted {
+  curves : Array[String]
+  points : Array[String]
+  constraints : Array[(String, String)]
+}
+
 pub struct Polygon {
   curves : Array[String]
   constraints : Array[String]
@@ -162,6 +182,15 @@ pub struct Slot {
   constraints : Array[String]
   centre_line : String
   middle : String
+}
+
+pub(all) struct Taken {
+  curves : Int32
+  points : Int32
+  texts : Int32
+  constraints : Array[String]
+  center : @values.Vec2
+  extent : Double
 }
 
 pub(all) enum Touch {
