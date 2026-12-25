@@ -247,6 +247,33 @@ test "a rim's round under several posts" {
     }
     refused_too_large(() => fillet(body, edge, size))
   }
+  // vd-n125-Oj0: the second post stands clear of the round, 1.25 of its radii off the rim
+  let mut near = @primitives.make_cylinder(
+      v3(0.0, 0.0, 0.0),
+      v3(0.0, 0.0, 1.0),
+      16.987394,
+      12.0,
+    ).brep
+  for
+    post in [
+      @primitives.make_cylinder(
+        v3(-8.984488, 11.40936, 11.0),
+        v3(0.0, 0.0, 1.0),
+        0.74684,
+        6.0,
+      ).brep,
+      @primitives.make_cylinder(
+        v3(-10.423139, -8.207872, 11.0),
+        v3(0.0, 0.0, 1.0),
+        0.74684,
+        6.0,
+      ).brep,
+    ] {
+    near = with_pin(near, post, Union)
+  }
+  refused_too_large(() => {
+    fillet(near, at_points([(16.987394, 0.0, 12.0)]), 2.378913)
+  })
   // vc-af09: part of a rim, and one post that the round ends within; the app has 17.2 mm³ more
   let half = less(
     @primitives.make_cylinder(

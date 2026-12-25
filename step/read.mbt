@@ -507,71 +507,109 @@ fn matrix_of(p : Placement) -> @geom.Matrix {
 }
 
 ///|
-/// A rigid motion backwards.
-fn matrix_back(m : @geom.Matrix) -> @geom.Matrix {
+/// A placement backwards; an operator's may scale, stretch and mirror. `None` for one that
+/// flattens.
+fn matrix_back(m : @geom.Matrix) -> @geom.Matrix? {
   let (x, y, z, t) = (m.x.xyz(), m.y.xyz(), m.z.xyz(), m.t.xyz())
-  @geom.Matrix::of_axes(
-    @values.vec3(x.x, y.x, z.x),
-    @values.vec3(x.y, y.y, z.y),
-    @values.vec3(x.z, y.z, z.z),
-    @values.vec3(-t.dot(x), -t.dot(y), -t.dot(z)),
+  let size = x.dot(y.cross(z))
+  let rows = [y.cross(z), z.cross(x), x.cross(y)].map(r => r.scale(1.0 / size))
+  guard rows is [a, b, c] && rows.all(r => r.is_finite()) else { return None }
+  Some(
+    @geom.Matrix::of_axes(
+      @values.vec3(a.x, b.x, c.x),
+      @values.vec3(a.y, b.y, c.y),
+      @values.vec3(a.z, b.z, c.z),
+      @values.vec3(-t.dot(a), -t.dot(b), -t.dot(c)),
+    ),
   )
 }
 
 ///|
-/// The place an item says: a placement's frame, or a transformation operator with one scale.
+/// The attributes of a transformation operator from `axis1` on: its name and its description
+/// come first, and some writers leave out the second, some write three.
+fn operator_attributes(e : Entity) -> Array[Val] {
+  let p = e.params()
+  let described = if e.name().has_suffix("NON_UNIFORM") { 9 } else { 7 }
+  let labels = match p.get(1) {
+    Some(Ref(_)) => 1
+    Some(Null) if p.length() + 1 == described => 1
+    _ if p.length() == described + 1 && !(p.get(2) is Some(Ref(_))) => 3
+    _ => 2
+  }
+  if labels < p.length() {
+    p[labels:].to_owned()
+  } else {
+    []
+  }
+}
+
+///|
+/// The unit axes of a transformation operator from its `axis1`, `axis2` and `axis3`, as ISO
+/// 10303-42 `base_axis` derives them: z from `axis3` (+z without one), x from `axis1` square to
+/// z, y from `axis2` (+y without one) square to both, so it is a mirror where that y is against
+/// z × x. Where nothing is left of `axis2` y is z × x.
+fn operator_axes(
+  axis1 : Vec3?,
+  axis2 : Vec3?,
+  axis3 : Vec3?,
+) -> (Vec3, Vec3, Vec3)? {
+  let unit = (v : Vec3) => if v.len() > 1.0e-12 { unit_or(v) } else { None }
+  let z = axis3.unwrap_or(@values.vec3_z)
+  let a = axis1.unwrap_or(
+    if z == @values.vec3_x || z == -@values.vec3_x {
+      @values.vec3_y
+    } else {
+      @values.vec3_x
+    },
+  )
+  guard unit(a - z.scale(a.dot(z))) is Some(x) else { return None }
+  let b = axis2.unwrap_or(@values.vec3_y)
+  let y = unit(b - z.scale(b.dot(z)) - x.scale(b.dot(x))).unwrap_or(z.cross(x))
+  Some((x, y, z))
+}
+
+///|
+/// The place an item says: a placement's frame, or a transformation operator with its scale or
+/// its three.
 fn Importer::frame(
   self : Importer,
   item : Int64,
   geo : Geo,
 ) -> @geom.Matrix raise StepError {
   let e = self.ex.entity(item)
-  if e.name() != "CARTESIAN_TRANSFORMATION_OPERATOR_3D" {
+  if !(e.name()
+    is ("CARTESIAN_TRANSFORMATION_OPERATOR_3D"
+    | "CARTESIAN_TRANSFORMATION_OPERATOR_3D_NON_UNIFORM")) {
     return matrix_of(geo.placement(item))
   }
-  // (name, description, id, axis1, axis2, origin, scale, axis3; the first two of the
-  // supertypes left out by some writers)
-  let p = e.params()
-  let from = if p.length() >= 8 {
-    3
-  } else if p.length() == 6 {
-    1
-  } else {
-    raise Refused("#\{item}: a transformation without its parameters")
-  }
-  let at = (i : Int32) => param_of(p, from + i)
-  let direction = (v : Val) => {
-    match v {
-      Ref(id) => Some(geo.direction(id))
-      _ => None
+  // axis1, axis2, origin, scale, axis3, scale2, scale3
+  let p = operator_attributes(e)
+  let direction = (i : Int32) => {
+    match p.get(i) {
+      None | Some(Null) => None
+      Some(v) => Some(geo.direction(reference(v, "transformation direction")))
     }
   }
-  let o = geo.point(reference(at(2), "transformation origin"))
-  let scale = match at(3) {
-    Null => 1.0
-    v => positive(number(v, "transformation scale"), "a transformation's scale")
-  }
-  let x = direction(at(0))
-  let y = direction(at(1))
-  let z = match direction(at(4)) {
-    Some(z) => z
-    None =>
-      match (x, y) {
-        (Some(x), Some(y)) =>
-          match unit_or(x.cross(y)) {
-            Some(z) => z
-            None => raise Refused("#\{item}: a transformation without its axes")
-          }
-        _ => @values.vec3_z
+  let scale = (i : Int32, plain : Double) => {
+    match p.get(i) {
+      None | Some(Null) => plain
+      Some(v) => {
+        let s = number(v, "transformation scale")
+        if s == 0.0 || !s.is_finite() {
+          raise Refused("#\{item}: a transformation of no scale")
+        }
+        s
       }
+    }
   }
-  let x = match x {
-    Some(x) => unit_or(x - z.scale(x.dot(z))).unwrap_or(across(z))
-    None => across(z)
+  let o = geo.point(reference(param_of(p, 2), "transformation origin"))
+  let k = scale(3, 1.0)
+  let (ky, kz) = (scale(5, k), scale(6, k))
+  guard operator_axes(direction(0), direction(1), direction(4))
+    is Some((x, y, z)) else {
+    raise Refused("#\{item}: a transformation without its axes")
   }
-  let up = z.cross(x)
-  let up = if y is Some(y) && y.dot(up) < 0.0 { -up } else { up }
-  @geom.Matrix::of_axes(x.scale(scale), up.scale(scale), z.scale(scale), o)
+  @geom.Matrix::of_axes(x.scale(k), y.scale(ky), z.scale(kz), o)
 }
 
 ///|
@@ -630,11 +668,15 @@ fn Importer::placement_of(
       (i1, i2)
     }
     let (m1, m2) = (self.frame(i1, g1), self.frame(i2, g2))
-    if child.contains(r1) || !child.contains(r2) {
-      matrix_back(m1).concat(m2)
+    let (from, to) = if child.contains(r1) || !child.contains(r2) {
+      (m1, m2)
     } else {
-      matrix_back(m2).concat(m1)
+      (m2, m1)
     }
+    guard matrix_back(from) is Some(back) else {
+      raise Refused("singular transformation")
+    }
+    back.concat(to)
   }
   read() catch {
     e => {
@@ -835,7 +877,11 @@ fn Importer::representation(
             continue
           }
         }
-        matrix_back(from).concat(to)
+        guard matrix_back(from) is Some(back) else {
+          self.note("mapped item #\{item}: singular transformation")
+          continue
+        }
+        back.concat(to)
       }
       for r in self.linked([source]) {
         self.representation(r, m.concat(place), name, here, depth + 1)
@@ -885,21 +931,36 @@ fn Importer::item(
       self.note("more than \{MAX_PLACED_FACES} faces: the rest are left out")
       return
     }
+    let mut faces = b.faces
     let body = if place == @geom.matrix_identity {
       own
     } else {
-      @primitives.transform({ brep: own, origins: [], }, place).brep catch {
+      // A mirror image has its faces in an order of its own: each says which it was.
+      let origins = Array::makei(own.faces.length(), i => {
+        @primitives.FaceOrigin::Segment(loop_=i, segments=[])
+      })
+      let moved = @primitives.transform({ brep: own, origins, }, place) catch {
         e => {
           self.note("\{e_name(name, item)}: not imported: \{e}")
           self.left_out.push({ at, name, why: Refused(e.to_string()), })
           continue
         }
       }
+      if !faces.is_empty() {
+        let colors = Map::from_array(faces)
+        faces = []
+        for i, o in moved.origins {
+          if o is Segment(loop_~, ..) && colors.get(loop_) is Some(c) {
+            faces.push((i, c))
+          }
+        }
+      }
+      moved.brep
     }
     if b.lacking {
       self.lacking.push(self.parts.length())
     }
-    self.parts.push({ name, body, color: b.color, faces: b.faces, })
+    self.parts.push({ name, body, color: b.color, faces, })
   }
 }
 

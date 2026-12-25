@@ -200,7 +200,7 @@ async function handle(data) {
     const error = engine.export(data.kind === "step" ? "step " + new Date().toISOString().slice(0, 19) : data.kind, JSON.stringify(data.bodies));
     if (error) throw new Error(error);
     const bytes = get(engine.exported());
-    postMessage({ type: "file", bytes, name: last.name + "." + data.kind, note: data.note }, [bytes.buffer]);
+    postMessage({ type: "file", bytes, name: last.name + "." + data.kind, note: [data.note, engine.export_lacks()].filter(Boolean).join(" ") }, [bytes.buffer]);
   } else if (data.type === "save") {
     const note = engine.keep_view(JSON.stringify(data.view || { bodies: {}, constructions: [] }));
     const size = engine.save();

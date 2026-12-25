@@ -143,6 +143,7 @@ pub fn Model::update(self : Model) -> Unit raise @design.DesignError {
   if self.settle_captures() {
     self.work_out()
   }
+  self.run.edited = true
   self.stand()
 }
 
@@ -348,6 +349,7 @@ fn Run::new(
     poses: [],
     posed_from: 0,
     astray: false,
+    edited: false,
     filed: None,
     settled_at: Map([]),
     old_patches: [],

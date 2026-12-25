@@ -119,6 +119,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   }
   let places = document.placements(self.run.unplaced_at(self.marker))
   let names = WorldNames::new(document, self.own_bodies())
+  let images = document.mirror_images()
   let out = []
   for body in self.own_bodies() {
     let look = match look_in(body_looks.get(body.name)) {
@@ -146,6 +147,9 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
       }
       if self.run.astray && !path.is_empty() {
         why = [..why, MAY_STAND_ELSEWHERE]
+      }
+      if self.run.edited && path.any(id => images.contains(id)) {
+        why = [..why, IMAGE_NOT_FOLLOWED]
       }
       let mut stands = at
       let shape = body.shape.at(at) catch {
@@ -204,3 +208,18 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   }
   out
 }
+
+///|
+/// The occurrences placed as mirror images of others (`assembly.mirrors`).
+fn Document::mirror_images(self : Document) -> Set[UInt64] {
+  let out : Set[UInt64] = Set([])
+  for item in list_in(object_in(self.root.get("assembly")), "mirrors") {
+    if item is Object(mirror) && whole(mirror.get("occurrence")) is Some(id) {
+      out.insert(id)
+    }
+  }
+  out
+}
+
+///|
+const IMAGE_NOT_FOLLOWED : String = "It may stand elsewhere: it is the mirror image of another part, and following that after a change can't be done yet."
