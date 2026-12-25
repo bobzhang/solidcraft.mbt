@@ -1,0 +1,278 @@
+// Ported from crates/engine/tests/unit/cmd/holes_tests.rs. The numbers follow from each design: a
+// plate of 60 × 40 × 10 from the origin, holed from its top.
+
+///|
+/// The plate with the steps `more` after it.
+fn holed(more : Array[String]) -> @build.Model raise {
+  let plate = "{\"id\":1,\"name\":\"Box1\",\"body_names\":[\"Plate\"],\"type\":\"box\",\"corner\":[0,0,0],\"length\":\"60\",\"width\":\"40\",\"height\":\"10\",\"operation\":\"new_body\"}"
+  let steps = [plate, ..more].join(",")
+  @build.Model::open(
+    @utf8.encode(
+      "{\"format\":\"solidcraft/99\",\"name\":\"t\",\"units\":\"mm\",\"next_id\":90,\"params\":[],\"features\":[\{steps}]}",
+    ),
+  )
+}
+
+///|
+/// A hole down from the top at `x`, 20; `more` are its other fields.
+fn drilled(
+  id : Int32,
+  name : String,
+  x : Double,
+  d : String,
+  more~ : String = "\"hole\":{\"type\":\"simple\"}",
+) -> String {
+  "{\"id\":\{id},\"name\":\"\{name}\",\"type\":\"hole\",\"position\":[\{x},20,10],\"direction\":[0,0,-1],\"diameter\":\"\{d}\",\{more}}"
+}
+
+///|
+/// A round cut along z.
+fn drill(id : Int32, x : Double, r : String, z~ : Double = 0.0) -> String {
+  "{\"id\":\{id},\"name\":\"Drill\{id}\",\"participants\":[\"Plate\"],\"type\":\"cylinder\",\"base\":[\{x},20,\{z}],\"axis\":[0,0,1],\"radius\":\"\{r}\",\"height\":\"10\",\"operation\":\"cut\"}"
+}
+
+///|
+/// To a thousandth of a millimetre.
+fn short(x : Double) -> Double {
+  (x * 1000.0).round() / 1000.0 + 0.0
+}
+
+///|
+/// A hole in a line: where it starts, its size and depth, whether it goes through, its step, and
+/// what is special about it.
+fn line_of(h : @inspect.Hole) -> String {
+  let c = h.center
+  let a = h.axis
+  let out = [
+    "\{h.body} at \{short(c.x)},\{short(c.y)},\{short(c.z)} along \{short(a.x)},\{short(a.y)},\{short(a.z)}: \{short(h.diameter)} x \{short(h.depth)}",
+  ]
+  if h.through {
+    out.push("through")
+  }
+  if h.source is Some((_, name)) {
+    out.push("by \{name}")
+  }
+  if h.thread is Some(t) {
+    let hand = match t.hand {
+      RightHand => "right"
+      LeftHand => "left"
+      BothHands => "both"
+    }
+    out.push("\{t.designation} \{hand}\{if t.modeled { " cut" } else { "" }}")
+  }
+  if h.counterbore is Some(b) {
+    out.push("bored \{short(b.diameter)} x \{short(b.depth)}")
+  }
+  if h.countersink is Some(s) {
+    out.push("sunk \{short(s.diameter)} at \{short(s.angle)}")
+  }
+  if h.lean is Some(l) && l > @inspect.USUAL_LEAN {
+    out.push("leans \{short(l)}")
+  }
+  out.join(", ")
+}
+
+///|
+test "a through hole and a tapped one with their sizes" {
+  let model = holed([
+    drilled(2, "Through", 15.0, "6"),
+    drilled(
+      3,
+      "Tapped",
+      45.0,
+      "5 mm",
+      more="\"depth\":\"8\",\"hole\":{\"type\":\"simple\"},\"thread\":\"M6\"",
+    ),
+  ])
+  let found = @inspect.holes_of(model)
+  debug_inspect(
+    found.holes.map(line_of),
+    content=(
+      #|[
+      #|  "Plate at 15,20,10 along 0,0,-1: 6 x 10, through, by Through",
+      #|  "Plate at 45,20,10 along 0,0,-1: 5 x 8, by Tapped, M6 right",
+      #|]
+    ),
+  )
+  debug_inspect(found.groups.map(g => g.holes), content="[[0], [1]]")
+  debug_inspect((found.unchecked, found.unsure), content="([], [])")
+  assert_eq(@inspect.holes_of(model, names=["Plate"]).holes.length(), 2)
+  let missing = Some(@inspect.holes_of(model, names=["Nope"])) catch {
+    _ => None
+  }
+  assert_true(missing is None)
+}
+
+///|
+test "a cut thread leaves its hole whole, until a wider drill takes it" {
+  let thread = "{\"id\":3,\"name\":\"Thread1\",\"type\":\"thread\",\"face\":[16.65,20,5],\"designation\":\"M4x0.7\",\"modeled\":true,\"continuous_flanks\":true,\"cone_tip\":true,\"start_on_face\":true}"
+  // The least diameter of an M4 nut, 4 - 1.25 * 0.7 * sqrt(3) / 2.
+  debug_inspect(
+    @inspect.holes_of(holed([drill(2, 15.0, "1.65"), thread])).holes.map(
+      line_of,
+    ),
+    content=(
+      #|["Plate at 15,20,10 along 0,0,-1: 3.242 x 10, through, by Drill2, M4 right cut"]
+    ),
+  )
+  debug_inspect(
+    @inspect.holes_of(
+      holed([drill(2, 15.0, "1.65"), thread, drill(4, 15.0, "3")]),
+    ).holes.map(line_of),
+    content=(
+      #|["Plate at 15,20,10 along 0,0,-1: 6 x 10, through, by Drill4"]
+    ),
+  )
+}
+
+///|
+test "only the holes that start in a box" {
+  let model = holed([
+    drilled(2, "A", 10.0, "6"),
+    drilled(3, "B", 30.0, "6"),
+    drilled(4, "C", 50.0, "4"),
+  ])
+  let of = (lo : @values.Vec3, hi : @values.Vec3) => {
+    let found = @inspect.holes_of(model, within=(lo, hi))
+    (found.holes.length(), found.groups.map(g => g.holes), found.outside)
+  }
+  let zero = @values.vec3(0.0, 0.0, 0.0)
+  debug_inspect(
+    of(@values.vec3(5.0, 0.0, 0.0), @values.vec3(35.0, 40.0, 20.0)),
+    content="(2, [[0, 1]], 1)",
+  )
+  // They start on the top, over this one.
+  debug_inspect(of(zero, @values.vec3(60.0, 40.0, 9.0)), content="(0, [], 3)")
+  let turned = Some(of(@values.vec3(9.0, 0.0, 0.0), zero)) catch { _ => None }
+  assert_true(turned is None)
+}
+
+///|
+test "a mirror turns the thread of its copy the other way" {
+  let tapped = "\"depth\":\"8\",\"hole\":{\"type\":\"simple\"},\"thread\":"
+  let model = holed([
+    drilled(2, "Right", 15.0, "5 mm", more=tapped + "\"M6\""),
+    "{\"id\":4,\"name\":\"Mirror1\",\"body_names\":[\"Plate (2)\"],\"type\":\"mirror\",\"features\":[],\"plane\":{\"type\":\"origin\",\"name\":\"YZ\"},\"bodies\":[\"Plate\"]}",
+  ])
+  let found = @inspect.holes_of(model)
+  debug_inspect(
+    found.holes.map(line_of),
+    content=(
+      #|[
+      #|  "Plate at 15,20,10 along 0,0,-1: 5 x 8, by Right, M6 right",
+      #|  "Plate (2) at -15,20,10 along 0,0,-1: 5 x 8, by Right, M6 left",
+      #|]
+    ),
+  )
+  assert_eq(found.groups.length(), 2)
+}
+
+///|
+test "copies of a hole are one line of the table" {
+  let model = holed([
+    drilled(2, "Through", 15.0, "6"),
+    "{\"id\":3,\"name\":\"Row\",\"type\":\"pattern\",\"features\":[2],\"pattern\":{\"type\":\"rectangular\",\"dir1\":[0,1,0],\"count1\":\"3\",\"spacing1\":\"8\"},\"blend_copies_together\":true}",
+    drilled(4, "Small", 45.0, "4"),
+  ])
+  debug_inspect(
+    @inspect.holes_of(model).groups.map(g => {
+      (short(g.like.diameter), g.holes.length())
+    }),
+    content="[(6, 3), (4, 1)]",
+  )
+}
+
+///|
+test "how far a hole leans from its face" {
+  let tilted = "{\"id\":2,\"name\":\"Tilted\",\"type\":\"hole\",\"position\":[30,20,10],\"direction\":[0.2588190451025208,0,-0.9659258262890684],\"diameter\":\"4\",\"hole\":{\"type\":\"simple\"}}"
+  let holes = @inspect.holes_of(
+      holed([tilted, drilled(3, "Square", 10.0, "4")]),
+    ).holes
+  debug_inspect(
+    holes.map(h => h.lean.map(short)),
+    content="[Some(0), Some(15)]",
+  )
+}
+
+///|
+test "counterbores, countersinks and a drill's point" {
+  let seat = (text : String) => "\"depth\":\"8\",\"hole\":{\{text}}"
+  let model = holed([
+    drilled(
+      2,
+      "Bored",
+      10.0,
+      "5",
+      more=seat(
+        "\"type\":\"counterbore\",\"cb_diameter\":\"9\",\"cb_depth\":\"4\"",
+      ),
+    ),
+    drilled(
+      3,
+      "Sunk",
+      25.0,
+      "5",
+      more=seat(
+        "\"type\":\"countersink\",\"cs_diameter\":\"10\",\"cs_angle\":\"90 deg\"",
+      ),
+    ),
+    drilled(
+      5,
+      "Drilled",
+      52.0,
+      "6",
+      more="\"depth\":\"6\",\"hole\":{\"type\":\"drilled\",\"tip_angle\":\"118 deg\"}",
+    ),
+  ])
+  debug_inspect(
+    @inspect.holes_of(model).holes.map(line_of),
+    content=(
+      #|[
+      #|  "Plate at 10,20,10 along 0,0,-1: 5 x 8, by Bored, bored 9 x 4",
+      #|  "Plate at 25,20,10 along 0,0,-1: 5 x 8, by Sunk, sunk 10 at 90",
+      #|  "Plate at 52,20,10 along 0,0,-1: 6 x 6, by Drilled",
+      #|]
+    ),
+  )
+}
+
+///|
+test "a hole broken by a keyway or an edge counts, a notch doesn't" {
+  let model = holed([
+    drill(2, 30.0, "3"),
+    drill(3, 1.5, "3"),
+    drill(4, 60.0, "3"),
+    "{\"id\":5,\"name\":\"Key\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[29,20,-1],\"length\":\"2\",\"width\":\"5\",\"height\":\"12\",\"operation\":\"cut\"}",
+  ])
+  debug_inspect(
+    @inspect.holes_of(model).holes.map(h => (short(h.center.x), h.through)),
+    content="[(1.5, true), (30, true)]",
+  )
+}
+
+///|
+test "a hole through two fins is two holes, both through" {
+  let model = holed([
+    "{\"id\":2,\"name\":\"Gap\",\"participants\":[\"Plate\"],\"type\":\"box\",\"corner\":[10,-1,4],\"length\":\"70\",\"width\":\"50\",\"height\":\"2\",\"operation\":\"cut\"}",
+    drill(3, 30.0, "3"),
+  ])
+  let found = @inspect.holes_of(model)
+  debug_inspect(
+    found.holes.map(h => (short(h.depth), h.through)),
+    content="[(4, true), (4, true)]",
+  )
+}
+
+///|
+test "a hole that scaling left on a spline face is found" {
+  let model = holed([
+    drilled(2, "Hole", 20.0, "4"),
+    "{\"id\":3,\"name\":\"Scale\",\"type\":\"scale\",\"bodies\":[\"Plate\"],\"origin\":[0,0,0],\"factor\":\"1\",\"factors\":[\"1.5\",\"1.5\",\"1\"]}",
+  ])
+  debug_inspect(
+    @inspect.holes_of(model).holes.map(line_of),
+    content=(
+      #|["Plate at 30,30,10 along 0,0,-1: 6 x 10, through, by Hole"]
+    ),
+  )
+}

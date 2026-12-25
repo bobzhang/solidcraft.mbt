@@ -113,6 +113,7 @@ pub fn Design::import_parameters(Self, String) -> Followed raise DesignError
 pub fn Design::is_edited(Self) -> Bool
 pub fn Design::keep_body_names(Self, Map[UInt64, Array[String]]) -> Unit raise DesignError
 pub fn Design::kept_rounds(Self) -> Map[UInt64, KeptRound]
+pub fn Design::length_parameter(Self, String) -> Double raise DesignError
 pub fn Design::move_row(Self, RowKey, Int32) -> Unit raise DesignError
 pub fn Design::move_rule(Self, String, Int32?) -> Unit raise DesignError
 pub fn Design::not_in_table(Self, Self) -> Array[String] raise DesignError

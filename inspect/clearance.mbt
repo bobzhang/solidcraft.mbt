@@ -32,6 +32,8 @@ pub struct Clearance {
   /// Those nearer than asked for, the nearest first.
   near : Array[Near]
   intended : Array[Intended]
+  /// What the threads on the bodies say of those that overlap or are near.
+  threads : Threading
   /// The nearest bodies of each body asked for, and how far they are; none where that wasn't asked.
   nearest : Array[(String, Array[(String, Double)])]
   unchecked : Array[Unchecked]
@@ -45,6 +47,7 @@ pub struct Clearance {
 ///|
 /// The bodies that overlap by `least` mm³ or more and those nearer than `gap` mm. What is nearer
 /// than `touching` is in contact. `nearest` lists so many neighbours of each body.
+/// `ignore_threads` leaves out the screws in holes tapped with their thread.
 pub fn clearance(
   model : @build.Model,
   among~ : Among = Among::all(),
@@ -52,7 +55,12 @@ pub fn clearance(
   least~ : Double = 0.01,
   touching~ : Double = 1.0e-6,
   nearest~ : Int32 = 0,
+  ignore_threads~ : Bool = false,
 ) -> Clearance raise Refused {
+  let threaded = Threaded::of(model, {
+    ignore: ignore_threads,
+    from_drill: false,
+  })
   let within = (what : String, x : Double, most : Double) => {
     if !(x >= 0.0 && x <= most) {
       raise Refused("\{what} must be a number from 0 to \{most}.")
@@ -112,7 +120,12 @@ pub fn clearance(
       } else {
         match shared(a, b) {
           Err(why) => {
-            unknown(why, None)
+            // What a thread explains needs no volume.
+            if threaded.stays(a.title, b.title, None) {
+              unknown(why, None)
+            } else {
+              known[pair] = Some(0.0)
+            }
             continue
           }
           Ok(found) => sliver = found
@@ -121,6 +134,9 @@ pub fn clearance(
     }
     if sliver is Some(overlap) && overlap.volume >= least {
       known[pair] = Some(0.0)
+      if !threaded.stays(a.title, b.title, None) {
+        continue
+      }
       match scene.meant(a, b) {
         Some(why) =>
           intended.push({
@@ -141,7 +157,7 @@ pub fn clearance(
     }
     guard found is Some((distance, from, to, exact)) else { continue }
     known[pair] = Some(distance)
-    if distance >= gap {
+    if distance >= gap || !threaded.stays(a.title, b.title, None) {
       continue
     }
     match scene.meant(a, b) {
@@ -183,6 +199,7 @@ pub fn clearance(
     overlaps,
     near,
     intended,
+    threads: threaded.found,
     nearest: lists,
     unchecked: scene.unchecked,
     bodies: scene.roles.iter().filter(r => r.0).count(),

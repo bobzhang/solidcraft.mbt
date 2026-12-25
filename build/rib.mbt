@@ -124,6 +124,7 @@ fn Run::fitted_walls(
         brep,
         names: body.shape.faces,
         key: "body\{body.shape.revision}",
+        trace: None,
       }.at(by)
       if outer_box(support.brep).apart(outer_box(wall.brep)) {
         continue
@@ -151,12 +152,17 @@ fn Run::fitted_walls(
       f,
       own,
       whole,
-      { brep, names: next.faces, key: "wall\{next.revision}", },
+      { brep, names: next.faces, key: "wall\{next.revision}", trace: None, },
       Join,
     )
   }
   guard whole.brep is Some(brep) else { raise Invalid("the rib made no solid") }
-  { brep, names: whole.faces, key: "\{key}|fitted|\{whole.revision}", }
+  {
+    brep,
+    names: whole.faces,
+    key: "\{key}|fitted|\{whole.revision}",
+    trace: None,
+  }
 }
 
 ///|

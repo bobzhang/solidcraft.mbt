@@ -220,12 +220,13 @@ fn Sheet::bend_chart(
 
 ///|
 /// One side of a bend's zone as it is in the body `now`, laid flat, with the face beyond each edge.
+/// None where an edge crosses it at a slant or in a curve.
 fn Sheet::bend_side(
   self : Sheet,
   zone : Zone,
   now : @brep.Brep,
   depth : Double,
-) -> (Array[@values.Region2], Array[(@values.Seg2, Int32)]) raise SheetError {
+) -> (Array[@values.Region2], Array[(@values.Seg2, Int32)])? raise SheetError {
   let { axis, along, flat, } = self.bend_chart(zone, depth)
   let regions = []
   let edges = []
@@ -266,9 +267,7 @@ fn Sheet::bend_side(
             c.x_axis.cross(c.y_axis).dot(along).abs() > 1.0 - 1.0e-12
           _ => false
         }
-        guard straight else {
-          raise NotCovered("a cut that crosses a bend at a slant or in a curve")
-        }
+        guard straight else { return None }
         let seg : @values.Seg2 = Line(a~, b~)
         segs.push(seg)
         for other in e.uses {
@@ -297,7 +296,7 @@ fn Sheet::bend_side(
     regions.push(({ outer: at(loops, outer).ccw(), holes, } : @values.Region2))
     edges.append(beyond)
   }
-  (regions, edges)
+  Some((regions, edges))
 }
 
 ///|
@@ -436,7 +435,7 @@ fn slanted_walls(
       face.surface is (Plane(..) | PlaneThrough(..)) &&
       loops is [points] &&
       points.length() >= 3 else {
-      raise NotCovered("a cut that isn't square through the sheet")
+      raise NotCovered(NOT_SQUARE)
     }
     let outline = @values.Loop2::polygon(points)
     faces.push(i)
@@ -528,6 +527,29 @@ pub fn Sheet::read_back(
   names : Array[String],
   feature~ : String,
 ) -> Made raise SheetError {
+  self.read_panels(now, names, feature~) catch {
+    NotCovered(NOT_SQUARE) as e => {
+      if self.unfolded {
+        raise e
+      }
+      let flat = self.settle().0.flat()
+      self.read_across(flat, flat.pieces(), now, names, feature)
+    }
+    e => raise e
+  }
+}
+
+///|
+const NOT_SQUARE : String = "a cut that isn't square through the sheet"
+
+///|
+/// `read_back` where every wall is square to the piece of the sheet it is in, or a flat one.
+fn Sheet::read_panels(
+  self : Sheet,
+  now : @brep.Brep,
+  names : Array[String],
+  feature~ : String,
+) -> Made raise SheetError {
   let t = self.rule.thickness
   let (settled, _) = self.settle()
   let flat = settled.flat()
@@ -590,7 +612,7 @@ pub fn Sheet::read_back(
         gone.all(g => common(g, h).is_empty()) &&
         under.all(g => common(g, h).is_empty()) &&
         through[:i].all(g => common(g, h).is_empty()) else {
-        raise NotCovered("a cut that isn't square through the sheet")
+        raise NotCovered(NOT_SQUARE)
       }
       slack += holes[i].more * t
       slants.append(holes[i].edges)
@@ -724,8 +746,10 @@ pub fn Sheet::read_back(
     for p in pieces {
       guard p.0 is OfZone(z) else { continue }
       let zone = at(flat.zones, z)
-      let (top, edges) = self.bend_side(zone, now, 0.0)
-      let (bottom, edges_below) = self.bend_side(zone, now, t)
+      guard self.bend_side(zone, now, 0.0) is Some((top, edges)) &&
+        self.bend_side(zone, now, t) is Some((bottom, edges_below)) else {
+        return self.read_across(flat, pieces, now, names, feature)
+      }
       let edges = [..edges, ..edges_below]
       let { axis, along, flat: chart, } = self.bend_chart(zone, 0.0)
       let before = slack

@@ -64,6 +64,13 @@ fn Strip::extent(self : Strip) -> Extent raise DressError {
   let b = at(self.ends, 1).reach
   let mut low = fmin(a.0, a.2)
   let mut high = fmax(b.0, b.2)
+  for e in self.ends {
+    if e.how is Peak(apex~, ..) {
+      let s = (apex - self.start).dot(self.d)
+      low = fmin(low, s)
+      high = fmax(high, s)
+    }
+  }
   for k, e in self.ends {
     if e.level is Some(level) {
       // against a round wall the end may bulge past both its corners
@@ -428,6 +435,25 @@ fn Strip::face(
         v_axis=unit_of(wide),
       )
       let flat = (id : Int32) => plane_pcurve(surface, at(edges, id))
+      // an end's edges, from side 0 to side 1 or back
+      let over = (e : StripEnd, up : Bool) => {
+        let list : Array[DUse] = if e.how is Peak(edges=[a, b], ..) {
+          if up {
+            [
+              { edge: a, forward: true, pcurve: flat(a), },
+              { edge: b, forward: false, pcurve: flat(b), },
+            ]
+          } else {
+            [
+              { edge: b, forward: true, pcurve: flat(b), },
+              { edge: a, forward: false, pcurve: flat(a), },
+            ]
+          }
+        } else {
+          [{ edge: e.edge, forward: e.outward == up, pcurve: flat(e.edge), }]
+        }
+        list
+      }
       {
         surface,
         nurbs: None,
@@ -438,9 +464,9 @@ fn Strip::face(
         loops: [
           [
             { edge: lines.1, forward: true, pcurve: flat(lines.1), },
-            { edge: e1.edge, forward: !e1.outward, pcurve: flat(e1.edge), },
+            ..over(e1, false),
             { edge: lines.0, forward: false, pcurve: flat(lines.0), },
-            { edge: e0.edge, forward: e0.outward, pcurve: flat(e0.edge), },
+            ..over(e0, true),
           ],
         ],
         forward: true,

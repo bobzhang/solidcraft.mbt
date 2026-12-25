@@ -756,10 +756,19 @@ fn Seats::face_beside(
     }
     None =>
       for i in beside {
-        if flat(i) is Some(own) &&
-          !(chosen is Some((_, _, _, area)) && area > own.3) {
-          chosen = Some(own)
+        guard flat(i) is Some(own) else { continue }
+        if chosen is Some((_, _, _, area)) {
+          // Of equal ones SolidCraft takes the last its kernel lists, which isn't known here.
+          if (area - own.3).abs() <= 1.0e-9 * area {
+            raise NotCovered(
+              "a joint on an edge between two faces of one size, neither of them named",
+            )
+          }
+          if area > own.3 {
+            continue
+          }
         }
+        chosen = Some(own)
       }
   }
   guard chosen is Some((i, n, c, _)) else {

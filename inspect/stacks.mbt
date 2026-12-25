@@ -496,7 +496,7 @@ pub fn stacks_among(
       unchecked.push((b.title, PERFORATED))
       continue
     }
-    let own = bores(brep) catch {
+    let own = whole_bores(FaceBook::of(brep, b.faces), b.threads) catch {
       Refused(why) => {
         unchecked.push((b.title, why))
         continue

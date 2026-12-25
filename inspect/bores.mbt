@@ -114,9 +114,10 @@ pub fn bores(body : @brep.Brep) -> Array[Bore] raise Refused {
   let tapers = []
   for i, face in body.faces {
     guard forward[i] is Some(forward) else { continue }
-    let (frame, slope) = match face.surface {
-      Cylinder(frame~, ..) => (frame, None)
-      Cone(frame~, half_angle~, ..) => (frame, Some(@det.tan(half_angle)))
+    let round = cylinder_of(face)
+    let (frame, slope) = match (round, face.surface) {
+      (Some((frame, _)), _) => (frame, None)
+      (_, Cone(frame~, half_angle~, ..)) => (frame, Some(@det.tan(half_angle)))
       _ => continue
     }
     guard frame.x_axis.cross(frame.y_axis).normalized() is Some(axis) &&
@@ -126,12 +127,14 @@ pub fn bores(body : @brep.Brep) -> Array[Bore] raise Refused {
     }
     guard hollow(face, forward, frame.origin, axis) else { continue }
     guard heights(body, i, frame.origin, axis) is Some(t) else { continue }
-    match face.surface {
-      Cylinder(radius~, ..) if radius.is_finite() && radius > 0.0 =>
-        if wall(body, i, frame, axis, radius, t) is Some(w) {
+    match (round, face.surface) {
+      (Some((_, radius)), _) =>
+        if radius.is_finite() &&
+          radius > 0.0 &&
+          wall(body, i, frame, axis, radius, t) is Some(w) {
           walls.push(w)
         }
-      Cone(radius_at_origin~, ..) =>
+      (_, Cone(radius_at_origin~, ..)) =>
         if slope is Some(slope) &&
           slope.is_finite() &&
           radius_at_origin.is_finite() {
@@ -151,6 +154,60 @@ pub fn bores(body : @brep.Brep) -> Array[Bore] raise Refused {
     w.through(tapers)
   }
   pair_walls(walls)
+}
+
+///|
+/// The cylinder a face lies on, also where it is given as a spline, as scaling leaves one.
+fn cylinder_of(face : @brep.Face) -> (@brep.Frame, Double)? {
+  match face.surface {
+    Cylinder(frame~, radius~) => return Some((frame, radius))
+    Spline(..) | RationalSpline(..) => ()
+    _ => return None
+  }
+  let surf = Surf::of(face) catch { _ => return None }
+  let ((u0, u1), (v0, v1)) = face.domain
+  let at = (i : Int32, j : Int32) => {
+    let u = u0 + (u1 - u0) * (i.to_double() + 0.5) / 8.0
+    let v = v0 + (v1 - v0) * (j.to_double() + 0.5) / 8.0
+    guard surf.partials(u, v, 1) is Some(d) &&
+      d[1][0].cross(d[0][1]).normalized() is Some(n) else {
+      return None
+    }
+    Some((d[0][0], n))
+  }
+  // Two normals that differ show the axis, and where they cross it.
+  guard at(0, 0) is Some((p, n)) else { return None }
+  let mut other = None
+  for place in [(3, 0), (0, 3), (1, 1)] {
+    if at(place.0, place.1) is Some((q, m)) && n.cross(m).len() > 1.0e-3 {
+      other = Some((q, m))
+      break
+    }
+  }
+  guard other is Some((q, m)) && n.cross(m).normalized() is Some(axis) else {
+    return None
+  }
+  let across = m - n.scale(n.dot(m))
+  guard across.normalized() is Some(y) else { return None }
+  let s = (q - p).dot(y) / m.dot(y)
+  let back = (q - p).dot(n) - s * m.dot(n)
+  let origin = p + n.scale(back)
+  let radius = back.abs()
+  if !(radius > 0.0 && radius <= 1.0e6) {
+    return None
+  }
+  for i in 0..<8 {
+    for j in 0..<8 {
+      guard at(i, j) is Some((p, n)) else { return None }
+      let off = p - origin
+      if n.dot(axis).abs() > 1.0e-7 ||
+        ((off - axis.scale(off.dot(axis))).len() - radius).abs() > 0.1 * NEAR {
+        return None
+      }
+    }
+  }
+  let x_axis = n
+  Some(({ origin, x_axis, y_axis: axis.cross(x_axis), }, radius))
 }
 
 ///|
@@ -249,7 +306,7 @@ fn wall(
   let turn = (x : Double) => x - (x / TAU).floor() * TAU
   // The angles of its sides, which run along the axis; two when it is part of a turn.
   let sides : Array[Double] = []
-  let mut rim : @values.Vec3? = None
+  let rims : Array[(@values.Vec3, @values.Vec3, @values.Vec3)] = []
   for e, _ in uses {
     guard body.edges.get(e) is Some(edge) else { return None }
     let at = (s : Double) => {
@@ -278,11 +335,23 @@ fn wall(
           sides.push(here)
         }
       }
-    } else if rim is None {
-      rim = Some(middle)
+    } else {
+      rims.push((a, middle, b))
     }
   }
-  guard sides is [a, b] && rim is Some(rim) else { return None }
+  guard sides is [a, b] && !rims.is_empty() else { return None }
+  // One that runs from side to side, where there is one.
+  let close = (x : Double, y : Double) => {
+    let apart = turn(x - y)
+    apart.fmin(TAU - apart) * radius <= COAXIAL
+  }
+  let rim = rims
+    .iter()
+    .find_first(r => {
+      let (p, q) = (angle(r.0), angle(r.2))
+      (close(p, a) && close(q, b)) || (close(p, b) && close(q, a))
+    })
+    .unwrap_or(rims[0]).1
   // The middle of a rim says which way round the wall is.
   let ccw = turn(b - a)
   let covered = if turn(angle(rim) - a) <= ccw { ccw } else { TAU - ccw }
