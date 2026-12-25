@@ -69,6 +69,7 @@ priv struct ThreadOn {
   wall : Barrel
   thread : @threads.Thread
   groove : @threads.Groove
+  class : String?
   left : Bool
   starts : Int32
   /// Where it runs along the wall's axis.
@@ -124,12 +125,35 @@ fn Run::thread_step(self : Run, f : Feature) -> Unit raise Failure {
   if ask.modeled && on.length() > 1 {
     raise NotCovered("a modelled thread on several walls")
   }
-  for one in on {
+  let names = on.map(one => self.bodies[one.body].name)
+  for k, one in on {
     if ask.modeled {
       self.cut_thread(f, one, ask)
     } else if ask.tip != "none" {
       self.cut_thread_ends(f, one, ask)
     }
+    self.note_thread(names[k], {
+      ..NotedThread::of(
+        one.thread,
+        f.id,
+        one.wall.internal,
+        one.wall.origin,
+        one.wall.axis,
+        (one.start, one.end),
+        one.wall.radius,
+      ),
+      designation: kept_designation(ask.designation, one.thread),
+      class: one.class,
+      hand: if ask.hand == "both" {
+        BothHands
+      } else if one.left {
+        LeftHand
+      } else {
+        RightHand
+      },
+      starts: one.starts,
+      modeled: ask.modeled,
+    })
   }
 }
 
@@ -1051,6 +1075,7 @@ fn Run::thread_on(
     wall,
     thread,
     groove,
+    class,
     left,
     starts,
     start,

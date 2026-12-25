@@ -1153,6 +1153,9 @@ pub fn joint_let_go(text : String) -> String {
     if last.stopped_by_loop is Some(id) {
       notes.push("The loop at \{named(id)} lets it go no farther.")
     }
+    if last.stopped_by_contact is Some((a, b, _)) {
+      notes.push("\{a} and \{b} touch.")
+    }
     { "notes": Json::array(notes.map(n => Json::string(n))) }
   })
 }
