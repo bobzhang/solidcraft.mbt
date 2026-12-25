@@ -139,10 +139,7 @@ fn Drawing::outside_the_flat(
     }
   }
   let factor = view.scale.factor()
-  let spacing = match self.record.get("dimension_spacing") {
-    Some({ "offset_mm": Number(mm, ..), .. }) => mm
-    _ => 10.0
-  }
+  let spacing = self.dimension_spacing()
   Some(
     if high <= -low {
       high * factor + spacing

@@ -14,6 +14,8 @@ pub fn nothing_drawn(BytesView) -> String
 
 pub fn read(BytesView, dpi? : Double) -> Drawing raise SvgError
 
+pub fn read_template(BytesView) -> Template raise SvgError
+
 pub fn text_of(BytesView) -> BytesView raise SvgError
 
 pub fn unit(String) -> (String, Double)?
@@ -41,6 +43,12 @@ pub(all) enum Shape {
   Arc(c~ : @values.Vec2, a~ : @values.Vec2, b~ : @values.Vec2)
   Curve(Array[@values.Seg2])
   Region(outer~ : @values.Loop2, holes~ : Array[@values.Loop2])
+}
+
+pub struct Template {
+  drawing : Drawing
+  fields : Array[(Int32, String)]
+  unread : Int32
 }
 
 // Type aliases

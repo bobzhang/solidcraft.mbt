@@ -189,7 +189,7 @@ test "a dimension is made of what is picked on a view" {
   assert_true(d.pick(top, at(30.0, 20.0), bodies) is None)
   let add = (picks : Array[Picked], how : NewDimension) => {
     let (next, id) = d.add_dimension(top, picks, how, bodies, ids)
-    let (_, read) = next.dimensions_on(sheet)[0]
+    let (_, read, _) = next.dimensions_on(sheet)[0]
     let made = read.unwrap_or_error()
     assert_eq(made.id, id)
     (next, made)
@@ -218,7 +218,7 @@ test "a dimension is made of what is picked on a view" {
   assert_eq(sheeted.remove_view(top).stored("dimensions").length(), 0)
   assert_eq(sheeted.remove_dimension(angle.id).stored("dimensions").length(), 0)
   let told = sheeted.set_dimension(angle.id, decimals=0, text="{value} typ.")
-  let (_, read) = told.dimensions_on(sheet)[0]
+  let (_, read, _) = told.dimensions_on(sheet)[0]
   assert_eq(read.unwrap_or_error().override_text, Some("{value} typ."))
   assert_true(fails(() => sheeted.set_dimension(angle.id, decimals=9)))
 }
@@ -616,7 +616,8 @@ test "chains and sets of picked corners, put where they are dragged" {
   for kind in ["chain", "baseline", "ordinate"] {
     let (d, id) = d.add_dimension_set(view, kind, picks, how, bodies, ids)
     let (one, found) = read(d, id)
-    assert_eq(one.offset, 10.0)
+    // Below the plate, whose bottom corners they start at.
+    assert_eq(one.offset, -10.0)
     assert_eq(
       found.members,
       if kind == "chain" {
@@ -625,6 +626,10 @@ test "chains and sets of picked corners, put where they are dragged" {
         [15.0, 60.0]
       },
     )
+    let own = d.read_dimension(id, bodies)
+    assert_true(own.members == found.members && own.value == found.value)
+    assert_true(!own.is_angle && d.dimensions().contains(id))
+    assert_true(fails(() => d.read_dimension(id + 1UL, bodies)))
     // Below the plate: a chain goes by its ends, the others by what is outermost.
     let d = d.move_dimension(id, vec2(200.0, 115.0), bodies)
     assert_true(near_to(read(d, id).0.offset, -20.0, 1.0e-9))

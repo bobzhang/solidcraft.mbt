@@ -272,6 +272,8 @@ fn blend_rolling_ring(
     lengths: ring_lengths(pieces),
     shift: 0.0,
     marks: [],
+    guide: None,
+    in_open: false,
     found: Map([]),
   }
   roll.march()
