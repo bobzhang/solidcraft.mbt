@@ -119,6 +119,7 @@ pub fn Sheet::corner_join(
   gap : Double?,
   feature~ : String,
 ) -> Made raise SheetError {
+  self.refuse_wound()
   self.with_corner(covering, covered, join, gap).built(feature, [])
 }
 

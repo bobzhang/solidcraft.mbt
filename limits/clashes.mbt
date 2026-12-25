@@ -18,6 +18,8 @@ pub(all) struct Clash {
   key : String
   /// The volume they share, in mm³.
   volume : Double
+  /// The bodies of the two that go into each other, by their pairs' places.
+  priv pairs : Array[Int32]
 }
 
 ///|
@@ -58,9 +60,9 @@ pub fn Checks::clashes(
 ) -> (Array[Clash], Array[String]) raise @joints.JointError {
   let geometry = self.geometry
   let frames = geometry.frames({ setting, assembly, })
-  let found : Map[(Key, Key), (Pair, Double)] = Map([])
+  let found : Map[(Key, Key), (Pair, Double, Array[Int32])] = Map([])
   let unknown = []
-  for pair in geometry.pairs {
+  for i, pair in geometry.pairs {
     let volume = geometry.clash(pair, frames) catch {
       NotCovered(why) => {
         unknown.push("\{pair.ma.name} and \{pair.mb.name}: \{why}")
@@ -70,23 +72,47 @@ pub fn Checks::clashes(
     }
     if volume > 0.0 {
       let key = pair.key()
-      let (first, so_far) = found.get(key).unwrap_or((pair, 0.0))
-      found[key] = (first, so_far + volume)
+      let (first, so_far, pairs) = found.get(key).unwrap_or((pair, 0.0, []))
+      pairs.push(i)
+      found[key] = (first, so_far + volume, pairs)
     }
   }
   let clashes = found
     .iter()
     .map(entry => {
-      let (key, (pair, volume)) = entry
+      let (key, (pair, volume, pairs)) = entry
       let (a, b) = if pair.ma.key <= pair.mb.key {
         (pair.ma.name, pair.mb.name)
       } else {
         (pair.mb.name, pair.ma.name)
       }
-      { a, b, volume, key: "\{key.0.text()} \{key.1.text()}", }
+      { a, b, volume, pairs, key: "\{key.0.text()} \{key.1.text()}", }
     })
     .to_array()
   (clashes, unknown)
+}
+
+///|
+/// How deep the two parts are in each other where the joints are now: the farthest any point of
+/// either's boundary inside the other is from that one's boundary, where that is more than
+/// `over`; else `over`.
+pub fn Checks::depth(
+  self : Checks,
+  clash : Clash,
+  setting : @joints.Setting,
+  assembly : @joints.Assembly,
+  over~ : Double,
+) -> Double raise @joints.JointError {
+  let geometry = self.geometry
+  let frames = geometry.frames({ setting, assembly, })
+  let mut most = over
+  for i in clash.pairs {
+    let pair = geometry.pairs[i]
+    let touch = 1.0e-4 *
+      fmax(fmax(geometry.solid(pair.a).size, geometry.solid(pair.b).size), 1.0)
+    most = geometry.deep(pair, frames, touch, most).0
+  }
+  most
 }
 
 ///|

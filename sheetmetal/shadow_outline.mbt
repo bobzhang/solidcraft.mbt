@@ -175,16 +175,28 @@ fn ShadowReader::path_of(
       runs.push(Exact(segs, piece.wall))
       continue
     }
-    let points = piece.points.map(p => {
+    let in_flat = (p : @values.Vec3) => {
       guard self.sheet.read(p) is Some((_, d)) else { raise self.broken() }
       d.at
-    })
+    }
+    let even = (p : @values.Vec3?) => {
+      match p {
+        Some(p) => Some(in_flat(p))
+        None => None
+      }
+    }
+    let points = even_points(
+      piece.points.map(in_flat),
+      (even(piece.even.0), even(piece.even.1)),
+      self.tol,
+    )
     if c.1 {
       points.rev_in_place()
     }
     runs.push(Through(points, piece.wall))
   }
-  runs = runs.filter(r => r.extent() > self.tol * 1.0e-3)
+  // a fold straight through the sheet is a point of the flat
+  runs = runs.filter(r => r.extent() > fmax(self.tol * 1.0e-3, WELD))
   if runs.is_empty() {
     if closed {
       raise self.broken()
@@ -246,6 +258,61 @@ fn ShadowReader::path_of(
   }
   guard !segs.is_empty() else { raise self.broken() }
   Some({ segs, joins: runs.map(r => r.ends().0), })
+}
+
+///|
+/// The points of an outline's piece without a sample so close beside an end that it is the same within
+/// `tol`, or that the cubics through them turn back there and cross the next stretch: `even` has the
+/// points of its edge to take in place of the first and the last such sample; without one it is left
+/// out. The original keeps it.
+fn even_points(
+  points : Array[@values.Vec2],
+  even : (@values.Vec2?, @values.Vec2?),
+  tol : Double,
+) -> Array[@values.Vec2] raise SheetError {
+  let points = points.copy()
+  // whether a cubic starts or ends against the way it goes
+  let back = (s : @values.Seg2) => {
+    match s {
+      Cubic(p0~, p1~, p2~, p3~) => {
+        let chord = p3 - p0
+        (p1 - p0).dot2(chord) < 0.0 || (p3 - p2).dot2(chord) < 0.0
+      }
+      _ => false
+    }
+  }
+  let mut even = even
+  while points.length() >= 4 {
+    let segs = curve_through(points)
+    let (n, m) = (points.length(), segs.length())
+    if m < 3 {
+      break
+    }
+    let close = (a : Int32, b : Int32, c : Int32) => {
+      points[a].dist2(points[b]) < 0.25 * points[b].dist2(points[c])
+    }
+    let same = (a : Int32, b : Int32) => points[a].dist2(points[b]) <= tol
+    if (same(0, 1) || back(segs[0]) || back(segs[1])) && close(0, 1, 2) {
+      match even.0 {
+        Some(p) => points[1] = p
+        None => points.remove(1) |> ignore
+      }
+      even = (None, even.1)
+    } else if (same(n - 1, n - 2) || back(segs[m - 1]) || back(segs[m - 2])) &&
+      close(n - 1, n - 2, n - 3) {
+      match even.1 {
+        Some(p) => points[n - 2] = p
+        None => points.remove(n - 2) |> ignore
+      }
+      even = (even.0, None)
+    } else {
+      break
+    }
+  }
+  if points is [a, b, c] && (a.dist2(b) <= tol || b.dist2(c) <= tol) {
+    return [a, c]
+  }
+  points
 }
 
 ///|
@@ -512,7 +579,9 @@ fn ShadowReader::close_paths(
 }
 
 ///|
-/// Whether outlines cross themselves or each other away from where their stretches meet.
+/// Whether outlines cross themselves or each other away from where their stretches meet: by a few
+/// chords of a curve where they cross at a slight angle, as one does that touches the next stretch
+/// there. The original leaves out any crossing that near, and counts straight segments as chords.
 fn outlines_cross(
   loops : Array[@values.Loop2],
   joins : Array[@values.Vec2],
@@ -520,11 +589,16 @@ fn outlines_cross(
 ) -> Bool {
   let fine = fmax(tol, 1.0e-6) * 10.0
   let lines = loops.map(l => {
-    let out : Array[@values.Vec2] = []
+    let out : Array[(@values.Vec2, Double)] = []
     for s in l.segs {
       let points = @geom.seg_polyline(s, fine)
       for i in 0..<(points.length() - 1) {
-        out.push(points[i])
+        let chord = if s is Line(..) {
+          0.0
+        } else {
+          points[i].dist2(points[i + 1])
+        }
+        out.push((points[i], chord))
       }
     }
     out
@@ -533,12 +607,12 @@ fn outlines_cross(
     for b in a..<lines.length() {
       let lb = lines[b]
       for i in 0..<la.length() {
-        let (p0, p1) = (la[i], la[(i + 1) % la.length()])
+        let (p0, p1) = (la[i].0, la[(i + 1) % la.length()].0)
         for j in 0..<lb.length() {
           if a == b && (j <= i + 1 || (i == 0 && j + 1 == la.length())) {
             continue
           }
-          let (q0, q1) = (lb[j], lb[(j + 1) % lb.length()])
+          let (q0, q1) = (lb[j].0, lb[(j + 1) % lb.length()].0)
           let (d1, d2) = (p1 - p0, q1 - q0)
           let den = d1.cross2(d2)
           if den.abs() <= 1.0e-15 * d1.len2() * d2.len2() {
@@ -548,7 +622,12 @@ fn outlines_cross(
           let t = (q0 - p0).cross2(d1) / den
           if s >= 0.0 && s <= 1.0 && t >= 0.0 && t <= 1.0 {
             let x = p0 + d1.scale(s)
-            let reach = 4.0 * fmax(d1.len2(), d2.len2())
+            let slight = den.abs() <= 0.1 * d1.len2() * d2.len2()
+            let reach = if slight {
+              4.0 * fmax(fmax(la[i].1, lb[j].1), fine)
+            } else {
+              4.0 * fine
+            }
             if !joins.any(p => p.dist2(x) <= reach) {
               return true
             }

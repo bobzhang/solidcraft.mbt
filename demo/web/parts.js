@@ -4,13 +4,14 @@
 // demo/engine/. Its default export is given `page` and answers an object; all of it is optional:
 //
 //   name:    what page.part finds it by
-//   menu:    { title, icon, items: () => [[icon, title, what it does, act], …] }
+//   menu:    { title, icon, items: () => [[icon, title, what it does, act], …] }, or several of them
 //            a button of the toolbar with a list under it; parts with the same title share one,
 //            in the order they are listed below: Assembly has the components and what joins them
 //   icons:   { name: '<path d="…"/>' }   drawn in a square of 24, lines only
 //   exports: () => [[icon, title, what it does, act], …]   more under Export
 //   render:  () => [nodes]      the panel at the side while the part is open (page.open)
 //   click:   hit => {}          a click in the 3D view while it is open
+//   through: true   it takes no clicks: one on a body closes it and selects as ever
 //   bodies:  () => true         whole bodies are what `click` takes: a click on one in the browser is
 //            the same, with { body, name } alone
 //   grab:    hit => ({ move: point => {}, drop: () => {}, leave: () => {} }) or null
@@ -73,6 +74,8 @@
 //
 // Files a part needs (a font, a table) are fetched when they are first needed, not before.
 // Names of elements begin with the part's name. A part never touches another one's.
+import bom from "./parts/bom.js";
+import canvases from "./parts/canvases.js";
 import components from "./parts/components.js";
 import configs from "./parts/configs.js";
 import drawings from "./parts/drawings.js";
@@ -84,15 +87,26 @@ import explode from "./parts/explode.js";
 import files from "./parts/files.js";
 import history from "./parts/history.js";
 import inspect from "./parts/inspect.js";
-import stack from "./parts/stack.js";
 import joints from "./parts/joints.js";
 import keeps from "./parts/keeps.js";
+import chosen from "./parts/chosen.js";
+import weights from "./parts/weights.js";
+import moments from "./parts/moments.js";
 import materials from "./parts/materials.js";
 import links from "./parts/links.js";
+import robot from "./parts/robot.js";
+import spatial from "./parts/spatial.js";
 import sections from "./parts/sections.js";
 import shading from "./parts/shading.js";
+import stack from "./parts/stack.js";
+import variants from "./parts/variants.js";
+import outline from "./parts/outline.js";
 import studies from "./parts/studies.js";
 import timeline from "./parts/timeline.js";
+import viewfile from "./parts/viewfile.js";
+import shown from "./parts/shown.js";
+import views from "./parts/views.js";
+import picture from "./parts/picture.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, folders, links, configs, joints, studies, explode, drawings, inspect, stack, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];
+export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, joints, studies, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];

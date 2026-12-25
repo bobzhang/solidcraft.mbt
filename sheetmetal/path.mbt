@@ -44,6 +44,7 @@ pub fn Sheet::path_flange(
   radius : Double,
   feature~ : String,
 ) -> Made raise SheetError {
+  self.refuse_wound()
   guard !self.unfolded else {
     raise Refused("refold the sheet before adding flanges")
   }

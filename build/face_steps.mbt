@@ -244,11 +244,17 @@ fn FaceFinder::among(
   if found.is_empty() {
     return self.resuffixed(stems, name, p)
   }
-  // The halves of a round wall are one face to the original.
+  // The halves of a round wall are one face to the original, and have one name; what a cut parted
+  // are two.
   let found = {
     let once : Array[(Int32, Int32)] = []
     for x in found {
-      if !once.any(y => y.0 == x.0 && self.halves(y.0, y.1).contains(x.1)) {
+      let name = self.table(x.0).faces[x.1].name
+      if !once.any(y => {
+          y.0 == x.0 &&
+          self.table(y.0).faces[y.1].name == name &&
+          self.halves(y.0, y.1).contains(x.1)
+        }) {
         once.push(x)
       }
     }
@@ -1062,6 +1068,7 @@ fn Run::edit_faces(
   f : Feature,
   picked : PickedFaces,
   edit : FaceEdit,
+  said~ : Ref[String] = Ref(""),
 ) -> Unit raise Failure {
   let shape = self.edited(
     f,
@@ -1070,7 +1077,11 @@ fn Run::edit_faces(
     picked.faces,
     edit,
     Placement::identity(),
+    said~,
   )
+  if shape.said != "" {
+    self.notes.push(shape.said)
+  }
   self.change(picked.body, shape)
 }
 
@@ -1083,6 +1094,7 @@ fn Run::edited(
   faces : Array[Int32],
   edit : FaceEdit,
   by : Placement,
+  said~ : Ref[String] = Ref(""),
 ) -> Shape raise Failure {
   guard target.shape.brep is Some(brep) else {
     raise NotCovered("`\{target.name}`, which this step works on,")
@@ -1099,7 +1111,11 @@ fn Run::edited(
         self.document.format >= 29,
         f.id,
       )
-      Shape::new(Some(made.body), self.names_in(target.name, names))
+      Shape::new(
+        Some(made.body),
+        self.names_in(target.name, names),
+        said=said.val,
+      )
     },
   )
 }
@@ -1133,6 +1149,9 @@ fn owner_of(f : Feature) -> String? {
 }
 
 ///|
+const NO_ROOM_SHOWN : String = "SolidCraft may refuse this move: it can't show that there is room behind the face."
+
+///|
 fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let distance = self.length_of(f, "distance")
   let picked = self.picked_faces(
@@ -1144,20 +1163,30 @@ fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
     follow=true,
   )
   let shape = self.bodies[picked.body].shape
+  let said = Ref("")
   let edit : FaceEdit = {
     owner: owner_of(f),
     points: () => pick_points(shape, picked),
     again: (brep, faces, names, _) => {
       let apart = divided_faces(names)
-      @faces.offset_faces(brep, faces, distance, apart~) catch {
+      let canvases = self.canvases(names)
+      let (made, in_doubt) = @faces.offset_faces_in_doubt(
+        brep,
+        faces,
+        distance,
+        canvases,
+        apart~,
+      ) catch {
         e => raise faces_failure(e, "offsetting faces:")
       }
+      said.val = if in_doubt { NO_ROOM_SHOWN } else { "" }
+      made
     },
     key: "offset_face|\{bits(distance)}",
   }
   // A parameter may pass through 0.
   if distance.abs() >= 1.0e-9 {
-    self.edit_faces(f, picked, edit)
+    self.edit_faces(f, picked, edit, said~)
     self.sources[f.id] = Faces(edit)
   }
 }

@@ -323,51 +323,47 @@ test "a round wall in two halves is one face" {
   // Each wall leans in by a tenth of its depth: 1.2 at the floor.
   let lean = ",\"angle\":\"atan(0.1)\",\"neutral\":{\"type\":\"offset\",\"base\":{\"type\":\"origin\",\"name\":\"XY\"},\"distance\":\"20\"},\"pull\":[0,0,1]"
   let pocket = 2880.0 - 240.0 * 1.2 + 12.0 * pi * (36.0 - 7.2 + 0.48)
-  near(
-    after([..base, face_step(5, "draft", named, walls, lean)]),
-    48000.0 - pocket,
-  )
+  // The halves have names of their own, so the wall's isn't there: SolidCraft 0.70.0 says so too.
+  let across = ",\{raised("14")}"
+  for
+    step in [
+      face_step(5, "draft", named, walls, lean),
+      face_step(5, "split_face", ["F4:side"], ["46,20,14"], across),
+    ] {
+    let lost = opened([..base, step])
+    guard! lost.features()[4].reason() is Some(why)
+    assert_true(
+      why.has_suffix(
+        "the reference `F4:side` no longer exists as it was picked; reselect it",
+      ),
+    )
+  }
   near(
     after([..base, face_step(5, "draft", [], walls, lean)]),
     48000.0 - pocket,
   )
   // Split across, both halves are: each side is one face by its name.
-  for names in [["F4:side"], []] {
-    let split = face_step(
-      5,
-      "split_face",
-      names,
-      ["46,20,14"],
-      ",\{raised("14")}",
-    )
-    let model = opened([..base, split])
-    made(model, 4)
-    near(volume(body(model, "Body1")), whole)
-    let wall = model.bodies()[0].faces.filter(face => {
-      face.name.has_prefix("F4:side")
-    })
-    assert_true(wall.all(face => face.name.contains("F5:split:")))
-    assert_true(!wall.any(face => face.name.contains("]#")))
-    // The upper side by the name the wall's side has where the wall is one face.
-    let again = face_step(
-      6,
-      "split_face",
-      ["F4:side#[F5:split:+]"],
-      ["46,20,17"],
-      ",\{raised("17")}",
-    )
-    near(after([..base, split, again]), whole)
-    let missed = face_step(
-      6,
-      "split_face",
-      ["F4:side#[F5:split:+]", "F4:side#[F5:split:-]"],
-      ["46,20,17", "46,20,10"],
-      ",\{raised("17")}",
-    )
-    assert_eq(opened([..base, split, missed]).features()[5].notes, [
-      "the tool does not cross 1 of the 2 picked faces, left whole: at (46.000, 20.000, 10.000)",
-    ])
-  }
+  let split = face_step(5, "split_face", [], ["46,20,14"], across)
+  let model = opened([..base, split])
+  made(model, 4)
+  near(volume(body(model, "Body1")), whole)
+  let wall = model.bodies()[0].faces.filter(face => {
+    face.name.has_prefix("F4:side")
+  })
+  assert_true(wall.all(face => face.name.contains("F5:split:")))
+  assert_true(!wall.any(face => face.name.contains("]#")))
+  let again = face_step(6, "split_face", [], ["46,20,17"], ",\{raised("17")}")
+  near(after([..base, split, again]), whole)
+  let missed = face_step(
+    6,
+    "split_face",
+    [],
+    ["46,20,17", "46,20,10"],
+    ",\{raised("17")}",
+  )
+  assert_eq(opened([..base, split, missed]).features()[5].notes, [
+    "the tool does not cross 1 of the 2 picked faces, left whole: at (46.000, 20.000, 10.000)",
+  ])
 }
 
 ///|

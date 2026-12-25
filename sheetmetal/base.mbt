@@ -96,6 +96,7 @@ pub fn base(
         region: { outer, holes, },
         made: Drawn(drawn),
         placed: true,
+        wound: None,
       },
     ],
     joints: [],

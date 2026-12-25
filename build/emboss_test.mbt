@@ -274,3 +274,34 @@ test "a wrap goes on onto a tangent plane" {
   guard! model.features()[4].outcome is Failed(said)
   assert_true(said.contains("an edge of a plane tangent"))
 }
+
+///|
+/// A rod of radius `r` with a corner cut out of its wall, which parts it; the pick on the wall as
+/// it was at radius 6. Before a copy could split a wall, its name meant the piece the pick is on.
+fn parted_wall(format : Int32, r : String) -> String raise {
+  let model = @build.Model::open(
+    @utf8.encode(
+      [
+        "{\"format\":\"solidcraft/\{format}\",\"name\":\"t\",\"units\":\"mm\",\"next_id\":9,\"params\":[],\"features\":[",
+        [
+          cylinder(1, "0,0,0", r, "33", "new_body"),
+          box(2, "2.7,-5.75,0", "4 4 60", "cut"),
+          badge_sketch(
+            "-2,1 2,1 2,5 -2,5", "{\"type\":\"custom\",\"plane\":{\"origin\":[0,6,10],\"x_dir\":[-1,0,0],\"y_dir\":[0,0,1]}}",
+          ),
+          emboss_of(onto_face("F1:side", "0,6,12")),
+        ].join(","),
+        "]}",
+      ].join(""),
+    ),
+  )
+  model.features()[3].reason().unwrap_or("made")
+}
+
+///|
+test "a parted wall is found by its whole name only where an old pick still lies" {
+  let lost = "Emboss4: the reference `F1:side` no longer exists as it was picked; reselect it"
+  assert_eq(parted_wall(74, "6"), "made")
+  assert_eq(parted_wall(74, "6.3"), lost)
+  assert_eq(parted_wall(99, "6"), lost)
+}

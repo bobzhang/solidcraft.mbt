@@ -47,12 +47,12 @@ fn BendEdge::other(self : BendEdge, p : Int32) -> Int32 {
 
 ///|
 /// A rip as the corners see it: its two panels, its ends, the plane halfway between its panels
-/// (normal toward the first) and the way it runs.
+/// (normal toward the first) and the way it runs, at either end.
 priv struct RipEdge {
   panels : (Int32, Int32)
   ends : (@values.Vec3, @values.Vec3)
-  plane : @values.Vec3?
-  way : @values.Vec3
+  planes : (@values.Vec3?, @values.Vec3?)
+  ways : (@values.Vec3, @values.Vec3)
   gap : Double
 }
 
@@ -160,12 +160,37 @@ fn Sheet::rip_edges(
   for joint in self.joints {
     guard joint.kind is Ripped(rip) else { continue }
     let pa = at(places, joint.a.panel)
+    if rip.bowed is Some(bowed) {
+      let (from, to) = bowed.ends
+      out.push({
+        panels: (joint.a.panel, joint.b.panel),
+        ends: (pa.point(from.point), pa.point(to.point)),
+        planes: (
+          from.plane.map(m => pa.vector(m)),
+          to.plane.map(m => pa.vector(m)),
+        ),
+        ways: (pa.vector(from.way), pa.vector(to.way)),
+        gap: rip.lap.between(),
+      })
+      continue
+    }
     let pb = at(places, joint.b.panel)
-    let ends = (placed(pa, rip.a.0, 0.0), placed(pa, rip.a.1, 0.0))
+    // a point of a side, and the way out of its material there
+    let on = (i : Int32, place : @geom.Rigid3, p : @values.Vec2) => {
+      if at(self.panels, i).wound is None {
+        return (placed(place, p, 0.0), -place.z)
+      }
+      let lay = at(self.panels, i).folded(@geom.rigid2_identity, place)
+      let top = lay.point(self.rule, p, 0.0)
+      (top, unit_of(top - lay.point(self.rule, p, self.rule.thickness)))
+    }
+    let (start, na) = on(joint.a.panel, pa, rip.a.0)
+    let (_, nb) = on(joint.b.panel, pb, rip.b.0)
+    let ends = (start, on(joint.a.panel, pa, rip.a.1).0)
     let way = unit_of(ends.1 - ends.0)
     // `e` with the first panel on its left seen from outside
     let e = -way
-    let (wx, wy) = ((-pa.z).cross(e), e.cross(-pb.z))
+    let (wx, wy) = (na.cross(e), e.cross(nb))
     let plane = match (wx - wy).normalized() {
       Some(m) if wx.dot(m) > 1.0e-9 => Some(m)
       _ => None
@@ -173,8 +198,8 @@ fn Sheet::rip_edges(
     out.push({
       panels: (joint.a.panel, joint.b.panel),
       ends,
-      plane,
-      way,
+      planes: (plane, plane),
+      ways: (way, way),
       gap: rip.lap.between(),
     })
   }
@@ -419,13 +444,17 @@ fn Sheet::settle(
     let (v, into) = if e == 0 { (b.ends.0, d) } else { (b.ends.1, -d) }
     let mut most : Double? = None
     for r in rips {
-      if !(near(r.ends.0, v) || near(r.ends.1, v)) {
+      let (way, plane) = if near(r.ends.0, v) {
+        (r.ways.0, r.planes.0)
+      } else if near(r.ends.1, v) {
+        (r.ways.1, r.planes.1)
+      } else {
         continue
       }
-      if r.way.dot(into).abs() > 1.0 - 1.0e-9 {
+      if way.dot(into).abs() > 1.0 - 1.0e-9 {
         continue
       }
-      guard r.plane is Some(m) && side(r.panels.0, r.panels.1) is Some(s) else {
+      guard plane is Some(m) && side(r.panels.0, r.panels.1) is Some(s) else {
         continue
       }
       if bend_cut(v, into, m.scale(s), b.normals, b.bend, t, r.gap) is Some(x) {

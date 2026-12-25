@@ -41,7 +41,7 @@ export default page => {
   }
   const me = {
     name: "profiles",
-    menu: { title: "Inspect", icon: "measure", items: () => [["frame_member", "Profile Library", "The sections for frames: their dimensions, area, moments and mass", async () => {
+    menu: { title: "Details", icon: "params", items: () => [["frame_member", "Profile Library", "The sections for frames: their dimensions, area, moments and mass", async () => {
       on = true; figures = null; why = ""; page.open(me);
       try { standard.families ||= await page.call("frame_sections"); keepSize(chosen); } catch (e) { why = e.message; }
       if (on) { page.redraw(); read(); }

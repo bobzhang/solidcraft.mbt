@@ -293,6 +293,13 @@ test "which parts go into each other along a study" {
       #|(false, 1, 5, [("A:1", "B:1", [(3, 4)], 200, 4)])
     ),
   )
+  // How deep, where it is asked: one end 2 mm in the other part.
+  assert_true(done.collisions[0].depth is None)
+  let deep = @motion.interference(
+      model,
+      asked("{\"study\":\"Push\",\"depth\":true}"),
+    ).collisions[0].depth
+  assert_true(deep is Some(d) && (d - 2).abs() < 1.0e-4)
   // Parts that only touch are clear.
   ignore(
     @motion.save(

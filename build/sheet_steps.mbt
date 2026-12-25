@@ -144,10 +144,7 @@ fn weight(brep : @brep.Brep) -> Double raise Failure {
 ///|
 /// The placement that puts a panel's chart where it is.
 fn Metal::chart(self : Metal, panel : Int32) -> Placement raise Failure {
-  let charts = parsed(() => self.sheet.charts())
-  guard charts.get(panel) is Some(p) else {
-    raise NotCovered("a pocket in no panel of its sheet")
-  }
+  let p = parsed(() => self.sheet.chart(panel))
   let out = Placement::identity()
   for c, v in [p.x, p.y, p.z, p.shift] {
     out.columns[c][0] = v.x
@@ -345,11 +342,30 @@ fn Run::sheet_shape(
   made : @sheetmetal.Made,
   metal : Metal,
   anew~ : Bool = false,
+  before? : String,
 ) -> Shape raise Failure {
+  // A wall nothing says what made is the face it lies on of the body before.
+  let unnamed : Array[Int32] = []
+  for i, n in made.names {
+    if n is None {
+      unnamed.push(i)
+    }
+  }
+  let lain : Map[Int32, String] = Map([])
+  if self.bodies.iter().find_first(b => b.name == before.unwrap_or(body))
+    is Some(was) &&
+    was.shape.brep is Some(old) {
+    for k, n in names_lain_on(made.body, unnamed, old, was.shape.faces) {
+      if n is Some(n) {
+        lain[unnamed[k]] = n
+      }
+    }
+  }
   let own = made.names.mapi((i, n) => {
     match n {
-      Some(name) => { name, synonyms: [], aliases: [], verified: true, }
-      None => FaceName::unverified("F\{f.id}:face:\{i}")
+      Some(name) =>
+        { name, synonyms: [], aliases: [], verified: true, level: false, }
+      None => FaceName::unverified(lain.get(i).unwrap_or("F\{f.id}:face:\{i}"))
     }
   })
   let names = derived_names(
@@ -383,6 +399,7 @@ fn Run::sheet_kept(
   make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
   finish~ : (@sheetmetal.Made) -> @sheetmetal.Made raise Failure = m => m,
   anew~ : Bool = false,
+  before? : String,
 ) -> Shape raise Failure {
   let shape = self.one("sheet|\{f.id}|\{key}\{self.naming_key(body)}", () => {
     let made = finish(make() catch { e => raise metal_failure(e) })
@@ -393,7 +410,7 @@ fn Run::sheet_kept(
       { ..metal, pockets: sunk_pockets(made), }
     }
     let anew = anew || !made.sunk.is_empty()
-    let shape = self.sheet_shape(f, body, made, metal, anew~)
+    let shape = self.sheet_shape(f, body, made, metal, anew~, before?)
     { ..shape, said: made.notes.join("; "), }
   })
   if shape.said != "" {
@@ -898,6 +915,11 @@ fn contour_profile(
     if pieces.is_empty() {
       raise Failure::Invalid(
         "the curve `\{id}` in a contour flange has no length",
+      )
+    }
+    if pieces.any(s => !(s is (Line(..) | Arc(..)))) {
+      raise Failure::Invalid(
+        "not supported yet: a contour flange along `\{id}`, neither a line nor a circular arc: a free-form panel's flat has no closed form (#15743)",
       )
     }
     (id, pieces)
@@ -1742,18 +1764,25 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}|\{known.map(x => x.1.to_string()).join(",")}"
   let born = (self.at, 0)
-  let shape = self.sheet_kept(f, key, own, s => Metal::of(s, rule_name, born), () => {
-    @sheetmetal.from_faces(
-      rule,
-      brep,
-      names,
-      faces,
-      bends~,
-      outward~,
-      known~,
-      feature="F\{f.id}",
-    )
-  })
+  let shape = self.sheet_kept(
+    f,
+    key,
+    own,
+    s => Metal::of(s, rule_name, born),
+    () => {
+      @sheetmetal.from_faces(
+        rule,
+        brep,
+        names,
+        faces,
+        bends~,
+        outward~,
+        known~,
+        feature="F\{f.id}",
+      )
+    },
+    before=was.name,
+  )
   self.change(i, shape)
   // (what was a surface is metal now)
   self.bodies[i] = { ..self.bodies[i], sheet: false, }
