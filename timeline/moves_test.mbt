@@ -201,3 +201,27 @@ test "a sketch stays after the body it lies on" {
   assert_eq(m.design.save(), before)
   assert_eq(@timeline.dependents(m, 1).would_fail, ["S2"])
 }
+
+///|
+/// A sketch on a construction plane that failed before the move: 0.70.0 names the plane.
+test "a sketch stays after the plane it is on" {
+  let plane =
+    #|{"id": 2, "name": "P2", "suppressed": false, "type": "construction_plane",
+    #| "plane": {"type": "axis_point", "axis": {"type": "edge", "at": [50, 50, 50]},
+    #|  "point": {"type": "point", "p": [5, 5, 5]}}}
+  let sketch =
+    #|{"id": 3, "name": "S3", "suppressed": false, "type": "sketch",
+    #| "plane": {"type": "construction", "feature": 2},
+    #| "sketch": {"points": [{"id": "q0", "pos": [0, 0], "fixed": false}],
+    #|  "curves": [{"id": "c0", "type": "circle", "c": 0, "r": 0.5, "construction": false}],
+    #|  "constraints": [], "counters": {}}}
+  let m = model([
+    boxed(1, "\"0\",\"0\",\"0\"", sizes(2, 2, 2)),
+    plane,
+    sketch,
+  ])
+  inspect(
+    refused(() => @timeline.reorder(m, 3, Position(1)) |> ignore),
+    content="moving S3 to position 1 would put a feature before one it uses: S3 uses P2, so it must come after it",
+  )
+}

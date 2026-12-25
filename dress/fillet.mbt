@@ -90,19 +90,24 @@ pub fn fillet(
       )
   }
   let draft = Draft::hollow(body)
-  let (edges, warning) = resolve_edges(
+  let (picked, warning) = resolve_edges(
     draft, picks, face_names, allow_nearest, tangent_chain,
   )
+  let apart = () => {
+    round_apart(body, picked, rounds, warning, (b, picked, rounds) => {
+      round_chain(b, picked, radius, keep_edges, rounds, tangent_chain)
+    })
+  }
   let edges = if tangent_chain {
-    chain_of(draft, edges, past_creases=style == Constant) catch {
+    chain_of(draft, picked, past_creases=style == Constant) catch {
       NotCovered(why) as e if why == CURVED_CHAIN && style == Constant =>
-        return blend_rolling(body, edges, radius, warning, true) catch {
-          _ => raise e
+        return blend_rolling(body, picked, radius, warning, true) catch {
+          _ => apart() catch { _ => raise e }
         }
       e => raise e
     }
   } else {
-    edges
+    picked
   }
   if style != Constant {
     let cuts : Array[(Int32, Int32, Cut)] = []
@@ -188,8 +193,9 @@ pub fn fillet(
     NotCovered(why) as e if why == BETWEEN_CURVED ||
       edges.iter().any(e => draft.between_walls(e.1)) =>
       blend_rolling(body, edges, radius, warning, tangent_chain) catch {
-        _ => raise e
+        _ => apart() catch { _ => raise e }
       }
+    NotCovered(_) as e => apart() catch { _ => raise e }
     e => raise e
   }
   walls_parted(made, ends, radius) catch {
@@ -750,7 +756,21 @@ pub fn chamfer(
     }
     cuts.push((pick, edge, cut))
   }
-  let made = blend_all(body, cuts, warning, keep_edges)
+  let made = blend_all(body, cuts, warning, keep_edges) catch {
+    // whole rims, each clear of the others
+    NotCovered(_) as e if side is Equal &&
+      cuts.length() > 1 &&
+      cuts.iter().all(c => is_rim(draft, c.1)) =>
+      round_apart(body, edges, [], warning, (b, picked, _) => {
+        let cuts : Array[(Int32, Int32, Cut)] = picked.map(p => {
+          (p.0, p.1, Flat(distance, distance))
+        })
+        blend_all(b, cuts, "", keep_edges)
+      }) catch {
+        _ => raise e
+      }
+    e => raise e
+  }
   let slanted = draft.on_a_slanted_cone(cuts) catch { _ => false }
   if slanted {
     let warning = if made.warning == "" {
