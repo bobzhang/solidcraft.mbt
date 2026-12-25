@@ -395,6 +395,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   this version shows the step as refused.
 - Sketches on a wall of a contour flange, in designs from SolidCraft, could open in the wrong place in version 19 or
   earlier. This is put right by opening the design from SolidCraft again.
+- Outlines taken over from another sketch stay as they were when a change moves that other sketch, and a message says
+  so. If the design is then saved here and opened again, the message is missing and the old outline is still there.
+  SolidCraft takes such outlines over again when it opens the file.
 - The curves of a 3D sketch, in designs from SolidCraft, stay where they were saved when a parameter they depend on is
   changed, and nothing says so. In our test this was so for 88 of 201 changes.
 - Sketches on the walls of sheet metal: after a change, some stay behind, and a message says so. If the design is then
@@ -426,8 +429,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - Convert to Sheet Metal, up to version 19, could build a wrong body without saying so where a strip between a window
   and an edge, or between two windows, was narrower than about 3.5 times the thickness. Open such designs again.
 - Sheet metal: a slightly slanted cut in a bend that ends within the thickness of the sheet can go straight through,
-  and nothing says so. It should be refused, as other such cuts are. Of 400 designs made to look for this, 4 were
-  wrong. Look at such cuts before you use the part.
+  and nothing says so. SolidCraft refuses such cuts. Of 400 designs made to look for this, 9 were wrong, and of
+  about 3,600 other sheet metal designs with a cut or a hole 19. Look at such cuts before you use the part.
 - Recognize Sheet Metal refuses a countersink in the side the sheet is made from. Cuts through a bend are refused
   when their walls are neither flat nor cylindrical, or when they reach only part of the way.
 - When a cut leaves two pieces that mirror each other, they can be numbered the other way round than in SolidCraft,
