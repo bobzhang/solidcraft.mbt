@@ -308,6 +308,41 @@ fn Surf::periods(self : Surf) -> (Double?, Double?) {
 }
 
 ///|
+/// How often the surface goes round itself over its period in u and in v, 64 times at most.
+fn Surf::winds(
+  self : Surf,
+  domain : ((Double, Double), (Double, Double)),
+) -> (Int32, Int32) {
+  guard self is Net(_) else { return (1, 1) }
+  let ((u0, u1), (v0, v1)) = domain
+  let same = (du : Double, dv : Double) => {
+    [(0.03, 0.1), (0.0621, 0.93), (0.0117, 0.47), (0.0873, 0.71)]
+    .iter()
+    .all(at => {
+      let (u, v) = if du > 0.0 {
+        (u0 + at.0 * (u1 - u0), v0 + at.1 * (v1 - v0))
+      } else {
+        (u0 + at.1 * (u1 - u0), v0 + at.0 * (v1 - v0))
+      }
+      self.partials(u, v, 0) is Some(a) &&
+      self.partials(u + du, v + dv, 0) is Some(b) &&
+      (a[0][0] - b[0][0]).len() <= 1.0e-6
+    })
+  }
+  let of = (period : Double?, across : (Double) -> Bool) => {
+    guard period is Some(period) else { return 1 }
+    for n = 64; n > 1; n = n - 1 {
+      if across(period / n.to_double()) {
+        return n
+      }
+    }
+    1
+  }
+  let periods = self.periods()
+  (of(periods.0, d => same(d, 0.0)), of(periods.1, d => same(0.0, d)))
+}
+
+///|
 /// Whether a step along u or v goes no further than `reach` anywhere through the point: near a
 /// pole. Not told of a surface that is nowhere wider than that.
 fn Surf::at_pole(self : Surf, u : Double, v : Double, reach : Double) -> Bool {

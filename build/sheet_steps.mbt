@@ -1581,7 +1581,6 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
     _ => AllBut(points("skip"))
   }
   let outward = !recognize && f.text("direction", "") == "outside"
-  // The original looks the face up where it was picked, not by its name.
   let names = was.shape.faces.map(n => n.name)
   let own = if recognize {
     was.name

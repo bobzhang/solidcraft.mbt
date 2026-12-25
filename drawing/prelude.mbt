@@ -29,8 +29,10 @@ extend @values.Seg2 with @profile.Seg2Geom::{
   bounds,
   check,
   closest_param,
+  distance_to,
   end,
   length,
+  mid,
   part,
   point_at,
   polyline,
@@ -39,6 +41,7 @@ extend @values.Seg2 with @profile.Seg2Geom::{
   split_at,
   split_half,
   start,
+  start_tangent,
 }
 
 ///|
