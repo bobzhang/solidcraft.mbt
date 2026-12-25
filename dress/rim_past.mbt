@@ -17,6 +17,9 @@ fn blend_rim_past(
     at(draft.edges, first.1).curve is Circle(radius~, ..) else {
     raise no()
   }
+  if draft.convex(first.1) == Some(false) {
+    return blend_foot_past(body, cuts, warning)
+  }
   let mut flat = -1
   let mut surface : @brep.Surface? = None
   let walls : Array[Int32] = []

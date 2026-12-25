@@ -479,8 +479,27 @@ pub fn shell(
   if side == Inside {
     draft.holes_have_room(opened, thickness)
   }
+  let made = shell_by_any(body, draft, opened, side, thickness, out, into)
+  guard side == Inside && made.warning == "" && draft.left_solid(opened, into) else {
+    return made
+  }
+  { ..made, warning: LEFT_SOLID_NOTE, }
+}
+
+///|
+/// `shell` with the faces to open known, in the first way that makes it. The walls reach `out` of
+/// the body and `into` it.
+fn shell_by_any(
+  body : @brep.Brep,
+  draft : Draft,
+  opened : Array[Int32],
+  side : ShellSide,
+  thickness : Double,
+  out : Double,
+  into : Double,
+) -> Dressed raise DressError {
   if out > 0.0 && draft.rises_over(opened) {
-    raise NotCovered("walls outside a body that rises over an opened face")
+    return hollowed_by_cut(body, draft, opened, out, into)
   }
   shell_of(body, draft, opened, side, thickness) catch {
     Refused(why) => raise Refused(why)
@@ -627,7 +646,11 @@ fn shell_of(
         reach
       },
       i => Inner(i),
+      tips=true,
     )
+    if draft.pierced(moved.round_tips(draft, inward), opened) {
+      return hollowed_by_cut(body, draft, opened, out, into)
+    }
     moved.stays_apart(draft, walls, into)
     let parted = moved.without_touching()
     guard prism is None || parted.faces.iter().all(f => !f.loops.is_empty()) else {
@@ -637,7 +660,7 @@ fn shell_of(
     for i in stepped {
       up = up.raised(i, into)
     }
-    up
+    up.round_tips(draft, inward)
   }
   let cavity = match (prism, opened) {
     (Some(sides), [face]) if into > 0.0 => {
