@@ -390,6 +390,45 @@ if (!names.length) {
   console.log(wrong.length ? `looks and groups: not so: ${wrong.join("; ")}` : "materials, colours of faces, groups and exploded views come back from the file, and undo takes them out");
   if (wrong.length) failed++;
 }
+// What is cut and pasted keeps its sizes, and a component made a file of its own is whole in that file.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); };
+  const start = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "parts") === ""); e.state(); return e; };
+  const got = (e, n) => Buffer.from(new Uint8Array(e.memory.buffer, 0, n)), file = e => got(e, e.save()), volumes = e => JSON.parse(e.measures()).map(m => +m.volume.toFixed(6)).join();
+  const box = (id, component) => ({ type: "box", id, name: `Box${id}`, suppressed: false, component, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: [`B${id}`], param_names: [0, 1, 2].map(i => `d${id * 3 + i}`) });
+  const place = (id, component, x) => ({ id, component, parent: 0, name: `P${component}:1`, transform: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [x, 0, 0, 1]] });
+  const e = await start(Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "parts", units: "mm", next_id: 90, params: [{ name: "w", expr: "24", unit: "mm" }], features: [box(1, 50), box(2, 51)], components: [{ id: 50, name: "Bolt", parent: 0 }, { id: 51, name: "Twin", parent: 0 }], occurrences: [place(52, 50, 0), place(53, 51, 40)] })));
+  const act = o => e.sketch_do(JSON.stringify(o)), sketch = () => JSON.parse(e.sketch_state()), all = { curves: [0, 1, 2, 3], points: [] };
+  check("a sketch", [e.sketch_begin('{"plane":"XY"}'), act({ do: "rectangle", a: { x: 5, y: 5 }, b: { x: 30, y: 15 } }), act({ do: "dimension", curves: [0], points: [], x: 10, y: 0, value: "w" }), act({ do: "dimension", curves: [1], points: [], x: 40, y: 10, value: "8" })].every(x => x === ""));
+  const drawn = sketch(), clip = JSON.parse(e.sketch_copy(JSON.stringify(all)));
+  check("cut", act({ do: "delete", ...all, constraints: [] }) === "" && sketch().curves.length === 0);
+  check("pasted", act({ do: "paste", clip, kin: "sketch", steps: 0 }) === ""); const back = sketch();
+  check("the same places", JSON.stringify(back.curves.map(c => c.path)) === JSON.stringify(drawn.curves.map(c => c.path)));
+  check("the same sizes", JSON.stringify(back.constraints.map(c => c.label)) === JSON.stringify(drawn.constraints.map(c => c.label)));
+  check("kept", e.sketch_end(true) === ""); e.state();
+  const again = await start(file(e)), d = JSON.parse(file(again)); check("w is still in it", d.params.some(p => p.model && p.expr === "w") && d.features.at(-1).sketch.curves.length === 4);
+  const was = file(e), whole = volumes(e), change = o => e.component(JSON.stringify(o)), made = JSON.parse(change({ act: "extract", component: 50, path: "Bolt.sc" }));
+  check("the same bodies", volumes(e) === whole); e.used_file("Bolt.sc"); const own = await start(got(e, e.exported()));
+  check("whole in its file", volumes(own) === "1000" && JSON.parse(own.state()).features.length === 1);
+  check("its equal is found", made.copies.join() === "51" && JSON.parse(change({ act: "replace_with_link", component: 50, components: [51] })).notes.length === 0 && volumes(e) === whole);
+  e.undo(); e.undo(); check("undone", file(e).equals(was));
+  console.log(wrong.length ? `cut, paste and parts of their own: not so: ${wrong.join("; ")}` : "what is cut and pasted keeps its sizes, and a component made a file is whole in it");
+  if (wrong.length) failed++;
+}
+// Another name for a body and other units change no size, and undo takes them back.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports;
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "named", units: "mm", next_id: 9, params: [{ name: "w", expr: "25.4", unit: "" }], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "w", width: "10", height: "5/2", operation: "new_body", body_names: ["A"], param_names: ["d1", "d2", "d3"] }, { type: "fillet", id: 2, name: "Fillet2", suppressed: false, edges: [{ body: "A", point: [0, 0, 1.25] }], radius: "1", param_names: ["d4"] }] }));
+  e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "named") === "");
+  const file = () => Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString(), state = () => JSON.parse(e.state()), volume = () => JSON.parse(e.measures())[0].volume;
+  state(); const was = file(), size = volume();
+  check("a name", e.rename_body(0, "Lid") === "" && state().bodies[0].name === "Lid" && Math.abs(volume() - size) < 1e-9 && !file().includes('"A"'));
+  check("inches", e.change_units("in") === "" && state().units === "in" && Math.abs(volume() - size) < 1e-6);
+  check("no such unit", e.change_units("px") !== "" && state().units === "in");
+  e.undo(); e.undo(); check("undone", file() === was);
+  console.log(wrong.length ? `names and units: not so: ${wrong.join("; ")}` : "another name for a body and other units change no size, and undo takes them back");
+  if (wrong.length) failed++;
+}
 if (!names.length) {
   const wrong = await (await import("./check-stops.mjs")).stopping();
   console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");

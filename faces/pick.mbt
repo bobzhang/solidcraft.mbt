@@ -3,19 +3,42 @@
 // crates/doc/src) asks its kernel, or the face's mesh.
 
 ///|
+/// A body made ready to ask how far points are from its faces.
+struct Nearness {
+  mesh : @tess.BodyMesh
+  sups : Array[Sup]
+  size : Double
+}
+
+///|
+pub fn Nearness::of(body : @brep.Brep) -> Nearness raise FacesError {
+  let mesh = @tess.tessellate(body, Display(Fine)) catch {
+    e => raise Broken("the body: \{e.message()}")
+  }
+  let mut lo = v3(1.0e300, 1.0e300, 1.0e300)
+  let mut hi = -lo
+  for q in mesh.positions {
+    lo = v3(fmin(lo.x, q.x), fmin(lo.y, q.y), fmin(lo.z, q.z))
+    hi = v3(fmax(hi.x, q.x), fmax(hi.y, q.y), fmax(hi.z, q.z))
+  }
+  {
+    mesh,
+    sups: body.faces.map(f => Sup::of(f.surface)),
+    size: (hi - lo).len(),
+  }
+}
+
+///|
 /// How far `p` is from each face of the body, its edges included. Exact for flat faces and for
 /// round ones where the face lies right under the point; else within the mesh's own error.
-pub fn distances(
-  body : @brep.Brep,
+pub fn Nearness::distances(
+  self : Nearness,
   p : @values.Vec3,
 ) -> Array[Double] raise FacesError {
   if !p.is_finite() {
     raise Refused("the point is not finite")
   }
-  let mesh = @tess.tessellate(body, Display(Fine)) catch {
-    e => raise Broken("the body: \{e.message()}")
-  }
-  let sups = body.faces.map(f => Sup::of(f.surface))
+  let { mesh, sups, size, } = self
   // where each face's surface is nearest the point
   let feet = sups.map(s => {
     match s {
@@ -30,8 +53,8 @@ pub fn distances(
       }
     }
   })
-  let near = Array::make(body.faces.length(), 1.0e300)
-  let under = Array::make(body.faces.length(), 1.0e300)
+  let near = Array::make(sups.length(), 1.0e300)
+  let under = Array::make(sups.length(), 1.0e300)
   for k, t in mesh.triangles {
     let i = at(mesh.face_of_triangle, k)
     let a = at(mesh.positions, t.0)
@@ -41,15 +64,6 @@ pub fn distances(
     if feet[i] is Some(foot) {
       under[i] = fmin(under[i], from_triangle(foot, a, b, c))
     }
-  }
-  let size = {
-    let mut lo = v3(1.0e300, 1.0e300, 1.0e300)
-    let mut hi = -lo
-    for q in mesh.positions {
-      lo = v3(fmin(lo.x, q.x), fmin(lo.y, q.y), fmin(lo.z, q.z))
-      hi = v3(fmax(hi.x, q.x), fmax(hi.y, q.y), fmax(hi.z, q.z))
-    }
-    (hi - lo).len()
   }
   near.mapi((i, d) => {
     let slack = match sups[i] {
@@ -63,6 +77,18 @@ pub fn distances(
       d
     }
   })
+}
+
+///|
+/// `Nearness::distances` of one point.
+pub fn distances(
+  body : @brep.Brep,
+  p : @values.Vec3,
+) -> Array[Double] raise FacesError {
+  if !p.is_finite() {
+    raise Refused("the point is not finite")
+  }
+  Nearness::of(body).distances(p)
 }
 
 ///|

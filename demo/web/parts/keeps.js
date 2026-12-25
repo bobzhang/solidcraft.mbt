@@ -106,7 +106,13 @@ export default page => {
       el("h3", { textContent: "Design properties" }), el("p", { className: "dim", textContent: "What title blocks and parts lists say of the design. An empty field is left out." }),
       ...PROPERTIES.map(([k, label]) => page.field(label, value(k), x => { given[k] = x; }, k === "part_number" && kept.written ? `Follows ${kept.written}; typing another ends that.` : "")),
       acts(b("Keep them", async () => { const values = changed(); if (!Object.keys(values).length) { told = "Nothing was changed."; return page.redraw(); } if (await change("Changing the properties", { do: "properties", values }, "The design keeps them.")) given = {}; })),
+      el("h4", { textContent: "Units" }), unit(),
     ];
+  }
+  /** What the lengths of the design are given in. */
+  function unit() {
+    const x = page.el("select", { id: "keeps-units", onchange: async () => { why = told = ""; try { await page.change("Changing the units", "change_units", x.value); told = `Lengths are in ${x.selectedOptions[0].textContent.toLowerCase()} now; nothing changed its size.`; } catch (e) { why = e.message; } page.redraw(); } }, ...[["mm", "Millimetres"], ["cm", "Centimetres"], ["m", "Metres"], ["in", "Inches"], ["ft", "Feet"]].map(([value, textContent]) => page.el("option", { value, textContent, selected: value === page.state.units })));
+    return page.el("div", { className: "field" }, page.el("label", { htmlFor: "keeps-units", textContent: "Lengths in" }), x, page.el("span", { className: "dim", textContent: "The design keeps its size; its lengths are only written otherwise." }));
   }
 
   const me = {

@@ -41,7 +41,58 @@ pub fn Setting::refreshed(
     }
     { ..l, ratio, lift, offset, }
   })
-  { ..now, links, }
+  { ..now, links, rest: self.expressed_studies(now), }
+}
+
+///|
+/// What else the design says, with the points of its motion studies that follow expressions at
+/// the values those have now (`reexpress_studies`).
+fn Setting::expressed_studies(
+  self : Setting,
+  assembly : Assembly,
+) -> Map[String, Json] {
+  let mut any = false
+  let rest = assembly.studies_with(key => {
+    guard key.get("exprs") is Some(Array(exprs)) &&
+      key.get("points") is Some(Array(points)) &&
+      key.get("joint") is Some(Number(id, ..)) &&
+      assembly.joint(id.to_uint64()) is Some(j) else {
+      return Some(key)
+    }
+    let index = if key.get("index") is Some(Number(i, ..)) {
+      i.to_int()
+    } else {
+      0
+    }
+    if index >= j.kind.count() {
+      return Some(key)
+    }
+    let mut changed = false
+    let points = points.mapi((i, point) => {
+      guard exprs.get(i) is Some(String(e)) &&
+        point is Array([Number(_, ..) as step, Number(old, ..)]) else {
+        return point
+      }
+      let now = self.entry(e, j.kind.is_angle(index)) catch { _ => old }
+      if now == old {
+        return point
+      }
+      changed = true
+      Json::array([step, Json::number(now)])
+    })
+    if !changed {
+      return Some(key)
+    }
+    let key = key.copy()
+    key["points"] = Json::array(points)
+    any = true
+    Some(key)
+  })
+  if any {
+    rest
+  } else {
+    assembly.rest
+  }
 }
 
 ///|
@@ -72,6 +123,18 @@ pub fn Setting::link_offset(
 pub(all) struct Placed {
   written : Written
   solution : Solution
+}
+
+///|
+/// A change of what else the design says of its joints, that moves nothing.
+pub fn Setting::as_it_is(
+  self : Setting,
+  assembly : Assembly,
+) -> Placed raise JointError {
+  {
+    written: { transforms: [], poses: None, assembly, },
+    solution: self.solve(assembly, count=false),
+  }
 }
 
 ///|
@@ -215,6 +278,8 @@ pub(all) struct Driven {
   placed : Placed
   /// The joint whose loop can't close further, and how far of the way that is.
   stopped_by_loop : (String, Double)?
+  /// The two parts of a contact set that met, and how far of the way that is.
+  stopped_by_contact : (String, String, Double)?
 }
 
 ///|
@@ -228,73 +293,116 @@ pub fn Setting::drive(
   driven : Array[Int32],
   measuring~ : Bool = false,
 ) -> Driven raise JointError {
-  if assembly.rest.get("contact_enabled") is Some(True) {
-    raise NotCovered(
-      "This port can't check contact yet: turn contact sets off to drive a joint",
-    )
+  if assembly.joint(id) is None {
+    raise Unknown("joint \{id}")
   }
-  guard assembly.joint(id) is Some(j) else { raise Unknown("joint \{id}") }
-  let start = j.values
+  self.drive_all(assembly, [(id, to)], driven.map(i => (id, i)), measuring~)
+}
+
+///|
+/// Moves joints to the values `want`, each of them all of its own (radians and mm), as far as
+/// the loops allow. Only the values `driven`, a joint and its place, are set by hand; the others
+/// around loops follow.
+pub fn Setting::drive_all(
+  self : Setting,
+  assembly : Assembly,
+  want : Array[(UInt64, Array[Double])],
+  driven : Array[(UInt64, Int32)],
+  measuring~ : Bool = false,
+) -> Driven raise JointError {
+  let wanted = Map::from_array(want)
+  let start = (id : UInt64) => assembly.joint(id).map_or([], j => j.values)
   let held = nothing_held()
-  for i in driven {
-    if i < to.length() {
-      held[(id, i)] = start.get(i).unwrap_or(0.0)
+  for v in driven {
+    if wanted.get(v.0) is Some(to) && v.1 < to.length() {
+      held[v] = start(v.0).get(v.1).unwrap_or(0.0)
     }
   }
-  let linked = assembly.links.iter().any(l => l.a == id || l.b == id)
-  let mut blocked = j.suppressed && !linked
+  let linked = (id : UInt64) => {
+    assembly.links.iter().any(l => l.a == id || l.b == id)
+  }
+  // Joints that keep their values: a suppressed one places nothing.
+  let blocked = Set([])
+  for w in want {
+    if assembly.joint(w.0) is Some(j) && j.suppressed && !linked(j.id) {
+      blocked.insert(j.id)
+    }
+  }
   // The design with the values `t` of the way along.
   let place = (t : Double) => {
-    let trial = if blocked {
-      assembly
-    } else {
+    let joints = assembly.joints.map(j => {
+      guard !blocked.contains(j.id) && wanted.get(j.id) is Some(to) else {
+        return j
+      }
       let mut exprs = j.exprs
       if !measuring {
         for v, _ in held {
-          exprs = exprs.with_value(v.1, None)
+          if v.0 == j.id {
+            exprs = exprs.with_value(v.1, None)
+          }
         }
       }
       let q = Array::makei(to.length(), i => {
-        start.get(i).unwrap_or(0.0) * (1.0 - t) + to[i] * t
+        j.values.get(i).unwrap_or(0.0) * (1.0 - t) + to[i] * t
       })
-      let now = { ..j, values: j.clamped(q), exprs, }
-      {
-        ..assembly,
-        joints: assembly.joints.map(o => if o.id == id { now } else { o }),
+      { ..j, values: j.clamped(q), exprs, }
+    })
+    let trial = { ..assembly, joints, }
+    (trial, self.solve(trial, held~, count=false))
+  }
+  let mut looked = measuring
+  let set = (t : Double) => {
+    let (trial, solution) = place(t)
+    if !looked {
+      looked = true
+      if !solution.ungrounded.is_empty() {
+        let loose = want.filter(w => {
+          !blocked.contains(w.0) &&
+          self.cannot_move(trial, solution, w.0) is Some((_, true))
+        })
+        if !loose.is_empty() {
+          for w in loose {
+            blocked.insert(w.0)
+          }
+          for v in held.keys().to_array() {
+            if blocked.contains(v.0) {
+              held.remove(v)
+            }
+          }
+          let (trial, solution) = place(t)
+          let placed : Placed = {
+            written: self.write(trial, solution.grounded_placements()),
+            solution,
+          }
+          return placed
+        }
       }
     }
-    let solution = self.solve(
-      trial,
-      held=if blocked { nothing_held() } else { held },
-      count=false,
-    )
-    (trial, solution)
-  }
-  let set = (t : Double) => {
-    let first = place(t)
-    let mut trial = first.0
-    let mut solution = first.1
-    if !measuring &&
-      !blocked &&
-      !solution.ungrounded.is_empty() &&
-      self.cannot_move(trial, solution, id) is Some((_, true)) {
-      blocked = true
-      let again = place(t)
-      trial = again.0
-      solution = again.1
+    let placed : Placed = {
+      written: self.write(trial, solution.grounded_placements()),
+      solution,
     }
-    let grounded = solution.grounded_placements()
-    let placed : Placed = { written: self.write(trial, grounded), solution, }
     placed
   }
-  let mut placed = set(1.0)
+  let mut stopped = None
+  if assembly.rest.get("contact_enabled") is Some(True) {
+    stopped = (self.contact)(assembly, t => {
+      let written = set(t).written
+      (self.moved(written), written.assembly)
+    })
+  }
+  let reached = match stopped {
+    Some((_, _, t)) => t
+    None => 1.0
+  }
+  let mut placed = set(reached)
   if placed.solution.ran_out {
     raise Invalid(
       "motion exceeds the loop solver's work budget; drive the joint in smaller increments",
     )
   }
   if placed.solution.conflicts.is_empty() {
-    return { placed, stopped_by_loop: None, }
+    return { placed, stopped_by_contact: stopped, stopped_by_loop: None, }
   }
   let open_at_start = set(0.0).solution.conflicts.map(c => c.joint)
   let opened = (p : Placed) => {
@@ -303,11 +411,11 @@ pub fn Setting::drive(
     .find_first(c => !open_at_start.contains(c.joint))
   }
   guard opened(placed) is Some(first) else {
-    return { placed, stopped_by_loop: None, }
+    return { placed, stopped_by_contact: stopped, stopped_by_loop: None, }
   }
   let mut name = first.name
   let mut lo = 0.0
-  let mut hi = 1.0
+  let mut hi = reached
   for _ in 0..<14 {
     let mid = (lo + hi) / 2.0
     match opened(set(mid)) {
@@ -319,5 +427,85 @@ pub fn Setting::drive(
     }
   }
   placed = set(lo)
-  { placed, stopped_by_loop: Some((name, lo)), }
+  { placed, stopped_by_contact: None, stopped_by_loop: Some((name, lo)), }
+}
+
+///|
+/// The joints of `driven` that can move nothing, each with why (`unmoved_joints`).
+pub fn Setting::unmoved(
+  self : Setting,
+  assembly : Assembly,
+  solution : Solution,
+  driven : Array[(UInt64, Int32)],
+) -> Array[(UInt64, String)] {
+  let out = []
+  let ids = driven.map(v => v.0)
+  ids.sort()
+  ids.dedup()
+  for id in ids {
+    if self.cannot_move(assembly, solution, id) is Some((why, _)) {
+      out.push((id, why))
+      continue
+    }
+    guard assembly.joint(id) is Some(j) else { continue }
+    // Or links set every value asked of it, from ones that nobody drives.
+    let mut why = None
+    let all = driven
+      .iter()
+      .all(v => {
+        if v.0 != id {
+          return true
+        }
+        guard assembly.link_sets(j, v.1) is Some(said) else { return false }
+        if assembly.link_root(v) is Some(root) && !driven.contains(root) {
+          if why is None {
+            why = Some("\{j.name}'s \{said}")
+          }
+          true
+        } else {
+          false
+        }
+      })
+    if all && why is Some(why) {
+      out.push((id, why))
+    }
+  }
+  out
+}
+
+///|
+/// The value at the head of the motion links that set `from`, itself when none does; `None` where
+/// they run round in a circle (`link_root`).
+fn Assembly::link_root(
+  self : Assembly,
+  from : (UInt64, Int32),
+) -> (UInt64, Int32)? {
+  let seen = Set([])
+  let mut at = from
+  while !seen.contains(at) {
+    seen.insert(at)
+    guard self.joint(at.0) is Some(_) &&
+      self.links.iter().find_first(l => (l.b, l.ib) == at) is Some(l) else {
+      return Some(at)
+    }
+    at = (l.a, l.ia)
+  }
+  None
+}
+
+///|
+/// Where every occurrence is in the world by its name, at the first place of what it is in, and
+/// each copy with a pose. `None` where a component with parts inside is placed several times.
+pub fn Setting::positions(self : Setting) -> Array[(String, Mat)]? {
+  let holding = Set::from_iter(self.parts.iter().map(p => p.parent))
+  let seen : Set[UInt64] = Set([])
+  for p in self.parts {
+    if holding.contains(p.component) {
+      if seen.contains(p.component) {
+        return None
+      }
+      seen.insert(p.component)
+    }
+  }
+  Some(self.places())
 }
