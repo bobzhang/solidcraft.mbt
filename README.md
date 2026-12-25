@@ -391,8 +391,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   builds some of these. Versions up to 19 built some of them slightly wrong without saying so; opening the design in
   this version shows the step as refused.
 - Sketches on a wall of a contour flange, in designs from SolidCraft, could open in the wrong place in version 19 or
-  earlier. This is put right by opening the design from SolidCraft again. Sketches on joined corners, beads and lofted
-  sheets haven't been compared with SolidCraft.
+  earlier. This is put right by opening the design from SolidCraft again.
+- Sketches on sheets with joined corners or beads open in the right place. After a change, some stay behind, and a
+  message says so. If the design is then saved here and opened again, that message can be missing: this happened in 3
+  of 222 test cases.
 - A flange between two rounded corners is built at some angles where SolidCraft refuses it by rounding (92 to 105,
   109, 111 and 112 degrees in the design we found), and nothing says so. Its volume agrees with a separate calculation.
 - A colour given to a single face can be missing on parts of that face after a later step cuts it into pieces, and on
