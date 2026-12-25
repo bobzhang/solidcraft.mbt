@@ -88,6 +88,7 @@ fn Run::half(
     brep: made.brep,
     names: made_names(roles, f.id),
     key: "half|\{plane_key(plane)}|\{positive}|\{bits(reach)}|\{vec_key(center)}|\{section.length()}",
+    trace: None,
   }
   self.after_boolean(f, body.name, shape, tool, Intersect)
 }

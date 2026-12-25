@@ -139,26 +139,64 @@ fn prepare(
 ///|
 /// The body as triangles, as close to it as `spec` says.
 pub fn tessellate(b : @brep.Brep, spec : Spec) -> BodyMesh raise TessError {
-  let (work, plans) = plan_body(b, spec)
+  let (work, plans, _) = plan_body(b, spec, false)
   assemble(work, plans, forward_faces(b))
 }
 
 ///|
-/// Every face's plan, all of them on the same edge nodes.
+/// A face `draw` could not follow exactly: why, and whether it is in the picture all the same.
+pub(all) struct RefusedFace {
+  face : Int32
+  why : String
+  drawn : Bool
+}
+
+///|
+/// The body as triangles for a picture: a face whose boundary crosses itself in its surface's
+/// (u, v) is filled without the sides that cross, and one that can't be filled so either is left
+/// out, where `tessellate` refuses the body. Not for a file or a measurement: beside such a face
+/// the triangles need not meet.
+pub fn draw(
+  b : @brep.Brep,
+  spec : Spec,
+) -> (BodyMesh, Array[RefusedFace]) raise TessError {
+  let (work, plans, refused) = plan_body(b, spec, true)
+  let out = []
+  for fi, why in refused {
+    if why is Some(why) {
+      out.push({ face: fi, why, drawn: plans[fi] is Some(_), })
+    }
+  }
+  (assemble(work, plans, forward_faces(b)), out)
+}
+
+///|
+/// Every face's plan, all of them on the same edge nodes, and why a face was refused; unless
+/// `picture`, that is an error (`plan_or_fill_split` of the original).
 fn plan_body(
   b : @brep.Brep,
   spec : Spec,
-) -> (Work, Array[FacePlan?]) raise TessError {
+  picture : Bool,
+) -> (Work, Array[FacePlan?], Array[String?]) raise TessError {
   let size = body_size(b)
   let (tol, turn) = tolerance_rules(spec.tolerance(size), size)
   let (work, sizes) = prepare(b, tol, turn)
   let everything = Array::makei(b.faces.length(), i => i)
   let named = (fi : Int32) => "face \{fi} (\{kind(b.faces[fi].surface)})"
+  let refused : Array[String?] = Array::make(b.faces.length(), None)
+  // Faces whose boundary still crosses itself after untangling.
+  let tangled : Array[Bool] = Array::make(b.faces.length(), false)
   let untangled = (faces : Array[Int32]) => {
-    if work.untangle(faces) is [fi, ..] {
-      raise TessError::Failed(
-        "\{named(fi)}: boundary crosses itself: its edges run closer together than their chords can follow after \{MAX_UNTANGLE} refinements",
-      )
+    for fi in faces {
+      tangled[fi] = false
+    }
+    for fi in work.untangle(faces) {
+      let why = "\{named(fi)}: boundary crosses itself: its edges run closer together than their chords can follow after \{MAX_UNTANGLE} refinements"
+      if !picture {
+        raise TessError::Failed(why)
+      }
+      refused[fi] = Some(why)
+      tangled[fi] = true
     }
   }
   untangled(everything)
@@ -169,17 +207,43 @@ fn plan_body(
     let split : Map[Int32, Array[Double]] = Map([])
     let again = []
     for fi in todo {
-      let planned = plan_face(
-        named(fi),
-        work.evals[fi],
-        work.boundaries[fi],
-        work.rules,
-        sizes[fi],
-        may_split,
-      )
+      let plan = (lenient : Bool) => {
+        plan_face(
+          named(fi),
+          work.evals[fi],
+          work.boundaries[fi],
+          work.rules,
+          sizes[fi],
+          may_split,
+          lenient~,
+        )
+      }
+      let planned = if !tangled[fi] {
+        Some(plan(false)) catch {
+          Failed(why) if picture => {
+            refused[fi] = Some(why)
+            None
+          }
+          e => raise e
+        }
+      } else {
+        None
+      }
+      let planned = match planned {
+        None =>
+          Some(plan(true)) catch {
+            Failed(_) => None
+            e => raise e
+          }
+        Some(_) => {
+          refused[fi] = None
+          planned
+        }
+      }
       match planned {
-        Planned(p) => plans[fi] = Some(p)
-        Split(sides) => {
+        None => plans[fi] = None
+        Some(Planned(p)) => plans[fi] = Some(p)
+        Some(Split(sides)) => {
           again.push(fi)
           for side in sides {
             if work.on_edge(fi, side) is Some((e, t)) {
@@ -215,7 +279,7 @@ fn plan_body(
     }
     todo = sorted_once(again)
   }
-  (work, plans)
+  (work, plans, refused)
 }
 
 ///|

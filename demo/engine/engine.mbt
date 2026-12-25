@@ -6,7 +6,6 @@ priv struct Session {
   mut model : @build.Model
   name : String
   /// The unit of its lengths, such as `mm` or `in`.
-  units : String
   /// The design from before each change, and after those undone.
   undo : Array[Past]
   redo : Array[Past]
@@ -67,6 +66,8 @@ fn reason(error : Error) -> String {
     @sketchedit.Refused(why) => sentence(why)
     @timeline.Refused(why) => sentence(why)
     @inspect.Refused(why) => sentence(why)
+    @build.TemplateError(why) => sentence(why)
+    @build.ProfileError(why) => sentence(why)
     e => sentence(e.to_string())
   }
 }
@@ -101,9 +102,6 @@ pub fn open(length : Int32, name : String) -> String {
   session.val = Some({
     model,
     name,
-    units: model.design.units() catch {
-      _ => "mm"
-    },
     undo: [],
     redo: [],
     unsettled: "",
@@ -121,6 +119,14 @@ pub fn open(length : Int32, name : String) -> String {
     },
   })
   ""
+}
+
+///|
+/// What the lengths of the design are given in.
+fn Session::units(self : Session) -> String {
+  self.model.design.units() catch {
+    _ => "mm"
+  }
 }
 
 ///|
@@ -485,6 +491,7 @@ pub fn state() -> String {
     }
     if !b.path.is_empty() {
       out["path"] = Json::array(b.path.map(id => Json::number(id.to_double())))
+      out["called"] = Json::string(b.name)
     }
     // Where each of several places of one body is, row by row: the page draws one mesh there.
     if places.get(b.own_revision) is Some(n) && n > 1 {
@@ -551,7 +558,7 @@ pub fn state() -> String {
   })
   Json::object({
     "name": Json::string(s.name),
-    "units": Json::string(s.units),
+    "units": Json::string(s.units()),
     "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
     "unsettled": Json::string(s.unsettled),

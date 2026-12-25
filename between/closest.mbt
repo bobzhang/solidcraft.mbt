@@ -174,7 +174,13 @@ fn pieces(a : Piece, b : Piece) -> Pair {
     _ => {
       let mut best = segment_triangle(p[0], p[1], q)
       for i in 0..<3 {
-        best = nearer(best, segment_triangle(p[i], p[(i + 1) % 3], q))
+        // Two that cross are no nearer than that.
+        if best.d == 0.0 {
+          break
+        }
+        if i > 0 {
+          best = nearer(best, segment_triangle(p[i], p[(i + 1) % 3], q))
+        }
         best = nearer(best, segment_triangle(q[i], q[(i + 1) % 3], p).turned())
       }
       best
@@ -183,9 +189,53 @@ fn pieces(a : Piece, b : Piece) -> Pair {
 }
 
 ///|
+/// Whether the plane of one of two triangles shows them further apart than the root of `reach`.
+fn surely_beyond(a : Piece, b : Piece, reach : Double) -> Bool {
+  guard a.at is [p0, p1, p2] && b.at is [q0, q1, q2] else { return false }
+  let beyond = (
+    o : @values.Vec3,
+    n : @values.Vec3,
+    x : @values.Vec3,
+    y : @values.Vec3,
+    z : @values.Vec3,
+  ) => {
+    let (h, k, l) = (dot(x - o, n), dot(y - o, n), dot(z - o, n))
+    let near = if h > 0.0 && k > 0.0 && l > 0.0 {
+      least(least(h, k), l)
+    } else if h < 0.0 && k < 0.0 && l < 0.0 {
+      -most(most(h, k), l)
+    } else {
+      return false
+    }
+    near * near > reach * dot(n, n) * (1.0 + 1.0e-9)
+  }
+  beyond(q0, cross(q1 - q0, q2 - q0), p0, p1, p2) ||
+  beyond(p0, cross(p1 - p0, p2 - p0), q0, q1, q2)
+}
+
+///|
 /// The nearest points of two meshes, neither of them empty.
 fn meshes(a : Array[Piece], b : Array[Piece]) -> Pair {
   let mut best = Pair::of(a[0].at[0], b[0].at[0])
+  if a is [x] {
+    // From the piece whose box is nearest, so that few others are looked at closely.
+    let mut first = 0
+    let mut near = apart(x, b[0])
+    for i, y in b {
+      let d = apart(x, y)
+      if d < near {
+        first = i
+        near = d
+      }
+    }
+    best = nearer(best, pieces(x, b[first]))
+    for i, y in b {
+      if i != first && apart(x, y) < best.d {
+        best = nearer(best, pieces(x, y))
+      }
+    }
+    return best
+  }
   // The pieces of each nearest to the other's box first, so that few are looked at closely.
   let sorted = (own : Array[Piece], other : Array[Piece]) => {
     let all = []

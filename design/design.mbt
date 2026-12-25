@@ -46,6 +46,9 @@ pub struct Design {
   priv mut table : Table?
   /// In a package, the drawings that take the place of its own.
   priv mut drawn : Array[Json]?
+  /// Files for the package that were given with drawings, by name. Which of them go into it, the
+  /// drawings say as it is saved.
+  priv files : Map[String, Bytes]
 }
 
 ///|
@@ -113,6 +116,7 @@ pub fn Design::open(bytes : Bytes) -> Design raise DesignError {
     edited: false,
     table: None,
     drawn: None,
+    files: Map([]),
   }
   let words = unit_words(fields, format)
   if !words.is_empty() {
@@ -364,8 +368,15 @@ pub fn Design::save(
     raise Invalid("document too large")
   }
   match self.archive {
-    Some(archive) => with_document(archive, document, self.drawing_parts())
-    None => document
+    Some(archive) =>
+      with_document(
+        archive,
+        document,
+        self.drawing_parts(),
+        self.new_files(),
+        self.dropped_files(archive, text),
+      )
+    None => self.packed(text, document)
   }
 }
 
@@ -425,6 +436,9 @@ fn Design::become(self : Design, next : Design) -> Unit {
   self.drawn = next.drawn
   self.bytes = next.bytes
   self.archive = next.archive
+  for name, bytes in next.files {
+    self.files[name] = bytes
+  }
   // Whoever has the list of sketches sees their changes.
   self.sketches.clear()
   self.sketches.append(next.sketches)

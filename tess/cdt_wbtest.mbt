@@ -1,10 +1,10 @@
-// The tests of `solidcore-tess/src/mesher/cdt.rs` that apply: this port has neither the lenient
-// fill, the unions and clipped regions, nor the display guides.
+// The tests of `solidcore-tess/src/mesher/cdt.rs` that apply: this port has neither the unions
+// and clipped regions, nor the display guides.
 
 ///|
 /// Nothing asked of a fill but the loops' own triangles.
 fn plain_fill() -> Fill {
-  { seeds: [], refine: None, shape: false, flat: None, }
+  { seeds: [], refine: None, shape: false, flat: None, lenient: false, }
 }
 
 ///|
@@ -92,7 +92,13 @@ test "square_with_a_hole_keeps_its_boundary" {
   }
   for refine in [None, Some((sag, 2000))] {
     let seeds = points([(0.2, 0.2), (0.5, 0.5)])
-    guard! triangulate(b, loops, { seeds, refine, shape: true, flat: None, })
+    guard! triangulate(b, loops, {
+        seeds,
+        refine,
+        shape: true,
+        flat: None,
+        lenient: false,
+      })
       is Some(out)
     // No added point on the boundary: boundary segments stay whole.
     check_cover(b, loops, 0.96, out)
@@ -100,10 +106,13 @@ test "square_with_a_hole_keeps_its_boundary" {
 }
 
 ///|
-/// The strict half of the original's `crossing_loops_are_refused_unless_lenient`.
-test "crossing_loops_are_refused" {
+test "crossing_loops_are_refused_unless_lenient" {
   let b = points([(0.0, 0.0), (1.0, 1.0), (1.0, 0.0), (0.0, 1.0)])
   assert_true(triangulate(b, [(0, 4)], plain_fill()) is None)
+  // Lenient, the crossing side is left out and what the rest encloses is filled.
+  guard! triangulate(b, [(0, 4)], { ..plain_fill(), lenient: true, })
+    is Some((_, tris))
+  assert_true(!tris.is_empty())
 }
 
 ///|
@@ -196,6 +205,7 @@ test "refine_sag_evaluates_each_interior_edge_once" {
       refine: Some((sag, 200)),
       shape: false,
       flat: None,
+      lenient: false,
     })
     is Some((extra, tris))
   assert_true((covered(b + extra, tris) - 1.0).abs() < 1.0e-12)

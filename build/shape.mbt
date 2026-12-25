@@ -51,17 +51,64 @@ fn Shape::traced(
   tool : Array[FaceName],
   origins : Array[Array[(Int32, Int32)]],
 ) -> Trace {
-  guard self.trace is Some(was) && was.step == f else {
-    return { step: f, sources: [self.faces, tool], paths: origins, }
+  self.start(f).and_tool([tool], tool.mapi((i, _) => [(0, i)]), origins)
+}
+
+///|
+/// The same with a tool that may be several united into one.
+fn Shape::traced_with(
+  self : Shape,
+  f : UInt64,
+  tool : Operand,
+  origins : Array[Array[(Int32, Int32)]],
+) -> Trace {
+  let own = tool.start(f)
+  self.start(f).and_tool(own.sources, own.paths, origins)
+}
+
+///|
+/// The body as step `f` has it so far.
+fn Shape::start(self : Shape, f : UInt64) -> Trace {
+  match self.trace {
+    Some(was) if was.step == f => was
+    _ =>
+      {
+        step: f,
+        sources: [self.faces],
+        paths: self.faces.mapi((i, _) => [(0, i)]),
+      }
   }
-  let place = was.sources.length()
+}
+
+///|
+fn Operand::start(self : Operand, f : UInt64) -> Trace {
+  match self.trace {
+    Some(was) if was.step == f => was
+    _ =>
+      {
+        step: f,
+        sources: [self.names],
+        paths: self.names.mapi((i, _) => [(0, i)]),
+      }
+  }
+}
+
+///|
+/// The trace after a boolean with a tool whose faces are `paths` of `sources`.
+fn Trace::and_tool(
+  self : Trace,
+  sources : Array[Array[FaceName]],
+  paths : Array[Array[(Int32, Int32)]],
+  origins : Array[Array[(Int32, Int32)]],
+) -> Trace {
+  let place = self.sources.length()
   let paths = origins.map(from => {
     let all = []
     for o in from {
       let before = if o.0 == 0 {
-        was.paths.get(o.1).unwrap_or([])
+        self.paths.get(o.1).unwrap_or([])
       } else {
-        [(place, o.1)]
+        paths.get(o.1).unwrap_or([]).map(p => (place + p.0, p.1))
       }
       for path in before {
         if !all.contains(path) {
@@ -71,7 +118,7 @@ fn Shape::traced(
     }
     all
   })
-  { step: f, sources: [..was.sources, tool], paths, }
+  { step: self.step, sources: [..self.sources, ..sources], paths, }
 }
 
 ///|
@@ -412,6 +459,16 @@ fn boolean_brep(
   tool : @brep.Brep,
   kind : BooleanKind,
 ) -> (@brep.Brep, Array[Array[(Int32, Int32)]])? raise Failure {
+  boolean_said(target, tool, kind).map(made => (made.0, made.1))
+}
+
+///|
+/// `boolean_brep`, with what the result warns of, or empty.
+fn boolean_said(
+  target : @brep.Brep,
+  tool : @brep.Brep,
+  kind : BooleanKind,
+) -> (@brep.Brep, Array[Array[(Int32, Int32)]], String)? raise Failure {
   let (op, doing) = match kind {
     Join => (@boolean.Op::Union, "joining")
     Cut => (@boolean.Op::Difference, "cutting")
@@ -422,7 +479,9 @@ fn boolean_brep(
     BadOperand(why) | NotCovered(why) | Ambiguous(why) | Failed(why) =>
       raise Failure::NotCovered("\{doing} bodies like these (\{why})")
   }
-  made.body.map(body => (body, made.origins.map(o => o.faces)))
+  made.body.map(body => {
+    (body, made.origins.map(o => o.faces), made.note.unwrap_or(""))
+  })
 }
 
 ///|
@@ -671,15 +730,25 @@ fn loose_shells(brep : @brep.Brep, doing : String) -> @brep.Brep raise Failure {
 }
 
 ///|
-/// Whether a boolean left the material as it was: no face comes from the tool alone, and
-/// the volume is the same to rounding (`cut_left_bodies_unchanged`).
+/// Whether a boolean left the material as it was: no face comes from the tool alone, and either,
+/// after a cut, every face of the one shell comes from the body only, none of its faces gone, or the volume is
+/// the same to rounding (`cut_left_bodies_unchanged`).
 fn nothing_changed(
   before : @brep.Brep,
   after : @brep.Brep,
   origins : Array[Array[(Int32, Int32)]],
+  kind : BooleanKind,
 ) -> Bool {
   if origins.any(from => !from.is_empty() && from.all(o => o.0 != 0)) {
     return false
+  }
+  if kind is Cut &&
+    before.shells.length() == 1 &&
+    after.shells.length() == 1 &&
+    origins.length() == after.faces.length() &&
+    after.faces.length() >= before.faces.length() &&
+    origins.all(from => !from.is_empty() && from.all(o => o.0 == 0)) {
+    return true
   }
   match (volume_of(before), volume_of(after)) {
     (Some(a), Some(b)) => (a - b).abs() <= 1.0e-12 * fmax(a.abs(), b.abs())

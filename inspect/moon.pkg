@@ -8,16 +8,18 @@ import {
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/primitives",
   "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/union_find",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
+  "moonbitlang/core/string",
 }
 
 import {
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/dress",
   "bobzhang/solidcraft/extrude",
-  "bobzhang/solidcraft/primitives",
   "moonbitlang/core/encoding/utf8",
 } for "test"

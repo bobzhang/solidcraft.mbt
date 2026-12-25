@@ -42,6 +42,42 @@ pub fn Model::sweep_joint(
 }
 
 ///|
+/// Bodies read for the limits of joints last, each a record and whether it is a surface.
+let read_for_limits : Array[((@brep.Brep, Bool), @limits.Solid)] = []
+
+///|
+/// Bodies made ready to measure from last.
+let ready_to_measure : Array[((@brep.Brep, Bool), @between.Solid)] = []
+
+///|
+/// Most bodies remembered.
+const MOST_REMEMBERED = 32
+
+///|
+/// What `make` gives for a body; the same record (not one like it) isn't made again while it is
+/// among the last ones.
+fn[T, E : Error] remembered(
+  known : Array[((@brep.Brep, Bool), T)],
+  body : (@brep.Brep, Bool),
+  make : ((@brep.Brep, Bool)) -> T raise E,
+) -> T raise E {
+  for i, one in known {
+    if physical_equal(one.0.0, body.0) && one.0.1 == body.1 {
+      if i + 1 < known.length() {
+        known.push(known.remove(i))
+      }
+      return one.1
+    }
+  }
+  let made = make(body)
+  if known.length() >= MOST_REMEMBERED {
+    ignore(known.remove(0))
+  }
+  known.push((body, made))
+  made
+}
+
+///|
 fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
   let setting = self.joint_setting() catch { e => raise from_joint(e) }
   let assembly = self.joints() catch { e => raise from_joint(e) }
@@ -52,7 +88,13 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
       raise NotCovered("the limits of a joint with \{body.name} not made")
     }
     breps.push((brep, body.is_surface()))
-    solids.push(body.for_limits(brep))
+    solids.push({
+      ..remembered(read_for_limits, (brep, body.is_surface()), _ => {
+        body.for_limits(brep)
+      }),
+      name: body.name,
+      component: body.component,
+    })
   }
   let shared = (a : Int32, at : @joints.Mat, b : Int32, bt : @joints.Mat) => {
     shared_volume(breps[a], at, breps[b], bt) catch {
@@ -63,7 +105,98 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
   let called = (solid : Int32, path : Array[UInt64]) => {
     names.name(solids[solid].name, solids[solid].component, path)
   }
-  { setting, assembly, solids, shared, called, }
+  let measured : Map[Int32, @between.Solid] = Map([])
+  let measure = (i : Int32) => {
+    match measured.get(i) {
+      Some(solid) => solid
+      None => {
+        let solid = remembered(ready_to_measure, breps[i], one => {
+          @between.Solid::of(one.0) catch {
+            MeasureError(why) => raise @joints.JointError::NotCovered(why)
+          }
+        })
+        measured[i] = solid
+        solid
+      }
+    }
+  }
+  let read : Map[Int32, Array[@flats.Outline]] = Map([])
+  {
+    setting,
+    assembly,
+    solids,
+    shared,
+    apart: (a, at, b, bt) => {
+      bodies_apart(measure(a), breps[a].0, at, measure(b), breps[b].0, bt)
+    },
+    outlines: i => {
+      match read.get(i) {
+        Some(found) => found
+        None => {
+          let (brep, surface) = breps[i]
+          let found = if surface {
+            []
+          } else {
+            @flats.outlines(
+              brep,
+              solids[i].size,
+              solids[i].box,
+              flat_side,
+              (edge, part) => {
+                let (from, to) = edge.interval
+                Some(curve_point(edge, from * (1.0 - part) + to * part))
+              },
+            )
+          }
+          read[i] = found
+          found
+        }
+      }
+    },
+    called,
+  }
+}
+
+///|
+/// Which parts to check against which wherever the joints put them, as `find_joint_limits` checks
+/// them: 0 stands for the bodies of the root, without `among` every part.
+pub fn Model::clash_checks(
+  self : Model,
+  among? : Array[UInt64],
+  against? : Array[UInt64],
+  contact_sets~ : Bool = false,
+  exclude~ : Array[(@limits.Excluded, @limits.Excluded)] = [],
+) -> @limits.Checks raise @joints.JointError {
+  let scene = self.limits_scene() catch { e => raise e.for_joint() }
+  scene.checks(among, against, contact_sets~, exclude~)
+}
+
+///|
+/// How far apart two bodies are where the frames put them, and how far off that may be: the second
+/// is measured where it stands to the first.
+fn bodies_apart(
+  a : @between.Solid,
+  first : @brep.Brep,
+  at : @joints.Mat,
+  b : @between.Solid,
+  second : @brep.Brep,
+  bt : @joints.Mat,
+) -> (Double, Double) raise @joints.JointError {
+  guard at.inverse() is Some(back) else {
+    raise Invalid("occurrence transform")
+  }
+  let to = back.times(bt)
+  let moved = moved_brep(second, { columns: to.columns(), }) catch {
+    e => raise e.for_joint()
+  }
+  let b = b.moved(moved, p => to.point(p))
+  guard a.nearest(b, @double.infinity) is Some((mm, _, _, exact)) else {
+    raise NotCovered("the distance of two bodies")
+  }
+  let chord = (brep : @brep.Brep) => {
+    fmax(@tess.body_size(brep) * 1.0e-3, 1.0e-3)
+  }
+  (mm, if exact { 0.0 } else { chord(first) + chord(second) })
 }
 
 ///|
