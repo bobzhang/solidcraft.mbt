@@ -194,3 +194,40 @@ test "a round of a curved edge beside two posts" {
     assert_true(left)
   }
 }
+
+///|
+/// A flat side of a post drawn a hair (0.001) past where its round wall begins: the wall between
+/// them is carried down along the edge it has, wherever the two would cross.
+test "a round beside posts whose walls all but run on into each other" {
+  let plate = a_box((0.0, 0.0, 0.0), (40.0, 20.0, 10.0))
+  let edge = at_points([(1.0, 0.0, 10.0)])
+  for
+    case in [
+      (
+        [
+          Pin(8.72, 1.163, 0.431, 9.0),
+          Block(8.289, 0.459, 0.862, 0.705),
+          Pin(18.557, 2.922, 0.424, 9.0),
+          Pin(31.822, 2.155, 1.123, 9.0),
+        ],
+        2.407,
+        (7967.2651555305, 2798.6928917115),
+        (16, 36, 24),
+      ),
+      (
+        [
+          Block(10.515, 0.408, 2.422, 2.577),
+          Pin(27.541, 2.719, 0.756, 9.0),
+          Block(26.786, 0.328, 1.511, 2.39),
+        ],
+        2.422,
+        (7984.5690649042, 2817.5432907758),
+        (17, 45, 30),
+      ),
+    ] {
+    let (posts, r, (volume, area), counts) = case
+    let made = fillet(with_posts(plate, posts), edge, r).body
+    measures("round \{r}", made, volume, area, 2.0e-8)
+    assert_eq(counted(made), counts)
+  }
+}

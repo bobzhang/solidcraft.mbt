@@ -249,6 +249,33 @@ fn Run::placed_source(
 }
 
 ///|
+/// The body shown as `name` at a further placement of its component (`Drill (Hinge:2)`), and where
+/// it stands there (`with_placed_copies`).
+fn Run::shown_as(self : Run, name : String) -> (Body, Placement)? {
+  let document = self.document
+  if document.occurrences.is_empty() {
+    return None
+  }
+  let names = WorldNames::new(document, self.bodies)
+  for component, places in document.placements(Set([])) {
+    for body in self.bodies {
+      guard body.component == component else { continue }
+      for place in places {
+        let (path, at) = place
+        if names.name(body.name, component, path) == name {
+          let at = match document.offset(body.name) {
+            Some(own) => at.times(own)
+            None => at
+          }
+          return Some((body, at))
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
 /// The bodies a pattern or a mirror copies, `None` for those that are left out, which is said.
 fn Run::copied(
   self : Run,

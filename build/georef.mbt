@@ -539,7 +539,11 @@ fn Run::sketch_line(
   f : Feature,
   fields : Map[String, Json],
 ) -> Line raise Failure {
-  let ss = self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0))
+  let ss = self.sketch_for(
+    f,
+    whole(fields.get("sketch")).unwrap_or(0),
+    bare=true,
+  )
   let id = text_in(fields, "curve").unwrap_or("")
   match ss.curve(id) {
     Some({ kind: Line(a~, b~), .. }) => {
@@ -720,7 +724,11 @@ fn Run::spot(
       }
     }
     "sketch_point" => {
-      let ss = self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0))
+      let ss = self.sketch_for(
+        f,
+        whole(fields.get("sketch")).unwrap_or(0),
+        bare=true,
+      )
       let id = text_in(fields, "point").unwrap_or("")
       match ss.sketch.point_index(id) {
         Some(i) if ss.sketch.point(i) is Some(p) => ss.plane.to_world(p)
@@ -778,7 +786,11 @@ fn Run::centre(
       by.point(round.origin)
     }
     "sketch_curve" => {
-      let ss = self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0))
+      let ss = self.sketch_for(
+        f,
+        whole(fields.get("sketch")).unwrap_or(0),
+        bare=true,
+      )
       let id = text_in(fields, "curve").unwrap_or("")
       match ss.curve(id) {
         Some({ kind: Circle(c~, ..), .. }) | Some({ kind: Arc(c~, ..), .. }) => {
@@ -824,7 +836,7 @@ fn Run::side(
     "face" => self.flat_face(f, fields)
     "sketch_plane" =>
       whole_plane(
-        self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0)).plane,
+        self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0), bare=true).plane,
         false,
         false,
       )
