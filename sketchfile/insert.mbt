@@ -106,7 +106,7 @@ fn thinned(points : Array[Vec2]) -> Array[Vec2] {
 ///|
 /// Add a drawing's things to a sketch, `f` placing its points and `k` scaling its lengths. Ends
 /// within `q` become one point. The curves, and the texts, which are only placed.
-fn add_geometry(
+pub fn add_geometry(
   sk : Sketch,
   geoms : ArrayView[Geom],
   f : (Vec2) -> Vec2,
@@ -786,7 +786,7 @@ fn placed(
 
 ///|
 /// What the sketch says when it doesn't take something.
-fn said(e : Error) -> String {
+pub fn said(e : Error) -> String {
   match e {
     @sketch.Unknown(what) => "unknown sketch entity `\{what}`"
     @sketch.WrongKind(what, why) =>

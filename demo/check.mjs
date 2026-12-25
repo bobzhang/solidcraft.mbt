@@ -341,7 +341,8 @@ if (!names.length) {
   check("it reads the same once opened again", J(show(again)) === J(before));
   e.suppress(JSON.parse(e.state()).features.findIndex(f => f.name === "Hole3"), true); e.state();
   const without = show(e);
-  check(`a dimension without its hole is named: ${J(without.missing)}`, !without.dimensions.length && without.missing.length === 1 && /dimension/.test(without.missing[0]));
+  const named = [...without.missing, ...without.left_out];
+  check(`a dimension without its hole is named: ${J(named)}`, !without.dimensions.length && named.length === 1 && /dimension/.test(named[0]));
   // The flat pattern of a bent sheet as a view: from its edge to its bend, saved and opened again, and with the history rolled back.
   const bent = await start(Buffer.from('{"format":"solidcraft/99","name":"flange","units":"mm","next_id":91,"params":[],"features":[{"id":6,"name":"Sketch6","type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"points":[{"id":"p0","pos":[0,0]},{"id":"p1","pos":[100,0]},{"id":"p2","pos":[100,60]},{"id":"p3","pos":[0,60]}],"curves":[{"id":"s0","type":"line","a":0,"b":1,"construction":false},{"id":"s1","type":"line","a":1,"b":2,"construction":false},{"id":"s2","type":"line","a":2,"b":3,"construction":false},{"id":"s3","type":"line","a":3,"b":0,"construction":false}],"constraints":[]}},{"sketch":6,"profiles":{"type":"all"},"rule":"Sheet1","type":"sheet_base","id":80,"name":"sheet_base1","suppressed":false,"body_names":["Body1"]},{"edges":[[100,30,2]],"edge_names":["F80:top|F80:side:s1"],"height":"25 mm","angle":"90 deg","position":"inside","type":"sheet_flange","id":90,"name":"sheet_flange1","suppressed":false}],"sheet":{"rules":[{"name":"Sheet1","thickness":"2 mm","k_factor":"0.44","bend_radius":"2 mm"}],"active":"Sheet1"}}')), flat = o => JSON.parse(bent.drawing_do(J({ seed: 41 + o.n, ...o })));
   const sheet = flat({ n: 0, do: "new", paper: "a3", projection: "third" }), page = { drawing: sheet.drawing, sheet: sheet.sheet }, look = e => JSON.parse(e.drawing_show(J(page))), offered = look(bent).flats;
@@ -452,6 +453,27 @@ if (!names.length) {
   check("no such unit", e.change_units("px") !== "" && state().units === "in");
   e.undo(); e.undo(); check("undone", file() === was);
   console.log(wrong.length ? `names and units: not so: ${wrong.join("; ")}` : "another name for a body and other units change no size, and undo takes them back");
+  if (wrong.length) failed++;
+}
+// Going back to an earlier state is a change that undo takes back, and what can't be gone back to
+// leaves the design alone; kept selections and groups of parameters are in the file.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports;
+  const put = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); return bytes.length; };
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "back", units: "mm", next_id: 9, params: [{ name: "w", expr: "20", unit: "mm" }, { name: "h", expr: "5", unit: "mm" }], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "w", width: "10", height: "h", operation: "new_body", body_names: ["A"], param_names: ["d1", "d2", "d3"] }] }));
+  check("it opens", e.open(put(text), "back") === ""); e.state();
+  const file = () => Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())), volume = () => (e.state(), JSON.parse(e.measures())[0].volume), all = () => file().toString();
+  const first = file(); check("a change", e.set("w", "40") === "" && Math.abs(volume() - 2000) < 1e-6); const second = file();
+  check("back", e.go_back_to(put(first)) === "" && file().equals(first) && Math.abs(volume() - 1000) < 1e-6);
+  e.undo(); check("undone", file().equals(second) && Math.abs(volume() - 2000) < 1e-6);
+  check("no design", e.go_back_to(put(Buffer.from("not a design"))) !== "" && file().equals(second) && Math.abs(volume() - 2000) < 1e-6);
+  const group = o => e.param(JSON.stringify({ act: "group", name: "", label: "", group: 0, ...o }));
+  check("a group", group({ do: "create", label: "Size", name: "w" }) === "" && JSON.parse(all()).user_parameter_groups.members.w === 9);
+  check("moved", e.param(JSON.stringify({ act: "move", name: "h", target: "w", after: false })) === "" && JSON.parse(all()).params.filter(p => !p.model).map(p => p.name).join() === "h,w");
+  check("kept", e.chosen_set(JSON.stringify({ do: "save", items: [0, 1].map(edge => ({ type: "edge", body: 0, edge })) })) === "" && JSON.parse(e.chosen_sets()).sets[0].items.length === 2);
+  check("found after a change", e.set("w", "30") === "" && (e.state(), JSON.parse(e.chosen_sets()).sets[0].lost === 0));
+  for (let i = 0; i < 4; i++) e.undo(); check("all undone", file().equals(second));
+  console.log(wrong.length ? `going back and what is kept: not so: ${wrong.join("; ")}` : "going back to an earlier state can be undone, and kept selections and groups are in the file");
   if (wrong.length) failed++;
 }
 if (!names.length) {
