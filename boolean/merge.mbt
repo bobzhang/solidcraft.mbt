@@ -366,14 +366,20 @@ fn Work::merge_faces(
       raise NotCovered("faces that merge into a closed one without an edge")
     }
     let regions = self.regions(f, self.walk(f, halves))
-    for loops in regions {
+    let parts = if group.length() == 1 || regions.length() == 1 {
+      regions.map(_ => members)
+    } else {
+      across_seams(
+        regions,
+        regions.map(loops => {
+          self.members_of(f, sheets, group, loops, regions, members)
+        }),
+      )
+    }
+    for n, loops in regions {
       out.push({
         face: s.face,
-        members: if group.length() == 1 || regions.length() == 1 {
-          members
-        } else {
-          self.members_of(f, sheets, group, loops, regions, members)
-        },
+        members: parts[n],
         forward: s.forward,
         loops,
         whole: false,
@@ -381,6 +387,43 @@ fn Work::merge_faces(
     }
   }
   (out, touched)
+}
+
+///|
+/// The faces each region is made of, where only the surface's seam lies between some: SolidCraft
+/// joins those first and cuts them there after, so each is of all that the others are of.
+fn across_seams(
+  regions : Array[Array[Array[Half]]],
+  members : Array[Array[Int32]],
+) -> Array[Array[Int32]] {
+  let up = Array::makei(regions.length(), i => i)
+  let first : Map[Int32, Int32] = Map([])
+  for n, loops in regions {
+    for h in loops.flatten() {
+      match first.get(h.arc) {
+        Some(m) => {
+          let (x, y) = (root(up, m), root(up, n))
+          if x != y {
+            up[y] = x
+          }
+        }
+        None => first[h.arc] = n
+      }
+    }
+  }
+  Array::makei(regions.length(), n => {
+    let all = members[n].copy()
+    for m in 0..<regions.length() {
+      if m != n && root(up, m) == root(up, n) {
+        for one in members[m] {
+          if !all.contains(one) {
+            all.push(one)
+          }
+        }
+      }
+    }
+    all
+  })
 }
 
 ///|
@@ -563,6 +606,7 @@ fn Work::merge_edges(
   self : Work,
   sheets : Array[Sheet],
   touched : Map[Int32, Bool],
+  op : Op,
 ) -> Unit {
   let ends : Map[Int32, Array[Int32]] = Map([])
   let uses = uses_of(sheets)
@@ -620,7 +664,19 @@ fn Work::merge_edges(
         f.srf is (Cylinder(_, ..) | Cone(_, ..)) && self.on_seam(f, p)
       })
     }
-    let seam = along_seam(ua, a.middle()) && along_seam(ub, b.middle())
+    let seam = (along_seam(ua, a.middle()) && along_seam(ub, b.middle())) ||
+      // nor a ring's, cut where the other body only touched it: the original cuts it there in
+      // a join, and only by a touch to the last digits; or where that has an edge too
+      (
+        ua.length() == 2 &&
+        ua[0].0 == ua[1].0 &&
+        self.faces[sheets[ua[0].0].face].srf is Torus(_, ..) &&
+        a.src is Piece(k) &&
+        b.src is Piece(l) &&
+        k == l &&
+        !(both.get(v) is Some((true, true))) &&
+        !(op is Union && self.just_touches(sheets[ua[0].0].face, v))
+      )
     if !seam &&
       ua.length() == 2 &&
       ua[0].0 == ua[1].0 &&
@@ -832,4 +888,21 @@ fn Work::run_on(self : Work, a : Arc, b : Arc, v : Int32) -> Arc? {
   arc.on_a = a.on_a && b.on_a
   arc.on_b = a.on_b && b.on_b
   Some(arc)
+}
+
+///|
+/// Whether the other body touches the face at the vertex with no depth at all.
+fn Work::just_touches(self : Work, face : Int32, v : Int32) -> Bool {
+  let f = self.faces[face]
+  let p = self.verts[v]
+  self.faces
+  .iter()
+  .any(g => {
+    g.op != f.op &&
+    g.box.holds(p, self.eps) &&
+    !(g.srf is Other(_)) &&
+    g.srf.dist(p).abs() < self.eps &&
+    contact_from(f.srf, g.srf, p, 2.0e-2) is Some(c) &&
+    c.off.abs() < 1.0e-8
+  })
 }

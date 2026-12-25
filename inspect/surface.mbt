@@ -42,7 +42,12 @@ priv struct Net {
 
 ///|
 fn Surf::of(face : @brep.Face) -> Surf raise Refused {
-  match face.parameters() {
+  Surf::from(face.parameters())
+}
+
+///|
+fn Surf::from(surface : @brep.Surface) -> Surf raise Refused {
+  match surface {
     Plane(origin~, u_axis~, v_axis~) => Flat(origin, u_axis, v_axis)
     PlaneThrough(origin~, u_point~, v_point~) =>
       Flat(origin, u_point - origin, v_point - origin)

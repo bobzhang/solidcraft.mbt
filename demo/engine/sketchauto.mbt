@@ -19,7 +19,7 @@ fn as_measured(s : Session, mm : Double) -> String {
   let each = unit_size(s)
   let places = (12.0 + @math.log10(each)).ceil().clamp(min=0.0, max=15.0)
   let whole = @math.pow(10.0, places)
-  "\{(mm / each * whole).round() / whole} \{s.units}"
+  "\{(mm / each * whole).round() / whole} \{s.units()}"
 }
 
 ///|

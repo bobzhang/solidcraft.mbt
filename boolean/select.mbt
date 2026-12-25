@@ -21,7 +21,7 @@ fn Srf::ray(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Array[Double]? {
     Torus(a, big~, r~) => {
       let far = p.dist(a.o) + big + r + 1.0
       let line = Crv::Line(p, d)
-      let found = curve_equation(line, -1.0, far, self, 1.0e-5) catch {
+      let found = curve_equation(line, -1.0, far, self, 1.0e-5, inf, _ => 0.0) catch {
         _ => return None
       }
       guard found is Some(At(ts)) else { return None }
@@ -157,6 +157,14 @@ fn Work::holds(
       let near = match (on, f.srf) {
         (Some(Sphere(_, ..)), Plane(..) | Sphere(_, ..))
         | (Some(Plane(..)), Sphere(_, ..)) => 1.0e-10
+        (Some(s), _) =>
+          // Where one bulges into the other the rim is traced, and beside its middle the two
+          // part every way: there too the sign tells, well over what the tracing leaves open.
+          if bulges_beside(s, f.srf, p) {
+            3.0e-7
+          } else {
+            self.eps
+          }
         _ => self.eps
       }
       for t in ts {
