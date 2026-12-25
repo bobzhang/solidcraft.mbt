@@ -116,6 +116,9 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "surface_untrim" => self.surface_untrim_step(f)
     "surface_ruled" => self.surface_ruled_step(f)
     "surface_from_net" => self.surface_from_net_step(f)
+    "surface_rebuild" => self.surface_rebuild_step(f)
+    "surface_fair" => self.surface_fair_step(f)
+    "edit_face" => self.edit_face_step(f)
     "frame_member" => self.frame_member_step(f)
     "frame_member_turn" => self.frame_member_turn_step(f)
     "frame_trim" => self.frame_trim_step(f)
@@ -1028,6 +1031,7 @@ fn Run::each_moved(
       }
       self.add_copy(f, body, self.unique_name(base), motions[k], 1, f.component)
     } else {
+      self.carries.push((self.at, self.bodies[i].name, motions[k]))
       self.change(i, shapes[k])
       if f.kind != "scale" {
         self.move_threads(i, motions[k])
