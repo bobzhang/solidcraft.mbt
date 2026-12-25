@@ -178,3 +178,71 @@ test "walls that overlap and have no edge in common are refused" {
   }
   fail("not refused")
 }
+
+///|
+fn ball_out(
+  body : @brep.Brep,
+  center : @values.Vec3,
+  radius : Double,
+) -> @brep.Brep raise {
+  less(body, @primitives.make_sphere(center, radius).brep)
+}
+
+///|
+test "hollows deeper than half a ball" {
+  // f151631 and random designs: the app's volumes, areas and counts
+  let body = ball_out(block_of(60.0, 40.0, 10.0), v3(20.0, 16.0, 9.5), 7.0)
+  let made = shell(body, FacePicks::at([v3(50.5, 31.5, 0.0)]), 2.5)
+  measures("f151631", made.body, 10004.2864669, 8503.42917353, 1.0e-9)
+  assert_eq(counted(made.body), (13, 28, 20))
+  // two whose walls meet, in a block open at a side
+  let body = ball_out(
+    block_of(60.0, 40.0, 16.65),
+    v3(25.0, 20.0, 12.554081),
+    6.612362,
+  )
+  let body = ball_out(body, v3(18.663073, 8.807969, 15.436071), 3.550677)
+  let made = shell(body, FacePicks::at([v3(60.0, 20.0, 8.325)]), 1.594)
+  measures("xd06", made.body, 11703.7628154, 14859.6175972, 2.0e-9)
+  assert_eq(counted(made.body), (15, 35, 26))
+  // beside a hole, all closed
+  let body = ball_out(
+    block_of(60.0, 40.0, 18.7),
+    v3(25.0, 20.0, 16.876372),
+    6.361749,
+  )
+  let body = less(
+    body,
+    cylinder(v3(23.465878, 10.277716, -1.0), v3(0.0, 0.0, 1.0), 2.6082265, 30.0),
+  )
+  let made = shell(body, FacePicks::at([]), 2.033)
+  measures("xd27", made.body, 16416.9377215, 16148.9143325, 2.0e-9)
+  assert_eq(counted(made.body), (16, 37, 26))
+}
+
+///|
+test "a surface's points along a line at one u or v are the ones asked for singly" {
+  let surface = @brep.Surface::Spline(
+    u_knots=[0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0],
+    v_knots=[0.0, 0.0, 1.0, 1.0],
+    points=[
+      [v3(0.0, 0.0, 0.0), v3(0.1, 5.0, 1.0)],
+      [v3(2.0, 0.3, 1.0), v3(2.0, 5.5, 0.2)],
+      [v3(4.0, 0.1, -1.0), v3(4.5, 5.0, 0.7)],
+      [v3(7.0, 0.0, 0.4), v3(6.0, 5.1, 0.9)],
+    ],
+  )
+  let (go_v, at_u) = along_u(surface)
+  let (go_u, at_v) = lines_of_v(surface)
+  for line in [0.1, 0.7, 0.4] {
+    go_v(line)
+    go_u(2.0 * line)
+    for k, x in [0.05, 0.3, line, 0.95] {
+      assert_eq(at_u(2.0 * x), surface_at(surface, 2.0 * x, line))
+      // (a place more or less than on the line before)
+      if k != 1 || line > 0.5 {
+        assert_eq(at_v(x), surface_at(surface, 2.0 * line, x))
+      }
+    }
+  }
+}

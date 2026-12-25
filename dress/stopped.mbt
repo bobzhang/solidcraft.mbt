@@ -291,7 +291,7 @@ fn DFace::recut_use(
       kinks.push(x)
     }
   }
-  guard self
+  let laid = self
     .wider()
     .wall()
     .trace(
@@ -304,8 +304,13 @@ fn DFace::recut_use(
       kinks~,
       short~,
       turning=short,
-    )
-    is Spline(knots~, points~) else {
+    ) catch {
+      // where the wall's own pieces meet close to an end of the edge
+      NotCovered(why) if !short && why.contains("too short to fit") =>
+        return self.recut_use(old, e, short=true)
+      e => raise e
+    }
+  guard laid is Spline(knots~, points~) else {
     raise Broken("a trace of another kind")
   }
   Spline(

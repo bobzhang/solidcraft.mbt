@@ -162,13 +162,25 @@ pub fn masses(
   let found = weigh(model, shown, chosen(shown, names))
   if found.bodies.is_empty() {
     raise Refused(
-      match found.skipped {
+      // An open surface is the least of the reasons.
+      match
+        [..found.skipped.filter(s => s.1 != OPEN_SURFACE), ..found.skipped] {
         [(title, why), ..] => "There is no body to weigh: \"\{title}\": \{why}."
         [] => "There are no bodies."
       },
     )
   }
   found
+}
+
+///|
+const OPEN_SURFACE : String = "it encloses no volume"
+
+///|
+/// Whether a closed body with this skin can have this volume: a flat plate a millionth as thick as
+/// it is wide still can.
+fn fair(volume : Double, area : Double) -> Bool {
+  volume.is_finite() && volume > 1.0e-12 * area * area.sqrt()
 }
 
 ///|
@@ -194,7 +206,7 @@ fn weigh(
       continue
     }
     if b.sheet {
-      skip("it encloses no volume")
+      skip(OPEN_SURFACE)
       continue
     }
     if !all && !materials.adds_mass(b.name) {
@@ -225,6 +237,10 @@ fn weigh(
     }
     if again is None {
       known[b.own_revision] = m
+    }
+    if !fair(m.volume, m.area) {
+      skip("its volume can't be worked out; its shape is probably faulty")
+      continue
     }
     let (material, density) = materials.body(b.name)
     // g/cm³ times mm³ is mg.

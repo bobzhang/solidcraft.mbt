@@ -206,7 +206,7 @@ pub fn socket_reach(
       continue
     }
     if part.sheet {
-      if part.nearest(space, part.solid.slack(space.solid))
+      if part.nearest(space, part.solid().slack(space.solid()))
         is Some((d, _, _, true)) &&
         d > 1.0e-6 {
         continue
