@@ -47,14 +47,83 @@ fn socket_reach(model : @build.Model, fields : Map[String, Json]) -> Json raise 
 }
 
 ///|
-/// `tolerance_stack`: `{"contributors": [{"name", "nominal" or "parameter", "tolerance" or "plus" and
+/// The length that `dimension` of `drawing` measures on the design as it is, whatever text it has
+/// in its place; of a chain or a set, that of its `member`, counted from 0.
+fn drawn_length(s : Session, source : Map[String, Json]) -> Double raise {
+  let drawing = asked_drawing(s, source)
+  let id = asked_id(source, "dimension")
+  if !drawing.dimensions().contains(id) {
+    raise Unfit("The dimension is not there any more.")
+  }
+  let back = rolled_to_end(s)
+  defer back()
+  if s.model
+    .features()
+    .iter()
+    .find_first(f => f.outcome is (Failed(_) | NotCovered(_)))
+    is Some(f) {
+    raise Unfit("\{f.name} could not be built, so the drawing is not measured.")
+  }
+  let read = drawing.read_dimension(id, bodies_to_draw(s))
+  if read.is_angle {
+    raise Unfit("The dimension is an angle, not a length.")
+  }
+  match source.get("member") {
+    None | Some(Null) =>
+      if read.members.is_empty() {
+        read.value
+      } else {
+        raise Unfit("The dimension is a set: say which `member` of it.")
+      }
+    Some(Number(at, ..)) if at >= 0.0 &&
+      at == at.floor() &&
+      at < read.members.length().to_double() => read.members[at.to_int()]
+    _ => raise Unfit("The dimension has no such member.")
+  }
+}
+
+///|
+/// `drawn_lengths`: the dimensions of all drawings that `tolerance_stack` can take, for a list to
+/// pick from: each its `drawing`, `drawing_name`, `dimension` and `value` in mm, or
+/// `members`, or `error` when it can't be read now. Angles are left out.
+fn drawn_lengths(s : Session) -> Json raise {
+  let back = rolled_to_end(s)
+  defer back()
+  let bodies = bodies_to_draw(s)
+  let out : Array[Json] = []
+  for drawing in @drawing.drawings_of(s.model.design) {
+    for id in drawing.dimensions() {
+      let one : Map[String, Json] = {
+        "drawing": id_text(drawing.id),
+        "drawing_name": Json::string(drawing.name),
+        "dimension": id_text(id),
+      }
+      try {
+        let read = drawing.read_dimension(id, bodies)
+        if read.is_angle {
+          continue
+        }
+        if read.members.is_empty() {
+          one["value"] = Json::number(read.value)
+        } else {
+          one["members"] = Json::array(read.members.map(x => Json::number(x)))
+        }
+      } catch {
+        e => one["error"] = Json::string(reason(e))
+      }
+      out.push(Json::object(one))
+    }
+  }
+  { "dimensions": Json::array(out) }
+}
+
+///|
+/// `tolerance_stack`: `{"contributors": [{"name", "nominal", "parameter" or
+/// "drawing_dimension": {"drawing", "dimension", "member"}, "tolerance" or "plus" and
 /// "minus", "sign", "coating_thickness", "coating_tolerance", "coating_surfaces", "coating_effect":
 /// "reduce_clearance" | "add_to_dimension", "distribution": "normal" | "uniform" | "triangular",
 /// "sigma_level"}], "min_clearance", "rss_sigma", "trials", "seed"}`, lengths in mm.
-fn tolerance_stack(
-  model : @build.Model,
-  fields : Map[String, Json],
-) -> Json raise {
+fn tolerance_stack(s : Session, fields : Map[String, Json]) -> Json raise {
   guard fields.get("contributors") is Some(Array(list)) else {
     raise Unfit("`contributors` must be a list")
   }
@@ -69,20 +138,26 @@ fn tolerance_stack(
       _ => raise Unfit("`name` must be a text")
     }
     let has = (key : String) => !(size.get(key) is (None | Some(Null)))
-    if has("drawing_dimension") {
-      raise Unfit("\{name}: a drawing's dimension can't be used here yet")
-    }
-    if has("nominal") == has("parameter") {
-      raise Unfit("\{name}: give a size or a parameter")
+    let sources = ["nominal", "parameter", "drawing_dimension"].filter(has)
+    if sources.length() != 1 {
+      raise Unfit(
+        "\{name}: give a size, a parameter or a dimension of a drawing, one of them",
+      )
     }
     if has("tolerance") && (has("plus") || has("minus")) {
       raise Unfit("\{name}: give one tolerance, or how far over and under")
     }
     let number = (key : String, usual : Double) => number_or(size, key, usual)
-    let nominal = match size.get("parameter") {
-      Some(String(parameter)) =>
-        model.design.length_parameter(parameter.trim().to_owned())
-      None | Some(Null) => number("nominal", 0.0)
+    let nominal = match (size.get("parameter"), size.get("drawing_dimension")) {
+      (Some(String(parameter)), _) =>
+        s.model.design.length_parameter(parameter.trim().to_owned())
+      (_, Some(Object(source))) =>
+        drawn_length(s, source) catch {
+          e => raise Unfit("\{name}: \{reason(e)}")
+        }
+      (None | Some(Null), None | Some(Null)) => number("nominal", 0.0)
+      (None | Some(Null), _) =>
+        raise Unfit("\{name}: `drawing_dimension` must have fields")
       _ => raise Unfit("\{name}: `parameter` must be a name")
     }
     let (plus, minus) = if has("tolerance") {

@@ -2,29 +2,92 @@
 package "bobzhang/solidcraft/network"
 
 import {
+  "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
 }
 
 // Values
+pub const MAX_FAIR_ITERATIONS : Int64 = 1000
+
+pub const MAX_FAIR_POINTS : Int32 = 16384
+
 pub const MAX_NETWORK_CURVES : Int32 = 64
+
+pub const MAX_REFIT_COUNT : Int32 = 4096
 
 pub const MAX_STRENGTH : Double = 3.0
 
 pub const MIN_STRENGTH : Double = 0.1
 
+pub fn certificate_points(TensorNet, (Int32, Int32), (Array[Double], Array[Double])) -> Int64
+
+pub fn certified_distance(TensorNet, TensorNet) -> Double raise RefitError
+
+pub fn certified_rational_distance(TensorNet, TensorNet, Double) -> Double raise RefitError
+
+pub fn compatible_rows((Int32, Array[Double], Array[@values.Vec3]), (Int32, Array[Double], Array[@values.Vec3])) -> (Int32, Array[Double], Array[@values.Vec3], Array[@values.Vec3]) raise FieldError
+
 pub fn dist_to_segment(@values.Vec3, @values.Vec3, @values.Vec3) -> Double
+
+pub fn fair_curve(Int32, Array[Double], Array[Array[Double]], FairOptions) -> (Array[Array[Double]], FairReport) raise FairError
+
+pub fn fair_net((Int32, Int32), (Array[Double], Array[Double]), Array[Array[@geom.HPoint]], FairOptions) -> (Array[Array[@geom.HPoint]], FairReport) raise FairError
+
+pub fn held_row(TensorNet, BoxSide, Int32, Array[Double]) -> HeldRow? raise RefitError
+
+pub fn knots_match(Array[Double], Array[Double], Bool) -> Bool raise RefitError
+
+pub fn knots_onto(Array[Double], Array[Double], Bool) -> Array[Double]? raise RefitError
+
+pub fn moved_sides(TensorNet, TensorNet) -> (Bool, Bool, Bool, Bool) raise FieldError
 
 pub fn network_surface(Array[NetworkCurve], Array[NetworkCurve], Tolerances) -> (NetSurface, Sides) raise NetworkError
 
+pub fn patch_points((Array[Double], Array[Double]), (Array[Double], Array[Double]), (Int32, Int32)) -> Int64
+
+pub fn refit(TensorNet, (Int32, Int32), (Int32, Int32), Int64) -> TensorNet raise RefitError
+
+pub fn refit_budget((Int32, Int32), (Int32, Int32)) -> Int64?
+
+pub fn refit_count(Int32, Int32) -> Int32?
+
+pub fn refit_knots(TensorNet, (Int32, Int32), (Int32, Int32)) -> (Array[Double], Array[Double])? raise RefitError
+
 // Errors
+pub(all) suberror FairError {
+  FairInvalid(String)
+  FairTooLarge(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror FieldError {
+  FieldInvalid(String)
+  FieldUncovered(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) suberror NetworkError {
   NoSurface(Refusal)
   Fault(String)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) suberror RefitError {
+  RefitInvalid(String)
+  BoundOverflows
+}
+
 // Types and methods
+#derive(Compare, Eq, @debug.Debug)
+pub(all) enum BoxSide {
+  Left
+  Right
+  Bottom
+  Top
+}
+pub fn BoxSide::runs_along_v(Self) -> Bool
+
 pub(all) struct Condition {
   continuity : Continuity
   face : (@values.Vec3, @values.Vec3) -> FaceFrame?
@@ -51,6 +114,23 @@ pub(all) struct FaceFrame {
   form : (Double, Double, Double)
 }
 
+pub struct FairOptions {
+  strength : Double
+  iterations : Int32
+  keep_edges : Bool
+  tolerance : Double
+}
+pub fn FairOptions::new(Double, Int64, Bool, Double) -> Self raise FairError
+
+pub(all) struct FairReport {
+  energy_before : Double
+  energy_after : Double
+  steps : Int32
+  movement : Double
+  energy_trace : Array[Double]
+}
+pub fn FairReport::together(Array[Self]) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Family {
   U
@@ -62,6 +142,22 @@ pub(all) enum Fitted {
   Curve(CurveId)
   CrossTangent(CurveId)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HeldRow {
+  points : Array[@geom.HPoint]
+  knots : Array[Double]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Locks {
+  u_min : Int32
+  u_max : Int32
+  v_min : Int32
+  v_max : Int32
+}
+pub fn Locks::holds(Self, (Int32, Int32), (Int32, Int32)) -> Bool
+pub fn Locks::none() -> Self
 
 pub(all) struct NetCurve {
   point : (Double) -> @values.Vec3?
@@ -85,6 +181,18 @@ pub(all) struct NetworkCurve {
   curve : NetCurve
   condition : Condition?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OffsetField {
+  degree : (Int32, Int32)
+  knots : (Array[Double], Array[Double])
+  vectors : Array[Array[@values.Vec3]]
+}
+pub fn OffsetField::apply(Self, TensorNet) -> TensorNet raise FieldError
+pub fn OffsetField::count(Self) -> (Int32, Int32)
+pub fn OffsetField::from_moves(TensorNet, ArrayView[((Int32, Int32), @values.Vec3)], Locks) -> Self raise FieldError
+pub fn OffsetField::is_zero(Self) -> Bool
+pub fn OffsetField::on_net(Self, TensorNet) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Refusal {
@@ -140,6 +248,18 @@ pub(all) struct Sides {
   u_ends : (CurveId, CurveId)
   v_ends : (CurveId, CurveId)?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TensorNet {
+  degree : (Int32, Int32)
+  knots : (Array[Double], Array[Double])
+  points : Array[Array[@geom.HPoint]]
+  rational : Bool
+}
+pub fn TensorNet::count(Self) -> (Int32, Int32)
+pub fn TensorNet::point_at(Self, Double, Double) -> @values.Vec3?
+pub fn TensorNet::row_along(Self, BoxSide) -> Array[@geom.HPoint]
+pub fn TensorNet::set_row(Self, BoxSide, Array[@geom.HPoint]) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Tolerances {

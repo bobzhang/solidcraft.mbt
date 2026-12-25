@@ -12,6 +12,8 @@ import {
 // Values
 pub fn and_list(Array[String]) -> String
 
+pub fn canvas_file(BytesView, String) -> String
+
 pub fn checked_body_name(String) -> String raise DesignError
 
 pub fn content_digest(BytesView) -> String raise DesignError
@@ -89,11 +91,14 @@ pub struct Design {
   sketches : Array[SavedSketch]
   // private fields
 }
+pub fn Design::add_canvas(Self, Map[String, @json.Json], Bytes) -> UInt64 raise DesignError
 pub fn Design::add_feature(Self, NewFeature) -> UInt64 raise DesignError
 pub fn Design::add_sketch(Self, @json.Json, among? : Map[String, @json.Json]) -> UInt64 raise DesignError
 pub fn Design::ahead_of_used(Self, History) -> Array[(UInt64, Array[String])] raise DesignError
 pub fn Design::apply_row(Self, RowKey) -> Applied raise DesignError
 pub fn Design::blob(Self, String, limit? : Int32) -> Bytes? raise DesignError
+pub fn Design::canvas_picture(Self, @json.Json) -> Bytes? raise DesignError
+pub fn Design::canvases(Self) -> Array[@json.Json] raise DesignError
 pub fn Design::change_parameters(Self, ArrayView[(String, String)]) -> Followed raise DesignError
 pub fn Design::change_units(Self, String) -> Array[String] raise DesignError
 pub fn Design::check_quantity(Self, String) -> Unit raise DesignError
@@ -105,7 +110,7 @@ pub fn Design::delete_feature(Self, UInt64, with_component? : Bool) -> Array[UIn
 pub fn Design::delete_row(Self, RowKey) -> Unit raise DesignError
 pub fn Design::delete_section(Self, String) -> Unit raise DesignError
 pub fn Design::drawings(Self) -> Array[@json.Json] raise DesignError
-pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
+pub fn Design::evaluated(Self, Int32, places? : @sketch.WirePlaces) -> (@sketch.Sketch, String?) raise DesignError
 pub fn Design::feature_fields(Self, UInt64) -> Map[String, @json.Json] raise DesignError
 pub fn Design::has_configurations(Self) -> Bool
 pub fn Design::history(Self) -> History raise DesignError
@@ -143,21 +148,23 @@ pub fn Design::save(Self, saved_radii? : Map[UInt64, @json.Json]) -> Bytes raise
 pub fn Design::save_section(Self, SavedSection) -> Unit raise DesignError
 pub fn Design::saved_sections(Self) -> Array[SavedSection] raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
+pub fn Design::set_canvases(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
-pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
+pub fn Design::set_drawings(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
 pub fn Design::set_row(Self, RowKey, from? : RowKey, values? : ArrayView[(String, String)], rename? : String) -> UInt64 raise DesignError
 pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
 pub fn Design::sheet_rule_sizes(Self, String) -> (String, String)? raise DesignError
 pub fn Design::sketch(Self, Int32) -> @sketch.Opened raise DesignError
-pub fn Design::solved(Self, Int32) -> @sketch.Sketch raise DesignError
+pub fn Design::solved(Self, Int32, places? : @sketch.WirePlaces) -> @sketch.Sketch raise DesignError
 pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError
 pub fn Design::take_history(Self, History) -> Unit raise DesignError
 pub fn Design::take_into_row(Self, key? : RowKey) -> (Array[String], Array[String]) raise DesignError
 pub fn Design::take_root(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::take_steps(Self, Map[String, @json.Json]) -> Unit raise DesignError
 pub fn Design::units(Self) -> String raise DesignError
+pub fn Design::wires_wait(Self, Int32) -> Bool raise DesignError
 pub fn Design::words(Self, String) -> String raise DesignError
 pub fn Design::write_joints(Self, @json.Json?, ArrayView[(UInt64, Array[Array[Double]])], deleted? : ArrayView[UInt64]) -> Unit raise DesignError
 pub fn Design::write_missing_occurrences(Self) -> Unit raise DesignError
