@@ -17,6 +17,10 @@ struct Drag {
   /// elsewhere than in the design.
   mut world : Mat
   mut shown : Array[(UInt64, Array[Double])]
+  /// With contact sets on a frame goes on from where the last one left the parts: how it stops them,
+  /// the same for the whole drag, and that last frame.
+  contact : (Assembly, (Double) -> (Setting, Assembly) raise JointError) -> Touch? raise JointError
+  mut last : Reached?
 }
 
 ///|
@@ -71,6 +75,8 @@ pub fn Setting::take_hold(
     pointer: at,
     world,
     shown: [],
+    contact: self.contact,
+    last: None,
   }
 }
 
@@ -92,7 +98,11 @@ fn Drag::target(
     ..Target::new(self.occurrence, self.at, to),
     path: self.path,
     axis: z.map(z => (world.axis(2), z)),
-    from: self.shown,
+    from: if self.last is Some(_) {
+      []
+    } else {
+      self.shown
+    },
   }
 }
 
@@ -140,13 +150,17 @@ pub fn Setting::drag_frame(
     }
   }
   drag.pointer = to
-  let r = self.reach(
+  let r = { ..self, contact: drag.contact, }.reach(
     assembly,
     drag.target(self.shown_at(drag.occurrence, drag.path), aim, z),
     carry=drag.carry,
+    shown?=drag.last.map(r => r.placed.written),
   )
   if r.reason is Some(_) {
     return r
+  }
+  if assembly.rest.get("contact_enabled") is Some(True) {
+    drag.last = Some(r)
   }
   drag.world = self.moved(r.placed.written).shown_at(drag.occurrence, drag.path)
   let shown = []
@@ -177,6 +191,9 @@ pub fn Setting::let_go(
   assembly : Assembly,
   drag : Drag,
 ) -> Reached raise JointError {
+  if drag.last is Some(r) {
+    return r
+  }
   let z = drag.pivot.map(_ => drag.world.axis(2))
   self.reach(
     assembly,

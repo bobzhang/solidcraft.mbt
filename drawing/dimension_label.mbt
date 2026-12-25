@@ -319,8 +319,10 @@ fn Measures::is_angle(self : Measures) -> Bool {
 /// The sign before a kind's number.
 fn Measures::prefix(self : Measures) -> String {
   match self {
-    Radial(_, diameter=true) | Cylinder(_) => "Ø"
-    Radial(_, diameter=false) | Torus(_) => "R"
+    Radial(_, diameter=true) | FlatRadial(_, _, diameter=true) | Cylinder(_) =>
+      "Ø"
+    Radial(_, diameter=false) | FlatRadial(_, _, diameter=false) | Torus(_) =>
+      "R"
     _ => ""
   }
 }

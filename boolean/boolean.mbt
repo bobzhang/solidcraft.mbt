@@ -9,6 +9,8 @@
 pub(all) struct Result {
   body : @brep.Brep?
   origins : Array[Origin]
+  /// What the original may make of these bodies instead, when it is known to differ.
+  note : String?
 }
 
 ///|
@@ -79,19 +81,27 @@ fn within(
   eps : Double,
 ) -> Result raise BooleanError {
   let near = []
-  attempt(a, b, op, eps, near) catch {
-    Ambiguous(_) as e if !near.is_empty() => {
-      // points that one crossing can't tell apart made two vertices: with one for each such
-      // pair, half way, from the start
-      for _ in 0..<4 {
-        let known = near.length()
-        return attempt(a, b, op, eps, near) catch {
-          _ => if near.length() == known { break } else { continue }
-        }
+  let e = try attempt(a, b, op, eps, near) catch {
+    e => e
+  } noraise {
+    r => return r
+  }
+  if e is Ambiguous(_) && !near.is_empty() {
+    // points that one crossing can't tell apart made two vertices: with one for each such
+    // pair, half way, from the start
+    for _ in 0..<4 {
+      let known = near.length()
+      return attempt(a, b, op, eps, near) catch {
+        _ => if near.length() == known { break } else { continue }
       }
-      raise e
     }
-    e => raise e
+  }
+  if e is BadOperand(_) {
+    raise e
+  }
+  // a body whose own edges touch between their ends: with a corner there
+  attempt(a, b, op, eps, [], own=true) catch {
+    _ => raise e
   }
 }
 
@@ -104,6 +114,7 @@ fn attempt(
   op : Op,
   eps : Double,
   near : Array[@values.Vec3],
+  own~ : Bool = false,
 ) -> Result raise BooleanError {
   let work = Work::new(eps, a.faces.length(), near~)
   for p in near {
@@ -111,22 +122,26 @@ fn attempt(
   }
   work.read(a, 0)
   work.read(b, 1)
+  if own && !work.cut_own_touches() {
+    raise Failed("no edges of one body touch")
+  }
   work.cut_edges()
   work.mark_touches()
   work.cut_elbows()
   work.run_seams_on()
+  work.share_cuts()
   work.make_pieces()
   let same = work.cut_faces()
   let parts = work.cut_up()
   work.classify(parts, same)
   let sheets = work.keep(parts, op)
   if sheets.is_empty() {
-    return { body: None, origins: [], }
+    return { body: None, origins: [], note: None, }
   }
   let center = work.boxes[0].center()
   let (volume, _) = work.measure(sheets, center)
   let (sheets, touched) = work.merge_faces(work.imprint(sheets))
-  work.merge_edges(sheets, touched)
+  work.merge_edges(sheets, touched, op)
   let hulls = work.hulls(sheets)
   if !sheets.iter().any(s => work.faces[s.face].srf is Other(_)) {
     work.check_volume(
@@ -136,8 +151,22 @@ fn attempt(
     )
   }
   let top = work.nest(hulls)
-  let (body, origins) = work.emit(hulls, top)
-  { body: Some(body), origins, }
+  let (body, origins) = work.emit(hulls, top, op)
+  {
+    body: Some(body),
+    origins,
+    note: if op is Union && work.rests_on_stretch(parts) {
+      Some(
+        "a flat stretch of a curved wall lies on a flat face; SolidCraft may refuse this join or keep the bodies apart",
+      )
+    } else if op is Union && work.hangs_by_a_hair(parts) {
+      Some(
+        "these bodies only just touch, a few millionths of a millimetre deep; whether SolidCraft joins them or keeps them apart can differ",
+      )
+    } else {
+      None
+    },
+  }
 }
 
 ///|

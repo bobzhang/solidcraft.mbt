@@ -679,7 +679,14 @@ fn dressed(
   region : @values.Region2,
   path : Array[@dress.PathPiece],
 ) -> Solid raise LoftError {
-  let made = @dress.sweep(plane, region, path) catch {
+  let on = if path.iter().any(p => !(p.seg is (Line(..) | Arc(..)))) {
+    runs_on([region.outer, ..region.holes])
+  } else {
+    []
+  }
+  let made = @dress.sweep(plane, region, path, parted=k => {
+    !on.get(k).unwrap_or(false)
+  }) catch {
     Refused(m) => raise Invalid(m)
     NotCovered(m) => raise Unsupported(m)
     Broken(m) => raise Failed(m)
@@ -697,7 +704,12 @@ fn dressed(
             s = s - counts[l]
             l = l + 1
           }
-          Side(loop_=l, segments=[[s]])
+          // a wall is known by every piece it was swept from
+          let own = [s]
+          for k = segment; on.get(k).unwrap_or(false); k = k + 1 {
+            own.push(s + (k + 1 - segment))
+          }
+          Side(loop_=l, segments=[own])
         }
         _ => raise Failed("a sweep's face without an origin")
       },

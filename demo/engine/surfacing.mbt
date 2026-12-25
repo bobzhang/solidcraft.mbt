@@ -142,6 +142,80 @@ fn surface_fields(
       fields["picks_on_bodies"] = true
       Some((1, 0))
     }
+    "surface_ruled" => {
+      let edges = picks_on(s, given.get("on_edges"), "edges in one chain")
+      fields["body"] = Json::string(edges.body)
+      fields["edges"] = Json::array(edges.points)
+      if some_names(edges.names) is Some(names) {
+        fields["edge_names"] = names
+      }
+      fields["distance"] = text("distance")
+      let mode = typed(given, "mode")
+      if mode is ("tangent" | "angle" | "direction") {
+        fields["mode"] = Json::string(mode)
+      }
+      if mode == "angle" {
+        fields["angle"] = text("angle")
+      }
+      let along = given.get("along")
+      if mode == "direction" || (mode == "angle" && along is Some(Object(_))) {
+        fields["direction"] = point(tidy(line_now(s, along).1))
+      }
+      if given.get("beside") is (Some(Object(_)) as face) {
+        let (body, at, name) = pick_on(s, face, "a face beside the edges")
+        guard body.name == edges.body else {
+          raise Unfit(
+            "The face must be one of the body whose edges are picked.",
+          )
+        }
+        fields["face"] = at
+        if some_names([name]) is Some(names) {
+          fields["face_names"] = names
+        }
+      }
+      if typed(given, "side") == "other" {
+        fields["flip"] = true
+      }
+      if typed(given, "corners") == "round" {
+        fields["corners"] = "round"
+      }
+      fields["stays_surface"] = true
+      Some((if mode == "angle" { 2 } else { 1 }, 1))
+    }
+    "surface_untrim" => {
+      let (body, at, name) = pick_on(s, given.get("face"), "the face to untrim")
+      fields["face"] = on_face(body, at)
+      if some_names([name]) is Some(names) {
+        fields["face_names"] = names
+      }
+      match typed(given, "holes") {
+        "some" => {
+          let edges = picks_on(s, given.get("on_edges"), "edges of the holes")
+          guard edges.body == body.name else {
+            raise Unfit("The holes must be in the face that is picked.")
+          }
+          fields["holes"] = Json::array(edges.points)
+        }
+        "none" => fields["holes"] = []
+        _ => ()
+      }
+      let outer = typed(given, "outer")
+      if outer is ("span" | "full") {
+        fields["outer"] = true
+      } else if typed(given, "holes") == "none" {
+        raise Unfit(
+          "That leaves the face as it is: fill holes or restore the outline.",
+        )
+      }
+      if outer == "full" {
+        fields["full"] = true
+      }
+      let in_place = typed(given, "in_place") == "yes"
+      if in_place {
+        fields["in_place"] = true
+      }
+      Some((0, if in_place && body.sheet { 0 } else { 1 }))
+    }
     "surface_trim" => {
       let (body, keep, _) = pick_on(
         s,
@@ -452,6 +526,77 @@ fn surface_form(
       edges("on_edges", fields.get("edges"))
       given("distance")
       put("mode", text_or(fields.get("mode"), "natural"))
+    }
+    "surface_ruled" => {
+      if list_of(fields.get("far")).any(h => !(h is Null)) {
+        raise not_here("Its far edges were moved by hand.")
+      }
+      let named = list_of(fields.get("edge_names"))
+      all("on_edges", fields.get("edges"), (at, i) => {
+        edge_again(s, Some(at), named.get(i).map_or("", n => text_of(Some(n))))
+      })
+      given("distance")
+      put("mode", text_or(fields.get("mode"), "normal"))
+      put("angle", text_or(fields.get("angle"), "5 deg"))
+      values["along"] = match fields.get("direction") {
+        Some(way) =>
+          match axis_name(Some(way)) {
+            "" => raise not_here("It goes along something other than an axis.")
+            name => { "name": Json::string(name) }
+          }
+        None => Json::null()
+      }
+      values["beside"] = Json::null()
+      if fields.get("face") is Some(at) {
+        place(
+          "beside",
+          face_again(
+            s,
+            text_of(fields.get("body")),
+            Some(at),
+            list_of(fields.get("face_names"))
+            .get(0)
+            .map_or("", n => text_of(Some(n))),
+          ),
+        )
+      }
+      put(
+        "side",
+        if fields.get("flip") is Some(True) {
+          "other"
+        } else {
+          "one"
+        },
+      )
+      put("corners", text_or(fields.get("corners"), "mitre"))
+    }
+    "surface_untrim" => {
+      side("face", 0)
+      values["on_edges"] = []
+      match fields.get("holes") {
+        Some(Array([])) => put("holes", "none")
+        Some(Array(_)) as holes => {
+          put("holes", "some")
+          edges("on_edges", holes)
+        }
+        _ => put("holes", "all")
+      }
+      put(
+        "outer",
+        match (fields.get("outer"), fields.get("full")) {
+          (Some(True), Some(True)) => "full"
+          (Some(True), _) => "span"
+          _ => "kept"
+        },
+      )
+      put(
+        "in_place",
+        if fields.get("in_place") is Some(True) {
+          "yes"
+        } else {
+          "no"
+        },
+      )
     }
     "surface_trim" => {
       if list_of(fields.get("keep_more")) is [_, ..] ||
