@@ -51,3 +51,9 @@ fn Setting::active(self : Setting, assembly : Assembly) -> (Setting, Assembly) {
     },
   )
 }
+
+///|
+/// The joints whose parts are placed now, and what else the design says of those.
+pub fn Setting::placed_joints(self : Setting, assembly : Assembly) -> Assembly {
+  self.active(assembly).1
+}

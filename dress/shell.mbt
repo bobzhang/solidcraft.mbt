@@ -367,6 +367,55 @@ fn Draft::stays_apart(
       }
     }
   }
+  // a round edge may come too near between those points: there, where it is nearest
+  for i, e in self.edges {
+    guard !(e.curve is Line(..)) else { continue }
+    let (a, b) = self.sides_of(i) catch { _ => continue }
+    let curve = e.nurbs.unwrap_or(e.curve)
+    let (from, to) = e.interval
+    let pieces : Int32 = 16
+    let place = k => {
+      curve_at(curve, from + (to - from) * k / pieces.to_double()).0
+    }
+    let middle = e.middle()
+    let mut reach = 0.0
+    for k in 0..<=pieces {
+      reach = fmax(reach, (place(k.to_double()) - middle).len())
+    }
+    for j, f in source.faces {
+      guard at(walls, j) && j != a && j != b else { continue }
+      guard source.face_distance(f, middle) < apart + 1.1 * reach else {
+        continue
+      }
+      let far = Array::makei(pieces + 1, k => {
+        source.face_distance(f, place(k.to_double()))
+      })
+      for k in 0..<=pieces {
+        guard far[k] <= far[if k == 0 { pieces } else { k - 1 }] &&
+          far[k] <= far[if k == pieces { 0 } else { k + 1 }] &&
+          far[k] < apart + reach else {
+          continue
+        }
+        let mut lo = fmax(k.to_double() - 1.0, 0.0)
+        let mut hi = fmin(k.to_double() + 1.0, pieces.to_double())
+        for _ in 0..<60 {
+          let (x, y) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0)
+          if source.face_distance(f, place(x)) <
+            source.face_distance(f, place(y)) {
+            hi = y
+          } else {
+            lo = x
+          }
+        }
+        let p = place(0.5 * (lo + hi))
+        let d = source.face_distance(f, p)
+        if d < apart * (1.0 - 1.0e-9) - 1.0e-9 &&
+          !source.is_beside_opening(j, walls, p, d) {
+          raise NotCovered("walls that run into each other")
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -479,8 +528,27 @@ pub fn shell(
   if side == Inside {
     draft.holes_have_room(opened, thickness)
   }
+  let made = shell_by_any(body, draft, opened, side, thickness, out, into)
+  guard side == Inside && made.warning == "" && draft.left_solid(opened, into) else {
+    return made
+  }
+  { ..made, warning: LEFT_SOLID_NOTE, }
+}
+
+///|
+/// `shell` with the faces to open known, in the first way that makes it. The walls reach `out` of
+/// the body and `into` it.
+fn shell_by_any(
+  body : @brep.Brep,
+  draft : Draft,
+  opened : Array[Int32],
+  side : ShellSide,
+  thickness : Double,
+  out : Double,
+  into : Double,
+) -> Dressed raise DressError {
   if out > 0.0 && draft.rises_over(opened) {
-    raise NotCovered("walls outside a body that rises over an opened face")
+    return hollowed_by_cut(body, draft, opened, out, into)
   }
   shell_of(body, draft, opened, side, thickness) catch {
     Refused(why) => raise Refused(why)
@@ -627,7 +695,11 @@ fn shell_of(
         reach
       },
       i => Inner(i),
+      tips=true,
     )
+    if draft.pierced(moved.round_tips(draft, inward), opened) {
+      return hollowed_by_cut(body, draft, opened, out, into)
+    }
     moved.stays_apart(draft, walls, into)
     let parted = moved.without_touching()
     guard prism is None || parted.faces.iter().all(f => !f.loops.is_empty()) else {
@@ -637,7 +709,7 @@ fn shell_of(
     for i in stepped {
       up = up.raised(i, into)
     }
-    up
+    up.round_tips(draft, inward)
   }
   let cavity = match (prism, opened) {
     (Some(sides), [face]) if into > 0.0 => {

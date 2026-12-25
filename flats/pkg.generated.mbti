@@ -1,0 +1,33 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/flats"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+pub fn outlines(@brep.Brep, Double, @geom.Aabb3, (@brep.Surface) -> (@values.Vec3, @values.Vec3)?, (@brep.Edge, Double) -> @values.Vec3?) -> Array[Outline]
+
+// Errors
+
+// Types and methods
+type Flats
+pub fn Flats::apart_until(Self, Self, Met, Double) -> Bool
+pub fn Flats::gap(Self, Met, Bool) -> Double?
+pub fn Flats::is_narrowed(Self) -> Bool
+pub fn Flats::keeps_levels(Self, Self) -> Bool
+pub fn Flats::of(Array[Outline], @joints.Mat, Array[Outline], @joints.Mat) -> Self?
+pub fn Flats::overlap(Self, Double) -> Met?
+
+type Met
+pub fn Met::is_empty(Self) -> Bool
+pub fn Met::nothing() -> Self
+
+type Outline
+
+// Type aliases
+
+// Traits

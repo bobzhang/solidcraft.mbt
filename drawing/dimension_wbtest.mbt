@@ -141,9 +141,9 @@ test "what dimensions say" {
 
 ///|
 test "a kind of dimension that isn't drawn is said by name" {
-  let kind : Json = { "flat_radial": {} }
+  let kind : Json = { "chamfer": {} }
   let said = (shown_text(kind, 1.0, {}) : String) catch { e => "\{e}" }
-  assert_true(said.contains("dimensions of a flat pattern"))
+  assert_true(said.contains("unknown kind of dimension `chamfer`"))
 }
 
 ///|
@@ -625,6 +625,10 @@ test "chains and sets of picked corners, put where they are dragged" {
         [15.0, 60.0]
       },
     )
+    let own = d.read_dimension(id, bodies)
+    assert_true(own.members == found.members && own.value == found.value)
+    assert_true(!own.is_angle && d.dimensions().contains(id))
+    assert_true(fails(() => d.read_dimension(id + 1UL, bodies)))
     // Below the plate: a chain goes by its ends, the others by what is outermost.
     let d = d.move_dimension(id, vec2(200.0, 115.0), bodies)
     assert_true(near_to(read(d, id).0.offset, -20.0, 1.0e-9))

@@ -69,11 +69,33 @@ pub(all) struct Ask {
   among : Array[UInt64]?
   /// Check `among` only against these.
   against : Array[UInt64]?
+  /// The pairs of the design's contact sets, instead of `among`.
+  contact_sets : Bool
+  /// Pairs that aren't checked, either way round.
+  exclude : Array[(Excluded, Excluded)]
+}
+
+///|
+/// A side of a pair that isn't checked: an occurrence with all under it (0 for the bodies of the
+/// root), or a body by the name it has where it is placed.
+#derive(Eq)
+pub(all) enum Excluded {
+  Part(UInt64)
+  Body(String)
 }
 
 ///|
 pub fn Ask::of(joint : UInt64) -> Ask {
-  { joint, index: None, refine: None, step: None, among: None, against: None, }
+  {
+    joint,
+    index: None,
+    refine: None,
+    step: None,
+    among: None,
+    against: None,
+    contact_sets: false,
+    exclude: [],
+  }
 }
 
 ///|
@@ -206,7 +228,7 @@ pub fn Scene::find_limits(
   let geometry = self.checked(ask)
   let paired = !geometry.pairs.is_empty()
   let (geometry, intended) = geometry.set_aside()
-  if ask.among is Some(_) && !paired {
+  if (ask.among is Some(_) || ask.contact_sets) && !paired {
     raise Invalid(
       "no pairs of parts to check: list two or more `occurrences` with bodies, or give `against`",
     )
@@ -331,6 +353,91 @@ pub fn Scene::find_limits(
 ///|
 /// The pairs of parts to check (`checked_pairs`).
 fn Scene::checked(self : Scene, ask : Ask) -> Geometry raise @joints.JointError {
+  self.chosen(ask).without(ask.exclude)
+}
+
+///|
+/// Less the pairs left out.
+fn Geometry::without(
+  self : Geometry,
+  exclude : Array[(Excluded, Excluded)],
+) -> Geometry raise @joints.JointError {
+  if exclude.is_empty() {
+    return self
+  }
+  let names = self.bodies.map(b => (self.scene.called)(b.solid, b.path))
+  for pair in exclude {
+    for side in [pair.0, pair.1] {
+      if side is Body(name) && !names.contains(name) {
+        raise Invalid(
+          "`exclude_pairs`: \"\{name}\" names neither an occurrence nor a body in the check",
+        )
+      }
+    }
+    if pair.0 == pair.1 && !(pair.0 is Part(0)) {
+      raise Invalid(
+        if pair.0 is Body(_) {
+          "each of `exclude_pairs` names two different bodies"
+        } else {
+          "each of `exclude_pairs` names two different occurrences"
+        },
+      )
+    }
+  }
+  let under = (i : Int32, side : Excluded) => {
+    match side {
+      Body(name) => names[i] == name
+      Part(0) => self.bodies[i].path.is_empty()
+      Part(id) => self.bodies[i].path.contains(id)
+    }
+  }
+  let pairs = self.pairs.filter(p => {
+    !exclude.any(x => {
+      (under(p.a, x.0) && under(p.b, x.1)) ||
+      (under(p.a, x.1) && under(p.b, x.0))
+    })
+  })
+  { ..self, pairs, }
+}
+
+///|
+/// The parts at the top of the design that aren't among these, and the bodies of the root:
+/// `against: "*"`.
+pub fn rest_of(
+  setting : @joints.Setting,
+  among : Array[UInt64],
+) -> Array[UInt64] raise @joints.JointError {
+  if among.is_empty() {
+    raise Invalid(
+      "list the occurrences to check against the rest of the design",
+    )
+  }
+  let top = setting.parts.filter_map(p => {
+    if p.parent == 0 && !setting.inactive.contains(p.id) {
+      Some(p.id)
+    } else {
+      None
+    }
+  })
+  [..top, 0].filter(id => !among.contains(id))
+}
+
+///|
+fn Scene::chosen(self : Scene, ask : Ask) -> Geometry raise @joints.JointError {
+  if ask.contact_sets && !(ask.among is None && ask.against is Some(_)) {
+    if ask.among is Some(_) {
+      raise Invalid("give `occurrences` or `contact_sets`, not both")
+    }
+    let sets = if self.assembly.rest.get("contact_all") is Some(True) {
+      [[..self.setting.parts.map(p => p.id), 0]]
+    } else {
+      self.contact_sets(self.assembly)
+    }
+    if sets.is_empty() {
+      raise Invalid("the design has no contact sets")
+    }
+    return Geometry::of_sets(self, sets)
+  }
   // A part listed twice is one part.
   let once = (list : Array[UInt64]) => Set::from_iter(list.iter()).to_array()
   let known = (list : Array[UInt64]) => {

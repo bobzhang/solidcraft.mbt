@@ -2,7 +2,13 @@
 // solves it after every change; this file turns the pointer into what it is asked, and draws
 // what it answers over the view.
 import { V } from "./camera.js";
+import { ANCHORS, CHOICES, FIRST, profileOf } from "./profiles.js";
 
+/** What was copied last, for as long as the page is open, and where. */
+let copied = null;
+/** The sketch `from` is the step `to` of the design now. */
+export const keptAs = (from, to) => { if (!copied) return; if (copied.home?.sketch === from) copied.home = { ...copied.home, sketch: to }; if (copied.sketch === from) copied.sketch = to; };
+const MOD = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const NEAR = 9; // px: what counts as on a point or a curve
 export const SKETCH_TOOLS = {
   select: { title: "Select", key: "s", hint: "Drag a point to move it. Click points, curves or marks to select them; double-click a size to change it." },
@@ -42,6 +48,7 @@ export const SKETCH_TOOLS = {
   slot_arc_centre: { menu: "Shapes", title: "Arc slot about a centre", clicks: 4, turns: true, tip: "A slot that bends", hint: "Click the centre of the bend, then the middle of one round end, go round to the other, then click its edge for the width." },
   text: { menu: "Shapes", title: "Text", tip: "Letters to raise, sink or cut", hint: "Click where the first line begins.", ask: [["words", "Text", "lines"], ["height", "Height of the capitals"], ["tilt", "Turned by"], ["align", "The place clicked is", [["left", "Where it begins"], ["center", "Its middle"], ["right", "Where it ends"]]]] },
   drawing: { menu: "Shapes", title: "Insert a drawing", tip: "The curves of a DXF or an SVG file", hint: "Choose the file, then click where it goes.", ask: [["fit", "Its size", [["drawn", "As drawn"], ["factor", "Times a factor"], ["width", "By its width"], ["height", "By its height"]]], ["many", z => ({ factor: "Factor", width: "Width", height: "Height" })[z.fit], "", z => z.fit !== "drawn"], ["spin", "Turned by (degrees)"], ["held", "The place clicked is", [["middle", "Its middle"], ["corner", "Its lower left corner"], ["sheet", "The lower left corner of its page"]]], ["simple", "Simplified within (mm, 0 for not at all)"], ["joined", "Joins ends closer than (mm)"], ["group", "Its curves stay together"], ["fixed", "Its curves can't move"]] },
+  profile: { menu: "Shapes", title: "Insert Profile", tip: "The section of a tube, an angle or a beam", hint: "Choose the section, then click where it goes.", ask: [...CHOICES, ["anchor", "The place clicked is", ANCHORS], ["spun", "Turned by"], ["held_fast", "Fix it, so that it keeps its shape"]] },
   ellipse: { menu: "Shapes", title: "Ellipse", key: "v", tip: "From its middle and its two axes", hint: "Click the middle, the end of one axis, then a point the curve goes through." },
   trim: { menu: "Edit", title: "Trim", key: "t", tip: "Cut a piece away, up to the next crossings", hint: "Point at a piece: what would go is red. Click to cut it away." },
   extend: { menu: "Edit", title: "Extend", key: "e", tip: "Let a line or arc run on to the next curve", hint: "Point near the end of a line or an arc: what would come is shown. Click to add it." },
@@ -58,6 +65,9 @@ export const SKETCH_TOOLS = {
   divide: { menu: "Edit", title: "Divide", tip: "Points that share a curve out evenly", hint: "Click a curve. The points stay at their share of its length.", ask: [["segments", "Pieces"]] },
   spline_point: { menu: "Edit", title: "Add a point to a spline", tip: "Where you click it", hint: "Click a spline where the new point goes. Then drag the point with Select." },
   spline_less: { menu: "Edit", title: "Take a point out of a spline", tip: "The others stay", hint: "Click a point of a spline." },
+  copy: { menu: "Edit", acts: "copy", chord: "C", title: "Copy", tip: "What is selected, with its constraints and sizes", hint: "" },
+  cut: { menu: "Edit", acts: "cut", chord: "X", title: "Cut", tip: "Copy it and take it away", hint: "" },
+  paste: { menu: "Edit", acts: "paste", chord: "V", title: "Paste", tip: "Into this sketch, or into another one or another design", hint: "" },
   mirror: { menu: "Change", picks: true, now: "Now click the line to mirror about.", title: "Mirror", key: "i", tip: "Copy curves to the other side of a line", hint: "Click the curves and press Enter, then click the line to mirror about." },
 };
 /** The ways a construction line can run, and what each has to be clicked in turn. */
@@ -74,7 +84,7 @@ const GUIDES = {
   bisector: { title: "Halving a corner", takes: ["line", "line", "near"], hint: "Click two lines. Then point at the line you want and click." },
 };
 /** Tools that change what is drawn: they take curves, not places. */
-const EDITS = new Set(["guide", "project", "text", "trim", "extend", "break", "fillet", "chamfer", "offset", "mirror", "divide", "touch_two", "touch_three", "move", "turn", "scale", "rows", "round", "blend", "spline_point", "spline_less", "drawing"]);
+const EDITS = new Set(["guide", "project", "text", "trim", "extend", "break", "fillet", "chamfer", "offset", "mirror", "divide", "touch_two", "touch_three", "move", "turn", "scale", "rows", "round", "blend", "spline_point", "spline_less", "drawing", "profile"]);
 /** How many places a click has to give before the shape is there. */
 const CLICKS = { arc: 3, slot: 3, ellipse: 3, ...Object.fromEntries(Object.entries(SKETCH_TOOLS).flatMap(([k, t]) => (t.clicks ? [[k, t.clicks]] : []))) };
 const NAMES = ["a", "b", "over", "width"];
@@ -137,7 +147,7 @@ export class Sketcher {
   /** `call(message)` asks the engine; `changed()` is told when the toolbar or the panel should be drawn again. */
   constructor(view, canvas, call, changed) {
     Object.assign(this, { view, canvas, call, changed, state: null, on: false, shape: null });
-    this.sizes = { fit: "drawn", many: "1", spin: "0", held: "middle", simple: "0", joined: "0", group: false, fixed: false, way: "free", tilted: "45 deg", apart: "", long: "", list: "0, 0\n10, 4\n20, 5\n30, 2\n40, 0", as: "near", off: "0.01 mm", order: "3", knots: "", weights: "", loop: false, given: "plain", fyx: "5 * sin(x * 12)", fx: "t / 36 * cos(t)", fy: "t / 36 * sin(t)", start: "0", end: "60", near: "0.01 mm", lengths: false, words: "Text", height: "10", tilt: "0 deg", align: "left", degree: "3", hull: false, rho: "0.5", bend: false, slant: "", sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false, corner: "2", segments: "3", dx: "10", dy: "0", copy: false, angle: "90", factor: "2", count: "3", spacing: "10", count2: "1", spacing2: "10", number: "6", over: "360" };
+    this.sizes = { ...FIRST, anchor: "origin", spun: "0 deg", held_fast: true, fit: "drawn", many: "1", spin: "0", held: "middle", simple: "0", joined: "0", group: false, fixed: false, way: "free", tilted: "45 deg", apart: "", long: "", list: "0, 0\n10, 4\n20, 5\n30, 2\n40, 0", as: "near", off: "0.01 mm", order: "3", knots: "", weights: "", loop: false, given: "plain", fyx: "5 * sin(x * 12)", fx: "t / 36 * cos(t)", fy: "t / 36 * sin(t)", start: "0", end: "60", near: "0.01 mm", lengths: false, words: "Text", height: "10", tilt: "0 deg", align: "left", degree: "3", hull: false, rho: "0.5", bend: false, slant: "", sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false, corner: "2", segments: "3", dx: "10", dy: "0", copy: false, angle: "90", factor: "2", count: "3", spacing: "10", count2: "1", spacing2: "10", number: "6", over: "360" };
     this.unit = "mm"; this.unitSize = 1;
     this.input = document.createElement("input");
     Object.assign(this.input, { type: "text", id: "size", spellcheck: false, hidden: true, ariaLabel: "Size" });
@@ -224,7 +234,7 @@ export class Sketcher {
     return at;
   }
 
-  use(tool) { this.finish(); if (SKETCH_TOOLS[tool].acts) return this.do({ do: tool }); this.tool = tool; this.rewrites = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
+  use(tool) { this.finish(); const { acts } = SKETCH_TOOLS[tool]; if (acts) return acts === true ? this.do({ do: tool }) : this[acts](); this.tool = tool; this.rewrites = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
   clear() { this.points.clear(); this.curves.clear(); this.marks.clear(); }
   do(op, after) { this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
   take(state) { if (!state || !this.on) return; this.state = state; for (const set of [this.points, this.curves]) for (const i of set) if (i >= (set === this.points ? state.points : state.curves).length) set.delete(i); this.redraw(); }
@@ -232,6 +242,36 @@ export class Sketcher {
   constrain(kind) { this.do({ do: "constrain", kind, curves: [...this.curves], points: [...this.points] }, ok => ok && (this.clear(), this.redraw(), this.changed())); }
   construction() { if (this.curves.size) this.do({ do: "construction", curves: [...this.curves] }); }
   remove() { if (this.points.size + this.curves.size + this.marks.size) this.do({ do: "delete", points: [...this.points], curves: [...this.curves], constraints: [...this.marks] }, () => { this.clear(); this.redraw(); this.changed(); }); }
+  // ------------------------------------------------------------ copy, cut and paste
+  /** Keep what is selected for `paste`; then `after`. */
+  copy(after) {
+    const what = { curves: [...this.curves], points: [...this.points] }, tell = text => { this.error = text; this.changed(); };
+    if (!what.curves.length && !what.points.length) return tell("Click what to copy first.");
+    this.call({ call: "copy", arg: what }, clip => {
+      if (!clip || clip.why) return tell(clip?.why || "No sketch is open.");
+      copied = { clip, home: this.home, sketch: this.home?.sketch, steps: 0 };
+      this.error = "";
+      if (after) after(what); else { this.says(`Copied ${clip.curves + clip.points === 1 ? "1 piece" : clip.curves + clip.points + " pieces"}. Paste with ${MOD}V, here or in another sketch.`); this.changed(); }
+    });
+  }
+  cut() { this.copy(what => { copied.sketch = null; this.do({ do: "delete", ...what, constraints: [] }, () => { this.clear(); this.redraw(); this.changed(); }); }); }
+  /** With the pointer over the sketch the copy goes there, with its middle; otherwise a step beside the original, or where it was in another sketch. */
+  paste(there) {
+    if (!copied) { this.error = "Nothing was copied yet."; return this.changed(); }
+    const { clip, home } = copied, same = home?.design === this.home?.design, own = same && home?.sketch === this.home?.sketch;
+    const uv = there && this.pointer && this.plane(...this.pointer), had = [this.state.curves.length, this.state.points.length];
+    const beside = !uv && same && copied.sketch === this.home?.sketch, steps = beside ? copied.steps + 1 : 0;
+    this.finish(); this.placed = [];
+    this.do({ do: "paste", clip, kin: own ? "sketch" : same ? "design" : "other", ...(uv ? { at: { x: uv[0], y: uv[1] } } : { steps }) }, ok => {
+      if (!ok) return;
+      if (beside) copied.steps = steps;
+      this.tool = "select"; this.clear(); this.ready = false;
+      const s = this.state, used = new Set(s.curves.slice(had[0]).flatMap(c => c.points));
+      for (let i = had[0]; i < s.curves.length; i++) this.curves.add(i);
+      for (let i = had[1]; i < s.points.length; i++) if (!used.has(i)) this.points.add(i);
+      this.redraw();
+    });
+  }
   escape() {
     if (!this.input.hidden) this.finish();
     else if (this.placed.length) this.placed = [];
@@ -307,6 +347,7 @@ export class Sketcher {
       return { do: t, way: z.way, curves: curves.map(p => p.on), at: place(a || all[0]), to: place(b), near: place(of("near")[0] || curves[0]), angle: z.tilted, apart: z.apart, length: z.long };
     }
     if (t === "text") { const p = this.find(cx, cy); return p && this.#words({ x: p.x, y: p.y }); }
+    if (t === "profile") { const p = this.find(cx, cy); return p && { do: t, at: { x: p.x, y: p.y }, ...profileOf(z), anchor: z.anchor, angle: z.spun, fixed: z.held_fast }; }
     if (t === "drawing") { const p = this.file && this.find(cx, cy); return p && this.#inserts({ x: p.x, y: p.y }); }
     if (t === "blend") { const p = this.endAt(cx, cy), a = this.placed[0]; return a && p && p.p !== a.p ? { do: t, points: [a.p, p.p], bend: z.bend } : null; }
     if (t === "divide") { const c = this.curveAt(cx, cy); return c && { do: t, curves: [c.c], segments: Number(z.segments) }; }

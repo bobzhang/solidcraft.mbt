@@ -10,7 +10,13 @@ import {
 }
 
 // Values
+pub const MOST_NET_POINTS : Int32 = 65536
+
+pub const MOST_PLACES : Int32 = 1000
+
 pub const MOST_POINTS : Int32 = 256
+
+pub const USUAL_LEAN : Double = 0.001
 
 pub fn accessibility(@tess.BodyMesh, HeightMap) -> Array[Bool]
 
@@ -18,11 +24,15 @@ pub fn assembly_masses(@build.Model) -> AssemblyMass raise Refused
 
 pub fn bores(@brep.Brep) -> Array[Bore] raise Refused
 
-pub fn clearance(@build.Model, among? : Among, gap? : Double, least? : Double, touching? : Double, nearest? : Int32) -> Clearance raise Refused
+pub fn check_net(@brep.Brep, Int32, Double) -> NetCheck raise Refused
+
+pub fn clearance(@build.Model, among? : Among, gap? : Double, least? : Double, touching? : Double, nearest? : Int32, ignore_threads? : Bool, envelopes? : Bool) -> Clearance raise Refused
 
 pub fn compare(@brep.Brep, @brep.Brep, rules? : CompareRules) -> Compared raise Refused
 
 pub fn continuity(@brep.Brep, edges? : Array[Int32], samples? : Int32, limits? : SeamLimits) -> Seams raise Refused
+
+pub fn control_net(@brep.Brep, Int32) -> ControlNet raise Refused
 
 pub fn curvature_map(@brep.Brep, @tess.BodyMesh) -> Array[Double?]
 
@@ -34,23 +44,41 @@ pub fn edge_min_radius(@brep.Brep, Int32) -> (Double, @values.Vec3)? raise Refus
 
 pub fn edge_teeth(@brep.Brep, Int32, density? : Int32) -> Array[Tooth] raise Refused
 
+pub fn even_values(Double, Double, steps? : Int32) -> Array[Double] raise Refused
+
+pub let face_kinds : Array[FaceKind]
+
 pub fn face_min_radius(@brep.Brep, Int32) -> (Double, @values.Vec3)? raise Refused
 
 pub fn face_teeth(@brep.Brep, Int32, count? : Int32, density? : Int32) -> Array[Array[Tooth]] raise Refused
+
+pub fn fasteners(@build.Model, rare? : Int32, most? : Double) -> Fasteners raise Refused
 
 pub fn height_map(Array[@tess.BodyMesh], direction? : @values.Vec3, size? : Int32) -> HeightMap? raise Refused
 
 pub fn hole_stacks(Array[Array[Bore]], rules? : StackRules) -> (Array[Stack], Array[LoneHole]) raise Refused
 
-pub fn interference(@build.Model, among? : Among) -> Interference raise Refused
+pub fn holes_of(@build.Model, names? : Array[String], within? : (@values.Vec3, @values.Vec3)) -> HoleTable raise Refused
+
+pub fn interference(@build.Model, among? : Among, threads? : ThreadRules, envelopes? : Bool) -> Interference raise Refused
 
 pub fn isocurves(@brep.Brep, Int32, count? : Int32, spec? : @tess.Spec) -> Array[Isocurve] raise Refused
 
 pub fn leaning_faces(@brep.Brep, @values.Vec3, Double, Double) -> (Array[Leaning], Array[(Int32, String)])
 
+pub fn loose_parts(@build.Model, only? : Array[UInt64]) -> LooseParts raise Refused
+
+pub fn machinability(@build.Model, bodies? : Array[String], rules? : MillRules) -> Machinability raise Refused
+
 pub fn masses(@build.Model, names? : Array[String]) -> Masses raise Refused
 
+pub fn milling(@brep.Brep, Array[@values.Vec3], least_wall~ : Double, most_gap~ : Double) -> Milling raise Refused
+
 pub fn overhangs(@build.Model, body? : String, direction? : @values.Vec3, angle? : Double, tolerance? : Double) -> Overhangs raise Refused
+
+pub fn parameter_sweep(@build.Model, String, Array[String]) -> Array[Tried] raise Refused
+
+pub fn parameter_variants(@build.Model, Array[(String, Array[(String, String)])]) -> (Sizes, Array[Tried]) raise Refused
 
 pub fn part_properties(@build.Model, Array[Array[UInt64]], descendants? : Bool) -> Parts raise Refused
 
@@ -58,11 +86,19 @@ pub fn place_points(@brep.Brep, Array[@values.Vec3], face? : Int32) -> Array[Pla
 
 pub fn silhouette(Array[@tess.BodyMesh], Eye, rows? : Int32) -> Silhouette raise Refused
 
+pub fn sizes(@build.Model) -> Sizes raise Refused
+
+pub fn socket_reach(@build.Model, body~ : String, edge~ : Int32, diameter~ : Double, length~ : Double, flip? : Bool, ignore? : Array[String]) -> SocketReach raise Refused
+
 pub fn stacks_among(@build.Model, names? : Array[String], rules? : StackRules) -> Stacks raise Refused
 
 pub fn thickness(@brep.Brep, mesh? : @tess.BodyMesh, gauge? : Gauge, margin? : Double) -> Thickness raise Refused
 
 pub fn thicknesses(@build.Model, gauge? : Gauge, margin? : Double) -> (Array[BodyThickness], Array[String]) raise Refused
+
+pub fn tolerance_stack(Array[StackedSize], least_gap? : Double, sigmas? : Double, trials? : Int32, seed? : UInt64) -> ToleranceStack raise Refused
+
+pub fn travel(@build.Model, Trip) -> Trek raise Refused
 
 pub fn unbuilt(@build.Model) -> Array[(String, String)]
 
@@ -90,6 +126,24 @@ pub struct AssemblyMass {
   ungrouped : String?
   skipped : Array[(String, String)]
   repeated : Array[String]
+}
+
+pub struct AssumedThread {
+  screw : String
+  hole : String
+  designation : String
+  diameter : Double
+  drills : (Double, Double)
+  length : Double
+  volume : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Beside {
+  occurrence : UInt64
+  name : String
+  distance : Double
+  touching : Bool
 }
 
 pub struct BodyMass {
@@ -120,6 +174,14 @@ pub struct Bore {
 }
 pub fn Bore::new(@values.Vec3, @values.Vec3, Double, (Double, Double), slot? : (Double, @values.Vec3)) -> Self
 
+pub struct BrokenHole {
+  body : String
+  source : (UInt64, String)
+  at : @values.Vec3
+  axis : @values.Vec3
+  diameter : Double
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Class {
   Inside
@@ -131,12 +193,28 @@ pub struct Clearance {
   overlaps : Array[Overlap]
   near : Array[Near]
   intended : Array[Intended]
+  threads : Threading
   nearest : Array[(String, Array[(String, Double)])]
   unchecked : Array[Unchecked]
   bodies : Int32
   pairs : Int32
   left_out : Int32
   note : String?
+}
+
+pub struct ClosedHole {
+  body : String
+  source : (UInt64, String)?
+  at : @values.Vec3
+  axis : @values.Vec3
+  diameter : Double
+}
+
+pub(all) struct Coat {
+  thickness : Double
+  tolerance : Double
+  surfaces : Int32
+  adds : Bool
 }
 
 pub struct Comb {
@@ -167,6 +245,41 @@ pub struct Compared {
 pub fn Compared::faces_to_show(Self, Differing) -> (Array[Int32], Array[Int32])
 pub fn Compared::verdict(Self, (String, String), Double) -> String
 
+pub struct ControlNet {
+  degree : (Int32, Int32)
+  knots : (Array[Double], Array[Double])
+  points : Array[Array[@values.Vec3]]
+  weights : Array[Array[Double]]?
+  domain : ((Double, Double), (Double, Double))
+  clamped : (Bool, Bool)
+  trimmed : Bool
+  forward : Bool?
+  ties : Array[Array[(Int32, Int32)]]
+}
+
+pub struct Counterbore {
+  diameter : Double
+  depth : Double
+}
+
+pub struct Countersink {
+  diameter : Double
+  angle : Double
+}
+
+pub struct CreaseRun {
+  across_u : Bool
+  lines : (Int32, Int32)
+  run : (Int32, Int32)
+  gaps : Array[(Int32, Double, Double)]
+  law : GapLaw
+  outliers : Array[GapOutlier]
+  turns : Int32
+  parameter : Double
+  multiplicity : Int32
+  midpoint : @values.Vec3
+}
+
 pub struct Deviation {
   most : Double
   at : @values.Vec3
@@ -189,6 +302,24 @@ pub struct Differing {
   faces : (Array[(Int32, Double)], Array[(Int32, Double)])
 }
 
+pub struct Drawn {
+  trials : Int32
+  seed : UInt64
+  mean : Double
+  deviation : Double
+  least : Double
+  most : Double
+  parts : (Double, Double, Double, Double, Double)
+  bound : Int32
+}
+
+pub struct Engaged {
+  screw : String
+  hole : String
+  designation : String
+  length : Double
+}
+
 pub(all) struct Eye {
   target : @values.Vec3
   yaw : Double
@@ -197,6 +328,109 @@ pub(all) struct Eye {
   fov : Double
 }
 pub fn Eye::named(String) -> Self?
+
+pub struct FaceInfo {
+  kind : FaceKind
+  blend : String?
+  profile : String?
+  nurbs_form : Bool
+  net : SplineNet?
+  forward : Bool?
+  loops : Int32
+  edges : Int32
+  seams : Int32
+  vertices : Int32
+  curves : Array[(String, Int32)]
+  domain : ((Double, Double), (Double, Double))
+  tolerance : Double?
+  area : Double?
+  shape : FaceShape?
+}
+pub fn FaceInfo::of(@brep.Brep, Int32) -> Self?
+
+#derive(Eq)
+pub(all) enum FaceKind {
+  Plane
+  PlaneThrough
+  Cylinder
+  Cone
+  Sphere
+  BallPatch
+  Torus
+  Spline
+  Nurbs
+  Revolution
+  Blend
+  Sweep
+}
+pub fn FaceKind::color(Self) -> (Int32, Int32, Int32)?
+pub fn FaceKind::id(Self) -> String
+pub fn FaceKind::of(@brep.Face) -> Self
+
+pub enum FaceShape {
+  Round(@values.Vec3, @values.Vec3, Double)
+  Tapered(@values.Vec3, @values.Vec3, Double)
+  Ball(@values.Vec3, Double)
+  Ring(@values.Vec3, @values.Vec3, Double, Double)
+}
+
+pub(all) struct Fasteners {
+  kinds : Array[Kind]
+  folds : Array[Fold]
+}
+
+#derive(@debug.Debug)
+pub struct Fault {
+  id : UInt64
+  name : String
+  kind : FaultKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaultKind {
+  Failed(String)
+  Warned(String)
+  JointLost(first~ : Bool?, String)
+  JointFlipped(first~ : Bool, Double)
+  SketchFlipped(Double)
+  SketchFailed(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Fold {
+  from : Kind
+  to : Kind
+  longer : Double
+  safe : Bool
+  not_in_holes : Int32
+  unmeasured : String?
+}
+
+pub struct GapLaw {
+  trend : GapTrend
+  start : Double
+  end : Double
+  hard : (Int32, Int32)?
+}
+
+pub struct GapOutlier {
+  index : Int32
+  point : (Int32, Int32)
+  gap : Double
+  law_gap : Double
+  off : Double
+  along : Double
+  across : Double
+}
+pub fn GapOutlier::along_run(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GapTrend {
+  Steady
+  Rising
+  Falling
+  Turning
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Gauge {
@@ -222,6 +456,50 @@ pub struct HeightMap {
 }
 pub fn HeightMap::reaches(Self, @values.Vec3, @values.Vec3) -> Bool
 
+pub struct Hole {
+  body : String
+  center : @values.Vec3
+  axis : @values.Vec3
+  diameter : Double
+  depth : Double
+  through : Bool
+  thread : HoleThread?
+  counterbore : Counterbore?
+  countersink : Countersink?
+  source : (UInt64, String)?
+  lean : Double?
+}
+
+pub struct HoleGroup {
+  like : Hole
+  holes : Array[Int32]
+}
+
+pub struct HoleTable {
+  holes : Array[Hole]
+  groups : Array[HoleGroup]
+  outside : Int32
+  broken : Array[BrokenHole]
+  closed : Array[ClosedHole]
+  unchecked : Array[(String, String)]
+  unsure : Array[(String, String)]
+}
+
+pub struct HoleThread {
+  designation : String
+  hand : @build.Hand
+  class : String?
+  modeled : Bool
+}
+
+pub struct InTheWay {
+  body : String
+  volume : Double
+  from : Double
+  lo : @values.Vec3
+  hi : @values.Vec3
+}
+
 pub struct Intended {
   a : String
   b : String
@@ -235,6 +513,7 @@ pub struct Interference {
   intended : Array[String?]
   unchecked : Array[Unchecked]
   bodies : Int32
+  threads : Threading
   pairs : Int32
   below : Int32
   left_out : Int32
@@ -246,6 +525,21 @@ pub struct Isocurve {
   fixed : Double
   span : (Double, Double)
   points : Array[@values.Vec3]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Kind {
+  family : String
+  size : String
+  length : Double
+  thread : String
+  occurrences : Array[UInt64]
+}
+
+pub enum KnotCheck {
+  Removable(Array[(Double, Int32)], Array[(Double, Int32)], (Int32, Int32), Double)
+  NoneRemovable
+  Skipped(String)
 }
 
 pub struct Layer {
@@ -263,6 +557,20 @@ pub struct Leaning {
   lowest_at : @values.Vec3
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct Led {
+  occurrence : UInt64
+  name : String
+  by : UInt64
+  by_name : String
+  mirrored : Bool
+}
+
+pub(all) enum LetGo {
+  Bodies(Array[String])
+  Between(Array[String], Array[String])
+}
+
 pub struct LoneHole {
   body : Int32
   at : @values.Vec3
@@ -271,6 +579,44 @@ pub struct LoneHole {
   depth : Double
   slot : Slot?
 }
+
+pub struct LoneRadius {
+  group : RadiusGroup
+  cutter : Double
+  next : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Loose {
+  occurrence : UInt64
+  name : String
+  freedom : Int32
+  joints : Int32
+  beside : Beside?
+  fastener : Bool
+  unseated : Bool
+}
+
+pub(all) struct LooseParts {
+  loose : Array[Loose]
+  led : Array[Led]
+  unchecked : Array[Unchecked]
+}
+
+pub struct Machinability {
+  setups : Array[@values.Vec3]
+  bodies : Array[String]
+  shadows : Bool
+  walls_checked : Bool
+  gaps_checked : Bool
+  findings : Array[MillFinding]
+  unjudged : Array[(String, Int32, String, @values.Vec3?)]
+  radii : Array[RadiusGroup]
+  needed : Array[Double]
+  lone : Array[LoneRadius]
+}
+pub fn Machinability::count(Self, MillFault) -> Int32
+pub fn Machinability::warning(Self) -> String?
 
 pub struct Masses {
   volume : Double
@@ -297,6 +643,61 @@ pub enum MeasuredBy {
   Not(String)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum MillFault {
+  SharpCorner
+  SmallRadius
+  DeepRadius
+  Undercut
+  ThinWall
+  NarrowGap
+  NoCutter
+}
+
+pub struct MillFinding {
+  fault : MillFault
+  error : Bool
+  body : String
+  faces : Array[Int32]
+  edge : Int32?
+  at : @values.Vec3
+  measured : Double?
+  limit : Double?
+  ratio : Double?
+  setup : Int32?
+  text : String
+}
+
+pub(all) struct MillRules {
+  setups : Array[@values.Vec3]
+  least_radius : Double
+  most_ratio : Double
+  least_wall : Double
+  cutters : Array[Double]
+}
+pub fn MillRules::usual(all_sides? : Bool) -> Self
+
+pub struct MilledRound {
+  face : Int32
+  radius : Double
+  setup : Int32
+  depth : Double
+  at : @values.Vec3
+}
+
+pub struct Milling {
+  setups : Array[@values.Vec3]
+  shadows : Bool
+  walls_checked : Bool
+  gaps_checked : Bool
+  rounds : Array[MilledRound]
+  corners : Array[SharpCorner]
+  undercuts : Array[(Int32, @values.Vec3)]
+  unjudged : Array[(Int32, String, @values.Vec3?)]
+  walls : Array[WallPair]
+  gaps : Array[WallPair]
+}
+
 pub struct Near {
   a : String
   b : String
@@ -305,6 +706,25 @@ pub struct Near {
   to : @values.Vec3
   overlap : Double
   exact : Bool
+}
+
+pub struct NearPair {
+  a : (Int32, Int32)
+  b : (Int32, Int32)
+  distance : Double
+  midpoint : @values.Vec3
+  join_bound : Double?
+}
+
+pub struct NetCheck {
+  net : ControlNet
+  spacing : Double
+  near_limit : Double
+  crease_limit : Double
+  near : Array[NearPair]
+  near_truncated : Bool
+  creases : Array[CreaseRun]
+  knots : KnotCheck
 }
 
 pub struct Overhangs {
@@ -376,12 +796,30 @@ pub struct Parts {
   rows : Array[PartRow]
 }
 
+pub struct Passing {
+  a : String
+  b : String
+  least : (Double, Double)?
+  points : (@values.Vec3, @values.Vec3)?
+  runs : Array[(Double, Double)]
+  first : Double?
+  unchecked : Int32
+}
+
 pub struct Placed {
   class : Class
   distance : Double
   nearest : @values.Vec3
   face : Int32
   normal : @values.Vec3?
+}
+
+pub struct RadiusGroup {
+  radius : Double
+  mut count : Int32
+  mut depth : Double
+  mut cutter : Double?
+  faces : Array[(String, Int32)]
 }
 
 pub struct Seam {
@@ -409,6 +847,14 @@ pub struct Seams {
   unmeasured : Int32
 }
 
+pub struct SharpCorner {
+  edge : Int32
+  faces : (Int32, Int32)
+  setup : Int32
+  length : Double
+  at : @values.Vec3
+}
+
 pub struct Silhouette {
   width : Int32
   height : Int32
@@ -422,9 +868,51 @@ pub struct Silhouette {
   rows : Array[Array[(Int32, Int32)]]
 }
 
+pub struct SizeShare {
+  mean : Double
+  half : Double
+  deviation : Double
+  coat : Double
+  share : Double
+}
+
+#derive(@debug.Debug)
+pub struct Sizes {
+  bodies : Int32
+  sheets : Int32
+  volume : Double
+  mass : Double
+  unmeasured : Array[(String, String)]
+}
+
 pub struct Slot {
   length : Double
   along : @values.Vec3
+}
+
+pub struct SocketReach {
+  origin : @values.Vec3
+  direction : @values.Vec3
+  at : @values.Vec3
+  diameter : Double
+  length : Double
+  clear : Bool
+  blocked : Array[InTheWay]
+  unchecked : Array[(String, String)]
+}
+
+pub struct SplineNet {
+  degree : (Int32, Int32)
+  points : (Int32, Int32)
+  knots : (Int32, Int32)
+  rational : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Spread {
+  Normal
+  Uniform
+  Triangular
 }
 
 pub struct Stack {
@@ -443,10 +931,23 @@ pub(all) struct StackRules {
 }
 pub fn StackRules::usual() -> Self
 
+pub(all) struct StackedSize {
+  name : String
+  nominal : Double
+  plus : Double
+  minus : Double
+  sign : Double
+  coat : Coat?
+  spread : Spread
+  sigmas : Double
+}
+pub fn StackedSize::plain(String, Double) -> Self
+
 pub struct Stacks {
   titles : Array[String]
   stacks : Array[Stack]
   lone : Array[LoneHole]
+  broken : Array[BrokenHole]
   unchecked : Array[(String, String)]
 }
 
@@ -475,9 +976,76 @@ pub fn Thickness::thickest(Self) -> ThickPlace?
 pub fn Thickness::thin_faces(Self, Double) -> Array[(ThickPlace, Int32)]
 pub fn Thickness::thinnest(Self) -> ThickPlace?
 
+pub(all) struct ThreadRules {
+  ignore : Bool
+  from_drill : Bool
+}
+pub fn ThreadRules::plain() -> Self
+
+pub struct Threading {
+  engaged : Array[Engaged]
+  wrong_hand : Array[WrongHand]
+  assumed : Array[AssumedThread]
+  unsure : Array[(String, String, String)]
+}
+
+pub struct ToleranceStack {
+  bare : Double
+  nominal : Double
+  coats : Double
+  least_gap : Double
+  mean : Double
+  half : Double
+  deviation : Double
+  sigmas : Double
+  binding : Double
+  drawn : Drawn
+  shares : Array[SizeShare]
+}
+pub fn ToleranceStack::limits(Self) -> (Double, Double)
+pub fn ToleranceStack::worst(Self) -> (Double, Double)
+
 pub struct Tooth {
   at : @values.Vec3
   curvature : @values.Vec3
+}
+
+pub(all) enum Travel {
+  Slide(@values.Vec3)
+  Drive(UInt64)
+}
+
+pub struct Trek {
+  pairs : Array[Passing]
+  intended : Array[(String, String, String)]
+  not_checked : Array[String]
+  unread : Array[(String, String)]
+  surfaces : Array[String]
+  places : Int32
+  apart : Int32
+  measured : Int32
+  cut_short : Bool
+}
+
+pub struct Tried {
+  refused : String?
+  faults : Array[Fault]
+  unsure : Array[(String, String)]
+  sizes : Sizes?
+}
+pub fn Tried::is_ok(Self) -> Bool
+
+pub(all) struct Trip {
+  occurrence : UInt64
+  travel : Travel
+  from : Double
+  to : Double
+  step : Double
+  bodies : Array[String]
+  against : Array[String]?
+  gap : Double
+  tolerance : Double?
+  let_go : Array[LetGo]
 }
 
 pub struct Unchecked {
@@ -495,6 +1063,13 @@ pub(all) enum Verdict {
   Gap
 }
 
+pub struct WallPair {
+  faces : (Int32, Int32)
+  apart : Double
+  setup : Int32?
+  at : @values.Vec3
+}
+
 pub(all) enum Within {
   Occurrence
   Component
@@ -504,6 +1079,15 @@ pub struct Worst {
   value : Double
   at : @values.Vec3
   along : Double
+}
+
+pub struct WrongHand {
+  screw : String
+  hole : String
+  designation : String
+  screw_hand : @build.Hand
+  hole_hand : @build.Hand
+  length : Double
 }
 
 // Type aliases

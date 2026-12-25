@@ -21,7 +21,7 @@ fn Srf::ray(self : Srf, p : @values.Vec3, d : @values.Vec3) -> Array[Double]? {
     Torus(a, big~, r~) => {
       let far = p.dist(a.o) + big + r + 1.0
       let line = Crv::Line(p, d)
-      let found = curve_equation(line, -1.0, far, self, 1.0e-5) catch {
+      let found = curve_equation(line, -1.0, far, self, 1.0e-5, inf, _ => 0.0) catch {
         _ => return None
       }
       guard found is Some(At(ts)) else { return None }
