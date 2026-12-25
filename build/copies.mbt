@@ -865,6 +865,7 @@ fn Run::copy_hole(
   // Tools for the same bodies are used at once.
   let groups : Array[(Array[String], Array[Array[Operand]])] = []
   let before = self.bodies.copy()
+  let placed = []
   for copy in copies {
     let drills = []
     let own = self
@@ -898,6 +899,7 @@ fn Run::copy_hole(
         scope,
         hole.from_inside,
       )
+      placed.push((start, direction))
       let tools = self.hole_tools(
         start,
         direction,
@@ -945,6 +947,10 @@ fn Run::copy_hole(
       }
       from = to
     }
+  }
+  let names = self.pieces_of(before.map(b => b.name))
+  for one in placed {
+    self.check_tapped(f, [one.0], one.1, hole.drill, names, source~)
   }
 }
 

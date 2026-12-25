@@ -51,3 +51,70 @@ test "a spline wall moved by more than it curves, or in part, is not covered" {
   }
   assert_true(bad is None)
 }
+
+///|
+/// A quarter of a torus as a rational net, its meridian the whole circle: moved exactly, where a fit
+/// would only be near.
+test "a turned arc held as a net is moved exactly" {
+  let half = 0.5.sqrt()
+  let (major, minor) = (14.05, 2.83)
+  let circle = (r : Double) => {
+    [
+      (major + r, 0.0, 1.0),
+      (major + r, r, half),
+      (major, r, 1.0),
+      (major - r, r, half),
+      (major - r, 0.0, 1.0),
+      (major - r, -r, half),
+      (major, -r, 1.0),
+      (major + r, -r, half),
+      (major + r, 0.0, 1.0),
+    ]
+  }
+  let turns = [(1.0, 0.0, 1.0), (1.0, 1.0, half), (0.0, 1.0, 1.0)]
+  let net = (r : Double) => {
+    turns.map(t => {
+      circle(r).map(p => hp(v3(p.0 * t.0, p.0 * t.1, p.1), p.2 * t.2))
+    })
+  }
+  let round = [0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0]
+  let quarter_turn = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+  let whole = ((0.0, 1.0), (0.0, 1.0))
+  let along : @brep.Surface = RationalSpline(
+    u_knots=quarter_turn,
+    v_knots=round,
+    homogeneous=net(minor),
+  )
+  let across : @brep.Surface = RationalSpline(
+    u_knots=round,
+    v_knots=quarter_turn,
+    homogeneous=@nurbs.transposed(net(minor)),
+  )
+  // the one's normal points in, the other's out
+  for by in [0.3, -0.3] {
+    let mut sum = 0.0
+    for case in [(along, false), (across, true)] {
+      let (surface, swapped) = case
+      guard offset_net(surface, whole, by)
+        is RationalSpline(u_knots~, v_knots~, homogeneous~) else {
+        fail("not a rational net")
+      }
+      assert_eq(if swapped { u_knots } else { v_knots }, round)
+      let rows = if swapped {
+        @nurbs.transposed(homogeneous)
+      } else {
+        homogeneous
+      }
+      let r = plain(rows[0][0]).x - major
+      sum += r
+      assert_true(((r - minor).abs() - 0.3).abs() <= 1.0e-12)
+      for i, row in net(r) {
+        for j, h in row {
+          assert_true(plain(rows[i][j]).dist(plain(h)) <= 1.0e-11)
+          assert_true((rows[i][j].w - h.w).abs() <= 1.0e-12)
+        }
+      }
+    }
+    assert_true((sum - 2.0 * minor).abs() <= 1.0e-11)
+  }
+}

@@ -36,6 +36,17 @@ fn blend_in_layer(
         }
       }
       guard flat is [f] && (top is None || top == Some(f)) else { raise no() }
+      // not where SolidCraft stops it at the wall instead
+      let others : Array[Int32] = []
+      for h in here {
+        if h.0 != a && h.0 != b && !others.contains(h.0) {
+          others.push(h.0)
+        }
+      }
+      let stop = Some(draft.valley_stop(c.1, v, others)) catch { _ => None }
+      guard stop is None || (stop is Some((_, _, side)) && side == f) else {
+        raise no()
+      }
       top = Some(f)
     }
   }

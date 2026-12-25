@@ -671,15 +671,25 @@ fn loose_shells(brep : @brep.Brep, doing : String) -> @brep.Brep raise Failure {
 }
 
 ///|
-/// Whether a boolean left the material as it was: no face comes from the tool alone, and
-/// the volume is the same to rounding (`cut_left_bodies_unchanged`).
+/// Whether a boolean left the material as it was: no face comes from the tool alone, and either,
+/// after a cut, every face of the one shell comes from the body only, none of its faces gone, or the volume is
+/// the same to rounding (`cut_left_bodies_unchanged`).
 fn nothing_changed(
   before : @brep.Brep,
   after : @brep.Brep,
   origins : Array[Array[(Int32, Int32)]],
+  kind : BooleanKind,
 ) -> Bool {
   if origins.any(from => !from.is_empty() && from.all(o => o.0 != 0)) {
     return false
+  }
+  if kind is Cut &&
+    before.shells.length() == 1 &&
+    after.shells.length() == 1 &&
+    origins.length() == after.faces.length() &&
+    after.faces.length() >= before.faces.length() &&
+    origins.all(from => !from.is_empty() && from.all(o => o.0 == 0)) {
+    return true
   }
   match (volume_of(before), volume_of(after)) {
     (Some(a), Some(b)) => (a - b).abs() <= 1.0e-12 * fmax(a.abs(), b.abs())
@@ -700,8 +710,9 @@ fn adjacent_faces(brep : @brep.Brep) -> Array[(Int32, Int32)] {
 }
 
 ///|
-/// About the middle of each face: of its edges' ends. The original takes the middle of
-/// its mesh's outline; both only number pieces that nothing else tells apart.
+/// The middle of each face, weighted by its area, or of its edges' ends where that can't be
+/// told. The original takes it of the triangles of its mesh, which come to the same but in the
+/// last digits; both only number pieces that nothing else tells apart.
 fn face_middles(brep : @brep.Brep) -> Array[@values.Vec3] {
   let sums = Array::make(brep.faces.length(), (@values.vec3_zero, 0))
   for edge in brep.edges {
@@ -718,7 +729,11 @@ fn face_middles(brep : @brep.Brep) -> Array[@values.Vec3] {
       sums[one.face] = (sum, n)
     }
   }
-  sums.map(s => if s.1 == 0 { s.0 } else { s.0.scale(1.0 / s.1.to_double()) })
+  sums.mapi((i, s) => {
+    @tess.face_centre(brep, i).1 catch {
+      _ => if s.1 == 0 { s.0 } else { s.0.scale(1.0 / s.1.to_double()) }
+    }
+  })
 }
 
 ///|

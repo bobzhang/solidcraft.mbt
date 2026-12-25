@@ -21,6 +21,10 @@ pub struct Body {
   name_note : String?
   /// It is a surface even where it closes.
   sheet : Bool
+  /// The threads on it, noted and cut.
+  threads : Array[ThreadRecord]
+  /// Why it may have others: a sentence for each step whose threads aren't known.
+  thread_doubts : Array[String]
   /// How many features deep the chain is that names its faces.
   priv depth : Int32
   /// The body it was a piece of.
@@ -104,6 +108,9 @@ priv struct Run {
   sketch_index : Map[UInt64, Int32]
   /// The sketches so far, or why they failed.
   sketches : Map[UInt64, Result[Solved, Failure]]
+  /// Where the holes of each Hole step begin, with what the names of their faces have for the
+  /// sketch point there, and the way they go.
+  hole_starts : Map[UInt64, (Array[(@values.Vec3, String)], @values.Vec3)]
   /// What the last run worked out, by what it was worked out from, and what this one did.
   before : Map[String, Kept]
   kept : Map[String, Kept]
@@ -169,6 +176,8 @@ priv struct Run {
   /// The copies each pattern of components has now.
   placed_by : Map[UInt64, Array[UInt64]]
   placing : Placing
+  /// The copies that stay where the file has them because joints may place them, not solved yet.
+  held_back : Set[UInt64]
   /// The components a pattern still copies, when some it names are not placed any more.
   components_left : Map[UInt64, Array[UInt64]]
   /// Where the occurrences stood that bodies were copied at.
@@ -186,8 +195,8 @@ priv struct Run {
   mut posed_from : Int32
   /// Whether captured positions and joints put the parts where it can't be worked out.
   mut astray : Bool
-  /// Whether the design was changed here: mirror images of parts don't follow yet.
-  mut edited : Bool
+  /// The occurrences that may stand elsewhere after a change, with why.
+  mut behind : Map[UInt64, String]
   /// In a design with both, the parts as its file has them, and as they stand at each marker
   /// asked for.
   mut filed : Array[Occurrence]?
@@ -341,6 +350,8 @@ fn Run::add(
     not_final,
     name_note,
     sheet,
+    threads: [],
+    thread_doubts: [],
     depth: self.depth,
     split_from: None,
     separated_from: None,
@@ -768,7 +779,7 @@ fn Run::after_boolean(
       Shape::new(
         Some(made),
         self.names_in(body, names),
-        same=!(kind is Intersect) && nothing_changed(brep, made, origins),
+        same=!(kind is Intersect) && nothing_changed(brep, made, origins, kind),
         origins~,
         trace~,
       )
@@ -1021,6 +1032,16 @@ fn Run::join(
       own = joined.own(own)
       absorbed.push(other)
       if self.find(other) is Some(i) {
+        // The threads cut into it are not followed further.
+        if self.find(name) is Some(to) {
+          self.note_threads(
+            to,
+            self.bodies[i].threads.filter(t => !t.modeled),
+          )
+          for why in self.bodies[i].thread_doubts {
+            self.doubt_threads([name], why)
+          }
+        }
         for why in self.bodies[i].missing() {
           if !self.doubts.contains(why) {
             self.doubts.push(why)

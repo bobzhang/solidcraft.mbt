@@ -69,6 +69,7 @@ priv struct ThreadOn {
   wall : Barrel
   thread : @threads.Thread
   groove : @threads.Groove
+  class : String?
   left : Bool
   starts : Int32
   /// Where it runs along the wall's axis.
@@ -124,6 +125,7 @@ fn Run::thread_step(self : Run, f : Feature) -> Unit raise Failure {
   if ask.modeled && on.length() > 1 {
     raise NotCovered("a modelled thread on several walls")
   }
+  self.record_threads(f, on, ask)
   for one in on {
     if ask.modeled {
       self.cut_thread(f, one, ask)
@@ -808,21 +810,9 @@ fn ThreadAsk::misfit(
   wall : Barrel,
   thread : @threads.Thread,
   groove : @threads.Groove,
-) -> Failure raise Failure {
+) -> Failure {
   let dia = wall.radius * 2.0
-  let place = if wall.internal { "hole" } else { "shaft" }
-  let other = @threads.fit(
-    thread.series,
-    dia,
-    internal=wall.internal,
-    by_drill=false,
-  ) catch {
-    e => raise thread_failure(e)
-  }
-  let other = match other {
-    Some(t) if t.designation != thread.designation => Some(t.designation)
-    _ => None
-  }
+  let other = other_size(thread, dia, wall.internal)
   let basic = groove.basic_depth
   let (r_lo, r_hi) = if wall.internal {
     (groove.crest_r, groove.root_r)
@@ -838,7 +828,37 @@ fn ThreadAsk::misfit(
     )
   }
   let text = self.designation.map_or(m, t => t.trim().to_owned())
-  let takes = other.map_or("", a => "; this \{place} takes \{a}")
+  no_fit(text, thread, dia, wall.internal)
+}
+
+///|
+/// The size of the thread's series that fits a wall `dia` wide, where it is another one.
+fn other_size(
+  thread : @threads.Thread,
+  dia : Double,
+  internal : Bool,
+) -> String? {
+  // Where the size that fits can't be told, only that this one doesn't is said.
+  let other = @threads.fit(thread.series, dia, internal~, by_drill=false) catch {
+    _ => None
+  }
+  match other {
+    Some(t) if t.designation != thread.designation => Some(t.designation)
+    _ => None
+  }
+}
+
+///|
+fn no_fit(
+  text : String,
+  thread : @threads.Thread,
+  dia : Double,
+  internal : Bool,
+) -> Failure {
+  let place = if internal { "hole" } else { "shaft" }
+  let takes = other_size(thread, dia, internal).map_or("", a => {
+    "; this \{place} takes \{a}"
+  })
   Invalid(
     "an \{text} thread does not fit a \{fixed(dia, 2)} mm \{place}\{takes}",
   )
@@ -1033,6 +1053,7 @@ fn Run::thread_on(
     wall,
     thread,
     groove,
+    class,
     left,
     starts,
     start,

@@ -101,6 +101,19 @@ fn Run::axis(self : Run, f : Feature) -> @values.Vec3 raise Failure {
 ///|
 /// Works feature `f` out over the bodies as they are.
 fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
+  if f.kind
+    is ("dome"
+    | "parting_draft"
+    | "replace_face"
+    | "surface_fillet"
+    | "surface_chamfer"
+    | "surface_ruled"
+    | "surface_untrim"
+    | "sheet_convert"
+    | "sheet_recognize"
+    | "sheet_surface_convert") {
+    self.check_face_names(f)
+  }
   match f.kind {
     "sketch" => return self.sketch_step(f)
     "surface_untrim" => self.surface_untrim_step(f)
@@ -849,6 +862,9 @@ fn Run::transfer_step(self : Run, f : Feature) -> Unit raise Failure {
         [..body.changed, self.at]
       },
     }
+    if !still {
+      self.move_threads(i, transfer.transform)
+    }
     self.touch(body.name)
   }
 }
@@ -981,6 +997,9 @@ fn Run::each_moved(
       self.add_copy(f, body, self.unique_name(base), motions[k], 1, f.component)
     } else {
       self.change(i, shapes[k])
+      if f.kind != "scale" {
+        self.move_threads(i, motions[k])
+      }
     }
   }
 }
@@ -1011,6 +1030,10 @@ fn Run::add_copy(
     not_final=body.missing(),
     sheet=body.sheet,
   )
+  // The copies of a Move have none (`copied_threads` is for patterns and mirrors).
+  if f.kind != "move" {
+    self.copy_threads(f, body, motion)
+  }
 }
 
 ///|
@@ -1043,6 +1066,7 @@ fn Run::scale_step(self : Run, f : Feature) -> Unit raise Failure {
     ],
   }
   self.each_moved(f, names, names.map(_ => m), false)
+  self.drop_scaled(names, o, k)
 }
 
 ///|
@@ -1577,6 +1601,8 @@ fn Run::join_copies(
     }
     shapes.push(body.shape)
   }
+  let threads = found.map(i => self.bodies[i].threads).flatten()
+  let doubts = found.map(i => self.bodies[i].thread_doubts).flatten()
   let key = "joined|\{f.id}|\{shapes.map(s => s.revision.to_string()).join(",")}\{self.naming_key(kept)}"
   let shape = self.one(key, () => {
     guard shapes[0].brep is Some(start) else { return nothing }
@@ -1626,6 +1652,7 @@ fn Run::join_copies(
     material_regions(brep) > 1 &&
     self.find(kept) is Some(at) else {
     self.change(at, shape)
+    self.share_threads(threads, doubts, [kept])
     return
   }
   // Each piece that touches none of the others stays a body of its own, in the pattern's component,
@@ -1658,6 +1685,7 @@ fn Run::join_copies(
       self.add(f, name, piece)
     }
   }
+  self.share_threads(threads, doubts, members.map(m => m.0))
   self.families.push({ members, cut: false, })
 }
 
@@ -1827,6 +1855,7 @@ fn Run::mirror_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     for k in 0..<bodies.length() {
       self.join_copies(f, join(k))
+      self.merge_threads(bodies[k])
     }
   }
 }
@@ -1947,6 +1976,8 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     operands
   }
+  // What cuts a sheet with perforations in its body (`follow_sheets`).
+  self.cutters = if kind is Cut { operands } else { [] }
   for tool in operands {
     guard shape.brep is Some(a) else {
       raise NotCovered("a body this step works on")
@@ -1970,7 +2001,7 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
         Shape::new(
           Some(brep),
           self.names_in(target, names),
-          same=!(kind is Intersect) && nothing_changed(a, brep, origins),
+          same=!(kind is Intersect) && nothing_changed(a, brep, origins, kind),
           origins~,
           trace~,
         )

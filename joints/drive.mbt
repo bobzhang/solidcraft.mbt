@@ -27,6 +27,8 @@ pub(all) struct Moved {
   joint : UInt64
   moved : Bool
   stopped_by_loop : (String, Double)?
+  /// The two parts of a contact set that met, and how far of the way that is.
+  stopped_by_contact : (String, String, Double)?
   held : Array[HeldValue]
   /// Why nothing moved, or not all the way.
   reason : String?
@@ -35,13 +37,23 @@ pub(all) struct Moved {
 
 ///|
 /// A value as it is shown: degrees or mm.
-fn Joint::shown_value(self : Joint, i : Int32, v : Double) -> Double {
+pub fn Joint::shown_value(self : Joint, i : Int32, v : Double) -> Double {
   @expr.round_reported(if self.kind.is_angle(i) { degrees(v) } else { v })
 }
 
 ///|
 /// How `asked` is beyond value `i`'s limits, in words (`limit_warnings::beyond`).
 fn Joint::beyond(self : Joint, i : Int32, asked : Double) -> String? {
+  self.past_limit(i, asked).map(past => past.0)
+}
+
+///|
+/// The same, and by how much, in mm or radians.
+pub fn Joint::past_limit(
+  self : Joint,
+  i : Int32,
+  asked : Double,
+) -> (String, Double)? {
   if !@values.is_finite(asked) {
     return None
   }
@@ -61,7 +73,10 @@ fn Joint::beyond(self : Joint, i : Int32, asked : Double) -> String? {
     shown(round_away(v * 1.0e6) / 1.0e6)
   }
   Some(
-    "\{say(asked)} \{unit}, \{way} its \{end} limit of \{say(limit)} \{unit}",
+    (
+      "\{say(asked)} \{unit}, \{way} its \{end} limit of \{say(limit)} \{unit}",
+      (asked - limit).abs(),
+    ),
   )
 }
 
@@ -166,6 +181,7 @@ pub fn Setting::drive_to(
         solution: self.solve(assembly, count=false),
       },
       stopped_by_loop: None,
+      stopped_by_contact: None,
     }
   } else {
     self.drive(assembly, id, j.clamped(asked), driven)
@@ -177,6 +193,7 @@ pub fn Setting::drive_to(
     joint: id,
     moved,
     stopped_by_loop: run.stopped_by_loop,
+    stopped_by_contact: run.stopped_by_contact,
     held: [],
     reason: None,
     warnings: [],
@@ -220,7 +237,9 @@ pub fn Setting::drive_to(
           "\{name} is held to its limits, \{shown(j.shown_value(i, lo))} to \{shown(j.shown_value(i, hi))} \{unit}"
         }
         _ =>
-          if run.stopped_by_loop is Some(_) {
+          if run.stopped_by_contact is Some(_) {
+            "\{name} stopped at contact"
+          } else if run.stopped_by_loop is Some(_) {
             "\{name} stopped where a closed loop can no longer close"
           } else {
             continue

@@ -793,6 +793,7 @@ fn Run::parting_draft_step(self : Run, f : Feature) -> Unit raise Failure {
         shape,
         prism: None,
         feature: f.id,
+        threads: [],
         split_from: Some(body.name),
         separated_from: None,
       })

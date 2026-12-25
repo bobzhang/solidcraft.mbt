@@ -182,6 +182,8 @@ fn Run::divide(
         name,
         shape: piece,
         feature,
+        // The original leaves them on the first piece, by its name.
+        threads: [],
         split_from: Some(whole.name),
         separated_from: if touching.1.get(k - 1) == Some(true) {
           Some((whole.name, touching.0))
@@ -458,6 +460,8 @@ fn Run::order_older_pieces(
       name,
       split_from: was[k].split_from,
       separated_from: was[k].separated_from,
+      threads: was[k].threads,
+      thread_doubts: was[k].thread_doubts,
       name_note,
     }
   }

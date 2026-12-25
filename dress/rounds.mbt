@@ -278,6 +278,17 @@ fn round_net(
 }
 
 ///|
+/// Whether a loop runs along the parameters all the way: round the face, or along it.
+fn runs_square(loop_ : Array[DUse]) -> Bool {
+  loop_
+  .iter()
+  .all(q => {
+    q.pcurve is Spline(points=[a, b], ..) &&
+    ((a.x - b.x).abs() < 1.0e-9 || (a.y - b.y).abs() < 1.0e-9)
+  })
+}
+
+///|
 /// A curved face moved out by `delta`, its edges already moved in `out`.
 fn Draft::moved_round(
   self : Draft,
@@ -290,8 +301,8 @@ fn Draft::moved_round(
   let f = at(self.faces, i)
   let one = (0.0, 1.0)
   guard f.nurbs is Some(RationalSpline(u_knots~, v_knots~, homogeneous~)) &&
-    f.domain == (one, one) &&
-    f.loops is [loop_] else {
+    f.loops is [loop_] &&
+    (f.domain == (one, one) || (shape is Slope(..) && runs_square(loop_))) else {
     raise NotCovered("offsetting part of a round face")
   }
   let (p, su, sv) = surface_at(f.nurbs.unwrap_or(f.surface), 0.5, 0.5)
@@ -333,12 +344,32 @@ fn Draft::moved_round(
           hi = fmax(hi, up)
         }
       }
+      // A cone a boolean cut keeps the net it had, longer than the face: the ends of the face go
+      // to their new heights, and the net along with them.
+      let whole = f.domain == (one, one)
+      if !whole {
+        lo = heights.iter().fold(init=@double.infinity, (m, x) => fmin(m, x.0))
+        hi = heights
+          .iter()
+          .fold(init=@double.neg_infinity, (m, x) => fmax(m, x.0))
+        guard hi - lo > 1.0e-9 else {
+          raise NotCovered("offsetting part of a round face")
+        }
+      }
       let (a, b) = (height(lo), height(hi))
       guard b - a > 1.0e-9 else {
         raise NotCovered("walls that leave no room for a cone between them")
       }
       round_net(homogeneous, center, axis, (_, h) => {
-        let up = if h - lo < hi - h { a } else { b }
+        let up = if whole {
+          if h - lo < hi - h {
+            a
+          } else {
+            b
+          }
+        } else {
+          a + (h - lo) * ((b - a) / (hi - lo))
+        }
         // a cone that ends in its point does so when moved
         let r = radius + slope * up
         (if r.abs() < 1.0e-9 { 0.0 } else { r }, up)

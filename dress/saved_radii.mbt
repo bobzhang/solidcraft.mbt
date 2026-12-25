@@ -687,7 +687,9 @@ pub fn SavedRadii::radii_for(
   tangent_chain~ : Bool = false,
 ) -> Array[Double]? raise DressError {
   let draft = Draft::hollow(body)
-  let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, _) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   self.held(body, draft, edges, radius, count.unwrap_or(edges.length()))
 }
@@ -702,7 +704,9 @@ pub fn count_edges(
   tangent_chain~ : Bool = false,
 ) -> Int32 raise DressError {
   let draft = Draft::hollow(body)
-  let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, _) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   (if tangent_chain { chain_of(draft, edges) } else { edges }).length()
 }
 
@@ -721,7 +725,9 @@ pub fn fillet_at(
   tangent_chain~ : Bool = false,
 ) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
-  let (edges, warning) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, warning) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   guard edges.length() == radii.length() else {
     raise Broken("a radius for each edge")
@@ -834,7 +840,9 @@ pub fn SavedRadii::fit_again(
     tangent_chain~,
   )
   let draft = Draft::hollow(body)
-  let (edges, _) = resolve_edges(draft, picks, face_names, allow_nearest)
+  let (edges, _) = resolve_edges(
+    draft, picks, face_names, allow_nearest, tangent_chain,
+  )
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   // of several shapes the one nearest this, the newest first
   let mut told : (Double, Array[Double])? = None
