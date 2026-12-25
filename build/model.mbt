@@ -205,6 +205,30 @@ fn Model::work_out(
 }
 
 ///|
+/// The design as it stands just before the step `id` (`state_before`), worked out from what the model
+/// keeps; the model itself stays as it is. The run of the whole design when it has no such step.
+fn Model::run_before(self : Model, id : UInt64) -> Run {
+  let last = self.run
+  guard last.document.features.search_by(f => f.id == id) is Some(at) else {
+    return last
+  }
+  // (copied, as working out empties what it was given)
+  let run = Run::new(
+    self.design,
+    Some({
+      ..last,
+      kept: last.kept.copy(),
+      sketches: last.sketches.copy(),
+      saved_over: last.saved_over.copy(),
+    }),
+  ) catch {
+    _ => return last
+  }
+  run.evaluate(upto=at) |> ignore
+  run
+}
+
+///|
 /// Gives a parameter another expression, and works out again what it changes.
 pub fn Model::set_parameter(
   self : Model,
@@ -411,11 +435,15 @@ fn Run::new(
 }
 
 ///|
-fn Run::evaluate(self : Run) -> Array[FeatureResult] {
+/// Works out the steps, or only the first `upto` of them.
+fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
   let results = []
   let mut after : Array[Body] = []
   self.start_poses()
   for i, f in self.document.features {
+    if upto is Some(n) && i >= n {
+      break
+    }
     self.at = i
     self.touched = []
     self.notes = []
@@ -528,7 +556,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
       after,
     })
   }
-  self.take_pose(self.document.marker)
+  self.take_pose(upto.unwrap_or(self.document.marker))
   self.place_components(results)
   self.before.clear()
   self.sketches_before.clear()
@@ -577,8 +605,9 @@ let keep_to_their_bodies : Array[String] = [
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
   "tab_slot", "surface_trim", "surface_fillet", "surface_chamfer", "surface_extend",
   "stitch", "unstitch", "repair", "mesh_convert", "mesh_reduce", "surface_match",
-  "surface_network", "reverse_normal", "surface_untrim", "surface_ruled", "frame_member_turn",
-  "frame_trim", "frame_end_cap", "frame_cope", "frame_end_plate",
+  "surface_network", "reverse_normal", "surface_untrim", "surface_ruled", "surface_rebuild",
+  "surface_fair", "edit_face", "frame_member_turn", "frame_trim", "frame_end_cap",
+  "frame_cope", "frame_end_plate",
 ]
 
 ///|

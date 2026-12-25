@@ -148,6 +148,14 @@ fn add_step(
   text : String,
   names~ : Array[String] = [],
 ) -> @design.NewFeature raise {
+  // Two tools change a step there is.
+  match @json.parse(text) {
+    Object({ "kind": "frame_remove", "fields": Object(given), .. }) =>
+      return remove_members(s, given)
+    Object({ "kind": "frame_corner", "fields": Object(given), .. }) =>
+      return finish_corner(s, given)
+    _ => ()
+  }
   let feature = step_for(s, text, names~)
   step_in_active(s, text, feature.fields)
   put_step(s, feature)
@@ -184,7 +192,12 @@ fn step_for(
 ///|
 /// Add `feature` to the design and build it.
 fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
-  if feature.kind is ("frame_end_cap" | "frame_plate" | "frame_member_turn") {
+  if feature.kind
+    is ("frame_end_cap"
+    | "frame_plate"
+    | "frame_end_plate"
+    | "frame_gusset"
+    | "frame_member_turn") {
     pin_members(s, feature)
   }
   let id = s.model.design.add_feature(feature)
@@ -206,7 +219,7 @@ fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
   }
   match feature.kind {
     "frame_member" => name_members(s, id, feature)
-    "frame_end_cap" | "frame_plate" => name_caps(s, id)
+    "frame_end_cap" | "frame_plate" | "frame_gusset" => name_caps(s, id)
     _ => ()
   }
 }
@@ -591,6 +604,11 @@ fn new_feature(
         })
         fields["face_names"] = Json::array([Json::string(name)])
       }
+      let made = for_screw(given)
+      let given = made.given
+      for name, value in made.noted {
+        fields[name] = value
+      }
       let text = name => Json::string(typed(given, name))
       fields["hole"] = match typed(given, "shape") {
         "counterbore" =>
@@ -616,6 +634,9 @@ fn new_feature(
       }
       if typed(given, "depth") != "" {
         fields["depth"] = text("depth")
+        inputs += 1
+      }
+      if fields.contains("thread_depth") {
         inputs += 1
       }
     }
@@ -993,7 +1014,7 @@ fn radius_of(
   }
   let text = in_units(s, @expr.without_formula_marker(typed_)).trim()
   let text = if @expr.is_bare_number(text.to_owned()) {
-    "\{text} \{s.units}"
+    "\{text} \{s.units()}"
   } else {
     text.to_owned()
   }
@@ -1004,7 +1025,7 @@ fn radius_of(
 /// Nothing typed, or nought, bare or in the design's unit.
 fn no_length(s : Session, text : String) -> Bool {
   let text = text.trim().to_owned()
-  text is ("" | "0") || text == "0 \{s.units}"
+  text is ("" | "0") || text == "0 \{s.units()}"
 }
 
 ///|
