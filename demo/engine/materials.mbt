@@ -130,7 +130,8 @@ fn material_json(
 
 ///|
 /// `{"library": [{"name", "density", "color", "opacity"}], "own": the design's, alike, "bodies":
-/// the material of each body shown, in their order}`, or `{"error"}`. Densities are in g/cm³.
+/// the material of each body shown, in their order, "weightless": names of bodies that don't count in
+/// the weight}`, or `{"error"}`. Densities are in g/cm³.
 #export_name("materials")
 pub fn materials() -> String {
   let answer : Json = try {
@@ -153,6 +154,11 @@ pub fn materials() -> String {
             }
           }
         }),
+      ),
+      "weightless": Json::array(
+        s.shown
+        .filter(b => !made.adds_mass(b.name))
+        .map(b => Json::string(b.name)),
       ),
     }
   } catch {

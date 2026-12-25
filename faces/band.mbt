@@ -204,6 +204,107 @@ fn Closing::shape_between(
 }
 
 ///|
+/// The neighbours of `face` that its removal leaves with no area: `bands_left_without_area`
+/// (ring.rs). `face` is a cylinder's or cone's with two neighbours about its axis, in a part
+/// turn (all round, the gap has two edges, and the original closes only one then). One of them run on over its place reaches the other's far edge, so nothing of the
+/// other is left: the second side of a V groove.
+fn Model::without_area(
+  self : Model,
+  face : Int32,
+) -> Array[Int32] raise FacesError {
+  let tol = 1.0e-6 * fmax(self.size, 1.0)
+  guard self.face(face).sup is (Cyl(o, axis, _) | Cone(o, axis, _)) else {
+    return []
+  }
+  let profile = (p : @values.Vec3) => {
+    let from = p - o
+    let z = from.dot(axis)
+    ((from - axis.scale(z)).len(), z)
+  }
+  // the direction of a neighbour's line, `None` for one that isn't turned about the axis
+  let line = (s : Sup) => {
+    match s {
+      Plane(_, n) if n.cross(axis).len() <= 1.0e-9 => Some((1.0, 0.0))
+      Cyl(p, d, _) if d.cross(axis).len() <= 1.0e-9 && profile(p).0 <= tol =>
+        Some((0.0, 1.0))
+      Cone(p, d, k) if d.cross(axis).len() <= 1.0e-9 && profile(p).0 <= tol => {
+        let l = (1.0 + k * k).sqrt()
+        Some(((if d.dot(axis) > 0.0 { k } else { -k }) / l, 1.0 / l))
+      }
+      _ => None
+    }
+  }
+  let users = self.users()
+  // the neighbour, the edge between and the neighbour's meridian from there
+  let rails : Array[(Int32, Int32, Meridian)] = []
+  for l in self.face(face).loops {
+    for u in l {
+      if at(users, u.edge).all(g => g == face) {
+        // its seam: it goes all round
+        return []
+      }
+      for g in at(users, u.edge) {
+        guard g != face && line(self.face(g).sup) is Some((dr, dz)) else {
+          continue
+        }
+        let (r, z) = profile(self.edge(u.edge).path.at(0.5).0)
+        let mut most = 0.0
+        let mut least = 0.0
+        for v in self.corners(self.face(g)) {
+          let (pr, pz) = profile(self.point(v))
+          let t = (pr - r) * dr + (pz - z) * dz
+          most = fmax(most, t)
+          least = fmin(least, t)
+        }
+        let m : Meridian = if most >= -least {
+          { r, z, dr, dz, ahead: most, back: -least, }
+        } else {
+          { r, z, dr: -dr, dz: -dz, ahead: -least, back: most, }
+        }
+        rails.push((g, u.edge, m))
+      }
+    }
+  }
+  guard rails is [a, b] && a.0 != b.0 && a.2.meets(b.2) is Some(apex) else {
+    return []
+  }
+  let out = []
+  for pair in [(a, b), (b, a)] {
+    let ((band, rail, m), (_, _, other)) = pair
+    let past = (apex.0 - other.r) * other.dr + (apex.1 - other.z) * other.dz
+    guard apex.0 > tol && other.r > tol && past < -tol else { continue }
+    // every other edge of the band between the rail and where the two meet, one of them there
+    let long = (apex.0 - m.r) * m.dr + (apex.1 - m.z) * m.dz
+    guard long > tol else { continue }
+    let mut there = false
+    let mut inside = true
+    for l in self.face(band).loops {
+      for u in l {
+        if u.edge == rail {
+          continue
+        }
+        let path = self.edge(u.edge).path
+        let mut whole = true
+        for i in 0..<=8 {
+          let (pr, pz) = profile(path.at(i.to_double() / 8.0).0)
+          let t = (pr - m.r) * m.dr + (pz - m.z) * m.dz
+          let off = (pr - m.r) * m.dz - (pz - m.z) * m.dr
+          if off.abs() > tol || t < -tol || t > long + tol {
+            inside = false
+          }
+          whole = whole && t >= long - tol
+        }
+        there = there || whole
+      }
+    }
+    if inside && there {
+      out.push(band)
+    }
+  }
+  out
+}
+
+///|
 /// Whether the one face that goes is a chamfer round between `a` and `b`: they meet off the
 /// axis past both its rims, it is narrower than both, and it is the slanted one where a
 /// neighbour looks like a chamfer too. A neighbour that ends just where they meet goes whole.

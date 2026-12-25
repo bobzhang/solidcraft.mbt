@@ -4,7 +4,7 @@
 ///|
 /// A 40 × 30 × 10 plate with chamfers of 1 on some of its top edges: at x = 40, y = 30, then the
 /// other two.
-fn edged(n : Int32) -> @brep.Brep raise {
+fn edged(n : Int) -> @brep.Brep raise {
   let rim = [
     at3(40.0, 15.0, 10.0),
     at3(20.0, 30.0, 10.0),
@@ -58,7 +58,12 @@ test "a face moved at a corner of two chamfers" {
       (-0.5, 11826.604166667, 3727.11753237, (8, 18, 12)),
       (-2.0, 11381.0, 3616.74011537, (7, 15, 10)),
     ] {
-    check(moved(edged(2), [(40.0, 14.0, 4.0)], c.0), c.1, area=c.2, counts=c.3)
+    check(
+      moved(edged(2), [(40.0, 14.0, 4.0)], c.0),
+      c.1,
+      area=c.2,
+      counts=c.3,
+    )
   }
   check(
     moved(edged(4), [(40.0, 14.0, 4.0)], 1.0),

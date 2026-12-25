@@ -1,0 +1,12 @@
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/deque",
+}
