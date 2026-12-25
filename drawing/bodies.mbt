@@ -32,6 +32,8 @@ pub struct Bodies {
   priv cut_parts : Map[String, CutPart]
   /// Whether they are cut along a line with turns.
   priv stepped : Bool
+  /// Their triangles, once a shaded view asked for them.
+  priv meshes : Ref[Array[@pixels.Solid]?]
 }
 
 ///|
@@ -72,6 +74,9 @@ pub fn Bodies::of(
         "a view of the body \"\{body.name}\", which has no exact faces (a mesh)",
       )
     }
+    if shape_of.threads_doubt is Some(why) {
+      raise NotYet("a view of the body \"\{body.name}\": \{why}")
+    }
     let kept = shapes.iter().find_first(s => physical_equal(s.0, brep))
     let shape = match kept {
       Some((_, shape)) => shape
@@ -101,6 +106,7 @@ pub fn Bodies::of(
           rotation,
           translation: body.place.point(vec3_zero),
           reference,
+          threads: shape_of.threads.filter_map(ViewThread::of),
         } : ViewBody),
     )
     parts.push({
@@ -129,6 +135,7 @@ pub fn Bodies::of(
     cuts: Map([]),
     cut_parts: Map([]),
     stepped: false,
+    meshes: Ref(None),
     dressings: dressings_of(root),
     unit: match root.get("units") {
       Some(String(unit)) => unit

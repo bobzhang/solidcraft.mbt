@@ -8,6 +8,7 @@ import {
   "bobzhang/solidcraft/frame",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/limits",
+  "bobzhang/solidcraft/network",
   "bobzhang/solidcraft/sheetmetal",
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/threads",
@@ -130,6 +131,17 @@ pub struct FaceName {
   verified : Bool
 }
 
+pub(all) struct FaceNet {
+  body : String
+  face : Int32
+  degree : (Int32, Int32)
+  knots : (Array[Double], Array[Double])
+  points : Array[Array[@values.Vec3]]
+  weights : Array[Array[Double]]?
+  ties : Array[Array[(Int32, Int32)]]
+  same_sense : Bool?
+}
+
 pub struct FeatureResult {
   index : Int32
   id : UInt64
@@ -232,8 +244,10 @@ pub fn Model::drag_frame(Self, @joints.Drag, @values.Vec3) -> @joints.Reached ra
 pub fn Model::draw_profile(Self, @sketch.Sketch, @json.Json, at? : @values.Vec2, anchor? : @frame.Anchor, angle? : Double, fixed? : Bool) -> Array[Int32] raise ProfileError
 pub fn Model::drive_joint(Self, UInt64, @joints.Drive) -> @joints.Moved raise @joints.JointError
 pub fn Model::edit_constraint(Self, UInt64, @joints.ConstraintChange) -> @joints.Edited raise @joints.JointError
+pub fn Model::edit_face_start(Self, String, @values.Vec3, ArrayView[((Int32, Int32), @values.Vec3)], locks? : @network.Locks, freeform? : Bool) -> Map[String, @json.Json] raise Failure
 pub fn Model::edit_joint(Self, UInt64, @joints.Change) -> @joints.Edited raise @joints.JointError
 pub fn Model::end_plate_start(Self, Array[@json.Json], except? : UInt64, component? : UInt64) -> PlateStart
+pub fn Model::face_net(Self, String, @values.Vec3, freeform? : Bool) -> FaceNet raise Failure
 pub fn Model::features(Self) -> ArrayView[FeatureResult]
 pub fn Model::flat_drawing(Self, String) -> Result[FlatDrawing, String]
 pub fn Model::flat_makers(Self, String) -> Result[@sheetmetal.FlatMakers, String]
