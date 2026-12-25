@@ -1371,3 +1371,45 @@ test "a dip of a few millionths of a millimetre is spoken of" {
   assert_false(says(1.0e-6, Union))
   assert_false(says(1.0e-6, Difference))
 }
+
+///|
+/// A pin in a hole of its own width, the plate turned by a hair about a line in its bottom:
+/// the hole's lower rim stays on the pin while the walls part above. (The numbers are the
+/// app's; slices give the same volumes.)
+test "a pin that leans in a hole of its width" {
+  let plate = block(at(-18.0, -16.0, 1.0), at(36.0, 32.0, 8.0))
+  let hole = rod(at(0.0, 0.0, 0.0), still.z, 3.0, 10.0)
+  let plate = as_body(run(plate, hole, Difference))
+  // the pin as the plate sees it, turned about the y axis through (-18, 0, 1)
+  let pin = (by : Double) => {
+    let (s, c) = @det.sin_cos(by)
+    let base = at(-18.0 + 18.0 * c - s, 0.0, 1.0 - 18.0 * s - c)
+    rod(base, at(s, 0.0, c), 3.0, 18.0)
+  }
+  // less than the tolerance: one wall, and the result says so
+  for op in ([Union, Difference] : Array[@boolean.Op]) {
+    assert_true(
+      @boolean.boolean(plate.brep, pin(1.0e-6).brep, op).note is Some(_),
+    )
+    assert_true(@boolean.boolean(plate.brep, pin(0.0).brep, op).note is None)
+  }
+  let cases = [
+    (1.0e-5, 0.00192004885472, 8989.80340889, 7),
+    (1.0e-4, 0.0192048855224, 8989.78612406, 8),
+    (1.0e-3, 0.192488584299, 8989.61284036, 8),
+  ]
+  for c in cases {
+    let pin = pin(c.0)
+    // (the rim is off the pin's wall by half the turn's square times 18, within the tolerance:
+    // a gap the sum over the faces feels)
+    let gap = 1.0e2 * c.0 * c.0
+    let shared = run(plate, pin, Intersection)
+    assert_near(@boolean.measure(shared).0, c.1, gap)
+    let n = @counts.merged(shared)
+    assert_eq((n.faces, n.edges, n.vertices), (3, 3, 2))
+    let rest = run(plate, pin, Difference)
+    assert_near(@boolean.measure(rest).0, c.2, gap + 1.0e-7)
+    assert_eq(@counts.merged(rest).faces, c.3)
+    assert_true(agree(rest))
+  }
+}

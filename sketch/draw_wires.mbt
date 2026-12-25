@@ -287,7 +287,8 @@ fn Sketch::joined_ends(
 }
 
 ///|
-/// As `follow_wires`, but a sketch whose 3D curves have these values already stays exactly as it is.
+/// As `follow_wires`, but a sketch whose 3D curves have these values already, and lie on the planes of
+/// the model they are held to, stays exactly as it is.
 pub fn Sketch::follow_new_values(
   self : Sketch,
   values : Map[String, @expr.Value],
@@ -298,7 +299,8 @@ pub fn Sketch::follow_new_values(
   if !unplaced.is_empty() {
     return { ..WireReport::new(), ok: false, unplaced, }
   }
-  if next == self {
+  if next == self &&
+    (places.planes.is_empty() || self.wire_constraints_hold(places~)) {
     return WireReport::new()
   }
   let report = next.solve_wires(places~, count=false)

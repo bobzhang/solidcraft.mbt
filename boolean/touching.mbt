@@ -232,3 +232,34 @@ fn Work::hangs_by_a_hair(self : Work, parts : Array[Part]) -> Bool {
   }
   false
 }
+
+///|
+/// Whether two round walls taken for one are further apart than by rounding, though within the
+/// tolerance: what they share or leave between them is then left out.
+fn Work::nearly_one(self : Work, same : Array[(Int32, Int32, Bool)]) -> Bool {
+  same
+  .iter()
+  .any(x => {
+    let (f, g) = (self.faces[x.0], self.faces[x.1])
+    guard f.srf is Cylinder(p, r~) &&
+      g.srf is Cylinder(q, r=s) &&
+      (p.z.cross(q.z).len() > 0.0 || r != s || p.off(q.o) > 0.0) else {
+      return false
+    }
+    // the ends of what they have in common, along the first's axis
+    let b = f.box.common(g.box, 0.0)
+    let mut lo = inf
+    let mut hi = -inf
+    for x in [b.x0, b.x1] {
+      for y in [b.y0, b.y1] {
+        for z in [b.z0, b.z1] {
+          let h = (@values.vec3(x, y, z) - p.o).dot(p.z)
+          lo = dmin(h, lo)
+          hi = dmax(h, hi)
+        }
+      }
+    }
+    lo < hi &&
+    [lo, hi].iter().any(h => q.off(along(p.o, h, p.z)) + (r - s).abs() > 1.0e-6)
+  })
+}

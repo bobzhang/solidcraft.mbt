@@ -553,12 +553,6 @@ pub fn state() -> String {
     }
     Json::object(out)
   })
-  let waiting = []
-  for i, sketch in model.design.sketches {
-    if (model.design.wires_wait(i) catch { _ => false }) {
-      waiting.push(sketch.id)
-    }
-  }
   let features = Array::from_iter(model.features().iter()).map(f => {
     let (status, what) = match f.outcome {
       Sketch(..) => ("ok", "Sketch")
@@ -580,8 +574,6 @@ pub fn state() -> String {
       out["note"] = Json::string(sentence(why))
     } else if !f.notes.is_empty() {
       out["note"] = Json::string(sentence(f.notes.join("; ")))
-    } else if waiting.contains(f.id) {
-      out["note"] = "The 3D curves of this sketch stay as they were saved, since they are held to a plane of the model that this port doesn't follow yet."
     }
     Json::object(out)
   })

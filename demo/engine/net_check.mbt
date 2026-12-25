@@ -116,6 +116,10 @@ fn control_net_check(s : Session, fields : Map[String, Json]) -> Json raise {
   {
     "body": Json::string(body.title),
     "face": whole(at.to_int()),
+    "face_name": match body.faces.get(at.to_int()) {
+      Some(named) if named.name != "" => Json::string(named.name)
+      _ => Json::null()
+    },
     "tolerance_mm": Json::number(tolerance),
     "net": {
       "surface": Json::string(

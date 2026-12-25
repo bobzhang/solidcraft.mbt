@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 568 can be done in it and 65 partly; designs made with 2 more open and rebuild. 494 are not there.
+Of 1129 commands that make sense in a web page, 568 can be done in it and 65 partly; designs made with 5 more open and rebuild. 491 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -17,7 +17,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Sketch | 170 | 126 | 8 | 1 | 35 | 0 |
 | Solid modelling | 50 | 39 | 8 | 0 | 3 | 0 |
-| Surfaces | 33 | 20 | 0 | 1 | 12 | 0 |
+| Surfaces | 33 | 20 | 0 | 4 | 9 | 0 |
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
 | Sheet metal | 22 | 14 | 4 | 0 | 4 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 568 | 65 | 2 | 494 | 53 |
+| **All** | 1182 | 568 | 65 | 5 | 491 | 53 |
 
 ## Sketch
 
@@ -285,6 +285,7 @@ Not there: `solid.convert_blend`, `solid.loft.handles`, `solid.cam`.
 | Surface Chamfer | `surface.chamfer` | page |  |
 | Extend | `surface.extend` | page | By a distance; not up to something. |
 | Surface Extrude | `surface.extrude` | page |  |
+| Fair Surface | `surface.fair` | engine |  |
 | Surface Fillet | `surface.fillet` | page |  |
 | Surface Loft | `surface.loft` | page | Through the lines of sketches; no rails, centre line or edges. |
 | Match Surface | `surface.match` | page |  |
@@ -300,9 +301,11 @@ Not there: `solid.convert_blend`, `solid.loft.handles`, `solid.cam`.
 | Trim | `surface.trim` | page | By a plane, a face, a whole surface, the lines of a sketch, or two by each other; not yet lines at an angle, some lines only, or several parts kept. |
 | Unstitch | `surface.unstitch` | page |  |
 | Untrim | `surface.untrim` | page |  |
+| Edit Face | `surface.edit_face` | engine |  |
 | Surface from Net | `surface.from_net` | engine |  |
+| Rebuild Surface | `surface.rebuild` | engine |  |
 
-Not there: `surface.fair`, `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`, `surface.edit_face`, `surface.loft.handles`, `surface.rebuild`, `surface.tspline`, `surface.tspline.move_points`, `surface.tspline.split`, `surface.tspline.merge`, `surface.tspline.net`.
+Not there: `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`, `surface.loft.handles`, `surface.tspline`, `surface.tspline.move_points`, `surface.tspline.split`, `surface.tspline.merge`, `surface.tspline.net`.
 
 ## Construction geometry
 

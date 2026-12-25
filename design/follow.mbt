@@ -118,11 +118,12 @@ fn close(a : Double, b : Double) -> Bool {
 ///|
 /// The sketch `was` of the feature `at` with the parameters' values, solved; or why it
 /// can't be. Its 3D curves come after what lies in its plane. They stay as they were saved when a
-/// constraint holds them to something whose place is not known here.
+/// constraint holds them to something whose place is not in `places`.
 fn Table::solved(
   self : Table,
   was : @sketch.Sketch,
   at : Int32,
+  places~ : @sketch.WirePlaces = @sketch.WirePlaces::default(),
 ) -> @sketch.Sketch raise DesignError {
   let flat = self.solved_flat(was, at)
   if flat.wire_constraints.is_empty() {
@@ -131,7 +132,7 @@ fn Table::solved(
   let values = self.values.copy()
   values[@sketch.DESIGN_LEN] = @expr.Value::length(doc_len(self.units))
   let sketch = flat.copy()
-  let report = sketch.follow_new_values(values) catch {
+  let report = sketch.follow_new_values(values, places~) catch {
     e => raise Invalid(said(e))
   }
   if !report.ok && report.unplaced.is_empty() {
@@ -230,14 +231,16 @@ fn keeps_values(sketch : @sketch.Sketch, was : @sketch.Sketch) -> Bool {
 ///|
 /// The sketch as it is with the values the parameters have now. That is the one the
 /// design has, but where points are placed by expressions, or the design was saved
-/// without solving it. Raises when it can't be solved.
+/// without solving it. Its 3D curves go with the planes of the model in `places`. Raises when it
+/// can't be solved.
 pub fn Design::solved(
   self : Design,
   index : Int32,
+  places~ : @sketch.WirePlaces = @sketch.WirePlaces::default(),
 ) -> @sketch.Sketch raise DesignError {
   self.settle()
   let saved = self.at(index)
-  self.table().solved(self.original(saved).sketch, saved.feature)
+  self.table().solved(self.original(saved).sketch, saved.feature, places~)
 }
 
 ///|
@@ -267,9 +270,10 @@ pub fn Design::wires_wait(
 pub fn Design::evaluated(
   self : Design,
   index : Int32,
+  places~ : @sketch.WirePlaces = @sketch.WirePlaces::default(),
 ) -> (@sketch.Sketch, String?) raise DesignError {
   let why = try {
-    return (self.solved(index), None)
+    return (self.solved(index, places~), None)
   } catch {
     e => e
   }
