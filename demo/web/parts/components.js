@@ -114,7 +114,7 @@ export default page => {
     return [el("h3", { textContent: "Bodies into components" }),
       pick("What to do", fill.act, Object.entries(FILL), v => { fill.act = v; page.redraw(); }),
       ...(into ? [pick("Component", String(fill.component), [["0", page.state.name || "Design"], ...order().map(([c, depth]) => [String(c.id), "\u00a0".repeat(depth * 2) + c.name])], v => { fill.component = +v; })] : []),
-      p(n ? `${n} ${n === 1 ? "body" : "bodies"}: ${fill.bodies.slice(0, 6).map(k => page.state.bodies.find(b => b.key === k)?.name).join(", ")}${n > 6 ? "…" : ""}. Click one again to leave it out.` : "Click the bodies in the view. They stay where they are."),
+      p(n ? `${n} ${n === 1 ? "body" : "bodies"}: ${fill.bodies.slice(0, 6).map(k => page.state.bodies.find(b => b.key === k)?.name).join(", ")}${n > 6 ? "…" : ""}. Click one again to leave it out.` : "Click the bodies, in the view or in the browser. They stay where they are."),
       said(), acts(Object.assign(b("Do it", "", async () => {
         const made = await change("Filling the components", { act: fill.act, ...(into ? { component: fill.component } : {}), bodies: fill.bodies.map(key => ({ key })) });
         if (made) show(into && fill.component ? "one" : "list", into ? fill.component : 0);
@@ -165,6 +165,7 @@ export default page => {
       }],
     ] },
     render: () => (mode === "one" && comp(chosen) ? paneOne() : mode === "fill" && fill ? paneFill() : mode === "steps" && steps ? paneSteps() : mode === "texts" && texts && comp(chosen) ? paneTexts() : mode === "move" && move ? paneMove() : mode === "align" && line ? paneLine() : paneList()),
+    bodies: () => mode === "fill" && !!fill,
     click(hit) {
       if (mode === "align" && line && hit.body != null && line.spots.length < 2) {
         const { key: body, path } = page.state.bodies[hit.body], { point } = hit;
