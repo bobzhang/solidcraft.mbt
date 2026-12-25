@@ -362,10 +362,11 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   sheet open at the corner. Versions up to 18 closed it, with an area up to 4 % off, and didn't say so.
 - A face picked exactly on a round rim, for Offset Face and the like, can be another than SolidCraft takes when
   its name is lost: click inside the face. This will be mended in the next version.
-- **Check holes in flat patterns and their DXF files before cutting.** Where a countersink is deeper than the
-  sheet, the hole in the flat is drawn as wide as the drill, too small: 4 instead of 5 mm in one example. A cut
-  that just touches where a bend begins can be missing from the flat. The flat only says that a recess isn't
-  shown. The folded part is right. This will be mended in the next version.
+- **Check countersunk and counterbored holes in flat patterns and their DXF files before cutting.** Many are too
+  small there: in designs made to try such holes, the flat was wrong in 78 of 189, at worst with a hole of 3 mm
+  instead of 8.27. A hole that just touches the start of a bend or the edge of the sheet can be missing. The
+  flat only says that a recess isn't shown. Plain holes elsewhere are right, and so is the folded part. This
+  will be mended in the next version.
 - Sweeps along a spline: a profile with smooth joins, such as a rounded rectangle, gives one wall all round where
   SolidCraft has one for each side, and a surface from a circle drawn in pieces has more walls than there. Shape and
   size are right, but check later steps that pick such a wall or its edges. This will be mended in the next version.
