@@ -989,6 +989,7 @@ fn Work::emit(
   self : Work,
   hulls : Array[Hull],
   top : Array[Int32],
+  op : Op,
 ) -> (@brep.Brep, Array[Origin]) raise BooleanError {
   // regions, and the shells in the order they first appear
   let order : Array[Int32] = []
@@ -1018,6 +1019,31 @@ fn Work::emit(
   for r in regions {
     for i in r {
       see(i)
+    }
+  }
+  // (the kernel makes anew the lumps a join has added to: they come after those it left as
+  // they were, though not their faces. Which of two that touch stays in the body goes by it.)
+  let joined = (i : Int32) => {
+    let from = [false, false]
+    for j in [i, ..hulls[i].inner] {
+      for s in hulls[j].sheets {
+        for f in s.members {
+          from[self.faces[f].op] = true
+        }
+      }
+    }
+    from[0] && from[1]
+  }
+  if op is Union && top.length() > 1 {
+    let late = top.map(joined)
+    regions.truncate(1)
+    voids.truncate(1)
+    for turn in [false, true] {
+      for k, i in top {
+        if late[k] == turn {
+          visit(i, false)
+        }
+      }
     }
   }
   let faces = []

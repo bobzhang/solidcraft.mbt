@@ -238,7 +238,7 @@ pub fn Drawing::copy_view_to_sheet(
         self.base_like(id, fields)
         based = true
       }
-      Base(_, _) | Flat(_) =>
+      Base(_, _) | Flat(_, _) =>
         if view.sheet != sheet && self.borrowed_scale(view) is Some(scale) {
           with_scale(fields, scale)
         }
@@ -266,7 +266,7 @@ pub fn Drawing::copy_view_to_sheet(
     }
     // A copy never shares its original's letter; one that needs none has no label.
     if fields.get("label") is Some(Object(label)) {
-      let lettered = (view.rotation != 0.0 && !(view.kind is Flat(_))) ||
+      let lettered = (view.rotation != 0.0 && !(view.kind is Flat(_, _))) ||
         (!based && { ..view, place, }.needs_letter())
       if lettered {
         let label = label.copy()
@@ -389,13 +389,10 @@ fn Drawing::base_like(
       "view": direction_json(resolved.basis),
     },
   }
-  let style = (hidden : Bool) => {
-    Json::string(if hidden { "visible_hidden" } else { "visible" })
-  }
   let settings : Map[String, Json] = {
     "scale": "\{resolved.scale}",
-    "visual_style": style(resolved.hidden),
-    "reference_style": style(resolved.reference.hidden),
+    "visual_style": Json::string(resolved.style.name()),
+    "reference_style": Json::string(resolved.reference_style.name()),
     "reference_hides_model": Json::boolean(resolved.reference.hides_model),
   }
   // Those its chain doesn't give follow the drawing and the sheet it is on.

@@ -641,6 +641,7 @@ fn Run::copy_tools(
         ..tool,
         names: copied_names(tool.names, f.id, copy.instance),
         key: "\{tool.key}#\{f.id}.\{copy.instance}",
+        trace: None,
       }
     })
   }
@@ -827,7 +828,7 @@ fn Run::refill(
         Shape::new(Some(made), names)
       })
       if shape.brep is Some(brep) {
-        parts.push({ brep, names: shape.faces, key, })
+        parts.push({ brep, names: shape.faces, key, trace: None, })
       }
     }
   }
@@ -865,6 +866,7 @@ fn Run::copy_hole(
   // Tools for the same bodies are used at once.
   let groups : Array[(Array[String], Array[Array[Operand]])] = []
   let before = self.bodies.copy()
+  let drilled = []
   for copy in copies {
     let drills = []
     let own = self
@@ -898,6 +900,7 @@ fn Run::copy_hole(
         scope,
         hole.from_inside,
       )
+      drilled.push((start, direction))
       let tools = self.hole_tools(
         start,
         direction,
@@ -946,6 +949,15 @@ fn Run::copy_hole(
       from = to
     }
   }
+  let notes = self.note_hole_threads(
+    source,
+    drilled,
+    hole.drill,
+    true,
+    before,
+    copied=true,
+  )
+  self.notes.append(notes)
 }
 
 ///|
