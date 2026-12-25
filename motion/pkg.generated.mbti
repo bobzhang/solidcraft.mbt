@@ -2,6 +2,7 @@
 package "bobzhang/solidcraft/motion"
 
 import {
+  "bobzhang/solidcraft/animation",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/joints",
@@ -11,6 +12,8 @@ import {
 }
 
 // Values
+pub fn animation(@build.Model, Map[String, @json.Json]) -> Animation raise @joints.JointError
+
 pub fn contacts(@build.Model) -> Contacts raise @joints.JointError
 
 pub fn csv(Array[Sample]) -> String
@@ -44,6 +47,20 @@ pub fn use_contacts(@build.Model, ContactUse) -> Unit raise @joints.JointError
 // Errors
 
 // Types and methods
+pub(all) struct Animation {
+  name : String
+  format : @animation.Format
+  width : Int32
+  height : Int32
+  fps : Double
+  delays : Array[Int32]
+  step : Array[Double]
+  by_step : Bool
+  bodies : Array[Int32]
+  moves : Array[Array[@joints.Mat]]
+  stopped : Stopped
+}
+
 pub(all) struct Colliding {
   a : String
   b : String
