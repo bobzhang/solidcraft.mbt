@@ -86,16 +86,24 @@ pub struct Shown {
   /// What the perforations of a sheet metal body take from its measure: its record lacks them.
   holes : Holes?
   visible : Bool
-  /// Red, green and blue, 0 to 255; `None` where the design gives it no look.
+  /// Red, green and blue, 0 to 255; `None` where neither the design nor its file gives it one.
   color : (Int32, Int32, Int32)?
+  /// What its colour is called in a file.
+  color_name : String?
   /// 0 to 1.
   opacity : Double
   /// The looks of single faces: the face, its colour, its opacity.
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
+  /// What those colours are called in a file: the face and the name.
+  face_color_names : Array[(Int32, String)]
   /// The features that made and changed it, by their places in the timeline.
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
   not_final : String?
+  /// The threads on it, noted and cut, where it is in the design.
+  threads : Array[NotedThread]
+  /// Why it may have others.
+  threads_doubt : String?
   /// Why its name may be another body's, in a plain sentence. Its shape is not in doubt for that.
   name_note : String?
 }
@@ -439,8 +447,11 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
           }
         }
         self.order_pieces(f, after)
+        self.keep_file_looks(after)
         self.follow_sheets(f, after)
         self.follow_sides(f)
+        self.follow_threads(f, after)
+        self.note_level_names(after)
         outcome
       } catch {
         e => {
@@ -509,7 +520,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
     if !same_bodies(bodies, after) {
       after = bodies
     }
-    if !self.touched.is_empty() {
+    if !self.touched.is_empty() && !f.makes_envelope() {
       self.feature_bodies[f.id] = self.touched
     }
     results.push({

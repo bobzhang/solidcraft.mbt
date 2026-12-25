@@ -132,3 +132,36 @@ fn said(model : @build.Model) -> String? {
     None => step.notes.get(0)
   }
 }
+
+///|
+test "a combine cuts with a body where another placement shows it" {
+  let model = placed_design(
+    "{\"id\":90,\"name\":\"Slab\",\"type\":\"box\",\"component\":0,\"corner\":[-30,290,0],\"length\":\"40\",\"width\":\"40\",\"height\":\"10\",\"operation\":\"new_body\",\"body_names\":[\"Slab\"]},{\"id\":91,\"name\":\"Cut\",\"type\":\"combine\",\"target\":\"Slab\",\"tools\":[\"Pin (Unit:2/Pin:1)\"],\"operation\":\"cut\"}",
+  )
+  // The turned pin stands from z 3 to 33 in it, the slab ends at 10.
+  near(volume(body(model, "Slab")), 16000.0 - 10.0 * 20.0 * 7.0)
+  debug_inspect(
+    model.features().last().unwrap().notes,
+    content=(
+      #|["`Pin (Unit:2/Pin:1)` is kept: it is a placement of `Pin`, whose other placements show it"]
+    ),
+  )
+}
+
+///|
+/// The faces a further placement cuts have no names of their own in SolidCraft, so pieces are
+/// ordered by the kernel's numbers of them: the bodies say that their names are in doubt.
+test "an intersection with two placements of one body" {
+  let model = @build.Model::open(
+    @utf8.encode(
+      (
+        #|{"format":"solidcraft/99","name":"c","units":"mm","next_id":300,"params":[{"name":"h","expr":"11 mm","unit":"mm","model":false}],"components":[{"id":1,"name":"Tool","parent":3},{"id":2,"name":"Stop"},{"id":3,"name":"Unit"}],"occurrences":[{"id":100,"component":3,"parent":0,"name":"Unit:1","transform":[[0.8,0.6,0,0],[-0.6,0.8,0,0],[0,0,1,0],[12,10,-2,1]]},{"id":101,"component":3,"parent":0,"name":"Unit:2","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[3,-2,-3,1]]},{"id":102,"component":1,"parent":3,"name":"Tool:1","transform":[[1,0,0,0],[0,0,1,0],[0,-1,0,0],[6,0,2,1]]},{"id":103,"component":1,"parent":3,"name":"Tool:2","transform":[[0.8,0.6,0,0],[-0.6,0.8,0,0],[0,0,1,0],[0,-4,-1,1]]},{"id":104,"component":2,"parent":0,"name":"Stop:1","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[-2,-3,0,1]]}],"features":[{"id":1,"name":"Peg","component":1,"operation":"new_body","body_names":["Peg"],"type":"cylinder","base":["3","3","-2"],"axis":[0,0,1],"radius":"2","height":"14"},{"id":2,"name":"Block","type":"box","component":2,"operation":"new_body","body_names":["Block"],"corner":["0","0","0"],"length":"20","width":"18","height":"9"},{"id":90,"name":"Combine1","type":"combine","target":"Block","tools":["Peg (Unit:2/Tool:2)","Peg (Unit:1/Tool:2)"],"keep_tools":true,"operation":"intersect"}]}
+      ),
+    ),
+  )
+  let blocks = model.bodies().filter(b => b.name.has_prefix("Block"))
+  assert_eq(blocks.length(), 2)
+  near(@tess.measure(blocks[0].brep.unwrap()).volume, 113.0973355292326)
+  near(@tess.measure(blocks[1].brep.unwrap()).volume, 86.2175179388218)
+  assert_true(blocks.all(b => b.name_note is Some(_)))
+}
