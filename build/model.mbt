@@ -318,6 +318,7 @@ fn Run::new(
     design,
     sketch_index,
     sketches: Map([]),
+    hole_starts: Map([]),
     before: match last {
       Some(last) => last.kept
       None => Map([])

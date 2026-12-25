@@ -394,14 +394,16 @@ fn blend_past_islands(
         }
       }
       let due = v.abs() + area * i.depth
+      // (the gap at a hair's corner, within the tolerance, counts by how far off the body is)
+      let slack = if own.has_a_hair() { 1.0e-4 } else { 1.0e-9 }
       let long = own
         .moved(delta, i.depth, k => sole.faces.get(k).unwrap_or(Operand(k)))
-        .checked(x => (x - due).abs() <= 1.0e-9 * due)
+        .checked(x => (x - due).abs() <= slack * due)
       // which is all inside the body as it was, or all outside
       let (inside, _) = combined(plain.body, long.body, Intersection)
       let (x, _) = Draft::reading(inside).measure()
       let own = if is_boss { area * i.depth } else { v.abs() }
-      guard (x - own).abs() <= 1.0e-9 * due else {
+      guard (x - own).abs() <= slack * due else {
         raise NotCovered("a hole or a boss that would run into the body")
       }
       long
@@ -950,6 +952,7 @@ fn blend_all(
   curvature~ : Bool = false,
   rounds~ : Array[Int32] = [],
   chained~ : Bool = false,
+  carried~ : Bool = false,
 ) -> Dressed raise DressError {
   let style = if curvature {
     "G2 fillet"
@@ -1018,7 +1021,7 @@ fn blend_all(
         }
       NotCovered(why) as e if !styled && why.contains(FOUR_FACES) =>
         blend_in_layer(b, c, warning, before) catch {
-          _ => raise e
+          _ => blend_sewn_layers(b, c, warning, before) catch { _ => raise e }
         }
       e => raise e
     }
@@ -1053,7 +1056,14 @@ fn blend_all(
   let blend = (b, c) => {
     blend(b, c) catch {
       Refused(why) => raise Refused(why)
-      e if !styled => blend_rim_past(b, c, warning) catch { _ => raise e }
+      e if !styled =>
+        blend_rim_past(b, c, warning) catch {
+          _ if c.iter().all(c => c.2 is Round(_)) =>
+            blend_sewn_layers(b, c, warning, before) catch {
+              _ => raise e
+            }
+          _ => raise e
+        }
       e => raise e
     }
   }
@@ -1077,7 +1087,16 @@ fn blend_all(
       e => raise e
     }
   }
-  let made = blend_or_past(body, cuts, style, blend, past, last=seams)
+  let made = blend_or_past(body, cuts, style, blend, past, last=seams) catch {
+    Refused(why) => raise Refused(why)
+    e if !styled && !curvature && !carried && e.is_too_large() =>
+      blend_carried(body, cuts, warning, (b, c) => {
+        blend_all(b, c, warning, keep_edges, rounds~, chained~, carried=true)
+      }) catch {
+        _ => raise e
+      }
+    e => raise e
+  }
   if curvature {
     return rings_apart(body, cuts, made)
   }

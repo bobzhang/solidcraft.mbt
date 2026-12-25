@@ -101,6 +101,19 @@ fn Run::axis(self : Run, f : Feature) -> @values.Vec3 raise Failure {
 ///|
 /// Works feature `f` out over the bodies as they are.
 fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
+  if f.kind
+    is ("dome"
+    | "parting_draft"
+    | "replace_face"
+    | "surface_fillet"
+    | "surface_chamfer"
+    | "surface_ruled"
+    | "surface_untrim"
+    | "sheet_convert"
+    | "sheet_recognize"
+    | "sheet_surface_convert") {
+    self.check_face_names(f)
+  }
   match f.kind {
     "sketch" => return self.sketch_step(f)
     "surface_untrim" => self.surface_untrim_step(f)

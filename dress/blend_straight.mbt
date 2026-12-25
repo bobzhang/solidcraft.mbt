@@ -34,6 +34,12 @@ priv enum End {
   Ball(center~ : @values.Vec3)
   /// On its own section, at a turn swept about the side edge there.
   Swept
+  /// Beside a chamfer that turns the other way, at a face of their corner's own (ridge_valley.mbt).
+  /// `trims`: whether this one's line cuts the third edge back, and not that edge run on.
+  Closing(trims~ : Bool)
+  /// Where three chamfers' planes meet in a point: that point, and the edges there from sides 0 and
+  /// 1's contacts, once made.
+  Peak(apex~ : @values.Vec3, edges~ : Array[Int32])
 }
 
 ///|
@@ -845,8 +851,9 @@ fn strip_end(
     1 => {
       let other = at(strips, at(others, 0))
       let between = shared(strip.faces, other.faces)
-      guard strip.concave == other.concave else {
-        raise NotCovered("a ridge and a valley blended to one corner")
+      if strip.concave != other.concave {
+        let (normal, trims) = draft.closing_plane(strip, other, edges, v)
+        return made(Closing(trims~), normal, vertex)
       }
       // two straight edges with a slight turn between them part along a mitre, as at any corner:
       // so the app does; slighter ones than a hundredth of a degree are left: there it takes some
@@ -943,7 +950,7 @@ fn strip_end(
     }
     2 => {
       guard strip.cut is Round(r) else {
-        raise NotCovered("three chamfers at one corner")
+        return draft.peak_end(strip, others.map(j => at(strips, j)), v)
       }
       guard strip.smooth is None else {
         raise NotCovered("three smooth rounds at one corner")
@@ -975,6 +982,9 @@ fn strip_end(
 /// The volume between the edge and the strip, by the section's area times the length its
 /// centroid runs (a prism cut by planes).
 fn Strip::volume(self : Strip) -> Double raise DressError {
+  if self.ends.iter().any(e => e.how is Peak(..)) {
+    return self.peaked_volume()
+  }
   for e in self.ends {
     if e.level is Some(level) {
       return self.level_volume(level.flat)

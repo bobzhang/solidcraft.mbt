@@ -423,11 +423,20 @@ fn make_joint(s : Session, text : String) -> Json raise {
   } catch {
     e => raise unjointed(e)
   }
-  joint_told(made.joint, made.warnings)
+  joint_told(s, made.joint, made.warnings)
 }
 
 ///|
-fn joint_told(joint : UInt64, warnings : Array[String]) -> Json {
+/// What is told of a joint made or changed, and whether a link's update may put it elsewhere.
+fn joint_told(
+  s : Session,
+  joint : UInt64,
+  warnings : Array[String],
+) -> Json {
+  let warnings = [
+    ..warnings,
+    ..@components.numbered_face_notes(s.model, joint),
+  ]
   {
     "joint": Json::number(joint.to_double()),
     "notes": Json::array(warnings.map(w => Json::string(sentence(w)))),
@@ -524,7 +533,7 @@ pub fn joint_limit(
     let made = s.model.limit_joint(id.to_uint64(), index, limits) catch {
       e => raise unjointed(e)
     }
-    joint_told(made.joint, made.warnings)
+    joint_told(s, made.joint, made.warnings)
   })
 }
 
@@ -585,7 +594,7 @@ pub fn joint_edit(id : Double, text : String) -> String {
     } catch {
       e => raise unjointed(e)
     }
-    joint_told(made.joint, made.warnings)
+    joint_told(s, made.joint, made.warnings)
   })
 }
 

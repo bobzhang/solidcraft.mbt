@@ -64,6 +64,7 @@ fn reason(error : Error) -> String {
     @sketch.TooLarge => "The sketch is too large."
     @sketchedit.Refused(why) => sentence(why)
     @timeline.Refused(why) => sentence(why)
+    @inspect.Refused(why) => sentence(why)
     e => sentence(e.to_string())
   }
 }

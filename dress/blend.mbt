@@ -152,6 +152,11 @@ fn blend_edges(
   let balls : Array[Int32] = []
   let ball_at : Map[Int32, (@values.Vec3, Array[(Int32, Int32)])] = Map([])
   let turns : Map[Int32, Array[(Int32, Int32)]] = Map([])
+  // the corners closed by a face of their own: their strips, their ends there, and which of the two
+  // cuts the third edge back
+  let closings : Map[Int32, Array[(Int32, Int32, Bool)]] = Map([])
+  // at a corner of three planes, the edge on from each face
+  let peak_edges : Map[(Int32, Int32), Int32] = Map([])
   // caps: at a vertex, the edge across the strip and whether it runs from the shared face, the
   // two edges from its ends to the vertex, and the cap's normal
   let caps : Array[(Int32, Int32, Bool, Int32, Int32, @values.Vec3)] = []
@@ -183,8 +188,9 @@ fn blend_edges(
         } else {
           s.point(side * 2, at(reach, side))
         }
-        if strip_on.contains(edge) && end.how is Swept {
-          // each round's own point on the flat face
+        if (strip_on.contains(edge) && end.how is Swept) ||
+          (!strip_on.contains(edge) && end.how is Closing(trims=false)) {
+          // each round's own point on the flat face, or on the third edge run on
           made.push(place((-2 - v, k), p))
         } else if strip_on.contains(edge) ||
           (end.how is Cap(shared~, ..) && shared == side * 2) {
@@ -257,6 +263,22 @@ fn blend_edges(
             }
           }
         }
+        Peak(apex~, edges~) => {
+          let top = place((-2 - v, -1), apex)
+          for side, f in side_faces {
+            edges.push(
+              peak_edges.get_or_init((v, f), () => {
+                draft.edge(straight_edge(draft, at(made, side), top, tolerance))
+              }),
+            )
+          }
+          end.edge = at(edges, 0)
+        }
+        Closing(trims~) => {
+          end.outward = j == 0
+          end.edge = draft.edge(s.across(j, end.outward, tolerance))
+          closings.get_or_init(v, () => []).push((k, j, trims))
+        }
         Swept => {
           end.outward = j == 0
           end.edge = draft.edge(s.across(j, end.outward, tolerance))
@@ -294,6 +316,11 @@ fn blend_edges(
     )
     across_at[(between, v)] = edge
     swept.push((face, if a.concave { volume } else { -volume }, space))
+  }
+  // where one of them ends on the third edge run on: that way from where the edge ends now
+  let closed : Array[Closing] = []
+  for v, list in closings {
+    closed.push(draft.closing(strips, v, list, tolerance))
   }
   let lines : Array[(Int32, Int32)] = []
   for k, s in strips {
@@ -402,6 +429,13 @@ fn blend_edges(
     for e in [a, b, at(s.ends, 0).edge, at(s.ends, 1).edge] {
       new_edge_pick[e] = k
     }
+    for end in s.ends {
+      if end.how is Peak(edges~, ..) {
+        for e in edges {
+          new_edge_pick[e] = k
+        }
+      }
+    }
   }
   let uneven = strips.iter().any(s => s.cut is Flat(a, b) && a != b) &&
     mitres.is_empty()
@@ -487,6 +521,19 @@ fn blend_edges(
             } else {
               out.push(q)
             }
+        }
+        if closed.iter().find_first(c => c.face == i && c.vertex == old_end)
+          is Some(c) {
+          // that way, seen from whichever end comes first
+          guard out.last() is Some(last) else { raise Broken("an empty loop") }
+          let first = last.end(draft)
+          for edge in c.way(draft, first) {
+            let e = at(draft.edges, edge)
+            guard out.last() is Some(last) else { raise Broken("an empty loop") }
+            let here = last.end(draft)
+            out.push({ edge, forward: e.ends.0 == here, pcurve: f.laid(e), })
+          }
+          changed = true
         }
         if across_at.get((i, old_end)) is Some(edge) {
           let e = at(draft.edges, edge)
@@ -608,6 +655,9 @@ fn blend_edges(
       forward: true,
       from: Corner(v),
     })
+  }
+  for c in closed {
+    faces.push(c.built(draft, strips))
   }
   let mut expected = before
   for s in strips {
