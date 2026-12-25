@@ -28,6 +28,9 @@ pub fn stitch(
       edge_owner.push(k)
     }
   }
+  if net.faces.iter().any(f => creased(f.parameters())) {
+    raise NotCovered("stitching a sheet with a crease inside a face")
+  }
   let tol = if tolerance.is_finite() && tolerance > 0.0 {
     tolerance
   } else {

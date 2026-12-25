@@ -195,7 +195,14 @@ fn placed_step(
     fields["participants"] = [Json::string(b.name)]
   } else if fields.get("operation") is Some(String("cut" | "intersect")) &&
     !(kind
-    is ("box" | "cylinder" | "cone" | "sphere" | "torus" | "coil" | "combine")) &&
+    is ("box"
+    | "wedge"
+    | "cylinder"
+    | "cone"
+    | "sphere"
+    | "torus"
+    | "coil"
+    | "combine")) &&
     !s.shown.is_empty() &&
     s.active.component == 0 &&
     s.shown.all(b => b.component != 0) {

@@ -129,15 +129,9 @@ fn read_family(json : Json) -> LineFamily raise DrawingError {
       None => []
     },
   }
-  require(
-    family.delta_y != 0.0,
-    "sheet fill: hatch pattern: lines need a spacing",
-  )
-  require(
-    family.dashes.length() <= 6 &&
-    (family.dashes.is_empty() || family.dashes.any(d => d != 0.0)),
-    "sheet fill: hatch pattern: dash cycle must have a positive period",
-  )
+  family.check() catch {
+    e => raise Invalid("sheet fill: hatch pattern: \{e.message()}")
+  }
   family
 }
 

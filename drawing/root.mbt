@@ -47,6 +47,7 @@ pub fn drawings_of(
     Json::array(design.drawings()) catch {
       e => raise Invalid(e.to_string())
     },
+    files=part => design.blob(part) catch { e => raise Invalid(e.to_string()) },
   )
 }
 
@@ -60,7 +61,11 @@ pub fn keep_drawings(
     drawings.length() <= MAX_DRAWINGS,
     "a design holds at most \{MAX_DRAWINGS} drawings",
   )
-  design.set_drawings(drawings.map(d => d.to_json())) catch {
+  let files = []
+  for drawing in drawings {
+    files.append(drawing.files())
+  }
+  design.set_drawings(drawings.map(d => d.to_json()), files~) catch {
     e => raise Invalid(e.to_string())
   }
 }

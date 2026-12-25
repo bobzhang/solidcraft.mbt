@@ -1,6 +1,6 @@
 // New in this port, not ported: a picked edge that a larger round takes away whole. The original
 // says so in `removed_note` of crates/doc/src/eval.rs, but which edge that is its engine settles,
-// whose source isn't there; the rule here is what SolidCraft's own app does on some 250 designs:
+// whose source isn't there; the rule here is what SolidCraft's own app does on some 550 designs:
 // where the round of one picked edge alone runs over an edge at its end that isn't picked, and
 // takes it away whole, that round is built first, and the picks it takes away with it are left
 // out. The others round what is left of their edges.
@@ -96,7 +96,7 @@ fn round_removing(
   let gone : Array[(Int32, Int32)] = []
   let mut alone : Dressed? = None
   for f in picked {
-    // (of ridges: nothing of the kind is known of valleys)
+    // (of ridges only: of 121 like designs with valleys the app dropped no pick)
     guard draft.convex(f.1) is Some(true) &&
       draft.reach_of(f.1, r) is Some(reach) else {
       continue
@@ -136,23 +136,14 @@ fn round_removing(
           unit_of(at(draft.vertices, to).point - at(draft.vertices, v).point)
         }
         let mut both = taken(leaves(f.1, met), along)
-        let trio = [f.1, g.1]
         for h in picked {
           if h.1 != g.1 && draft.away(h.1, g.1) is Some((_, b)) && b == far {
             both += taken(leaves(h.1, far), -along)
-            trio.push(h.1)
           }
         }
         if long < both * (1.0 - 1.0e-9) {
-          // (but with a round of another edge no longer than it reaches the app went the other way)
-          for h in picked {
-            let (a, b) = at(draft.edges, h.1).ends
-            if !trio.contains(h.1) &&
-              (at(draft.vertices, a).point - at(draft.vertices, b).point).len() <
-              reach {
-              unsure = true
-            }
-          }
+          // (but beside another chain of picks it is removed all the same)
+          unsure = unsure || draft.apart(picked).length() > 1
           continue
         }
         just = just || off > reach * (1.0 - 1.0e-6)

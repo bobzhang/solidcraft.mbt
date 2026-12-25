@@ -229,6 +229,90 @@ fn insert_drawing(k : Sketching, asked : Map[String, Json]) -> Unit raise {
 }
 
 ///|
+/// The layout asked for of a section's file; none when its content tells.
+fn layout_asked(
+  asked : Map[String, Json],
+) -> @sketchfile.AirfoilLayout? raise Unfit {
+  match asked.get("format") {
+    None | Some(Null) => None
+    Some(String("selig")) => Some(Selig)
+    Some(String("lednicer")) => Some(Lednicer)
+    _ => raise Unfit("`format` must be `selig` or `lednicer`")
+  }
+}
+
+///|
+/// What a file of a wing section holds, for the dialog: `{"text", "format"}` gives `{"name",
+/// "format", "points": [[x, y]] in chords}`, or `{"error"}`.
+#export_name("airfoil_read")
+pub fn airfoil_read(text : String) -> String {
+  let answer : Json = try {
+    guard @json.parse(text) is Object({ "text": String(file), .. } as asked) else {
+      raise Unfit("Choose a file first.")
+    }
+    let read = @sketchfile.read_airfoil(file, layout?=layout_asked(asked))
+    {
+      "name": Json::string(read.name),
+      "format": match read.layout {
+        Selig => "selig"
+        Lednicer => "lednicer"
+      },
+      "points": Json::array(
+        read.points.map(p => [Json::number(p.x), Json::number(p.y)]),
+      ),
+    }
+  } catch {
+    e => { "error": Json::string(reason(e)) }
+  }
+  answer.stringify()
+}
+
+///|
+/// Put a wing section into the sketch: `{"text": the file's, "format": "selig" | "lednicer",
+/// "chord": mm, "pivot": the share of the chord it is held at, "at": {x, y}, "angle": degrees,
+/// "flip", "tolerance"}`.
+fn insert_airfoil(k : Sketching, asked : Map[String, Json]) -> Unit raise {
+  guard asked.get("text") is Some(String(text)) else {
+    raise Unfit("Choose a file first.")
+  }
+  let number = (key : String, otherwise : Double) => {
+    match asked.get(key) {
+      None | Some(Null) => otherwise
+      Some(Number(v, ..)) if v.abs() < 1.0e9 => v
+      _ => raise Unfit("That is not a number.")
+    }
+  }
+  let read = @sketchfile.read_airfoil(text, layout?=layout_asked(asked))
+  let made = @sketchfile.insert_airfoil(k.sketch, read, {
+    chord: number("chord", 0.0),
+    pivot: number("pivot", 0.0),
+    at: match asked.get("at") {
+      Some(Object(at)) => @values.vec2(number_of(at, "x"), number_of(at, "y"))
+      _ => @values.vec2(0.0, 0.0)
+    },
+    angle: number("angle", 0.0) * (3.141592653589793 / 180.0),
+    flip: asked.get("flip") is Some(True),
+    tolerance: number("tolerance", 0.0),
+  })
+  let places = (v : Double) => (v * 1.0e4).round() / 1.0e4
+  let notes = [
+    "\{if read.name == "" { "The section" } else { read.name }} is a spline through \{read.points.length() - made.merged} points.",
+    if made.closed {
+      "Its trailing edge is closed."
+    } else {
+      "A line closes its trailing edge, which is \{places(made.gap)} mm open."
+    },
+    "Between its points it bows at most \{places(made.bulge)} mm off straight lines.",
+  ]
+  if made.merged > 0 {
+    notes.push(
+      "\{made.merged} points were within the tolerance of the one before and left out, at most \{places(made.deviation)} mm away.",
+    )
+  }
+  told.val = notes.join(" ")
+}
+
+///|
 /// Set a text of a drawing; false when it leaves nothing to see.
 fn letters_at(
   k : Sketching,
