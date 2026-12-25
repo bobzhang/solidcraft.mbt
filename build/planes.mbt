@@ -139,6 +139,9 @@ fn Run::plane_of(
         !(text_in(fields, "name") is Some(name) && name.has_prefix("sheet:")) {
         return { plane, stored: false, left: false, loose: false, }
       }
+      if self.plane_now(f, fields, plane) is Some(plane) {
+        return { plane, stored: false, left: false, loose: false, }
+      }
       let left = self.face_left(f, fields, plane) ||
         self.face_lost(f, fields, plane)
       { plane, stored: true, left, loose: false, }
