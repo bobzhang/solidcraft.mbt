@@ -174,7 +174,13 @@ fn pieces(a : Piece, b : Piece) -> Pair {
     _ => {
       let mut best = segment_triangle(p[0], p[1], q)
       for i in 0..<3 {
-        best = nearer(best, segment_triangle(p[i], p[(i + 1) % 3], q))
+        // Two that cross are no nearer than that.
+        if best.d == 0.0 {
+          break
+        }
+        if i > 0 {
+          best = nearer(best, segment_triangle(p[i], p[(i + 1) % 3], q))
+        }
         best = nearer(best, segment_triangle(q[i], q[(i + 1) % 3], p).turned())
       }
       best
@@ -183,9 +189,75 @@ fn pieces(a : Piece, b : Piece) -> Pair {
 }
 
 ///|
+/// How large the parts of a vector are together: no less than its length.
+fn span(v : @values.Vec3) -> Double {
+  v.x.abs() + v.y.abs() + v.z.abs()
+}
+
+///|
+/// Whether the plane of one of two triangles shows them further apart than the root of `reach`,
+/// and so far that `pieces` can't find them within it, for all it loses to rounding.
+fn surely_beyond(a : Piece, b : Piece, reach : Double) -> Bool {
+  guard a.at is [p0, p1, p2] && b.at is [q0, q1, q2] else { return false }
+  let (pu, pv, qu, qv) = (p1 - p0, p2 - p0, q1 - q0, q2 - q0)
+  let (pn, qn) = (cross(pu, pv), cross(qu, qv))
+  let (pp, qq) = (dot(pn, pn), dot(qn, qn))
+  // How far three points are from the plane, times the length of its normal; 0 when it parts
+  // them.
+  let clear = (
+    o : @values.Vec3,
+    n : @values.Vec3,
+    x : @values.Vec3,
+    y : @values.Vec3,
+    z : @values.Vec3,
+  ) => {
+    let (h, k, l) = (dot(x - o, n), dot(y - o, n), dot(z - o, n))
+    if h > 0.0 && k > 0.0 && l > 0.0 {
+      least(least(h, k), l)
+    } else if h < 0.0 && k < 0.0 && l < 0.0 {
+      -most(most(h, k), l)
+    } else {
+      0.0
+    }
+  }
+  let near = clear(q0, qn, p0, p1, p2)
+  let height = if near * near > reach * qq {
+    near / qq.sqrt()
+  } else {
+    let near = clear(p0, pn, q0, q1, q2)
+    guard near * near > reach * pp else { return false }
+    near / pp.sqrt()
+  }
+  // The normal of a thin triangle has few good digits, and points are rounded where they lie.
+  let far = span(p0 - q0) + span(pu) + span(pv) + span(qu) + span(qv)
+  let tilt = span(pu) * span(pv) / pp.sqrt() + span(qu) * span(qv) / qq.sqrt()
+  let lost = 1.0e-14 * (far * tilt + span(p0) + span(q0))
+  height - lost > reach.sqrt() * (1.0 + 1.0e-9)
+}
+
+///|
 /// The nearest points of two meshes, neither of them empty.
 fn meshes(a : Array[Piece], b : Array[Piece]) -> Pair {
   let mut best = Pair::of(a[0].at[0], b[0].at[0])
+  if a is [x] {
+    // From the piece whose box is nearest, so that few others are looked at closely.
+    let mut first = 0
+    let mut near = apart(x, b[0])
+    for i, y in b {
+      let d = apart(x, y)
+      if d < near {
+        first = i
+        near = d
+      }
+    }
+    best = nearer(best, pieces(x, b[first]))
+    for i, y in b {
+      if i != first && apart(x, y) < best.d {
+        best = nearer(best, pieces(x, y))
+      }
+    }
+    return best
+  }
   // The pieces of each nearest to the other's box first, so that few are looked at closely.
   let sorted = (own : Array[Piece], other : Array[Piece]) => {
     let all = []

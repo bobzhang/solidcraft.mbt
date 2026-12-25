@@ -921,3 +921,375 @@ test "vertices that nothing meets at any more are gone" {
   let long = run(low, rod(at(0.0, 0.0, 10.0), still.z, 3.0, 7.0), Union)
   inspect(counts(long), content="3 3 2 1 1")
 }
+
+///|
+test "a blind hole deepened by a rod of its own radius, however their seams lie" {
+  // the hole's seam runs on over the rod's wall, and over the rim the rod makes in the bottom
+  let block = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 12.0))
+  let blind = run(
+    block,
+    rod(at(10.0, 10.0, 6.0), still.z, 4.0, 6.0),
+    Difference,
+  )
+  for turn in [0.0, 0.3, 0.5 * PI, 0.8 * PI, PI, 1.5 * PI] {
+    let (s, c) = @det.sin_cos(turn)
+    let m : Motion = {
+      x: at(c, s, 0.0),
+      y: at(-s, c, 0.0),
+      z: still.z,
+      at: at(10.0, 10.0, 0.0),
+    }
+    // up to its bottom, into it, and all the way
+    for top in [6.0, 8.0, 12.0, 14.0] {
+      let deep = rod(at(0.0, 0.0, -4.0), still.z, 4.0, top + 4.0).moved(m)
+      let left = run(as_body(blind), deep, Difference)
+      let c = @counts.merged(left)
+      assert_eq((c.faces, c.edges, c.vertices), (7, 15, 10))
+      assert_near(@boolean.measure(left).0, 4800.0 - PI * 192.0, 1.0e-9)
+    }
+  }
+}
+
+///|
+test "a rod through two holes in line, of its own radius, whose seams differ" {
+  // the web between them goes, and the three walls are one with one seam
+  // (the app keeps a loose piece of the first hole's seam besides: 7 17 12)
+  let mut plate = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 8.0))
+  let turned = (turn : Double, z : Double, h : Double) => {
+    let (s, c) = @det.sin_cos(turn)
+    rod(at(0.0, 0.0, 0.0), still.z, 3.0, h).moved({
+      x: at(c, s, 0.0),
+      y: at(-s, c, 0.0),
+      z: still.z,
+      at: at(10.0, 10.0, z),
+    })
+  }
+  plate = as_body(run(plate, turned(0.0, 6.0, 2.0), Difference))
+  plate = as_body(run(plate, turned(2.0, 0.0, 5.0), Difference))
+  for turn in [0.0, 1.0, 2.0, 4.0] {
+    let left = run(plate, turned(turn, -2.0, 12.0), Difference)
+    let c = @counts.merged(left)
+    assert_eq((c.faces, c.edges, c.vertices), (7, 15, 10))
+    assert_near(@boolean.measure(left).0, 3200.0 - PI * 72.0, 1.0e-9)
+    // a rod that fills them both and the web leaves the plate whole
+    let whole = run(as_body(left), turned(turn, 0.0, 8.0), Union)
+    assert_near(@boolean.measure(whole).0, 3200.0, 1.0e-9)
+  }
+}
+
+///|
+test "a cone whose tip lies on a rod, a groove or a ring" {
+  let cone = (c, up, r, h) => {
+    as_body(@primitives.make_cone(c, up, r, 0.0, h).brep)
+  }
+  // on the rod's rim, their axes parallel: the crossing goes through the tip (the app's numbers)
+  let bar = rod(at(10.0, 10.0, 0.0), still.z, 5.0, 12.0)
+  let spike = cone(at(15.0, 10.0, 0.0), still.z, 5.0, 12.0)
+  let both = run(bar, spike, Union)
+  assert_near(@boolean.measure(both).0, 1125.00184422, 1.0e-6)
+  let c = @counts.merged(both)
+  assert_eq((c.faces, c.edges, c.vertices), (4, 6, 4))
+  let left = run(bar, spike, Difference)
+  assert_near(@boolean.measure(left).0, 810.842578859, 1.0e-6)
+  let c = @counts.merged(left)
+  assert_eq((c.faces, c.edges, c.vertices), (4, 6, 4))
+  // a countersink as deep as the groove it is in: the tip only touches its floor
+  let plate = block(at(0.0, 0.0, 0.0), at(40.0, 30.0, 8.0))
+  let groove = run(
+    plate,
+    rod(at(0.0, 20.0, 8.0), still.x, 2.0, 30.0),
+    Difference,
+  )
+  let hole = run(
+    as_body(groove),
+    rod(at(30.0, 20.0, 0.0), still.z, 2.0, 8.0),
+    Difference,
+  )
+  let sunk = run(
+    as_body(hole),
+    cone(at(30.0, 20.0, 8.0), -still.z, 4.0, 2.0),
+    Difference,
+  )
+  assert_near(@boolean.measure(sunk).0, 9309.39622117, 1.0e-6)
+  let c = @counts.merged(sunk)
+  assert_eq((c.faces, c.edges, c.vertices), (9, 24, 16))
+  // a tip on top of a ring takes nothing from it
+  let ring = as_body(@primitives.make_torus(at(14.0, 10.0, 4.0), 4.0, 2.0).brep)
+  let whole = run(
+    ring,
+    cone(at(10.0, 10.0, 14.0), -still.z, 4.0, 8.0),
+    Difference,
+  )
+  assert_near(@boolean.measure(whole).0, 315.827340835, 1.0e-8)
+}
+
+///|
+test "the lumps a join leaves as they were come before those it adds to" {
+  // which of two that touch stays in the body goes by their order
+  let p = (at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+  let q = (at(20.0, 20.0, 0.0), at(11.0, 11.0, 10.0))
+  let m = (at(60.0, 60.0, 0.0), at(3.0, 3.0, 3.0))
+  let volumes = (b : @brep.Brep) => {
+    @boolean.lumps(b).map(l => @boolean.measure(l.brep).0.round().to_int())
+  }
+  for order in [[p, q, m], [q, p, m], [m, q, p], [p, m, q]] {
+    let mut body = block(order[0].0, order[0].1)
+    for x in order[1:] {
+      body = as_body(run(body, block(x.0, x.1), Union))
+    }
+    let to_p = run(body, block(at(5.0, 5.0, 0.0), at(15.0, 15.0, 10.0)), Union)
+    let to_q = run(
+      body,
+      block(at(10.0, 10.0, 0.0), at(15.0, 15.0, 10.0)),
+      Union,
+    )
+    let first = volumes(to_p)
+    assert_eq(first[2], 3000)
+    assert_eq(first[0] + first[1], 1237)
+    let first = volumes(to_q)
+    assert_eq(first[2], 3210)
+    assert_eq(first[0] + first[1], 1027)
+  }
+}
+
+///|
+test "three cuts of a wall that leave a point side by side, bent alike" {
+  // a groove, a ball and a rod of one radius: on the groove's wall the ball's cut, the rod's
+  // and the groove's end leave (10, 7, 9) one way, and the first two part by a fourth power
+  let plate = block(at(0.0, 0.0, 0.0), at(13.0, 20.0, 12.0))
+  let groove = rod(at(10.0, 7.0, 12.0), still.y, 3.0, 10.0)
+  let bored = run(
+    as_body(run(plate, groove, Difference)),
+    ball(at(10.0, 10.0, 9.0), 3.0),
+    Difference,
+  )
+  let part = run(
+    as_body(bored),
+    rod(at(10.0, 10.0, 9.0), still.z, 3.0, 12.0),
+    Union,
+  )
+  // (the app's numbers)
+  assert_near(@boolean.measure(part).0, 3248.54866776, 1.0e-6)
+  let c = @counts.merged(part)
+  assert_eq((c.faces, c.edges, c.vertices), (15, 35, 21))
+}
+
+///|
+test "holes of one radius from both sides of a rod they just reach the side of" {
+  // each hole's wall touches the rod's middle line; the holes meet in a circle. (the app's
+  // numbers)
+  let bar = rod(at(0.0, 10.0, 5.0), still.x, 5.0, 40.0)
+  let above = rod(at(10.0, 10.0, 12.0), -still.z, 4.0, 10.0)
+  let below = rod(at(10.0, 10.0, 2.0), -still.z, 4.0, 4.0)
+  let left = run(as_body(run(bar, above, Difference)), below, Difference)
+  assert_near(@boolean.measure(left).0, 2683.29101798, 1.0e-6)
+  let c = @counts.merged(left)
+  assert_eq((c.faces, c.edges, c.vertices), (4, 6, 4))
+  // with a column beside the hole, that touches its wall along a line
+  let post = rod(at(18.0, 10.0, 0.0), still.z, 4.0, 16.0)
+  let both = run(post, bar, Union)
+  let left = run(
+    as_body(run(as_body(both), above, Difference)),
+    below,
+    Difference,
+  )
+  assert_near(@boolean.measure(left).0, 3029.23710168, 1.0e-6)
+  let c = @counts.merged(left)
+  assert_eq((c.faces, c.edges, c.vertices), (9, 16, 9))
+}
+
+///|
+test "a cone cuts with the side it has, not with the one past its tip" {
+  // the skin past the tip meets the ring too. (the app's numbers)
+  let ring = as_body(@primitives.make_torus(at(20.0, 10.0, 8.0), 6.0, 1.5).brep)
+  let cone = @primitives.make_cone(
+    at(10.0, 10.0, 8.0),
+    @values.vec3(3.0, 4.0, 0.0),
+    6.0,
+    0.0,
+    2.0,
+  )
+  let left = run(ring, as_body(cone.brep), Difference)
+  assert_near(@boolean.measure(left).0, 263.261331118, 1.0e-6)
+  let c = @counts.merged(left)
+  assert_eq((c.faces, c.edges, c.vertices), (3, 8, 5))
+}
+
+///|
+test "a cut that leaves a ball's pole the way another came to it" {
+  // the slanted bore's rim and the box's edge are tangent in the pole (20, 10, 0): nothing of
+  // the hollow lies between them, not a whole turn. (the app's numbers)
+  let plate = block(at(0.0, 0.0, 0.0), at(40.0, 30.0, 10.0))
+  let hollow = run(plate, ball(at(20.0, 10.0, 6.0), 6.0), Difference)
+  let bored = run(
+    as_body(hollow),
+    rod(at(20.0, 10.0, 0.0), @values.vec3(1.0, 0.0, -1.0), 4.0, 16.0),
+    Difference,
+  )
+  let left = run(
+    as_body(bored),
+    block(at(10.0, 6.0, 0.0), at(10.0, 8.0, 10.0)),
+    Difference,
+  )
+  assert_near(@boolean.measure(left).0, 10690.8003494, 1.0e-6)
+  let c = @counts.merged(left)
+  assert_eq((c.faces, c.edges, c.vertices), (15, 35, 21))
+}
+
+///|
+test "a wall that rests on its flat middle is joined, and what the original does is said" {
+  // a curve that comes down to y = 0, runs along it from x = 4 to 8 and leaves it again
+  let v = (x : Double, y : Double) => ({ x, y, } : @values.Vec2)
+  let cubic = (a, b, c, d) => @values.Seg2::Cubic(p0=a, p1=b, p2=c, p3=d)
+  let line = (a, b) => @values.Seg2::Line(a~, b~)
+  let low : Array[@values.Seg2] = [
+    cubic(v(0.0, 1.0), v(1.0, 1.0), v(3.0, 0.0), v(4.0, 0.0)),
+    cubic(v(4.0, 0.0), v(5.0, 0.0), v(7.0, 0.0), v(8.0, 0.0)),
+    cubic(v(8.0, 0.0), v(9.0, 0.0), v(11.0, 1.0), v(12.0, 1.0)),
+  ]
+  let segs = [
+    ..low,
+    line(v(12.0, 1.0), v(12.0, 3.0)),
+    line(v(12.0, 3.0), v(0.0, 3.0)),
+    line(v(0.0, 3.0), v(0.0, 1.0)),
+  ]
+  let xy : @values.Plane = {
+    origin: at(0.0, 0.0, 0.0),
+    x: still.x,
+    y: still.y,
+  }
+  let bridge = as_body(
+    @extrude.extrude_region(xy, { outer: { segs, }, holes: [], }, 0.0, 2.0, one_curve=(
+      _,
+      _,
+    ) => true).brep,
+  )
+  let base = block(at(-2.0, -4.0, -1.0), at(16.0, 4.0, 4.0))
+  let joined = @boolean.boolean(bridge.brep, base.brep, Union)
+  guard joined.body is Some(both) else { fail("nothing left") }
+  assert_eq(both.regions.length(), 2)
+  // 12 by 3 without the bent strips under it, each 4 by 1 less half of it on the average
+  assert_near(@boolean.measure(both).0, 2.0 * (36.0 - 4.0) + 256.0, 1.0e-8)
+  assert_true(joined.note is Some(_))
+  // where they overlap there is nothing to say
+  let deep = block(at(-2.0, -4.0, -1.0), at(16.0, 4.5, 4.0))
+  assert_true(@boolean.boolean(bridge.brep, deep.brep, Union).note is None)
+  assert_true(@boolean.boolean(bridge.brep, base.brep, Difference).note is None)
+}
+
+///|
+/// The app's picture of a body needs every face's triangles to follow its outline. Here the
+/// outline of the ball that is cut out runs along a slit from its pole and back.
+test "a ball's hollow with a slit from its pole is meshed" {
+  let rod0 = rod(at(15.0, 0.0, 5.0), still.y, 5.0, 20.0)
+  let cone = @primitives.make_cone(at(10.0, 10.0, 0.0), still.z, 5.0, 4.0, 6.0)
+  let hollow = run(
+    as_body(run(rod0, as_body(cone.brep), Union)),
+    ball(at(15.0, 10.0, 5.0), 5.0),
+    Difference,
+  )
+  @tess.tessellate(hollow, Display(Normal)) |> ignore
+}
+
+///|
+/// A flat side that cuts the rim off a ring by a hair. The original leaves the ring whole at a
+/// depth of 1e-6 and cuts it from 5e-6 on; then the ring's seam, which runs over the cap, is cut
+/// where the cap's rim crosses it. (It used to run on over the hole, which said nothing.)
+test "a ring's seam is cut with the shallowest cap" {
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  let left = (depth : Double) => {
+    let side = block(at(-10.0, -4.0 + depth, -10.0), at(20.0, 20.0, 20.0))
+    let r = run(side, whole, Intersection)
+    let c = @counts.merged(r)
+    (c.faces, c.edges, c.vertices)
+  }
+  for depth in [5.0e-6, 9.0e-6, 1.0e-5, 1.1e-5, 1.0e-4] {
+    assert_eq(left(depth), (2, 5, 3))
+  }
+  // whole (ours keeps the corner where they touch on the seam)
+  assert_eq(left(1.0e-6).0, 1)
+}
+
+///|
+/// The same beside other edges and other walls, 7e-6 deep; the counts are the app's.
+test "bulges that dip a hair into a wall are cut all round" {
+  let counts = (a, b) => {
+    let c = @counts.merged(run(a, b, Union))
+    (c.faces, c.edges, c.vertices)
+  }
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  let d = 7.0e-6
+  let wall = block(at(4.0 - d, -10.0, -10.0), at(10.0, 20.0, 20.0))
+  assert_eq(counts(ball(at(0.0, 0.0, 0.0), 4.0), wall), (7, 16, 12))
+  assert_eq(counts(whole, wall), (7, 18, 12))
+  assert_eq(
+    counts(whole, rod(at(-6.0 + d, 0.0, -10.0), still.z, 2.0, 20.0)),
+    (4, 8, 5),
+  )
+  assert_eq(
+    counts(
+      ball(at(0.0, 0.0, 0.0), 4.0),
+      rod(at(6.0 - d, 0.0, -10.0), still.z, 2.0, 20.0),
+    ),
+    (4, 7, 6),
+  )
+}
+
+///|
+/// Bodies that touch in one point, up to the places after the decimal point that a design is
+/// written with, stay apart; the original goes by the depth, whatever the radii. (Two balls that
+/// overlapped by 1e-9 used to become one body, held together by a ring of 7e-5.)
+test "round bodies that only touch stay apart" {
+  // (the outside is one of the regions)
+  let parts = (a, b) => run(a, b, Union).regions.length() - 1
+  let cone = as_body(
+    @primitives.make_cone(at(0.0, 0.0, -10.0), still.z, 3.0, 2.0, 20.0).brep,
+  )
+  let n = (1.0025 : Double).sqrt()
+  // a place `t` off the cone's wall half way up, straight out
+  let off = (t : Double) => at(2.5 + t / n, 0.0, 0.05 * t / n)
+  for d in [1.0e-9, 5.0e-7, 1.5e-6] {
+    for r in [4.0, 400.0] {
+      let ball4 = ball(at(0.0, 0.0, 0.0), r)
+      assert_eq(parts(ball4, ball(at(0.0, 1.5 * r - d, 0.0), 0.5 * r)), 2)
+      let side = block(at(-r, r - d, -r), at(2.0 * r, 10.0, 2.0 * r))
+      assert_eq(parts(ball4, side), 2)
+    }
+    assert_eq(parts(cone, ball(off(2.0 - d), 2.0)), 2)
+    let c = off(2.0 - d)
+    assert_eq(parts(cone, rod(at(c.x, -9.0, c.z), still.y, 2.0, 18.0)), 2)
+  }
+  for d in [7.0e-6, 1.3e-5] {
+    assert_eq(
+      parts(ball(at(0.0, 0.0, 0.0), 4.0), ball(at(0.0, 6.0 - d, 0.0), 2.0)),
+      1,
+    )
+    let c = off(2.0 - d)
+    let both = run(cone, rod(at(c.x, -9.0, c.z), still.y, 2.0, 18.0), Union)
+    let k = @counts.merged(both)
+    // the cone's seam is cut where the rod dips into it
+    assert_eq((k.faces, k.edges, k.vertices), (6, 9, 6))
+  }
+}
+
+///|
+/// The box of a slice of a ball a hundredth thick, whose dome is far smaller than its ball
+/// (`f947178`; the app gives the same box).
+test "the box of a thin slice of a ball holds its dome" {
+  let wall = block(
+    @values.vec3(-10.0, -12.0, -12.0),
+    @values.vec3(24.0, 24.0, 24.0),
+  )
+  let far = block(
+    @values.vec3(0.0, -12.0, -12.0),
+    @values.vec3(24.0, 24.0, 24.0),
+  )
+  let drop = ball(@values.vec3(1.49, 0.0, 0.0), 1.5)
+  let slice = run(as_body(run(wall, far, Difference)), drop, Intersection)
+  let m = @tess.measure(slice)
+  let rim = (1.5 * 1.5 - 1.49 * 1.49 : Double).sqrt()
+  assert_true((m.min.x + 0.01).abs() < 1.0e-9)
+  assert_true(m.max.x.abs() < 1.0e-9)
+  assert_true((m.max.y - rim).abs() < 1.0e-9)
+  assert_true((m.min.z + rim).abs() < 1.0e-9)
+}

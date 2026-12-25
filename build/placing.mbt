@@ -104,7 +104,7 @@ fn Run::align_frame(
   }
   let ss = match kind {
     "sketch_point" | "sketch_curve" =>
-      self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0))
+      self.sketch_for(f, whole(fields.get("sketch")).unwrap_or(0), bare=true)
     _ => raise Invalid("damaged design: an align frame of no kind")
   }
   let o = if kind == "sketch_point" {
@@ -447,8 +447,14 @@ fn Run::bounding_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let lo = @values.vec3(side(0), side(2), side(4))
   let hi = @values.vec3(side(1), side(3), side(5))
-  if is_on(fields, "contents") {
-    raise NotCovered("the envelope of a component")
+  if f.makes_envelope() {
+    // One smaller than what is in it could miss a contact.
+    if [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z].iter().any(x => x < 0.0) {
+      raise Invalid("an envelope's margin cannot be negative")
+    }
+    let box = self.contents_box(f)
+    self.add_box(f, box.lo - lo, box.hi + hi)
+    return
   }
   let all = f.names("bodies").is_empty() &&
     list_in(fields, "body_features").is_empty()
@@ -480,7 +486,17 @@ fn Run::bounding_step(self : Run, f : Feature) -> Unit raise Failure {
   if !(min.x <= max.x && min.y <= max.y && min.z <= max.z) {
     raise Invalid("no bodies to bound")
   }
-  let (a, b) = (min - lo, max + hi)
+  self.add_box(f, min - lo, max + hi)
+}
+
+///|
+/// The body of a Bounding Solid, from corner to corner.
+fn Run::add_box(
+  self : Run,
+  f : Feature,
+  a : @values.Vec3,
+  b : @values.Vec3,
+) -> Unit raise Failure {
   if !(a.x < b.x && a.y < b.y && a.z < b.z) {
     raise Invalid(
       "a side's margin reaches past the opposite side of the bodies",

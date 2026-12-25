@@ -69,7 +69,7 @@ fn Run::flat_drawing(
       "the flat pattern of `\{name}`, a sheet that runs into itself",
     )
   }
-  let sheet = parsed(() => metal.sheet.flat_drawing())
+  let (sheet, bored) = metal.opened_flat(name)
   let pockets = []
   let left_out = []
   if parsed(() => metal.sheet.is_order_open(sheet)) {
@@ -80,12 +80,14 @@ fn Run::flat_drawing(
   if !metal.pockets.is_empty() {
     let mut left = parsed(() => metal.sheet.body(feature="F0")).body
     let mut taken = 0.0
-    for p in metal.pockets {
+    for i, p in metal.pockets {
       guard boolean_brep(left, p.tool.at(metal.chart(p.panel)).brep, Cut)
         is Some((rest, _)) else {
         raise NotCovered("a pocket that takes a whole sheet")
       }
-      taken += weight(left) - weight(rest)
+      if !bored.contains(i) {
+        taken += weight(left) - weight(rest)
+      }
       left = rest
     }
     let t = sheet.thickness
@@ -205,4 +207,168 @@ fn loop_lies_on(l : @values.Loop2, curves : Array[@values.Seg2]) -> Bool {
     near(@profile.Seg2Geom::mid(g)) &&
     near(@profile.Seg2Geom::end(g))
   })
+}
+
+///|
+/// The axes of the bends of the sheet metal body `name` as it is folded, in the body's own frame,
+/// or why they can't be told.
+pub fn Model::bend_axes(
+  self : Model,
+  name : String,
+) -> Result[Array[@sheetmetal.BendAxis], String] {
+  guard self.own_bodies().iter().find_first(b => b.name == name)
+    is Some({ shape: { metal: Some(metal), .. }, .. }) else {
+    return Err(no_sheet(Some(name)).message())
+  }
+  Ok(metal.sheet.bend_axes()) catch {
+    e => Err(metal_failure(e).message())
+  }
+}
+
+///|
+/// What made the bends and the cut-outs of the flat pattern of the sheet metal body `name`.
+pub fn Model::flat_makers(
+  self : Model,
+  name : String,
+) -> Result[@sheetmetal.FlatMakers, String] {
+  guard self.own_bodies().iter().find_first(b => b.name == name)
+    is Some({ shape: { metal: Some(metal), .. }, .. }) else {
+    return Err(no_sheet(Some(name)).message())
+  }
+  Ok(metal.sheet.flat_makers()) catch {
+    e => Err(metal_failure(e).message())
+  }
+}
+
+///|
+/// The openings the cones of this sheet's countersinks leave in the face they narrow to, each its
+/// pocket's number, its panel, its centre in the panel's chart and its radius: wider than the bore
+/// where a countersink is deeper than the sheet.
+fn Metal::cone_openings(
+  self : Metal,
+  name : String,
+) -> Array[(Int32, Int32, @values.Vec2, Double)] raise Failure {
+  let t = self.sheet.rule().thickness
+  let out = []
+  // Every cone in a panel: the way it narrows, its centre, and its radius at the wider face.
+  let cones : Array[(Int32, Bool, @values.Vec2, Double)] = []
+  for i, p in self.pockets {
+    for face in p.tool.brep.faces {
+      guard face.surface is Cone(frame~, radius_at_origin~, half_angle~) else {
+        continue
+      }
+      let axis = frame.x_axis.cross(frame.y_axis)
+      if axis.z.abs() < 1.0 - 1.0e-12 {
+        continue
+      }
+      let slope = @det.tan(half_angle) * (if axis.z > 0.0 { 1.0 } else { -1.0 })
+      let radius = (z : Double) => {
+        radius_at_origin + (z - frame.origin.z) * slope
+      }
+      let up = slope < 0.0
+      let narrow = if up { t } else { 0.0 }
+      let mut low = @double.infinity
+      let mut high = @double.neg_infinity
+      for l in face.loops {
+        guard l is Edges(edges~) else { continue }
+        for e in edges {
+          let ends = p.tool.brep.edges[e.edge].vertices
+          for v in [ends.0, ends.1] {
+            let z = p.tool.brep.vertices[v].point.z
+            low = fmin(low, z)
+            high = fmax(high, z)
+          }
+        }
+      }
+      let center = @values.vec2(frame.origin.x, frame.origin.y)
+      let wide = radius(if up { fmax(low, 0.0) } else { fmin(high, t) })
+      for other in cones {
+        let (panel, way, at, r) = other
+        if panel == p.panel && way != up && at.dist(center) < r + wide {
+          raise NotCovered(
+            "the flat pattern of `\{name}`, countersunk from both sides at one place",
+          )
+        }
+      }
+      cones.push((p.panel, up, center, wide))
+      if low <= narrow + 1.0e-9 &&
+        high >= narrow - 1.0e-9 &&
+        radius(narrow) > 1.0e-9 {
+        out.push((i, p.panel, center, radius(narrow)))
+      }
+    }
+  }
+  out
+}
+
+///|
+/// The flat pattern of this sheet with what its pockets open from face to face cut out of it: the
+/// cones of countersinks, and the bores that touch a bend's start or an edge, which the sheet itself
+/// doesn't keep. Also the numbers of the pockets that are such bores.
+fn Metal::opened_flat(
+  self : Metal,
+  name : String,
+) -> (@sheetmetal.FlatDrawing, Array[Int32]) raise Failure {
+  let closed = parsed(() => self.sheet.flat_drawing())
+  if self.pockets.is_empty() {
+    return (closed, [])
+  }
+  let t = closed.thickness
+  let area = (d : @sheetmetal.FlatDrawing) => {
+    d.regions
+    .iter()
+    .fold(init=0.0, (sum, r) => sum + @profile.Region2Geom::area(r))
+  }
+  let cones = self.cone_openings(name)
+  let openings = cones.map(o => (o.1, o.2, o.3))
+  let bored = []
+  let whole = parsed(() => self.sheet.body(feature="F0")).body
+  for i, p in self.pockets {
+    let tool = p.tool.brep
+    let depths = tool.vertices.map(v => v.point.z)
+    if cones.iter().any(o => o.0 == i) ||
+      !depths.any(z => z <= 1.0e-9) ||
+      !depths.any(z => z >= t - 1.0e-9) {
+      continue
+    }
+    let chart = self.chart(p.panel)
+    guard boolean_brep(whole, p.tool.at(chart).brep, Intersect)
+      is Some((chip, _)) &&
+      chart.inverse() is Some(back) else {
+      continue
+    }
+    let depths = chip.vertices.map(v => back.point(v.point).z)
+    if !depths.any(z => z <= 1.0e-9) || !depths.any(z => z >= t - 1.0e-9) {
+      continue
+    }
+    // It goes through. A plain bore takes as much as its circle takes of the flat.
+    let bores = tool.faces.filter_map(f => {
+      match f.surface {
+        Cylinder(frame~, radius~) =>
+          if frame.x_axis.cross(frame.y_axis).z.abs() >= 1.0 - 1.0e-12 {
+            Some((@values.vec2(frame.origin.x, frame.origin.y), radius))
+          } else {
+            None
+          }
+        _ => None
+      }
+    })
+    if bores.get(0) is Some((center, radius)) &&
+      bores.all(b => {
+        b.0.dist(center) <= 1.0e-9 && (b.1 - radius).abs() <= 1.0e-9
+      }) {
+      let one = [(p.panel, center, radius)]
+      let cut = parsed(() => self.sheet.opened(closed, one))
+      let taken = (area(closed) - area(cut)) * t
+      if (taken - weight(chip)).abs() <= 1.0e-9 * weight(whole) {
+        openings.push(one[0])
+        bored.push(i)
+        continue
+      }
+    }
+    raise NotCovered(
+      "the flat pattern of `\{name}`: a cut through it that its outline hasn't, as one that just touches a bend or an edge",
+    )
+  }
+  (parsed(() => self.sheet.opened(closed, openings)), bored)
 }
