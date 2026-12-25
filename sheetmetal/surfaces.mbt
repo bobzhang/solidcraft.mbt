@@ -66,6 +66,8 @@ priv struct Reader {
   behind : Array[(Double, Int32)?]
   /// Recognizing: the sheet's own thickness.
   sheet : Double?
+  /// Recognizing: what each face's inner loops open onto short of its other side.
+  openings : Array[Array[Opening]]
 }
 
 ///|
@@ -116,6 +118,7 @@ fn Reader::walk(self : Reader, from : Int32) -> Array[Bool] raise SheetError {
         } else {
           let both = (at(self.skins.skins, f), at(self.skins.skins, g))
           !self.rim(f, g) &&
+          !at(self.openings, f).any(o => o.own.contains(g)) &&
           !(at(self.behind, g) is Some((_, h)) && at(side, h)) &&
           !at(rims, g) &&
           (match both {
@@ -160,8 +163,7 @@ fn Reader::walk(self : Reader, from : Int32) -> Array[Bool] raise SheetError {
 }
 
 ///|
-/// A hole of a sheet's face runs through to its other side: `opening`. One that opens onto a
-/// recess, or that material stands in, isn't covered.
+/// No material stands on a face of the sheet but its own walls: `opening`.
 fn Reader::check_openings(self : Reader, f : Int32) -> Unit raise SheetError {
   let s = self.skins
   guard at(s.skins, f) is Plain(own) else { return }
@@ -250,8 +252,63 @@ fn Reader::check_openings(self : Reader, f : Int32) -> Unit raise SheetError {
         )
       }
     }
-    if levels.any(x => x.2 && x.1 > near) {
-      raise NotCovered("recognising sheet metal with a recess in it")
+  }
+}
+
+///|
+/// Every face of the body is one of the sheet's: on the side `front`, behind it, or a rim between
+/// the two, or of what is sunk into either. Another, as of a boss on the other side, isn't covered.
+fn Reader::check_whole(
+  self : Reader,
+  front : Array[Bool],
+) -> Unit raise SheetError {
+  let s = self.skins
+  let n = s.skins.length()
+  let near = s.tol * 10.0
+  let back : Array[Bool] = Array::make(n, false)
+  for f in 0..<n {
+    if at(front, f) && at(self.behind, f) is Some((_, h)) {
+      put(back, h, true)
+    }
+  }
+  let sunk : Array[Bool] = Array::make(n, false)
+  for f in 0..<n {
+    // What goes on down from a recess ends in the other face, or in one of its own.
+    if at(front, f) || at(back, f) {
+      for o in at(self.openings, f) {
+        for g in o.own {
+          put(sunk, g, true)
+        }
+      }
+    }
+  }
+  for g in 0..<n {
+    if at(front, g) || at(back, g) || at(sunk, g) {
+      continue
+    }
+    let beside = at(s.beside, g)
+    let mut own = (false, false)
+    for x in beside {
+      let sunk = at(sunk, x.1)
+      own = (own.0 || sunk || at(front, x.1), own.1 || sunk || at(back, x.1))
+    }
+    if own is (true, true) {
+      continue
+    }
+    let mut level = false
+    for f in 0..<n {
+      guard at(front, f) else { continue }
+      level = level ||
+        (match (s.level(f, g), self.sheet) {
+          (Some((depth, true)), _) => depth.abs() <= near
+          (Some((depth, false)), Some(t)) => (depth - t).abs() <= near
+          _ => false
+        })
+    }
+    if !level {
+      raise NotCovered(
+        "recognising sheet metal with a part that is no even sheet at \{spot(s.point_of(g))}",
+      )
     }
   }
 }
@@ -425,7 +482,8 @@ fn Sheet::close_body_corners(
 ///|
 /// The faces of `body` as a sheet of the rule's: every face a panel, bent at the edges and round
 /// corners picked and at the body's own round corners, cut open at every other edge between two.
-/// `names` are those of the body's faces; `outward` puts the material outside them.
+/// `names` are those of the body's faces; `outward` puts the material outside them. A pick of
+/// `known` is that of the face beside it, wherever its point is now.
 pub fn from_faces(
   rule : Rule,
   body : @brep.Brep,
@@ -433,6 +491,7 @@ pub fn from_faces(
   faces : Faces,
   bends~ : Array[@values.Vec3] = [],
   outward~ : Bool = false,
+  known~ : Array[(@values.Vec3, Int32)] = [],
   feature~ : String,
 ) -> Made raise SheetError {
   rule.check()
@@ -443,7 +502,9 @@ pub fn from_faces(
   let tol = s.tol
   if recognizing {
     for i, x in s.skins {
-      if x is Unread(why) {
+      // A cone may be a countersink.
+      if x is Unread(why) &&
+        !(at(s.body.faces, i).surface is @brep.Surface::Cone(..)) {
         raise NotCovered(
           "recognising sheet metal with \{why} at \{spot(s.point_of(i))}",
         )
@@ -451,6 +512,11 @@ pub fn from_faces(
     }
   }
   let face_at = (p : @values.Vec3, what : String) => {
+    for x in known {
+      if x.0 == p && x.1 >= 0 && x.1 < n {
+        return x.1
+      }
+    }
     match s.face_at(p) {
       Some(f) => f
       None => {
@@ -628,7 +694,11 @@ pub fn from_faces(
       start = f
     }
   }
-  let read : Reader = { skins: s, behind, sheet: own, }
+  let openings : Array[Array[Opening]] = match own {
+    Some(d) if recognizing => Array::makei(n, f => s.openings(f, d))
+    _ => Array::make(n, [])
+  }
+  let read : Reader = { skins: s, behind, sheet: own, openings, }
   let own = own.map(d => (d * 1.0e9).round() / 1.0e9)
   let modelled_t = own.unwrap_or(t)
   let mut side = read.walk(start)
@@ -1114,6 +1184,7 @@ pub fn from_faces(
     for f in order {
       read.check_openings(f)
     }
+    read.check_whole(side)
   }
   let index = (f : Int32) => {
     match order.search(f) {
@@ -1134,10 +1205,76 @@ pub fn from_faces(
   let known : Array[(Part, String)] = []
   let panels : Array[Panel] = []
   let places = []
+  let sunk : Array[Recess] = []
+  let like = (a : Double, b : Double) => {
+    (a - b).abs() <= 1.0e-9 * fmax(a.abs(), 1.0)
+  }
+  let as_modelled = like(modelled_t, t) &&
+    modelled.all(m => like(m.inside, rule.bend_radius))
+  let sink = (panel : Int32, far : Bool, o : Opening, to : @geom.Rigid3, from) => {
+    if o.why is Some(why) {
+      raise SheetError::NotCovered("recognising sheet metal with \{why}")
+    }
+    for x in o.shapes {
+      let (shape, depth) = x
+      let (shape, depth) = match shape {
+        Flat(r) => {
+          if depth >= t - near {
+            raise SheetError::NotCovered(
+              "recognising sheet metal with a recess as deep as the rule's sheet is thick",
+            )
+          }
+          (RecessShape::Flat(relaid(r, from, to)), depth)
+        }
+        Countersink(centre~, radius~, end~) => {
+          if !far {
+            raise SheetError::NotCovered(
+              "recognising sheet metal with a countersink in the side it is made from",
+            )
+          }
+          let centre = to_chart(to, placed(from, centre, 0.0))
+          let kept = fmin(depth, t)
+          let end = radius - (radius - end) / depth * kept
+          (Countersink(centre~, radius~, end~), kept)
+        }
+      }
+      sunk.push({ panel, far, shape, depth, thickness: t, })
+    }
+  }
   for i, f in order {
     let own_face = flank_of(f)
     places.push(own_face.place)
     let mut region = own_face.region
+    // The panel keeps the material beside a recess, less what goes on through it. The original loses
+    // that where the sheet it makes isn't as the body was modelled, and bores a countersink through
+    // as wide as its mouth.
+    for o in at(openings, f) {
+      if !as_modelled {
+        raise NotCovered(
+          "recognising sheet metal with a recess in the side it is made from, at another thickness or bend radius than the rule's",
+        )
+      }
+      sink(i, false, o, own_face.place, own_face.place)
+      guard loop_at(region.holes, o.rim, tol * 100.0) is Some(k) else {
+        raise Broken("a recess with no mouth")
+      }
+      let holes = region.holes.copy()
+      ignore(holes.remove(k))
+      holes.append(o.through)
+      region = { ..region, holes, }
+    }
+    for g, x in s.skins {
+      if x is Plain(other) &&
+        !at(side, g) &&
+        !at(openings, g).is_empty() &&
+        at(behind, g) is Some((_, h)) &&
+        h == f &&
+        read.thick(g) {
+        for o in at(openings, g) {
+          sink(i, true, o, own_face.place, other.place)
+        }
+      }
+    }
     for m in modelled {
       for x in [m.sides.0, m.sides.1] {
         if x.0 == f {
@@ -1534,7 +1671,7 @@ pub fn from_faces(
       "\{list}: the rips round each leave it no material, the rule's \{decimals(t, 3)} mm mitred in from its edges past each other. Skip those faces (\{named}), or use a thinner rule",
     )
   }
-  let made = sheet.built(feature, notes)
+  let made = { ..sheet.built(feature, notes), sunk, }
   if made.sheet.crossed && !recognizing {
     raise Refused(
       "two panels overlap: each is the rule's \{decimals(t, 3)} mm behind its face, and their material meets. Skip one of the faces, or convert under a thinner rule",
@@ -1546,6 +1683,9 @@ pub fn from_faces(
       ("corner", "is")
     } else {
       ("corners", "are")
+    }
+    if !sunk.is_empty() {
+      raise NotCovered("recognising sheet metal with a recess and cut corners")
     }
     let less = volume_of(body) - volume_of(made.body)
     let less = if less > 1.0e-6 {

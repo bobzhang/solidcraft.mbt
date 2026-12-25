@@ -537,6 +537,7 @@ fn Run::cut_thread_ends(
         brep: ring,
         names: made_names(ring.faces.map(_ => []), f.id),
         key: "tip|\{f.id}|\{k}|\{ask.cone_tip}|\{on.key()}|\{ask.tip}|\{ask.angle.map_or("", bits)}|\{ask.depth.map_or("", bits)}",
+        trace: None,
       },
       Cut,
     )

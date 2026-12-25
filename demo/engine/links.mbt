@@ -56,7 +56,10 @@ fn sentences(all : Array[String]) -> Json {
 /// - `update_link`: `component`; `relink`: `component`, `path`
 /// - `link_mode`: `component`, `structure`, `flexible`, `occurrence`
 ///
-/// The last three answer `{changed, notes}`. The files are those of `link_files`.
+/// Those three answer `{changed, notes}`. The files are those of `link_files`.
+/// - `extract`: `component` becomes a design of its own, for the file `path`, which `used_file`
+///   gives then; answers `{path, notes, copies}`, the components that build the same
+/// - `replace_with_link`: `components` give way to the linked `component`; answers `{notes}`
 fn change_links(
   s : Session,
   act : String,
@@ -106,6 +109,26 @@ fn change_links(
         file_given(@components.linked_file(model, component)),
       )
     }
+    "extract" => {
+      let made = @components.extract(model, which(), path)
+      written.val = Map([(path, made.bytes)])
+      return Some(
+        Json::object({
+          "path": Json::string(path),
+          "notes": sentences([..made.notices, ..made.warnings].map(sentence)),
+          "copies": id_list(made.copies),
+        }).stringify(),
+      )
+    }
+    "replace_with_link" => {
+      let all = list_of(given.get("components")).filter_map(id => {
+        id_of(Some(id))
+      })
+      let made = @components.replace_with_link(model, all, which())
+      return Some(
+        Json::object({ "notes": sentences(made.warnings.map(sentence)) }).stringify(),
+      )
+    }
     "relink" => @components.relink(model, which(), path, file_given(path))
     "link_mode" =>
       @components.set_link_mode(
@@ -151,6 +174,34 @@ pub fn links() -> String {
   } catch {
     _ => "[]"
   }
+}
+
+///|
+/// Why the component can't be made a design of its own, or "".
+#export_name("extract_refusal")
+pub fn extract_refusal(component : String) -> String {
+  guard session.val is Some(s) else { return Json::string("").stringify() }
+  let why = @components.extract_refusal(
+    s.model,
+    @string.parse_uint64(component),
+  ).unwrap_or("") catch {
+    e => reason(e)
+  }
+  Json::string(why).stringify()
+}
+
+///|
+/// The components that build the same bodies as the linked one: `{copies}` or `{error}`.
+#export_name("component_copies")
+pub fn component_copies(component : String) -> String {
+  let out = try {
+    guard session.val is Some(s) else { raise Unfit("No design is open.") }
+    let all = @components.copies(s.model, @string.parse_uint64(component))
+    Json::object({ "copies": id_list(all) })
+  } catch {
+    e => Json::object({ "error": Json::string(reason(e)) })
+  }
+  out.stringify()
 }
 
 ///|
