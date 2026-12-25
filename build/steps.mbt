@@ -103,12 +103,17 @@ fn Run::axis(self : Run, f : Feature) -> @values.Vec3 raise Failure {
 fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
   match f.kind {
     "sketch" => return self.sketch_step(f)
+    "surface_untrim" => self.surface_untrim_step(f)
+    "surface_ruled" => self.surface_ruled_step(f)
+    "surface_from_net" => self.surface_from_net_step(f)
     "frame_member" => self.frame_member_step(f)
     "frame_member_turn" => self.frame_member_turn_step(f)
     "frame_trim" => self.frame_trim_step(f)
     "frame_end_cap" => self.frame_end_cap_step(f)
     "frame_plate" => self.frame_plate_step(f)
     "frame_cope" => self.frame_cope_step(f)
+    "frame_gusset" => self.frame_gusset_step(f)
+    "frame_joint_plate" => self.frame_joint_plate_step(f)
     "frame_end_plate" => self.frame_end_plate_step(f)
     "extrude" => self.extrude_step(f)
     "box" => {
@@ -407,7 +412,10 @@ fn Run::inputs(
 
 ///|
 fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
-  let at = self.plane(f, f.fields.get("plane"), 0)
+  let at = match self.face_drawn_on(f) {
+    Some(plane) => { plane, stored: false, left: false, loose: false, }
+    None => self.plane(f, f.fields.get("plane"), 0)
+  }
   guard self.sketch_index.get(f.id) is Some(i) else {
     raise Invalid("damaged design: the sketch is not whole")
   }
@@ -1452,10 +1460,8 @@ fn Run::pattern_step(self : Run, f : Feature) -> Unit raise Failure {
     ignore(self.pattern_places(f, p))
     return
   }
-  for name in ["faces", "placements"] {
-    if !list_in(f.fields, name).is_empty() {
-      raise NotCovered("a pattern of \{name}")
-    }
+  if !list_in(f.fields, "faces").is_empty() {
+    raise NotCovered("a pattern of faces")
   }
   let bodies = f.names("bodies")
   let joins = is_on(f.fields, "join")
@@ -1555,15 +1561,11 @@ fn Run::join_copies(
     }
   })
   let at = found[0]
-  let first = self.bodies[at]
   let shapes = []
   for i in found {
     let body = self.bodies[i]
     if body.sheet || body.is_surface() {
       raise NotCovered("joined copies of a surface")
-    }
-    if body.component != first.component {
-      raise NotCovered("joined copies in several components")
     }
     if body.shape.brep is None {
       raise NotCovered("a body this step works on")
@@ -1626,7 +1628,8 @@ fn Run::join_copies(
     self.change(at, shape)
     return
   }
-  // Each piece that touches none of the others stays a body of its own.
+  // Each piece that touches none of the others stays a body of its own, in the pattern's component,
+  // though the shapes are in the first body's.
   let lumps = @boolean.lumps(brep) catch {
     _ => raise NotCovered("joined copies that stay apart")
   }
@@ -1652,7 +1655,7 @@ fn Run::join_copies(
       }
       self.extra += 1
       members.push((name, piece.revision))
-      self.add(f, name, piece, component=first.component)
+      self.add(f, name, piece)
     }
   }
   self.families.push({ members, cut: false, })
@@ -1750,28 +1753,10 @@ fn Run::copies(
   bodies : Array[String],
   places : Array[Placement?],
 ) -> Unit raise Failure {
-  let sources = bodies.map(n => {
-    match self.find(n) {
-      Some(i) => self.bodies[i]
-      None => raise Failure::Unknown("body `\{n}`")
-    }
-  })
-  let here = self.document.component_transform(f.component)
+  let sources = self.copied(f, bodies)
   let given = self.template_names(f, bodies.length() * places.length())
   let left_out : Set[String] = Set([])
-  for s, body in sources {
-    // In the body's own frame, when that is another.
-    let (into, from) = if body.component == f.component {
-      (Placement::identity(), Placement::identity())
-    } else {
-      let frame = self.world(body)
-      guard (frame.inverse(), here.inverse()) is (Some(out), Some(back)) else {
-        raise Invalid(
-          "the component holding `\{body.name}` has a singular placement",
-        )
-      }
-      (out.times(here), back.times(frame))
-    }
+  for s, source in sources {
     for k, place in places {
       // The stored name of this copy, else the next number after its source's.
       let name = match given.bind(names => names.get(s * places.length() + k)) {
@@ -1780,20 +1765,23 @@ fn Run::copies(
           self.copy_name(
             f,
             copy_name_slot(f, bodies.length(), places.length(), s, k),
-            body.name,
+            bodies[s],
           )
       }
+      guard source is Some(source) else { continue }
       guard place is Some(place) else {
         left_out.insert(name)
-        self.bodies.push({ ..body, name, shape: nothing, })
+        self.bodies.push({ ..source.body, name, shape: nothing, })
         continue
       }
-      let own = if body.component == f.component {
-        place
-      } else {
-        into.times(place.times(from))
-      }
-      self.add_copy(f, body, name, own, k + 1, body.component)
+      self.add_copy(
+        f,
+        source.body,
+        name,
+        source.motion(place),
+        k + 1,
+        source.component,
+      )
     }
   }
   if !left_out.is_empty() {
@@ -1809,22 +1797,36 @@ fn Run::mirror_step(self : Run, f : Feature) -> Unit raise Failure {
     ignore(self.feature_copies(f, [Some(Placement::reflection(at.plane))]))
     return
   }
-  if !list_in(f.fields, "placements").is_empty() {
-    raise NotCovered("a mirror of placed bodies")
-  }
   let at = self.plane(f, f.fields.get("plane"), 0, any_frame=true)
-  let before = self.bodies.length()
-  self.copies(f, bodies, [Some(Placement::reflection(at.plane))])
-  if is_on(f.fields, "combine") {
-    // Each copy into the body it is of.
-    if set_of(bodies).length() != bodies.length() {
-      raise NotCovered("a mirror that joins two copies to one body")
+  let mirrored = Placement::reflection(at.plane)
+  if !is_on(f.fields, "combine") {
+    self.copies(f, bodies, [Some(mirrored)])
+    return
+  }
+  // Each copy into the body it is of, one after the other where it is there twice.
+  let join = (k : Int32) => {
+    guard self.copied(f, bodies, mine=true).get(k) is Some(Some(source)) else {
+      return []
     }
-    let groups = bodies.mapi((k, name) => {
-      [name, ..self.bodies.get(before + k).map_or([], b => [b.name])]
-    })
+    let name = self.copy_name(f, Some(k), bodies[k])
+    self.add_copy(
+      f,
+      source.body,
+      name,
+      source.motion(mirrored),
+      1,
+      source.component,
+    )
+    [bodies[k], name]
+  }
+  if set_of(bodies).length() == bodies.length() {
+    let groups = Array::makei(bodies.length(), join)
     for group in groups {
       self.join_copies(f, group)
+    }
+  } else {
+    for k in 0..<bodies.length() {
+      self.join_copies(f, join(k))
     }
   }
 }
@@ -1841,6 +1843,41 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     raise NotCovered("a combine that moves its tool")
   }
   guard self.find(target) is Some(at) else { raise Unknown("body `\{target}`") }
+  if !is_on(f.fields, "keep_tools") {
+    for name in f.names("tools") {
+      if self.find(name) is Some(i) &&
+        self.bodies[i].component != self.bodies[at].component &&
+        self.document.occurrences
+        .iter()
+        .filter(o => o.component == self.bodies[i].component)
+        .count() >
+        1 {
+        raise Invalid(
+          "`\{name}` is placed more than once, and combining it would remove all of its placements: keep the tools",
+        )
+      }
+    }
+  }
+  // A tool whose feature is suppressed is left out.
+  let made_off = (name : String) => {
+    self.document.features
+    .iter()
+    .take(self.at)
+    .any(g => g.suppressed && g.body_names.iter().any(n => n.trim() == name))
+  }
+  let there = names.filter(name => {
+    let out = self.find(name) is None && made_off(name)
+    if out {
+      self.notes.push(
+        "`\{name}` is left out: the feature that makes it is suppressed",
+      )
+    }
+    !out
+  })
+  if there.is_empty() && !names.is_empty() {
+    return
+  }
+  let names = there
   let into = self.world(self.bodies[at])
   let operation = match f.text("operation", "join") {
     "new_body" => "join"
@@ -1851,10 +1888,6 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     "cut" => Cut
     "intersect" => Intersect
     other => raise NotCovered("the operation `\{other}`")
-  }
-  // The tools of an intersection act as one body; one after the other would keep what lies in all.
-  if kind is Intersect && names.length() > 1 {
-    raise NotCovered("an intersection with several tool bodies")
   }
   let tools = names.map(name => {
     guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
@@ -1893,24 +1926,39 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
   let mut shape = self.bodies[at].shape
   let mut left = true
   let mut own = shape.faces.map(_ => true)
-  for one in tools {
+  let mut took = false
+  let operands = tools.map(one => {
     let (tool, tool_shape) = one
-    guard (shape.brep, tool_shape.brep) is (Some(a), Some(b)) else {
-      raise NotCovered("a body this step works on")
+    guard tool_shape.brep is Some(brep) else {
+      raise Failure::NotCovered("a body this step works on")
     }
     for why in tool.missing() {
       if !self.doubts.contains(why) {
         self.doubts.push(why)
       }
     }
+    (
+      { brep, names: tool_shape.faces, key: "\{f.id}:\{tool_shape.revision}", } :
+      Operand)
+  })
+  // The tools of an intersection act as one body (the original's `intersection_tool_union`).
+  let operands = if kind is Intersect && operands.length() > 1 {
+    [self.united(f, operands)]
+  } else {
+    operands
+  }
+  for tool in operands {
+    guard shape.brep is Some(a) else {
+      raise NotCovered("a body this step works on")
+    }
     let before = shape
     shape = self.one(
-      "combine|\{f.id}|\{operation}|\{shape.revision}|\{tool_shape.revision}\{self.naming_key(target)}",
+      "combine|\{f.id}|\{operation}|\{shape.revision}|\{tool.key}\{self.naming_key(target)}",
       () => {
-        guard boolean_brep(a, b, kind) is Some((brep, origins)) else {
+        guard boolean_brep(a, tool.brep, kind) is Some((brep, origins)) else {
           return nothing
         }
-        let trace = before.traced(f.id, tool_shape.faces, origins)
+        let trace = before.traced(f.id, tool.names, origins)
         let names = derived_names(
           trace.paths,
           trace.sources,
@@ -1919,9 +1967,16 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
           self.document.format >= 29,
           f.id,
         )
-        Shape::new(Some(brep), self.names_in(target, names), origins~, trace~)
+        Shape::new(
+          Some(brep),
+          self.names_in(target, names),
+          same=!(kind is Intersect) && nothing_changed(a, brep, origins),
+          origins~,
+          trace~,
+        )
       },
     )
+    took = took || !shape.same
     own = shape.own(own)
     if shape.brep is None {
       left = false
@@ -1930,6 +1985,9 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   if !left && kind is Intersect {
     raise empty_intersection(f, [target])
+  }
+  if left && !took && !tools.is_empty() {
+    self.note_unchanged(f, kind)
   }
   if left && kind is Join {
     let apart = self.bodies.any(b => {

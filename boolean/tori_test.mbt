@@ -56,13 +56,15 @@ test "a ring and planes, as the app has them" {
     ),
     content="4 12 8",
   )
+  // (the area is the exact one, 554.404321745 of the ring and 56.854763953 of the cut, by
+  // integration; the app says 611.259018659, a ten-millionth less)
   inspect(
     app(
       t,
       block(at(-20.0, 1.0, -20.0), side),
       Intersection,
       831.614059765,
-      611.259018659,
+      611.259085698,
     ),
     content="3 3 2",
   )
@@ -344,5 +346,29 @@ test "a ring joined to its own half is a ring again" {
       assert_near(w / v, 1.0, 1.0e-8)
       assert_near(b / a, 1.0, 1.0e-7)
     }
+  }
+}
+
+///|
+/// The ring's lowest circle reaches the block's lower edge in one point, to the fourth order.
+/// The volumes are integrals over the ring's radius, 2 acos(R/rho) rho 2 h(rho); the app has
+/// the same ones, with an edge more from y=19.9724 to y=20.2460, where the touch is at y=20.
+test "a ring that reaches an edge of a block with its lowest circle" {
+  let b = block(at(0.0, 0.0, 0.0), at(40.0, 36.0, 12.0))
+  let t = ring(at(10.0, 20.0, 2.5), 10.0, 2.5)
+  for
+    want in [
+      (@boolean.Op::Union, 17370.9181047079),
+      (Difference, 16137.2175545717),
+    ] {
+    let r = run(b, t, want.0)
+    assert_near(@boolean.measure(r).0, want.1, 1.0e-9 * want.1)
+    let near = r.vertices
+      .map(v => v.point)
+      .filter(v => {
+        v.x.abs() < 1.0e-6 && v.z.abs() < 1.0e-6 && (v.y - 20.0).abs() < 1.0
+      })
+    assert_eq(near.length(), 1)
+    assert_near(near[0].y, 20.0, 1.0e-4)
   }
 }

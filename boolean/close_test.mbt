@@ -73,8 +73,9 @@ test "crossing pipes of all but equal width" {
     // the share grows by no more than the wider pipe's skin
     got.push(balanced(a, b, share, 1.0e-6 + 100.0 * more))
   }
-  // a width apart by about the tolerance: neither the same pipe nor a safe crossing
-  inspect(got.map(n => n.to_string()).join(" "), content="3 3 0 3 3 3 3")
+  // (the third, a hundred-thousandth wider, was refused while surfaces twice that far apart
+  // still were one)
+  inspect(got.map(n => n.to_string()).join(" "), content="3 3 3 3 3 3 3")
 }
 
 ///|
@@ -109,9 +110,10 @@ test "a wedge between two boxes is there or the pair is refused" {
     let share = wide * wide * (s / (1.0 + c)) * high
     got.push(balanced(a, b, share, 2.0e-5 * wide * high))
   }
+  // (more were refused while surfaces 0.00002 apart still were one)
   inspect(
     got.map(n => n.to_string()).join(" "),
-    content="0 0 0 2 0 0 0 0 0 3 3 3 3 3",
+    content="0 0 0 2 3 3 3 3 3 3 3 3 3 3",
   )
 }
 
@@ -148,4 +150,51 @@ test "sides that part farther on stay two faces" {
       #|["12 27 17 1 1", "12 27 17 1 1", "12 27 17 1 1"]
     ),
   )
+}
+
+///|
+/// A block and a boss that stands this far behind or before its front: up to a
+/// hundred-thousandth they are flush, further apart a step stays, as in the app (10 24 16,
+/// 11 24 16 and 12 30 20 in its kernel).
+test "a hairline step is kept, a hair's breadth is not" {
+  let plate = block(at(0.0, 0.0, 0.0), at(40.0, 30.0, 20.0))
+  let got = []
+  for d in [9.0e-6, 1.1e-5, 1.5e-5, 1.0e-4, -9.0e-6, -1.1e-5, -1.5e-5, -1.0e-4] {
+    let boss = block(at(8.0, d, 6.0), at(24.0, 15.0 + d, 26.0))
+    let r = run(plate, boss, Union)
+    got.push("\{r.faces.length()} \{r.edges.length()} \{r.vertices.length()}")
+  }
+  debug_inspect(
+    got,
+    content=(
+      #|[
+      #|  "10 24 16",
+      #|  "11 24 16",
+      #|  "11 24 16",
+      #|  "11 24 16",
+      #|  "10 24 16",
+      #|  "12 30 20",
+      #|  "12 30 20",
+      #|  "12 30 20",
+      #|]
+    ),
+  )
+}
+
+///|
+/// The original's `a_join_of_a_tilted_pin_refused_by_0_69_0_builds_when_its_design_is_opened`:
+/// 11 faces, for the pin keeps a strip out of the block's side though it is nowhere further
+/// out than 9e-6. It isn't to be taken for a pin that only touches the side, which has 10.
+test "a pin that leans past a side by a hair" {
+  let wall = block(at(0.0, 0.0, 0.0), at(31.0, 29.0, 10.0))
+  let faces = (tilt : Double) => {
+    let pin = rod(at(15.0, 26.0000001, -1.0), at(0.0, tilt, 1.0), 3.0, 12.0)
+    let r = @boolean.boolean(wall.brep, pin.brep, Union) catch {
+      _ => return 11
+    }
+    r.body.map(b => @counts.merged(b).faces).unwrap_or(0)
+  }
+  assert_eq(faces(8.7e-7), 11)
+  assert_eq(faces(3.0e-6), 11)
+  assert_eq(faces(0.0), 10)
 }

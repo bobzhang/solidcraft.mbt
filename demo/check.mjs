@@ -218,6 +218,29 @@ if (!names.length) {
   }
   console.log(`outlines: ${plates - astray} of ${plates} plates took their outline along`);
   if (astray) failed++;
+  // A curve from formulas: it keeps them, with what is joined to its end, when the design is
+  // saved, opened again and changed; a formula that can't be worked out changes nothing.
+  try {
+    const e = (await WebAssembly.instantiate(module, {})).exports, must = why => { if (why) throw new Error(why); };
+    const open = bytes => { e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); must(e.open(bytes.length, "curve")); };
+    const curve = (fy, end, curves = []) => e.sketch_do(JSON.stringify({ do: "equation", plain: true, fy, start: "0", end, tolerance: "0.01 mm", curves })), now = () => JSON.parse(e.sketch_state());
+    open(Buffer.from('{"format":"solidcraft/99","name":"curve","units":"mm","next_id":1,"params":[],"features":[]}'));
+    must(e.sketch_begin('{"plane":"XY"}'));
+    must(curve("a * sin(x * 12)", "30").includes("a") ? "" : "an unknown name was taken");
+    must(curve("5 * sin(x * 12)", "30"));
+    must(e.sketch_do(JSON.stringify({ do: "line", points: [{ x: 30, y: 0, p: now().curves[0].ends[1] }, { x: 30, y: 20 }] })));
+    must(e.sketch_end(true));
+    const n = e.save();
+    open(new Uint8Array(e.memory.buffer, 0, n).slice());
+    must(e.sketch_begin(JSON.stringify({ sketch: String(JSON.parse(e.state()).features[0].id) })));
+    if (now().formulas[0]?.fy !== "5 * sin(x * 12)") throw new Error("the formulas are gone");
+    const before = JSON.stringify(now().curves);
+    if (!curve("1 / 0", "30", [0]) || JSON.stringify(now().curves) !== before) throw new Error("a bad formula changed the curve");
+    must(curve("5 * sin(x * 12)", "45", [0]));
+    if (Math.abs(now().curves[1].path[0][0] - 45) > 1e-6) throw new Error("the line did not stay on its end");
+    must(e.sketch_end(true));
+    console.log("formulas: a curve keeps them, and what is joined to it");
+  } catch (why) { console.log(`formulas: ${why.message}`); failed++; }
   // The history: steps moved, grouped and copied. What is refused leaves the design as it was,
   // and undo brings everything back.
   let histories = 0, refusals = 0, broken = 0;
@@ -329,6 +352,14 @@ if (!names.length) {
   held.e.set("d3", "15"); check("why the arm stays is said", held.up() === at && held.why() !== ""); held.e.undo(); check("and no longer after undo", held.why() === "");
   console.log(wrong.length ? `joints differ: ${wrong.join("; ")}` : "joints: a part follows what it is joined to, and undo puts it back");
   if (wrong.length) failed++;
+}
+if (!names.length) {
+  const wrong = await (await import("./check-stops.mjs")).stopping();
+  console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");
+  if (wrong.length) failed++;
+  const left = await (await import("./check-stops.mjs")).ending();
+  console.log(left.length ? `when a person ends it: not so: ${left.join("; ")}` : "when a person ends what takes long, the design is there again as it was after the last change");
+  if (left.length) failed++;
 }
 console.log(failed ? `${failed} settings differ` : "all agree");
 process.exitCode = failed ? 1 : 0;

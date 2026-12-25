@@ -196,8 +196,9 @@ fn arc_net(
   y : @values.Vec3,
   radius : Double,
   angle : Double,
+  least~ : Int32 = 1,
 ) -> (Array[Double], Array[@geom.HPoint]) {
-  let mut pieces = 1
+  let mut pieces = least
   while angle > (PI / 2.0 + 1.0e-9) * pieces.to_double() && pieces < 8 {
     pieces += 1
   }
@@ -766,7 +767,11 @@ fn Strip::arc_face(
         }
       }
       breaks.sort()
-      let (knots, points) = fitted(t => v3(u, v_at(t), 0.0), breaks~)
+      let (knots, points) = fitted(
+        t => v3(u, v_at(t), 0.0),
+        breaks~,
+        short=true,
+      )
       Spline(knots~, points=points.map(p => v2(p.x, p.y)))
     }
   }

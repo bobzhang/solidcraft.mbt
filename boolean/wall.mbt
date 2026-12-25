@@ -425,7 +425,13 @@ fn rulings(
   eps : Double,
 ) -> Array[Section] raise BooleanError {
   let h = w.height(region.center())
-  guard w.meets(h, s, eps) is Some(ts) else {
+  let strips = w.strips(s)
+  let met = if strips.is_empty() {
+    w.meets(h, s, eps)
+  } else {
+    Some(w.meets_beside(h, s, strips, eps))
+  }
+  guard met is Some(ts) else {
     raise NotCovered(
       "a spline surface that runs along a \{s.name()} part of the way",
     )

@@ -1,8 +1,8 @@
 # Parity with SolidCraft
 
-What this port has of the 1004 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
+What this port has of the 1005 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 964 commands that make sense in a web page, 328 can be done in it and 29 partly; designs made with 18 more open and rebuild. 589 are not there.
+Of 965 commands that make sense in a web page, 371 can be done in it and 40 partly; designs made with 8 more open and rebuild. 546 are not there.
 
 - **Page**: a person can do it in the demo; known limits are named.
 - **Partly**: some of it; the reason is given.
@@ -11,35 +11,35 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Sketch | 160 | 97 | 5 | 9 | 49 | 0 |
+| Sketch | 160 | 107 | 8 | 2 | 43 | 0 |
 | Solid modelling | 42 | 35 | 7 | 0 | 0 | 0 |
-| Surfaces | 24 | 17 | 0 | 1 | 6 | 0 |
+| Surfaces | 24 | 17 | 0 | 3 | 4 | 0 |
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
-| Sheet metal | 20 | 11 | 4 | 0 | 5 | 0 |
+| Sheet metal | 20 | 13 | 4 | 0 | 3 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
-| Components | 34 | 19 | 0 | 0 | 15 | 0 |
-| Assembly joints | 21 | 18 | 0 | 0 | 3 | 0 |
+| Components | 34 | 21 | 2 | 0 | 11 | 0 |
+| Assembly joints | 21 | 20 | 0 | 0 | 1 | 0 |
 | Configurations | 9 | 8 | 0 | 0 | 1 | 0 |
 | Timeline | 26 | 24 | 0 | 0 | 2 | 0 |
 | Inspect | 29 | 2 | 0 | 0 | 27 | 0 |
-| Files | 30 | 8 | 3 | 0 | 14 | 5 |
+| Files | 31 | 9 | 3 | 0 | 14 | 5 |
 | Documents | 5 | 1 | 0 | 0 | 4 | 0 |
 | Edit | 5 | 2 | 0 | 0 | 3 | 0 |
 | appearance | 10 | 1 | 1 | 0 | 8 | 0 |
-| assembly | 6 | 2 | 0 | 0 | 4 | 0 |
+| assembly | 6 | 2 | 1 | 0 | 3 | 0 |
 | body | 7 | 0 | 1 | 0 | 6 | 0 |
 | browser | 15 | 5 | 0 | 0 | 10 | 0 |
 | canvas | 8 | 0 | 0 | 0 | 8 | 0 |
 | contact | 7 | 0 | 0 | 0 | 7 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 9 | 1 | 0 | 0 | 8 | 0 |
-| drawing | 139 | 14 | 3 | 0 | 122 | 0 |
+| drawing | 139 | 34 | 8 | 0 | 97 | 0 |
 | engine | 2 | 0 | 0 | 0 | 0 | 2 |
 | explode | 4 | 0 | 0 | 0 | 4 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
 | face | 1 | 1 | 0 | 0 | 0 | 0 |
 | form | 36 | 0 | 0 | 0 | 36 | 0 |
-| frame | 13 | 0 | 0 | 8 | 5 | 0 |
+| frame | 13 | 6 | 0 | 3 | 4 | 0 |
 | layout | 6 | 0 | 0 | 0 | 6 | 0 |
 | library | 3 | 0 | 0 | 0 | 3 | 0 |
 | material | 8 | 0 | 0 | 0 | 8 | 0 |
@@ -66,7 +66,7 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | view | 59 | 19 | 1 | 0 | 39 | 0 |
 | weld | 2 | 0 | 0 | 0 | 2 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
-| **All** | 1004 | 328 | 29 | 18 | 589 | 40 |
+| **All** | 1005 | 371 | 40 | 8 | 546 | 40 |
 
 ## Sketch
 
@@ -75,8 +75,8 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | Center Point Arc | `sketch.arc.center_point` | page |  |
 | Tangent Arc | `sketch.arc.tangent` | page |  |
 | 3-Point Arc | `sketch.arc.three_point` | page |  |
-| AutoConstrain | `sketch.auto_constrain` | engine | The curves it leaves open and rebuild. |
-| AutoConstrain from Datum | `sketch.auto_constrain_from_datum` | engine | The curves it leaves open and rebuild. |
+| AutoConstrain | `sketch.auto_constrain` | page | “Constrain all”, with or without sizes; the tolerances are the original's own. |
+| AutoConstrain from Datum | `sketch.auto_constrain_from_datum` | page | “Constrain all” with one point selected. |
 | Blend Curve | `sketch.blend_curve` | page |  |
 | Break | `sketch.break` | page |  |
 | Break Link | `sketch.break_link` | page |  |
@@ -91,7 +91,7 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | 2-Point Circle | `sketch.circle.two_point` | page |  |
 | 2-Tangent Circle | `sketch.circle.two_tangent` | page |  |
 | Conic Curve | `sketch.conic` | page |  |
-| Sketch Constrainer | `sketch.constrainer` | engine | The curves it leaves open and rebuild. |
+| Sketch Constrainer | `sketch.constrainer` | page | “What fits best”. |
 | Coincident | `sketch.constraint.coincident` | page |  |
 | Collinear | `sketch.constraint.collinear` | page |  |
 | Concentric | `sketch.constraint.concentric` | page |  |
@@ -103,7 +103,7 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | MidPoint | `sketch.constraint.midpoint` | page |  |
 | Parallel | `sketch.constraint.parallel` | page |  |
 | Perpendicular | `sketch.constraint.perpendicular` | page |  |
-| Polygon | `sketch.constraint.polygon` | engine | The curves it leaves open and rebuild. |
+| Polygon | `sketch.constraint.polygon` | page | “Regular polygon”, with the lines selected. |
 | Symmetry | `sketch.constraint.symmetry` | page |  |
 | Tangent | `sketch.constraint.tangent` | page |  |
 | Vertical | `sketch.constraint.vertical` | page |  |
@@ -129,12 +129,18 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | Edit Sketch | `sketch.edit` | page |  |
 | Edit Text | `sketch.edit_text` | partly | What the tool Text sets, one text at a time. |
 | Ellipse | `sketch.ellipse` | page |  |
-| Equation Curve | `sketch.equation_curve` | engine | The curves it leaves open and rebuild. |
+| Equation Curve | `sketch.equation_curve` | partly | Curves in the plane of the sketch; not yet with a formula for z. |
+| Edit Equation Curve | `sketch.equation_curve.edit` | partly | “Change the formulas”; not those of a 3D curve. |
+| Save As DXF | `sketch.export_dxf` | page | “Sketch” under Export: exact curves, or arcs and lines within 0.001 mm. |
+| Save As SVG | `sketch.export_svg` | page |  |
 | Extend | `sketch.extend` | page |  |
 | Fillet | `sketch.fillet` | page |  |
 | Finish Sketch | `sketch.finish` | page |  |
+| Finish with AutoConstrain | `sketch.finish_auto_constrain` | page | “Constrain all”, then Finish. |
 | Include 3D Geometry | `sketch.include_3d` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
 | Infinite Line | `sketch.infinite` | page |  |
+| Insert DXF | `sketch.insert_dxf` | partly | Into a sketch, on its plane; no 3D lines. |
+| Insert SVG | `sketch.insert_svg` | page |  |
 | Intersect | `sketch.intersect` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
 | Line (L) | `sketch.line` | page |  |
 | Midpoint Line | `sketch.line.midpoint` | page |  |
@@ -167,12 +173,12 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | Overall Slot | `sketch.slot.overall` | page |  |
 | Snap Inference | `sketch.snap` | page |  |
 | Solve Sketch | `sketch.solve` | page |  |
-| Control Point Spline with Knots | `sketch.spline.control_knots` | engine | The curves it leaves open and rebuild. |
+| Control Point Spline with Knots | `sketch.spline.control_knots` | page | The points are typed or pasted. |
 | Control Point Spline | `sketch.spline.control_point` | page |  |
 | Control Point Spline (Degree 5) | `sketch.spline.control_point_5` | page |  |
 | Add Control Polygon | `sketch.spline.control_polygon` | page |  |
 | Fit Point Spline | `sketch.spline.fit_point` | page |  |
-| Fit Spline Within Tolerance | `sketch.spline.fit_tolerance` | engine | The curves it leaves open and rebuild. |
+| Fit Spline Within Tolerance | `sketch.spline.fit_tolerance` | page | The points are typed or pasted. |
 | Add Tangent Handles | `sketch.spline.handles` | page |  |
 | Add Spline Point | `sketch.spline.insert_point` | page |  |
 | Remove Spline Point | `sketch.spline.remove_point` | page |  |
@@ -184,7 +190,7 @@ Of 964 commands that make sense in a web page, 328 can be done in it and 29 part
 | Transform (G) | `sketch.transform` | partly | As Move, Turn and Scale; stretching in one direction is missing. |
 | Trim (T) | `sketch.trim` | page |  |
 
-Not there: `sketch.arc3d`, `sketch.auto_project`, `sketch.brush_3d`, `sketch.chain`, `sketch.constraint.along_axis`, `sketch.constraint.on_plane`, `sketch.create3d`, `sketch.cut`, `sketch.dimension_text`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.equation_curve.edit`, `sketch.erase_ink`, `sketch.export_dxf`, `sketch.export_svg`, `sketch.finish_auto_constrain`, `sketch.fit_curves_to_section`, `sketch.freeze_link`, `sketch.glyphs`, `sketch.insert_airfoil`, `sketch.insert_dxf`, `sketch.insert_svg`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.line3d`, `sketch.link_visibility`, `sketch.move3d`, `sketch.move_ink`, `sketch.move_points`, `sketch.offset.break`, `sketch.options`, `sketch.paste`, `sketch.paste_ink`, `sketch.point3d`, `sketch.project_to_surface`, `sketch.redefine`, `sketch.references`, `sketch.repair_link`, `sketch.replace`, `sketch.resume_link`, `sketch.scale_ink`, `sketch.spline3d`, `sketch.spline3d.control_point`, `sketch.spun_profile`, `sketch.trim.path`, `sketch.unlink_curve_group`, `sketch.update_references`.
+Not there: `sketch.arc3d`, `sketch.auto_project`, `sketch.brush_3d`, `sketch.chain`, `sketch.constraint.along_axis`, `sketch.constraint.on_plane`, `sketch.create3d`, `sketch.cut`, `sketch.dimension_text`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.erase_ink`, `sketch.fit_curves_to_section`, `sketch.freeze_link`, `sketch.glyphs`, `sketch.insert_airfoil`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.line3d`, `sketch.link_visibility`, `sketch.move3d`, `sketch.move_ink`, `sketch.move_points`, `sketch.offset.break`, `sketch.options`, `sketch.paste`, `sketch.paste_ink`, `sketch.point3d`, `sketch.project_to_surface`, `sketch.redefine`, `sketch.references`, `sketch.repair_link`, `sketch.replace`, `sketch.resume_link`, `sketch.scale_ink`, `sketch.spline3d`, `sketch.spline3d.control_point`, `sketch.spun_profile`, `sketch.trim.path`, `sketch.unlink_curve_group`, `sketch.update_references`.
 
 ## Solid modelling
 
@@ -207,14 +213,14 @@ Not there: `sketch.arc3d`, `sketch.auto_project`, `sketch.brush_3d`, `sketch.cha
 | Extrude (E) | `solid.extrude` | partly | A distance, up to a face or through everything; not to the next body, nor from another face. |
 | Fillet (F) | `solid.fillet` | page | One radius for all edges picked. |
 | Finger Joint | `solid.finger_joint` | page |  |
-| Hole (H) | `solid.hole` | partly | One hole a step, at a point of a face; no standard sizes. |
+| Hole (H) | `solid.hole` | partly | At a point of a face or the points of a sketch; no standard sizes, not up to a face. |
 | Loft | `solid.loft` | page |  |
 | Mirror | `solid.mirror` | partly | Bodies and steps, across a plane; not single faces. |
 | Move/Copy (M) | `solid.move` | page |  |
 | Offset Face | `solid.offset_face` | page |  |
-| Circular Pattern | `solid.pattern.circular` | partly | Bodies and steps about the origin axes; no copies left out. |
+| Circular Pattern | `solid.pattern.circular` | partly | Bodies and steps about the origin axes or a construction axis; not about an edge. |
 | Pattern on Path | `solid.pattern.path` | page |  |
-| Rectangular Pattern | `solid.pattern.rectangular` | partly | Bodies and steps along the origin axes; no copies left out. |
+| Rectangular Pattern | `solid.pattern.rectangular` | partly | Bodies and steps along the origin axes; not up to an object. |
 | Pipe | `solid.pipe` | page |  |
 | Press Pull (Q) | `solid.press_pull` | partly | Move Face pushes faces; Extrude does the regions. |
 | Remove | `solid.remove` | page |  |
@@ -250,13 +256,15 @@ Not there: `sketch.arc3d`, `sketch.auto_project`, `sketch.brush_3d`, `sketch.cha
 | Patch | `surface.patch` | page |  |
 | Reverse Normal | `surface.reverse_normal` | page |  |
 | Surface Revolve | `surface.revolve` | page |  |
+| Ruled Surface | `surface.ruled` | engine |  |
 | Stitch | `surface.stitch` | page |  |
 | Surface Sweep | `surface.sweep` | page | Along the lines of a sketch; twist and size at the end only for a closed section, no rails. |
 | Thicken | `surface.thicken` | page |  |
-| Trim | `surface.trim` | page | By a plane, a face or another surface; not yet by the lines of a sketch. |
+| Trim | `surface.trim` | page | By a plane, a face, a whole surface, the lines of a sketch, or two by each other; not yet lines at an angle, some lines only, or several parts kept. |
 | Unstitch | `surface.unstitch` | page |  |
+| Untrim | `surface.untrim` | engine |  |
 
-Not there: `surface.fair`, `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`, `surface.ruled`, `surface.untrim`.
+Not there: `surface.fair`, `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`.
 
 ## Construction geometry
 
@@ -296,6 +304,8 @@ Not there: `construct.plane.along_path`.
 | Bead | `sheet.bead` | page |  |
 | Convert to Sheet Metal | `sheet.convert` | page |  |
 | Corner Join | `sheet.corner_join` | page |  |
+| Export Bend Table | `sheet.export_bend_table` | page |  |
+| Export Flat Pattern as DXF | `sheet.export_dxf` | page |  |
 | Flange | `sheet.flange` | page | Base plates have a tool of their own. |
 | Create Flat Pattern | `sheet.flat_pattern` | partly | The sheet can be laid flat; there is no flat pattern beside the model. |
 | Fold | `sheet.fold` | page |  |
@@ -309,7 +319,7 @@ Not there: `construct.plane.along_path`.
 | Tab | `sheet.tab` | page |  |
 | Unfold | `sheet.unfold` | page |  |
 
-Not there: `sheet.export_bend_table`, `sheet.export_dxf`, `sheet.hardware`, `sheet.measure_body`, `sheet.rule_library`.
+Not there: `sheet.hardware`, `sheet.measure_body`, `sheet.rule_library`.
 
 ## Plastic parts
 
@@ -336,6 +346,8 @@ Not there: `plastic.assign_rule`, `plastic.manage_rules`, `plastic.rules`.
 | Cycle Component Color | `component.cycle_color` | page |  |
 | Delete Component | `component.delete` | page |  |
 | Create Components from Bodies | `component.from_bodies` | page |  |
+| Insert Design | `component.insert_design` | partly | Not a linked STEP file, nor one configuration of the design. |
+| List Links | `component.links` | page |  |
 | List Components | `component.list` | page |  |
 | Part Properties | `component.metadata` | page |  |
 | Change Part Properties | `component.metadata.set` | page |  |
@@ -343,10 +355,12 @@ Not there: `plastic.assign_rule`, `plastic.manage_rules`, `plastic.rules`.
 | Move Features to Component | `component.move_features` | page |  |
 | Move Sketches to Component | `component.move_sketches` | page |  |
 | Move Sketches to Their Parts | `component.move_sketches.to_parts` | page |  |
+| Relink Source | `component.relink` | partly | In all its places at once; the bodies keep their names. |
 | Rename Component | `component.rename` | page |  |
 | Unlock Contents | `component.unlock` | page |  |
+| Update Links | `component.update_links` | page |  |
 
-Not there: `component.edit_in_place`, `component.extract`, `component.finish_edit`, `component.hide_history`, `component.insert_design`, `component.links`, `component.paste_from_design`, `component.paste_new`, `component.physical_override`, `component.properties`, `component.relink`, `component.replace_with_link`, `component.revert_position`, `component.show_history`, `component.update_links`.
+Not there: `component.edit_in_place`, `component.extract`, `component.finish_edit`, `component.hide_history`, `component.paste_from_design`, `component.paste_new`, `component.physical_override`, `component.properties`, `component.replace_with_link`, `component.revert_position`, `component.show_history`.
 
 ## Assembly joints
 
@@ -364,6 +378,8 @@ Not there: `component.edit_in_place`, `component.extract`, `component.finish_edi
 | Joint Limits | `joint.limits` | page |  |
 | List Joints | `joint.list` | page |  |
 | Motion Link | `joint.motion_link` | page |  |
+| Joint Origin | `joint.origin` | page |  |
+| Export Origin as Frame | `joint.origin_frame` | page |  |
 | Rack and Pinion | `joint.rack_pinion` | page |  |
 | Reach Point | `joint.reach` | page |  |
 | Rigid Group | `joint.rigid_group` | page |  |
@@ -371,7 +387,7 @@ Not there: `component.edit_in_place`, `component.extract`, `component.finish_edi
 | Solve Joints | `joint.solve` | page |  |
 | Sweep Joint | `joint.sweep` | page |  |
 
-Not there: `joint.dynamics`, `joint.origin`, `joint.origin_frame`.
+Not there: `joint.dynamics`.
 
 ## Configurations
 
@@ -434,6 +450,7 @@ Not there: `inspect.accessibility`, `inspect.analysis`, `inspect.center_of_mass`
 | --- | --- | --- | --- |
 | Export | `file.export` | page | STEP, STL, 3MF and OBJ. |
 | Export 3MF | `file.export_3mf` | page |  |
+| Export Face as DXF | `file.export_face_dxf` | page |  |
 | Export OBJ | `file.export_obj` | page |  |
 | Export STEP | `file.export_step` | page |  |
 | Export STL | `file.export_stl` | page |  |
@@ -478,10 +495,11 @@ Not there: `appearance.chain`, `appearance.copy`, `appearance.favorite`, `appear
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Bill of Materials | `assembly.bom` | partly | As a file, and as a parts list on a sheet. |
 | Constrain | `assembly.constraint.create` | page |  |
 | Edit Constraint | `assembly.constraint.edit` | page |  |
 
-Not there: `assembly.bom`, `assembly.bom.item.set`, `assembly.bom.renumber`, `assembly.mass_properties`.
+Not there: `assembly.bom.item.set`, `assembly.bom.renumber`, `assembly.mass_properties`.
 
 ## body
 
@@ -527,25 +545,50 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.met
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Exclude Automatic Center Mark | `drawing.auto_center_mark.exclude` | page |  |
+| Include Automatic Center Mark | `drawing.auto_center_mark.include` | page |  |
+| Set Automatic Center Marks | `drawing.auto_center_mark.set` | page |  |
+| Add Balloon | `drawing.balloon.add` | page |  |
+| Delete Balloon | `drawing.balloon.delete` | page |  |
+| Edit Balloon | `drawing.balloon.edit` | partly | Its place. |
+| Add Center Line | `drawing.center_line.add` | page |  |
+| Edit Center Line | `drawing.center_line.edit` | page |  |
+| Remove Center Line | `drawing.center_line.remove` | page |  |
+| Add Center Mark | `drawing.center_mark.add` | page |  |
+| Edit Center Mark | `drawing.center_mark.edit` | page |  |
+| Remove Center Mark | `drawing.center_mark.remove` | page |  |
 | Close Drawing | `drawing.close` | page |  |
 | Create Drawing | `drawing.create` | page |  |
 | Delete Drawing | `drawing.delete` | page |  |
 | Add Drawing Dimension | `drawing.dimension.add` | partly | Lengths, distances, angles, diameters and radii; no chains, ordinates or tolerances. |
 | Edit Drawing Dimension | `drawing.dimension.edit` | partly | Its place, text and decimals. |
-| Export Sheet | `drawing.export` | partly | As SVG and DXF; not as PDF. |
+| Export Sheet | `drawing.export` | page |  |
 | List Drawings | `drawing.list` | page |  |
+| Add Note | `drawing.note.add` | page |  |
+| Delete Note | `drawing.note.delete` | page |  |
+| Edit Note | `drawing.note.edit` | partly | Its text and place; its size and direction only when it is made. |
 | Open Drawing | `drawing.open` | page |  |
+| Add Revision | `drawing.revision.add` | page |  |
+| Delete Revision | `drawing.revision.delete` | page |  |
 | Draw Sheet | `drawing.scene` | page |  |
 | Add Sheet | `drawing.sheet.add` | page |  |
+| Delete Sheet | `drawing.sheet.delete` | page |  |
+| Reorder Sheets | `drawing.sheet.reorder` | page |  |
+| Sheet Settings | `drawing.sheet.set` | partly | Its name. |
+| Add Table | `drawing.table.add` | partly | Parts lists and tables of revisions. |
+| Delete Table | `drawing.table.delete` | page |  |
+| Edit Table | `drawing.table.edit` | partly | The text of its cells, its place, and the levels of a parts list. |
+| Auxiliary View | `drawing.view.auxiliary` | page |  |
 | Base View | `drawing.view.base` | page |  |
 | Detail View | `drawing.view.detail` | page |  |
 | Edit Drawing View | `drawing.view.edit` | page |  |
 | Inspect Drawing View | `drawing.view.inspect` | page |  |
 | Move View | `drawing.view.move` | page |  |
 | Projected View | `drawing.view.projected` | page |  |
+| Section View | `drawing.view.section` | partly | Full, half and stepped ones; not aligned ones. |
 | Standard Views | `drawing.view.standard` | page |  |
 
-Not there: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.auto_center_mark.exclude`, `drawing.auto_center_mark.include`, `drawing.auto_center_mark.inspect`, `drawing.auto_center_mark.set`, `drawing.balloon`, `drawing.balloon.add`, `drawing.balloon.auto`, `drawing.balloon.delete`, `drawing.balloon.edit`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.add`, `drawing.center_line.edit`, `drawing.center_line.inspect`, `drawing.center_line.remove`, `drawing.center_mark.add`, `drawing.center_mark.edit`, `drawing.center_mark.inspect`, `drawing.center_mark.remove`, `drawing.centre_mark`, `drawing.check`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model`, `drawing.dimension.from_model.planned`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.image.add`, `drawing.inspect`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.add`, `drawing.note.chamfer`, `drawing.note.delete`, `drawing.note.edit`, `drawing.note.inspect`, `drawing.parts_list`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.print`, `drawing.properties`, `drawing.properties.remove`, `drawing.properties.set`, `drawing.replace_model`, `drawing.resources`, `drawing.revise`, `drawing.revise.planned`, `drawing.revision`, `drawing.revision.add`, `drawing.revision.delete`, `drawing.revision.edit`, `drawing.revision.tag.add`, `drawing.revision.tag.add.planned`, `drawing.revision.tag.delete`, `drawing.revision.tag.edit`, `drawing.revision_table`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sheet.delete`, `drawing.sheet.reorder`, `drawing.sheet.set`, `drawing.sheet_sketch`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.surface_texture`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.add`, `drawing.table.delete`, `drawing.table.edit`, `drawing.table.edit.planned`, `drawing.table.inspect`, `drawing.template.apply`, `drawing.template.list`, `drawing.template.save`, `drawing.title_block.logo`, `drawing.update`, `drawing.update.planned`, `drawing.view.auxiliary`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.break`, `drawing.view.copy_to_sheet`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.projection_for`, `drawing.view.section`, `drawing.view.section.planned`, `drawing.view.snapshot`, `drawing.views.align`, `drawing.weld`.
+Not there: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.auto_center_mark.inspect`, `drawing.balloon`, `drawing.balloon.auto`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.centre_mark`, `drawing.check`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model`, `drawing.dimension.from_model.planned`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.image.add`, `drawing.inspect`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.chamfer`, `drawing.note.inspect`, `drawing.parts_list`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.print`, `drawing.properties`, `drawing.properties.remove`, `drawing.properties.set`, `drawing.replace_model`, `drawing.resources`, `drawing.revise`, `drawing.revise.planned`, `drawing.revision`, `drawing.revision.edit`, `drawing.revision.tag.add`, `drawing.revision.tag.add.planned`, `drawing.revision.tag.delete`, `drawing.revision.tag.edit`, `drawing.revision_table`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sheet_sketch`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.surface_texture`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.edit.planned`, `drawing.table.inspect`, `drawing.template.apply`, `drawing.template.list`, `drawing.template.save`, `drawing.title_block.logo`, `drawing.update`, `drawing.update.planned`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.break`, `drawing.view.copy_to_sheet`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.projection_for`, `drawing.view.section.planned`, `drawing.view.snapshot`, `drawing.views.align`, `drawing.weld`.
 
 ## engine
 
@@ -573,16 +616,17 @@ Not there: `form.blend.export`, `form.blend.import`, `form.edit`, `form.pipe`, `
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Cope Round Tube | `frame.cope` | engine |  |
-| End Cap | `frame.end_cap` | engine |  |
-| Frame Member | `frame.member` | engine |  |
+| Cope Round Tube | `frame.cope` | page |  |
+| End Cap | `frame.end_cap` | page |  |
+| Gusset | `frame.gusset` | engine |  |
+| Frame Member | `frame.member` | page | On the lines of one sketch, with a section of the library or typed dimensions. |
 | Multi-Trim Corner | `frame.multi_trim` | engine | The member it leaves opens and rebuilds. |
-| Mounting Plate | `frame.plate` | engine |  |
+| Mounting Plate | `frame.plate` | page |  |
 | Remove Tube | `frame.remove_member` | engine | The members it leaves open and rebuild. |
-| Rotate Member | `frame.rotate_member` | engine |  |
-| Trim/Extend | `frame.trim` | engine |  |
+| Rotate Member | `frame.rotate_member` | page |  |
+| Trim/Extend | `frame.trim` | page |  |
 
-Not there: `frame.export_cope_dxf`, `frame.gusset`, `frame.profile.insert`, `frame.profile.list`, `frame.profile.properties`.
+Not there: `frame.export_cope_dxf`, `frame.profile.insert`, `frame.profile.list`, `frame.profile.properties`.
 
 ## layout
 

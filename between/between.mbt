@@ -79,40 +79,62 @@ fn item(brep : @brep.Brep, pick : Pick) -> Item raise MeasureError {
       }
     }
     Face(i) => {
-      guard brep.faces.get(i) is Some(face) else {
+      guard brep.faces.get(i) is Some(_) else {
         raise MeasureError("the face is not there any more")
       }
-      let mesh = @tess.tessellate(brep, Tolerance({ chord, angle: None, })) catch {
-        e => raise MeasureError(e.message())
-      }
-      let own = []
-      for t, triangle in mesh.triangles {
-        if mesh.face_of_triangle[t] == i {
-          own.push(
-            Piece::of([
-              mesh.positions[triangle.0],
-              mesh.positions[triangle.1],
-              mesh.positions[triangle.2],
-            ]),
-          )
-        }
-      }
-      let rims = []
-      for e, edge in brep.edges {
-        let sides = edge.uses.filter(used => used.face == i).length()
-        if sides == 1 {
-          rims.push(
-            (edge_shape(brep, e, mesh.edges[e]), line_pieces(mesh.edges[e])),
-          )
-        }
-      }
-      { shape: face_shape(face.surface), mesh: own, rims, chord, size, }
+      face_item(brep, display(brep, chord), i, chord, size)
     }
   }
   guard !found.mesh.is_empty() else {
     raise MeasureError("it has no mesh to measure from")
   }
   found
+}
+
+///|
+fn display(
+  brep : @brep.Brep,
+  chord : Double,
+) -> @tess.BodyMesh raise MeasureError {
+  @tess.tessellate(brep, Tolerance({ chord, angle: None, })) catch {
+    e => raise MeasureError(e.message())
+  }
+}
+
+///|
+fn triangle(mesh : @tess.BodyMesh, t : Int32) -> Piece {
+  let corners = mesh.triangles[t]
+  Piece::of([
+    mesh.positions[corners.0],
+    mesh.positions[corners.1],
+    mesh.positions[corners.2],
+  ])
+}
+
+///|
+fn face_item(
+  brep : @brep.Brep,
+  mesh : @tess.BodyMesh,
+  i : Int32,
+  chord : Double,
+  size : Double,
+) -> Item {
+  let own = []
+  for t, face in mesh.face_of_triangle {
+    if face == i {
+      own.push(triangle(mesh, t))
+    }
+  }
+  let rims = []
+  for e, edge in brep.edges {
+    let sides = edge.uses.filter(used => used.face == i).length()
+    if sides == 1 {
+      rims.push(
+        (edge_shape(brep, e, mesh.edges[e]), line_pieces(mesh.edges[e])),
+      )
+    }
+  }
+  { shape: face_shape(brep.faces[i].surface), mesh: own, rims, chord, size, }
 }
 
 ///|
@@ -146,6 +168,44 @@ fn Item::has(self : Item, p : @values.Vec3) -> Bool {
 }
 
 ///|
+/// The nearest points of two items near these of their meshes, and whether they are exact.
+fn settled(a : Item, b : Item, near : Pair) -> (Pair, Bool) {
+  let straight = (it : Item) => {
+    it.shape.is_straight() && it.rims.iter().all(rim => rim.0.is_straight())
+  }
+  if straight(a) && straight(b) {
+    return (near, true)
+  }
+  let slack = 2.0 * (a.chord + b.chord)
+  let mut found : Pair? = None
+  let mut free = false
+  for x in a.shapes_at(near.p) {
+    for y in b.shapes_at(near.q) {
+      if x.0 is Free || y.0 is Free {
+        free = true
+        continue
+      }
+      guard settle(x.0, y.0, near, most(a.size, b.size)) is Some(pair) else {
+        // The middle of a circle, say: as far from all of it.
+        continue
+      }
+      if (x.1 && !a.has(pair.p)) || (y.1 && !b.has(pair.q)) {
+        continue
+      }
+      if found is Some(old) && old.d <= pair.d {
+        continue
+      }
+      found = Some(pair)
+    }
+  }
+  if found is Some(pair) && (pair.d.sqrt() - near.d.sqrt()).abs() <= slack {
+    (pair, !free)
+  } else {
+    (near, false)
+  }
+}
+
+///|
 /// Measure two items, of one body or of two.
 pub fn between(
   one : (@brep.Brep, Pick),
@@ -153,42 +213,7 @@ pub fn between(
 ) -> Between raise MeasureError {
   let a = item(one.0, one.1)
   let b = item(other.0, other.1)
-  let near = meshes(a.mesh, b.mesh)
-  let mut best = near
-  let mut exact = false
-  let straight = (it : Item) => {
-    it.shape.is_straight() && it.rims.iter().all(rim => rim.0.is_straight())
-  }
-  if straight(a) && straight(b) {
-    exact = true
-  } else {
-    let slack = 2.0 * (a.chord + b.chord)
-    let mut found : Pair? = None
-    let mut free = false
-    for x in a.shapes_at(near.p) {
-      for y in b.shapes_at(near.q) {
-        if x.0 is Free || y.0 is Free {
-          free = true
-          continue
-        }
-        guard settle(x.0, y.0, near, most(a.size, b.size)) is Some(pair) else {
-          // The middle of a circle, say: as far from all of it.
-          continue
-        }
-        if (x.1 && !a.has(pair.p)) || (y.1 && !b.has(pair.q)) {
-          continue
-        }
-        if found is Some(old) && old.d <= pair.d {
-          continue
-        }
-        found = Some(pair)
-      }
-    }
-    if found is Some(pair) && (pair.d.sqrt() - near.d.sqrt()).abs() <= slack {
-      best = pair
-      exact = !free
-    }
-  }
+  let (best, exact) = settled(a, b, meshes(a.mesh, b.mesh))
   let (da, db) = (way(one.0, one.1, a.shape), way(other.0, other.1, b.shape))
   {
     distance: best.d.sqrt(),

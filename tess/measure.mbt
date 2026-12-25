@@ -86,6 +86,40 @@ fn Piece::straight(a : @values.Vec2, b : @values.Vec2) -> Piece {
 ///|
 /// The body's volume, area, centre of mass and box.
 pub fn measure(b : @brep.Brep) -> Measures raise TessError {
+  measure_moments(b, MOMENTS).0
+}
+
+///|
+/// A body's measures with its tensor of inertia at unit density, row by row: about its centre
+/// of mass, along the design's axes, a product of inertia with its minus. For a closed body.
+pub fn measure_inertia(
+  b : @brep.Brep,
+) -> (Measures, Array[Array[Double]]) raise TessError {
+  let (found, m) = measure_moments(b, WITH_SECOND)
+  if !(found.volume > 0.0) {
+    raise Invalid("it encloses no volume")
+  }
+  let c = m.about.scale(-1.0) + found.centre
+  let at = (i : Int32, x : Double) => {
+    m.total.sum[8 + i] / 5.0 - found.volume * x
+  }
+  let (xx, yy, zz) = (at(0, c.x * c.x), at(1, c.y * c.y), at(2, c.z * c.z))
+  let (xy, yz, zx) = (at(3, c.x * c.y), at(4, c.y * c.z), at(5, c.z * c.x))
+  (found, [[yy + zz, -xy, -zx], [-xy, zz + xx, -yz], [-zx, -yz, xx + yy]])
+}
+
+///|
+/// The integrals over a body's faces, about a place in its middle.
+priv struct Whole {
+  total : Moments
+  about : @values.Vec3
+}
+
+///|
+fn measure_moments(
+  b : @brep.Brep,
+  count : Int32,
+) -> (Measures, Whole) raise TessError {
   check_indices(b)
   let forward = forward_faces(b)
   let bounds = Bounds::new()
@@ -104,18 +138,18 @@ pub fn measure(b : @brep.Brep) -> Measures raise TessError {
   // digits.
   let about = (bounds.lo + bounds.hi).scale(0.5)
   let slack = SLACK * bounds.diagonal()
-  let total = Moments::new()
-  let area = Moments::new()
+  let total = Moments::new(count)
+  let area = Moments::new(count)
   for fi, face in b.faces {
     let (s, map) = eval_face(fi, face)
     let named = "face \{fi} (\{kind(face.surface)})"
     let m = match s {
       Plane(origin, du, dv) =>
-        flat_moments(b, named, face, origin, du, dv, about, slack)
+        flat_moments(b, named, face, origin, du, dv, about, slack, count)
       _ => {
         let region = Region::of(b, named, face, s, map)
         region.box(bounds)
-        region.moments(about, slack)
+        region.moments(about, slack, count)
       }
     }
     if !(m.sum[0] > 0.0) || !m.sum.iter().all(x => x.is_finite()) {
@@ -134,13 +168,16 @@ pub fn measure(b : @brep.Brep) -> Measures raise TessError {
   } else {
     @values.vec3_zero
   }
-  {
-    volume,
-    area: area.sum[0],
-    centre: about + first,
-    min: bounds.lo,
-    max: bounds.hi,
-  }
+  (
+    {
+      volume,
+      area: area.sum[0],
+      centre: about + first,
+      min: bounds.lo,
+      max: bounds.hi,
+    },
+    { total, about, },
+  )
 }
 
 ///|
@@ -173,8 +210,8 @@ pub fn face_centre(
   }
   let m = match s {
     Plane(origin, du, dv) =>
-      flat_moments(b, named, own, origin, du, dv, about, SLACK * size)
-    _ => Region::of(b, named, own, s, map).moments(about, SLACK * size)
+      flat_moments(b, named, own, origin, du, dv, about, SLACK * size, MOMENTS)
+    _ => Region::of(b, named, own, s, map).moments(about, SLACK * size, MOMENTS)
   }
   if !(m.sum[0] > 0.0) || !m.sum[0].is_finite() {
     raise Failed("\{named}: its loops enclose no area")
@@ -219,17 +256,19 @@ fn flat_moments(
   dv : @values.Vec3,
   about : @values.Vec3,
   slack : Double,
+  count : Int32,
 ) -> Moments raise TessError {
   guard du.normalized() is Some(e1) && du.cross(dv).normalized() is Some(n) else {
     raise Invalid("\{named}: its two axes are parallel")
   }
   let e2 = n.cross(e1)
   let height = (origin - about).dot(n)
-  // The boundary integrals of 1, ξ and η, in the first three places.
-  let sum = Moments::new()
-  let slits = Moments::new()
+  // The boundary integrals of 1, ξ and η, in the first three places, and of ξξ, ηη and ξη in
+  // the next.
+  let sum = Moments::new(count)
+  let slits = Moments::new(count)
   // The same along the straight ways from where one edge ends to where the next starts.
-  let ways = Moments::new()
+  let ways = Moments::new(count)
   let across = (p : @values.Vec3, q : @values.Vec3) => {
     let (p, q) = (p - about, q - about)
     let (x0, y0, x1, y1) = (p.dot(e1), p.dot(e2), q.dot(e1), q.dot(e2))
@@ -237,6 +276,18 @@ fn flat_moments(
     ways.sum[0] += 0.5 * (x0 * dy - y0 * dx)
     ways.sum[1] += (x0 * x0 + x0 * x1 + x1 * x1) * dy / 6.0
     ways.sum[2] -= (y0 * y0 + y0 * y1 + y1 * y1) * dx / 6.0
+    if count > MOMENTS {
+      let cubes = (a : Double, b : Double) => (a + b) * (a * a + b * b)
+      ways.sum[3] += cubes(x0, x1) * dy / 12.0
+      ways.sum[4] -= cubes(y0, y1) * dx / 12.0
+      ways.sum[5] += (
+          x0 * x0 * (3.0 * y0 + y1) +
+          2.0 * x0 * x1 * (y0 + y1) +
+          x1 * x1 * (y0 + 3.0 * y1)
+        ) *
+        dy /
+        24.0
+    }
   }
   for l in face.loops {
     guard l is Edges(edges~) else { continue }
@@ -270,7 +321,7 @@ fn flat_moments(
       }
       flat_term(p - about, d, e1, e2, w, out)
     }
-    let part = Moments::new()
+    let part = Moments::new(count)
     if curve is Line(_, _) {
       // (a polynomial of degree 3)
       let half = 0.5 * (t1 - t0)
@@ -279,7 +330,7 @@ fn flat_moments(
       }
     } else {
       let spans = smooth_spans(curve, t0, t1)
-      let scale = edge_scale(curve, spans, about)
+      let scale = edge_scale(curve, spans, about, count)
       for i in 1..<spans.length() {
         integrate(f, spans[i - 1], spans[i], scale, AGREE, part, 0) |> ignore
       }
@@ -311,7 +362,7 @@ fn flat_moments(
       )
     }
   })
-  let out = Moments::new()
+  let out = Moments::new(count)
   let area = sum.sum[0]
   let first = e1.scale(sum.sum[1]) +
     e2.scale(sum.sum[2]) +
@@ -331,6 +382,25 @@ fn flat_moments(
   out.sum[5] += height * first.x
   out.sum[6] += height * first.y
   out.sum[7] += height * first.z
+  if count > MOMENTS {
+    // The same of the two parts together: each integral of r r, times the height.
+    let of = (i : Int32) => sum.sum[i] + ways.sum[i]
+    let square = (a : @values.Vec3, b : @values.Vec3, k : Double) => {
+      let k = 0.5 * k * height
+      out.sum[8] += k * 2.0 * a.x * b.x
+      out.sum[9] += k * 2.0 * a.y * b.y
+      out.sum[10] += k * 2.0 * a.z * b.z
+      out.sum[11] += k * (a.x * b.y + a.y * b.x)
+      out.sum[12] += k * (a.y * b.z + a.z * b.y)
+      out.sum[13] += k * (a.z * b.x + a.x * b.z)
+    }
+    square(e1, e1, of(3))
+    square(e2, e2, of(4))
+    square(e1, e2, 2.0 * of(5))
+    square(e1, n, 2.0 * height * of(1))
+    square(e2, n, 2.0 * height * of(2))
+    square(n, n, height * height * of(0))
+  }
   out.add(slits, 1.0)
   out
 }
@@ -381,8 +451,23 @@ fn strip(
         out.sum[5] += h * r.x
         out.sum[6] += h * r.y
         out.sum[7] += h * r.z
+        out.second(r, h)
       }
     }
+  }
+}
+
+///|
+/// Adds the products of `r`'s coordinates times `h`, where they are asked for.
+fn Moments::second(self : Moments, r : @values.Vec3, h : Double) -> Unit {
+  let sum = self.sum
+  if sum.length() > MOMENTS {
+    sum[8] += h * r.x * r.x
+    sum[9] += h * r.y * r.y
+    sum[10] += h * r.z * r.z
+    sum[11] += h * r.x * r.y
+    sum[12] += h * r.y * r.z
+    sum[13] += h * r.z * r.x
   }
 }
 
@@ -418,6 +503,11 @@ fn flat_term(
   out.sum[0] += w * 0.5 * (x * dy - y * dx)
   out.sum[1] += w * 0.5 * x * x * dy
   out.sum[2] -= w * 0.5 * y * y * dx
+  if out.sum.length() > MOMENTS {
+    out.sum[3] += w * x * x * x * dy / 3.0
+    out.sum[4] -= w * y * y * y * dx / 3.0
+    out.sum[5] += w * 0.5 * x * x * y * dy
+  }
 }
 
 ///|
@@ -428,17 +518,23 @@ fn edge_scale(
   curve : CurveEval,
   spans : Array[Double],
   about : @values.Vec3,
+  count : Int32,
 ) -> Moments {
   let size = edge_span(curve, spans).fmax(1.0e-300)
   let far = match curve.point(spans[0]) {
     Some(p) => p.dist(about) + size
     None => size
   }
-  let out = Moments::new()
+  let out = Moments::new(count)
   // (the derivative of a short rational arc is a difference of terms as large as `far`)
   out.sum[0] = size * size + ROUNDING * far * far
   out.sum[1] = size * size * size + ROUNDING * far * far * far
   out.sum[2] = out.sum[1]
+  if count > MOMENTS {
+    for i in 3..<6 {
+      out.sum[i] = size * size * size * size + ROUNDING * far * far * far * far
+    }
+  }
   out
 }
 
@@ -777,6 +873,7 @@ fn Region::add_at(
   sum[5] += h * r.x
   sum[6] += h * r.y
   sum[7] += h * r.z
+  out.second(r, h)
 }
 
 ///|
@@ -788,6 +885,7 @@ fn Region::inner_rule(
   self : Region,
   about : @values.Vec3,
   breaks : Array[Double],
+  count : Int32,
 ) -> (Rule, Int32)? raise TessError {
   let across = surface_breaks(self.s, 1 - self.inner)
   if self.folds(breaks, across) {
@@ -796,7 +894,7 @@ fn Region::inner_rule(
   let lo = across[0]
   let hi = across[across.length() - 1]
   let line = (f : Double, rule : Rule, parts : Int32) => {
-    let out = Moments::new()
+    let out = Moments::new(count)
     self.along(lo + f * (hi - lo), breaks, rule, parts, about, 1.0, out)
     out
   }
@@ -906,13 +1004,16 @@ fn scale_of(m : Moments) -> Moments {
     }) /
     area.fmax(1.0e-300)
   let size = reach.fmax(area.sqrt()).fmax(1.0e-300)
-  let out = Moments::new()
+  let out = Moments::new(m.sum.length())
   out.sum[0] = area
   for i in 1..<5 {
     out.sum[i] = area * size
   }
   for i in 5..<8 {
     out.sum[i] = area * size * size
+  }
+  for i in MOMENTS..<out.sum.length() {
+    out.sum[i] = area * size * size * size
   }
   out
 }
@@ -954,14 +1055,15 @@ fn Region::moments(
   self : Region,
   about : @values.Vec3,
   slack : Double,
+  count : Int32,
 ) -> Moments raise TessError {
   let d = self.inner
   let dom = self.s.domain()
   let breaks = surface_breaks(self.s, d)
   let across = surface_breaks(self.s, 1 - d)
-  let choice = self.inner_rule(about, breaks)
+  let choice = self.inner_rule(about, breaks, count)
   // The size of what is integrated: the whole surface, coarsely.
-  let whole = Moments::new()
+  let whole = Moments::new(count)
   for i in 1..<across.length() {
     let half = 0.5 * (across[i] - across[i - 1])
     for k, x in gauss4.x {
@@ -977,15 +1079,15 @@ fn Region::moments(
     }
   }
   let scale = scale_of(whole)
-  let sum = Moments::new()
-  let slits = Moments::new()
+  let sum = Moments::new(count)
+  let slits = Moments::new(count)
   let span = across[across.length() - 1] - across[0]
-  let per_line = Moments::new()
+  let per_line = Moments::new(count)
   per_line.add(scale, 1.0 / span)
   let agree = if choice is None { FOLDED_AGREE } else { AGREE }
   for p in self.pieces {
     let cuts = self.cuts(p, breaks, across)
-    let part = Moments::new()
+    let part = Moments::new(count)
     let f = (t : Double, w : Double, out : Moments) => {
       let (q, dq) = p.derivs(t)
       let rate = comp(dq, 1 - d)
@@ -1012,7 +1114,7 @@ fn Region::moments(
               out,
             )
           }
-          let part = Moments::new()
+          let part = Moments::new(count)
           for i in 1..<line.length() {
             let ends = [
               line[i - 1],
@@ -1059,7 +1161,7 @@ fn Region::moments(
     }
   }
   // (counter-clockwise: the inner parameter grows along u, or against v)
-  let out = Moments::new()
+  let out = Moments::new(count)
   out.add(sum, if d == 0 { 1.0 } else { -1.0 })
   out.add(slits, 1.0)
   out

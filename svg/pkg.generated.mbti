@@ -1,0 +1,48 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/svg"
+
+import {
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const DPI : Double = 96.0
+
+pub fn nothing_drawn(BytesView) -> String
+
+pub fn read(BytesView, dpi? : Double) -> Drawing raise SvgError
+
+pub fn text_of(BytesView) -> BytesView raise SvgError
+
+pub fn unit(String) -> (String, Double)?
+
+pub fn write(Array[Shape], String, Double) -> String raise SvgError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SvgError {
+  Invalid(String)
+}
+pub fn SvgError::message(Self) -> String
+pub impl Show for SvgError
+
+// Types and methods
+pub struct Drawing {
+  geoms : Array[@dxf.Geom]
+  sheet : (@values.Vec2, @values.Vec2)?
+  warnings : Array[String]
+}
+
+pub(all) enum Shape {
+  Line(@values.Vec2, @values.Vec2)
+  Circle(@values.Vec2, Double)
+  Arc(c~ : @values.Vec2, a~ : @values.Vec2, b~ : @values.Vec2)
+  Curve(Array[@values.Seg2])
+  Region(outer~ : @values.Loop2, holes~ : Array[@values.Loop2])
+}
+
+// Type aliases
+
+// Traits

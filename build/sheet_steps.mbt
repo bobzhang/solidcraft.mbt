@@ -30,6 +30,8 @@ priv struct Metal {
   holes : Holes?
   /// What is cut into its panels and not through them.
   pockets : Array[Pocket]
+  /// The letters text cut into it, in its flat as a drawing shows it.
+  labels : Array[@values.Region2]
   /// Its body was moved in place, and the sheet stayed.
   moved : Bool
 }
@@ -116,6 +118,7 @@ fn Metal::of(
     altered: None,
     holes,
     pockets: [],
+    labels: [],
     moved: false,
   }
 }
@@ -123,7 +126,11 @@ fn Metal::of(
 ///|
 /// This sheet's mark on another that a step made of it: what `Metal::of` can't tell.
 fn Metal::next(self : Metal, sheet : @sheetmetal.Sheet) -> Metal {
-  { ..Metal::of(sheet, self.rule, self.born), pockets: self.pockets, }
+  {
+    ..Metal::of(sheet, self.rule, self.born),
+    pockets: self.pockets,
+    labels: self.labels,
+  }
 }
 
 ///|
@@ -1908,6 +1915,20 @@ fn Run::follow_sheets(
   before : Array[Body],
 ) -> Unit raise Failure {
   self.cutters = []
+  let letters = if before.any(b => b.shape.metal is Some(_)) {
+    self.cut_letters(f)
+  } else {
+    None
+  }
+  let lettered = (shape : Shape) => {
+    match (letters, shape.metal) {
+      (Some((plane, regions)), Some({ altered: None, .. } as m)) => {
+        let flat = parsed(() => m.sheet.flat_of(plane, regions)).unwrap_or([])
+        { ..shape, metal: Some({ ..m, labels: [..m.labels, ..flat], }), }
+      }
+      _ => shape
+    }
+  }
   for was in before {
     guard was.shape.metal is Some(metal) else { continue }
     let crossed = () => {
@@ -1929,6 +1950,7 @@ fn Run::follow_sheets(
       if f.kind == "scale" && metal.altered is None && m.altered is Some(_) {
         self.notes.push(altered_note(now.name))
       }
+      self.bodies[i] = { ..now, shape: lettered(now.shape), }
       continue
     }
     guard now.shape.brep is Some(_) else { continue }
@@ -1965,6 +1987,7 @@ fn Run::follow_sheets(
           })
       }
     })
+    let shape = lettered(shape)
     if said && shape.metal is Some({ altered: Some(_), .. }) {
       self.notes.push(altered_note(now.name))
     }

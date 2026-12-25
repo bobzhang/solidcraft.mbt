@@ -215,7 +215,7 @@ fn extruded(
       x == y
     )
   }
-  let (joined, pieces) = whole_arcs(region)
+  let (joined, pieces) = whole_arcs(region, join=interval.lean is None)
   let made = try {
     match interval.lean {
       None =>
@@ -417,86 +417,12 @@ fn boolean_brep(
     Cut => (@boolean.Op::Difference, "cutting")
     Intersect => (@boolean.Op::Intersection, "intersecting")
   }
-  if grazes(target, tool) || grazes(tool, target) {
-    raise NotCovered(
-      "\{doing} bodies of which one's side is a hair off the other's",
-    )
-  }
   // Whatever stops the engine here, SolidCraft's own may get past.
   let made = @boolean.boolean(target, tool, op) catch {
     BadOperand(why) | NotCovered(why) | Ambiguous(why) | Failed(why) =>
       raise Failure::NotCovered("\{doing} bodies like these (\{why})")
   }
   made.body.map(body => (body, made.origins.map(o => o.faces)))
-}
-
-///|
-/// Whether a cylinder of `a` comes within a hair of touching a flat face of `b` along its
-/// length without touching it: the engine takes the two for touching, and the strip between
-/// them would go without a word.
-fn grazes(a : @brep.Brep, b : @brep.Brep) -> Bool {
-  let hair = 1.0e-6
-  let touching = 1.0e-9
-  let flats = b.faces.filter_map(face => {
-    if face.surface is (Plane(..) | PlaneThrough(..)) {
-      flat_side(face.surface)
-    } else {
-      None
-    }
-  })
-  let mut other : Box? = None
-  for i, face in a.faces {
-    guard face.surface is Cylinder(frame~, radius~) else { continue }
-    let axis = frame.x_axis.cross(frame.y_axis)
-    // How far along its axis the face reaches.
-    let mut lo = @double.infinity
-    let mut hi = @double.neg_infinity
-    for edge in a.edges {
-      if edge.uses.any(u => u.face == i) {
-        for v in [edge.vertices.0, edge.vertices.1] {
-          if a.vertices.get(v) is Some(vertex) {
-            let h = (vertex.point - frame.origin).dot(axis)
-            lo = fmin(lo, h)
-            hi = fmax(hi, h)
-          }
-        }
-      }
-    }
-    if !(lo <= hi) {
-      continue
-    }
-    for flat in flats {
-      let (origin, normal) = flat
-      let tilt = axis.dot(normal)
-      if tilt.abs() * (hi - lo) > 1.0e-3 {
-        continue
-      }
-      let gap = (h : Double) => {
-        (frame.origin + axis.scale(h) - origin).dot(normal).abs() - radius
-      }
-      let (at_lo, at_hi) = (gap(lo), gap(hi))
-      let least = if (at_lo < 0.0) != (at_hi < 0.0) {
-        0.0
-      } else {
-        fmin(at_lo.abs(), at_hi.abs())
-      }
-      let most = fmax(at_lo.abs(), at_hi.abs())
-      if least < hair && most > touching {
-        let box = match other {
-          Some(box) => box
-          None => {
-            let box = outer_box(b)
-            other = Some(box)
-            box
-          }
-        }
-        if !outer_box(a).apart(box.grown(hair)) {
-          return true
-        }
-      }
-    }
-  }
-  false
 }
 
 ///|

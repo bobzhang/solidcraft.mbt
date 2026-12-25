@@ -422,10 +422,43 @@ fn Pull::overhangs(
   if under.is_empty() {
     return false
   }
-  let inside = @boolean.contains(brep, under[:]) catch {
-    e => raise NotCovered("telling what a face hangs over (\{e.message()})")
+  let holds = (q : @values.Vec3) => {
+    let one = [q]
+    try @boolean.contains(brep, one[:]) catch {
+      Ambiguous(_) => None
+      e =>
+        raise Failure::NotCovered(
+          "telling what a face hangs over (\{e.message()})",
+        )
+    } noraise {
+      inside => inside.get(0)
+    }
   }
-  inside.any(x => x)
+  // On a face the line crosses, the places just above and below it tell; along a wall none does.
+  let aside = p.scale(4.0 * fmax(brep.tolerance, 2.0e-5))
+  let mut unsaid = false
+  for q in under {
+    let said = match holds(q) {
+      Some(inside) => [Some(inside)]
+      None =>
+        [q + aside, q - aside].filter_map(r => {
+          let h = self.height(r)
+          if h > self.on_plane && h < top - step {
+            Some(holds(r))
+          } else {
+            None
+          }
+        })
+    }
+    if said.contains(Some(true)) {
+      return true
+    }
+    unsaid = unsaid || said.is_empty() || said.contains(None)
+  }
+  if unsaid {
+    raise NotCovered("telling what a face hangs over: it ends along a wall")
+  }
+  false
 }
 
 ///|

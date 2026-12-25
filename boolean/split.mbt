@@ -400,11 +400,28 @@ fn Work::boundary(self : Work, f : Fac) -> Array[Array[Half]] {
 }
 
 ///|
+/// Whether the loops go along every arc as often one way as the other: on a plane such a
+/// face encloses nothing, and those beside it meet along the arcs themselves.
+fn runs_back(loops : Array[Array[Half]]) -> Bool {
+  let sum : Map[Int32, Int32] = Map([])
+  for l in loops {
+    for h in l {
+      sum[h.arc] = sum.get_or_default(h.arc, 0) +
+        (if h.forward { 1 } else { -1 })
+    }
+  }
+  !sum.is_empty() && sum.values().all(n => n == 0)
+}
+
+///|
 /// Cuts every face.
 fn Work::cut_up(self : Work) -> Array[Part] raise BooleanError {
   let parts = []
   for i, f in self.faces {
     let own = self.boundary(f)
+    if f.srf is Plane(..) && runs_back(own) {
+      continue
+    }
     if f.drawn.is_empty() {
       parts.push({ face: i, loops: own, side: Unknown, samples: None, })
       continue

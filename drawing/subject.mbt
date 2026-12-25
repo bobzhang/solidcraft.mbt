@@ -1,38 +1,24 @@
-// Ported from crates/doc/src/drawing/fields.rs, crates/doc/src/bom.rs (what one component weighs
-// and is made of) and crates/engine/src/title_block_text.rs: what a design says of itself on the
-// sheets of its drawings.
-
-///|
-/// The library of materials and their densities, in g/cm³.
-let materials : ReadOnlyArray[(String, Double)] = [
-  ("Default", 1.29),
-  ("Steel", 7.85),
-  ("Stainless Steel", 8.0),
-  ("Aluminum", 2.70),
-  ("Brass", 8.50),
-  ("Copper", 8.96),
-  ("Titanium", 4.43),
-  ("Cast Iron", 7.20),
-  ("ABS Plastic", 1.06),
-  ("PLA", 1.24),
-  ("Nylon", 1.14),
-  ("Polycarbonate", 1.20),
-  ("Oak", 0.75),
-  ("Glass", 2.50),
-]
+// Ported from crates/doc/src/drawing/fields.rs and crates/engine/src/title_block_text.rs: what a
+// design says of itself on the sheets of its drawings.
 
 ///|
 /// The design a drawing is in, as its sheets tell of it.
 struct Subject {
   root : Map[String, Json]
   bodies : Array[@build.Shown]
-  /// What it weighs in grams and is made of, once worked out.
-  mut weighed : Result[(Double?, String?), DrawingError]?
+  model : @build.Model
+  /// Its parts, once a list asks for them.
+  mut parts : @bom.Tree?
 }
 
 ///|
 pub fn Subject::of(model : @build.Model) -> Subject raise DrawingError {
-  { root: design_root(model.design), bodies: model.bodies(), weighed: None, }
+  {
+    root: design_root(model.design),
+    bodies: model.bodies(),
+    model,
+    parts: None,
+  }
 }
 
 ///|
@@ -72,150 +58,27 @@ fn Subject::component(self : Subject, id : Double) -> Map[String, Json]? {
 }
 
 ///|
-/// A material as the library or the design spells it, with its density.
-fn Subject::material(self : Subject, name : String) -> (String, Double)? {
-  let same = (other : String) => {
-    other.to_lower() == name.trim().to_owned().to_lower()
-  }
-  if materials.iter().find_first(m => same(m.0)) is Some(found) {
-    return Some(found)
-  }
-  for item in self.list("user_materials") {
-    if item
-      is Object({ "name": String(own), "density": Number(density, ..), .. }) &&
-      same(own) {
-      return if finite(density) && density > 0.0 {
-        Some((own, density))
-      } else {
-        None
-      }
-    }
-  }
-  None
-}
-
-///|
-/// What the whole design weighs, in grams, and what it is made of, as its title block shows it.
-fn Subject::weigh(self : Subject) -> (Double?, String?) raise DrawingError {
-  match self.weighed {
-    Some(known) => known.unwrap_or_error()
-    None => {
-      let found : Result[(Double?, String?), DrawingError] = Ok(
-        self.weigh_now(),
-      ) catch {
-        e => Err(e)
-      }
-      self.weighed = Some(found)
-      found.unwrap_or_error()
-    }
-  }
-}
-
-///|
-fn Subject::weigh_now(self : Subject) -> (Double?, String?) raise DrawingError {
-  let holds = (key : String) => {
-    match self.root.get(key) {
-      Some(Object(fields)) => !fields.is_empty()
-      Some(Array(items)) => !items.is_empty()
-      _ => false
-    }
-  }
-  if holds("body_offsets") {
-    raise NotYet("the mass of a design with bodies moved between components")
-  }
-  for item in self.list("components") {
-    if item is Object(fields) {
-      for key in ["material", "bom_type", "bom_quantity"] {
-        if text_in(fields.get("metadata"), key) is Some(_) {
-          raise NotYet(
-            "the mass and material of a design whose components have a `\{key}` of their own",
-          )
-        }
-      }
-    }
-  }
-  for item in self.list("occurrences") {
-    if item is Object(fields) && given(fields, "bom_type") is Some(_) {
-      raise NotYet("the mass of a design with reference parts")
-    }
-  }
-  let assigned = match self.root.get("materials") {
-    Some(Object(fields)) => fields
-    _ => Map([])
-  }
-  let copies = self
-    .list("features")
-    .iter()
-    .any(item => {
-      item is Object({ "type": String(kind), .. }) &&
-      ["pattern", "mirror", "move"].iter().any(word => kind.contains(word))
-    })
-  let massless = self.list("massless_bodies")
-  let own_material = text_in(self.root.get("metadata"), "material")
-  let names : Array[String] = []
-  let mut grams = 0.0
-  let mut known = true
-  let mut placed = false
-  for body in self.bodies {
-    if body.not_final is Some(why) {
-      raise NotYet(
-        "the mass of the body \"\{body.name}\", which isn't built as the design says: \{why}",
-      )
-    }
-    let default = materials[0]
-    let (material, density) = match assigned.get(body.name) {
-      Some(String(name)) => self.material(name).unwrap_or(default)
-      _ => {
-        if !assigned.is_empty() && copies {
-          raise NotYet(
-            "the material of the body \"\{body.name}\", which may take it from the body it copies",
-          )
-        }
-        default
-      }
-    }
-    let own = body.path.is_empty()
-    placed = placed || !own
-    let name = if own { own_material.unwrap_or(material) } else { material }
-    if !names.contains(name) {
-      names.push(name)
-    }
-    if massless.iter().any(item => item is String(name) && name == body.name) {
-      continue
-    }
-    guard body.brep is Some(brep) else {
-      raise NotYet(
-        "the mass of the body \"\{body.name}\", which has no exact faces (a mesh)",
-      )
-    }
-    let volume = @tess.measure(brep).volume catch {
-        e =>
-          raise NotYet("the mass of the body \"\{body.name}\": \{e.message()}")
-      }
-    let volume = match body.holes {
-      None => volume
-      Some({ unknown: Some(_), .. }) => @double.not_a_number
-      Some(holes) => volume - holes.volume
-    }
-    if volume >= 0.0 {
-      grams += volume * density / 1000.0
-    } else {
-      known = false
-    }
-  }
-  if placed && names.length() > 1 {
-    raise NotYet("the material of an assembly of several")
+/// What component `id`, or the whole design (0), weighs, in grams, and what it is made of, as a
+/// title block shows it.
+fn Subject::weigh(
+  self : Subject,
+  id : Double,
+) -> (Double?, String?) raise DrawingError {
+  let tree = self.tree()
+  let (mass, materials) = tree.component(id.to_uint64()) catch {
+    Invalid(why) => raise Invalid(why)
+    NotYet(what) => raise NotYet(what)
   }
   (
-    if known && finite(grams) && !self.bodies.is_empty() {
+    if mass is Grams(grams) {
       Some(grams)
     } else {
       None
     },
-    if names.is_empty() {
+    if materials.is_empty() {
       None
     } else {
-      Some(names.join("; "))
+      Some(materials.join("; "))
     },
   )
 }
@@ -415,12 +278,7 @@ fn FieldValues::field(
       guard self.documented() is Some((subject, fields, id)) else { return "" }
       let metadata = fields.get("metadata")
       let properties = if id == 0.0 { None } else { fields.get("properties") }
-      let whole = () => {
-        if id != 0.0 {
-          raise NotYet("the mass and material of one component")
-        }
-        subject.weigh()
-      }
+      let whole = () => subject.weigh(id)
       match key {
         "name" => text_in(Some(Json::object(fields)), "name")
         "material" => either([whole().1, text_in(metadata, "material")])

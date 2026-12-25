@@ -8,6 +8,7 @@ import {
   "bobzhang/solidcraft/uses",
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
+  "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/set",
@@ -20,4 +21,5 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/math",
+  "bobzhang/solidcraft/values",
 } for "test"

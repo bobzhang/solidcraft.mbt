@@ -1,4 +1,5 @@
 import {
+  "bobzhang/solidcraft/bom",
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/build",
@@ -6,6 +7,7 @@ import {
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/dims",
+  "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/fit",

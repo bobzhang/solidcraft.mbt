@@ -17,6 +17,9 @@ priv struct Spun {
   l : Double
   /// Whether the profile starts on the axis, and whether it ends there.
   poles : (Bool, Bool)
+  /// The poles where the profile runs up the axis, as the corner of a round that sweeps its
+  /// turn does: the spike there bends more sharply round than `round` over this length.
+  spikes : Array[(@values.Vec3, @values.Vec3)]
   /// The whole turn as a net, for what goes by patches.
   skin : Net
   round : Double
@@ -219,6 +222,7 @@ fn Spun::new(
   let mut round = inf
   let mut long = 0.0
   let mut r = 0.0
+  let needles = []
   let last = vs.length() - 1
   for i in 1..<vs.length() {
     let h = vs[i] - vs[i - 1]
@@ -232,9 +236,14 @@ fn Spun::new(
       let pole = (poles.0 && i == 1 && k == 0) ||
         (poles.1 && i == last && k == 8)
       if pole {
-        // no needle's point
+        // a needle's point only where the profile runs along the axis itself
         if d.x.abs() < 1.0e-2 * d.len() {
-          return None
+          if d.x.abs() > 1.0e-7 * d.len() || !(b.abs() > 1.0e-6) {
+            return None
+          }
+          needles.push(
+            (q.z, if k == 0 { d.z / d.len() } else { -d.z / d.len() }, b.abs()),
+          )
         }
       } else if !(q.x > 1.0e-6) {
         return None
@@ -323,6 +332,11 @@ fn Spun::new(
     r,
     l,
     poles,
+    // (the profile leaves the axis by h² b / 2 over a height h)
+    spikes: needles.map(n => {
+      let h = 1.2 * (2.0 * round / n.2).sqrt()
+      (along(a.o, n.0, a.z), a.z.scale(n.1 * h))
+    }),
     skin,
     round,
     sums,
@@ -596,6 +610,21 @@ fn Spun::sections(
     }
     return out
   }
+  let least = dmin(
+    self.clear(s, eps),
+    if s is Spun(w) {
+      w.clear(Spun(self), eps)
+    } else {
+      inf
+    },
+  )
+  // (the search tells apart what is a tenth of this)
+  if least < 1.0e-2 {
+    raise NotCovered(
+      "the \{s.name()} passes the sharp tip of a spline surface near \{show_point(a.o)}",
+    )
+  }
+  let self = { ..self, round: dmin(least, self.round), }
   if s is Plane(n~, ..) &&
     n.dot(a.z).abs() * size < SQUARE &&
     s.dist(a.o).abs() < 1.0e-8 {
@@ -622,6 +651,36 @@ fn Spun::sections(
     tips.append(w.tips(Spun(self), eps))
   }
   searched(Spun(self), s, region, known, eps, tips~)
+}
+
+///|
+/// The least radius a spike has where another surface may cross it: none of its points is on
+/// the surface as long as the axis is further from that than the spike is wide.
+fn Spun::clear(self : Spun, s : Srf, eps : Double) -> Double {
+  let mut least = inf
+  for spike in self.spikes {
+    let (p, h) = spike
+    let size = h.len()
+    // its radius at a height, a little over
+    let wide = (y : Double) => 2.0 * self.round * (y / size) * (y / size)
+    let mut y = 0.0
+    let mut steps = 0
+    while y < size {
+      // up the axis by as much as is surely clear
+      let room = s.dist(along(p, y / size, h)).abs() - 2.0 * eps
+      let mut step = room - wide(y)
+      while step > 1.0e-3 * size && wide(y + step) + step > room {
+        step = 0.7 * step
+      }
+      steps += 1
+      if !(step > 1.0e-3 * size) || steps > 400 {
+        least = dmin(least, 0.5 * wide(y))
+        break
+      }
+      y += step
+    }
+  }
+  least
 }
 
 ///|

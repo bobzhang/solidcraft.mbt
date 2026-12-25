@@ -135,17 +135,29 @@ priv struct OnView {
   items : Array[Item]
   rotation : Double
   group : LineGroup
+  /// The straight strokes of its centre marks and centre lines.
+  marks : Array[(Vec2, Vec2)]
 }
 
 ///|
-/// The stretch of an edge at `anchor` square to the dimension's line, from the edges it names.
+/// A dimension as it is drawn, with the lines and the texts that centre marks keep clear of.
+priv struct Laid {
+  items : Array[Item]
+  lines : Array[Array[Vec2]]
+  boxes : Array[(Vec2, Vec2, Vec2, Vec2)]
+}
+
+///|
+/// The stretch of an edge at `anchor` square to the dimension's line, from the edges it names, and
+/// of `before`.
 fn extend_reach(
   anchor : Vec2,
   coords : LineCoords,
   segments : Array[(Vec2, Vec2)],
+  before~ : (Vec2, Vec2)?,
 ) -> (Vec2, Vec2)? {
   let ta = coords.across(anchor)
-  let mut out : (Vec2, Vec2)? = None
+  let mut out = before
   for segment in segments {
     let (s0, s1) = segment
     let len = s0.dist(s1)
@@ -343,19 +355,30 @@ fn OnView::pieces(
   match (d.kind, on) {
     (Linear(_, _, way, ..), [a, b]) => {
       guard LineCoords::forward(way, b - a) is Some(coords) else { return None }
-      let end = (p : Vec2, segments : Array[(Vec3, Vec3)]) => {
+      let (from, to) = match d.kind {
+        Linear(from, to, _, ..) => (from.centre, to.centre)
+        _ => (false, false)
+      }
+      let end = (p : Vec2, segments : Array[(Vec3, Vec3)], centre : Bool) => {
         let segments = segments.map(s => {
           (
             turn.back(self.frame.to_paper(s.0)),
             turn.back(self.frame.to_paper(s.1)),
           )
         })
-        match extend_reach(p, coords, segments) {
+        let named = extend_reach(p, coords, segments, before=None)
+        let reached = if centre {
+          let marks = self.marks.map(s => (turn.back(s.0), turn.back(s.1)))
+          extend_reach(p, coords, marks, before=named)
+        } else {
+          named
+        }
+        match reached {
           Some(reach) => Some(reach)
           None => square(coords, p)
         }
       }
-      let reach = (end(a, found.reach.0), end(b, found.reach.1))
+      let reach = (end(a, found.reach.0, from), end(b, found.reach.1, to))
       Some([linear_piece(a, b, coords, placed(coords, a, b), reach, text())])
     }
     (Length(_, way, ..), [a, b]) => {
@@ -623,7 +646,7 @@ fn OnView::dimension(
   cap : Double,
   text : () -> SetText raise DrawingError,
   each : (Int32) -> SetText raise DrawingError,
-) -> Array[Item]? raise DrawingError {
+) -> Laid? raise DrawingError {
   let width = self.group.narrow()
   let (sin, cos) = turn_sin_cos(self.rotation)
   let turn : Turn = { sin, cos, }
@@ -640,7 +663,8 @@ fn OnView::dimension(
   }
   // A level text is laid out on the paper as it is, others with their view and then turned.
   let after : Turn = if level { { sin: 0.0, cos: 1.0, } } else { turn }
-  let mut lines : Array[Array[Vec2]] = []
+  // Each with whether it is a dimension line, not an extension line.
+  let mut lines : Array[(Array[Vec2], Bool)] = []
   let arrows : Array[(Vec2, Vec2, EndStyle)] = []
   let boxes = []
   let texts = []
@@ -660,11 +684,11 @@ fn OnView::dimension(
       boxes.push(text_box(centre, dir, half))
     }
     texts.append(piece.text.placed(cap, centre, dir))
-    for line in layout.lines {
+    for i, line in layout.lines {
       let line = line.map(p => after.on(p))
-      if !lines.iter().any(other => covers(line, other, SAME_POINT_MM)) {
-        lines = lines.filter(other => !covers(other, line, SAME_POINT_MM))
-        lines.push(line)
+      if !lines.iter().any(other => covers(line, other.0, SAME_POINT_MM)) {
+        lines = lines.filter(other => !covers(other.0, line, SAME_POINT_MM))
+        lines.push((line, i >= layout.extensions))
       }
     }
     for i, arrow in layout.arrows {
@@ -690,12 +714,14 @@ fn OnView::dimension(
     }
     let back = tip.dist(stop)
     for line in lines {
-      stop_at_base(line, tip, dir, back)
+      stop_at_base(line.0, tip, dir, back)
     }
     marks.append(mark)
   }
   let items = []
-  for line in lines {
+  let painted = []
+  for one in lines {
+    let (line, measured) = one
     let runs = match (d.kind, boxes) {
       (Angle(_, _, ..), [box, ..]) =>
         @geom.polyline_outside_rect(line, box, GAP_MM + width * 0.5)
@@ -704,6 +730,9 @@ fn OnView::dimension(
     for run in runs {
       if polyline(run, width) is Some(item) {
         items.push(item)
+      }
+      if measured {
+        painted.push(run)
       }
     }
   }
@@ -722,5 +751,5 @@ fn OnView::dimension(
     }
   }
   items.append(texts)
-  Some(items)
+  Some({ items, lines: painted, boxes, })
 }

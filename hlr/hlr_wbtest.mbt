@@ -660,3 +660,37 @@ test "only real gaps between the ranges held are left free" {
   assert_eq(gaps((0.0, 6.0), [], 0.1), [(0.0, 6.0)])
   assert_eq(gaps((1.0, 2.0), [(0.0, 1.5), (4.0, 5.0)], 0.1), [(1.5, 2.0)])
 }
+
+///|
+test "a point on the line of a side beyond its end is outside" {
+  let box = @primitives.make_box(vec3_zero, vec3(3.0, 2.0, 1.0))
+  let mut wrong = 0
+  let mut asked = 0
+  for turn in 1..<60 {
+    let axis = vec3(0.3, 0.5 + turn.to_double() * 0.01, 0.8)
+      .normalized()
+      .unwrap()
+    let motion = @primitives.motion(
+      vec3(0.375, -1.2, 0.7),
+      axis,
+      vec3(0.1, 0.2, 0.3),
+      turn.to_double() * 0.11,
+    )
+    let body = drawn_body(@primitives.transform(box, motion).brep)
+    for face in body.faces {
+      for chord in face.trim.boundary_chords() {
+        let (a, b) = chord
+        for t in [-0.3, -0.01, 1.01, 1.3] {
+          let p = a + (b - a).scale(t)
+          guard face.surface.inverse(p, None) is Some(uv) else { continue }
+          asked += 1
+          if !(face.trim.contains(uv) is Some(false)) {
+            wrong += 1
+          }
+        }
+      }
+    }
+  }
+  assert_true(asked > 5000)
+  assert_eq(wrong, 0)
+}

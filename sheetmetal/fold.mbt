@@ -245,7 +245,21 @@ fn crossings_across(
             }
           }
         }
-        _ => raise NotCovered("a fold across a spline")
+        _ => {
+          // a crossing at an end is told as for a line, by the ends' sides
+          let from = s.start()
+          let mut odd = (side(from) > 0.0) != (side(end) > 0.0)
+          for q in curve_on_line(s, p, u) {
+            if q.dist2(from) > SAME && q.dist2(end) > SAME {
+              out.push((q - p).dot2(u))
+              odd = !odd
+            }
+          }
+          if odd {
+            let q = if side(from).abs() <= side(end).abs() { from } else { end }
+            out.push((q - p).dot2(u))
+          }
+        }
       }
     }
   }

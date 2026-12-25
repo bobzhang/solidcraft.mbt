@@ -147,7 +147,7 @@ fn plane_cylinder(
   s : Srf,
   region : Box,
   eps : Double,
-) -> Array[Section] {
+) -> Array[Section] raise BooleanError {
   guard p is Plane(n~, ..) && s is Cylinder(a, r~) else { return [] }
   let c = n.dot(a.z)
   let size = region.diagonal() + r
@@ -170,6 +170,14 @@ fn plane_cylinder(
       straight(along(foot, h, v), a.z, region, false),
       straight(along(foot, -h, v), a.z, region, false),
     ]
+  }
+  // aslant by so little that somewhere along it the side is within the tolerance of only
+  // touching: the original has a strip there that narrows to nothing, and not a touch
+  if c.abs() * size < 1.0e-3 {
+    let at = along(a.o, (region.center() - a.o).dot(a.z), a.z)
+    if (p.dist(at).abs() - r).abs() <= eps + 0.5 * c.abs() * size {
+      raise NotCovered("a cylinder that touches a plane a hair aslant")
+    }
   }
   let o = along(a.o, -p.dist(a.o) / c, a.z)
   if a.z.cross(n).len() * size < SQUARE {

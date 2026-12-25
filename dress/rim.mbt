@@ -471,27 +471,7 @@ fn support(
       guard face.nurbs is Some(RationalSpline(u_knots~, v_knots~, homogeneous~)) else {
         raise NotCovered("a cylinder without its spline form")
       }
-      let points : Array[Json] = []
-      let weights : Array[Double] = []
-      for row in homogeneous {
-        for h in row {
-          points.push(numbers([h.x, h.y, h.z]))
-          weights.push(h.w)
-        }
-      }
-      let across = at(homogeneous, 0).length()
-      let form : Map[String, Json] = {
-        "points": Json::array(points),
-        "u_count": Json::number(homogeneous.length().to_double()),
-        "u_degree": Json::number(
-          (u_knots.length() - homogeneous.length() - 1).to_double(),
-        ),
-        "u_knots": numbers(u_knots),
-        "v_count": Json::number(across.to_double()),
-        "v_degree": Json::number((v_knots.length() - across - 1).to_double()),
-        "v_knots": numbers(v_knots),
-        "weights": numbers(weights),
-      }
+      let form = net_record(u_knots, v_knots, homogeneous)
       let json : Json = {
         "Nurbs": {
           "form": Json::object(form),
@@ -520,7 +500,60 @@ fn support(
       let c = unit_of(c - z.scale(c.dot(z)))
       (json, sign * (center - contact).dot(c))
     }
+    Sphere(frame~, ..) => {
+      guard face.nurbs is Some(RationalSpline(u_knots~, v_knots~, homogeneous~)) else {
+        raise NotCovered("a ball without its spline form")
+      }
+      let form = net_record(u_knots, v_knots, homogeneous)
+      let json : Json = {
+        "Nurbs": { "form": Json::object(form), "kind": "Sphere" },
+      }
+      let ((u0, u1), (v0, v1)) = face.domain
+      let (p, su, sv) = surface_at(
+        face.nurbs.unwrap_or(face.surface),
+        0.5 * (u0 + u1),
+        0.5 * (v0 + v1),
+      )
+      let sign = if su.cross(sv).dot(p - frame.origin) > 0.0 {
+        1.0
+      } else {
+        -1.0
+      }
+      let out = unit_of(contact - frame.origin)
+      (json, sign * (center - contact).dot(out))
+    }
     _ => raise NotCovered("a round on such a face")
+  }
+}
+
+///|
+/// A rational net as a blend's definition writes it.
+fn net_record(
+  u_knots : Array[Double],
+  v_knots : Array[Double],
+  homogeneous : Array[Array[@geom.HPoint]],
+) -> Map[String, Json] raise DressError {
+  let numbers = (a : Array[Double]) => Json::array(a.map(x => Json::number(x)))
+  let points : Array[Json] = []
+  let weights : Array[Double] = []
+  for row in homogeneous {
+    for h in row {
+      points.push(numbers([h.x, h.y, h.z]))
+      weights.push(h.w)
+    }
+  }
+  let across = at(homogeneous, 0).length()
+  {
+    "points": Json::array(points),
+    "u_count": Json::number(homogeneous.length().to_double()),
+    "u_degree": Json::number(
+      (u_knots.length() - homogeneous.length() - 1).to_double(),
+    ),
+    "u_knots": numbers(u_knots),
+    "v_count": Json::number(across.to_double()),
+    "v_degree": Json::number((v_knots.length() - across - 1).to_double()),
+    "v_knots": numbers(v_knots),
+    "weights": numbers(weights),
   }
 }
 

@@ -3,6 +3,7 @@ package "bobzhang/solidcraft/design"
 
 import {
   "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/core/set",
@@ -11,7 +12,15 @@ import {
 // Values
 pub fn and_list(Array[String]) -> String
 
+pub fn content_digest(BytesView) -> String raise DesignError
+
 pub fn copy_name(String, (String) -> Bool) -> String
+
+pub fn file_digest(BytesView) -> String
+
+pub fn names_one(@json.Json, @set.Set[UInt64]) -> Bool
+
+pub fn remove_occurrences(Map[String, @json.Json], @set.Set[UInt64]) -> Array[UInt64]
 
 pub fn settled(@sketch.Sketch) -> (@sketch.Sketch, String?)
 
@@ -74,8 +83,9 @@ pub fn Design::check_quantity(Self, String) -> Unit raise DesignError
 pub fn Design::configurations(Self) -> ConfigTable raise DesignError
 pub fn Design::configure(Self, ArrayView[Column]) -> Unit raise DesignError
 pub fn Design::copy(Self) -> Self raise DesignError
-pub fn Design::delete_feature(Self, UInt64) -> Array[UInt64] raise DesignError
+pub fn Design::delete_feature(Self, UInt64, with_component? : Bool) -> Array[UInt64] raise DesignError
 pub fn Design::delete_row(Self, RowKey) -> Unit raise DesignError
+pub fn Design::delete_section(Self, String) -> Unit raise DesignError
 pub fn Design::drawings(Self) -> Array[@json.Json] raise DesignError
 pub fn Design::evaluated(Self, Int32) -> (@sketch.Sketch, String?) raise DesignError
 pub fn Design::feature_fields(Self, UInt64) -> Map[String, @json.Json] raise DesignError
@@ -95,11 +105,13 @@ pub fn Design::parameters_csv(Self) -> String raise DesignError
 pub fn Design::paste_features(Self, Array[UInt64], Map[UInt64, (Array[String], Array[String])], @set.Set[String], by? : (Double, Double, Double), at? : Int32) -> Array[Pasted] raise DesignError
 pub fn Design::place_occurrences(Self, ArrayView[(UInt64, Array[Array[Double]], Array[Array[Double]]?)], assembly? : @json.Json?) -> Unit raise DesignError
 pub fn Design::put_rule(Self, @json.Json) -> Unit raise DesignError
+pub fn Design::quantity(Self, String) -> (Double, Bool) raise DesignError
 pub fn Design::redefine_feature(Self, UInt64, NewFeature, give? : Array[String]) -> Unit raise DesignError
 pub fn Design::remove_column(Self, Column) -> Unit raise DesignError
 pub fn Design::remove_parameter(Self, String) -> Unit raise DesignError
 pub fn Design::rename_feature(Self, UInt64, String) -> Unit raise DesignError
 pub fn Design::rename_parameter(Self, String, String) -> Int32 raise DesignError
+pub fn Design::rename_section(Self, String, String) -> Unit raise DesignError
 pub fn Design::replace(Self, Int32, @sketch.Sketch) -> Followed raise DesignError
 pub fn Design::restore(Self, Self) -> Unit raise DesignError
 pub fn Design::roll_to(Self, Int32) -> Unit raise DesignError
@@ -107,6 +119,8 @@ pub fn Design::rolled_to(Self) -> Int32? raise DesignError
 pub fn Design::root(Self) -> Map[String, @json.Json] raise DesignError
 pub fn Design::row_is_as(Self, Self, UInt64) -> Bool
 pub fn Design::save(Self, saved_radii? : Map[UInt64, @json.Json]) -> Bytes raise DesignError
+pub fn Design::save_section(Self, SavedSection) -> Unit raise DesignError
+pub fn Design::saved_sections(Self) -> Array[SavedSection] raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
 pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
@@ -210,6 +224,14 @@ pub(all) enum RowKey {
   Name(String)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct SavedSection {
+  name : String
+  planes : Array[SectionPlane]
+  hatch : Bool
+}
+pub fn SavedSection::fault(Self) -> String?
+
 #derive(@debug.Debug)
 pub struct SavedSketch {
   id : UInt64
@@ -217,6 +239,15 @@ pub struct SavedSketch {
   component : UInt64
   suppressed : Bool
   // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SectionPlane {
+  id : UInt64
+  origin : @values.Vec3
+  normal : @values.Vec3
+  hidden : Bool
+  slice : Double?
 }
 
 pub(all) enum Slot {

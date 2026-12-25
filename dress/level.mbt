@@ -23,9 +23,64 @@ priv enum Plan {
 priv struct Level {
   flat : Int32
   track : (Double) -> @values.Vec3 raise DressError
+  /// Where the end is under the flat face too, so far down the strip's other face, less that way
+  /// down; nothing where it is the same at every depth.
+  under : ((Double, Double) -> @values.Vec3 raise DressError)?
   /// Whether the edge runs on smoothly into the wall it ends on, so that the place of the end
   /// moves as the square root of the distance.
   grazes : Bool
+  /// Where the edge has moved so far on its flat face that it only just touches the wall, or nearly
+  /// so: there the place of the end moves as the square root of what is left. How far off that it
+  /// is, 0 where it touches (`closeness`).
+  close : Double?
+}
+
+///|
+/// How far across the strip from the flat face to the wall the end is at the part `x` of its edge,
+/// so that all of it runs evenly.
+fn part_across(close : Double?, x : Double) -> Double {
+  match close {
+    Some(k) => x * (x + 2.0 * k) / (1.0 + 2.0 * k)
+    None => x
+  }
+}
+
+///|
+fn Level::part(self : Level, x : Double) -> Double {
+  part_across(self.close, x)
+}
+
+///|
+/// Where the end is so far into the flat face, and so far down the strip's other face, less that
+/// way down.
+fn Level::place(
+  self : Level,
+  t : Double,
+  h : Double,
+) -> @values.Vec3 raise DressError {
+  match self.under {
+    Some(under) => under(t, h)
+    None => (self.track)(t)
+  }
+}
+
+///|
+/// How far off the place where they touch, in mm, an edge may end that runs on smoothly into a round
+/// wall: a sketch solved to its tolerance has them so, as how near they come there hardly tells.
+const TOUCH_OFF : Double = 1.0e-4
+
+///|
+/// How far from its end, `past` the place nearest to a round wall's axis, a line goes until it meets
+/// that wall, where the square of half its way through it is `square` more than `past`'s.
+fn from_touch(past : Double, square : Double, radius : Double) -> Double {
+  let far = (past * past + square).sqrt()
+  if past >= 0.0 {
+    return far - past
+  }
+  // it ends before that place, as near to the wall: from there on, and soon where it should be
+  let y = 1.0 - square.sqrt() / (0.05 * radius)
+  let left = if y > 0.0 { y * y * y } else { 0.0 }
+  far - past * (1.0 - 2.0 * left)
 }
 
 ///|
@@ -44,7 +99,10 @@ fn Plan::grazing(
     (Along(d~, rate~, ..), Round(center~, radius~, rate=0.0)) => {
       let side = if out.dot(d) > 0.0 { 1.0 } else { -1.0 }
       let r = vertex - center
-      guard r.dot(d).abs() < 1.0e-6 * radius else { return None }
+      let past = r.dot(d) * side
+      guard past > -TOUCH_OFF && past < fmax(1.0e-3 * radius, TOUCH_OFF) else {
+        return None
+      }
       let turn = -2.0 * (r - d.scale(r.dot(d))).dot(rate)
       let fall = rate.dot(rate)
       guard turn > 1.0e-3 * radius else { raise NotCovered(not_out) }
@@ -52,7 +110,7 @@ fn Plan::grazing(
         // r^2 less the square of how far off the centre the moved edge passes
         let h = turn - fall * t
         guard t >= 0.0 && h > 1.0e-6 * radius else { raise too_large() }
-        vertex + rate.scale(t) + d.scale(side * (t * h).sqrt())
+        vertex + rate.scale(t) + d.scale(side * from_touch(past, t * h, radius))
       })
     }
     (Round(center~, radius~, rate~), Along(d~, rate=still, ..)) => {
@@ -107,12 +165,50 @@ fn Plan::grazing(
 }
 
 ///|
-/// Where two plans cross as they move, from `vertex` on. `n`: the flat face's normal.
+/// How far an edge, moved into the flat face by `t`, still reaches into the round wall `wall` or
+/// round it.
+fn Plan::overlap(self : Plan, wall : Plan, t : Double) -> Double? {
+  guard wall is Round(center~, radius~, rate=0.0) else { return None }
+  match self {
+    Along(p~, d~, rate~) => {
+      let r = p + rate.scale(t) - center
+      Some(radius - (r - d.scale(r.dot(d))).len())
+    }
+    Round(center=o, radius=r, rate~) => {
+      let far = (o - center).len()
+      let r = r + rate * t
+      Some(fmin(r + radius - far, far - (r - radius).abs()))
+    }
+  }
+}
+
+///|
+/// `Level::close` of an edge that has moved by `t` at the most.
+fn Plan::closeness(self : Plan, wall : Plan, t : Double) -> Double? {
+  guard wall is Round(radius~, ..) &&
+    self.overlap(wall, 0.0) is Some(first) &&
+    self.overlap(wall, t) is Some(last) else {
+    return None
+  }
+  if last.abs() <= 1.0e-10 * radius {
+    return Some(0.0)
+  }
+  let share = last / first
+  guard share > 0.0 && share < 0.02 else { return None }
+  // the square of the place goes as share + 1.5 x, and that is to be a square
+  let a = (share + 1.5).sqrt() - share.sqrt()
+  Some(share.sqrt() / a)
+}
+
+///|
+/// Where two plans cross as they move, from `vertex` on. `n`: the flat face's normal. `closes`:
+/// they only touch at last.
 fn Plan::crossing(
   self : Plan,
   other : Plan,
   n : @values.Vec3,
   vertex : @values.Vec3,
+  closes~ : Bool = false,
 ) -> ((Double) -> @values.Vec3 raise DressError) raise DressError {
   let grazing = "blends whose edges only touch where they end"
   match (self, other) {
@@ -138,11 +234,13 @@ fn Plan::crossing(
       let side = if (vertex - foot).dot(d) > 0.0 { 1.0 } else { -1.0 }
       t => {
         let (foot, h) = root(t)
-        guard h > 1.0e-8 * radius * radius else { raise too_large() }
-        foot + d.scale(side * h.sqrt())
+        guard h > (if closes { -1.0e-9 } else { 1.0e-8 }) * radius * radius else {
+          raise too_large()
+        }
+        foot + d.scale(side * fmax(h, 0.0).sqrt())
       }
     }
-    (Round(..), Along(..)) => other.crossing(self, n, vertex)
+    (Round(..), Along(..)) => other.crossing(self, n, vertex, closes~)
     (Round(center~, radius~, rate~), Round(center=o, radius=q, rate=other_rate)) => {
       let far = (o - center).len()
       guard far > 1.0e-6 * (radius + q) else { raise NotCovered(grazing) }
@@ -159,8 +257,10 @@ fn Plan::crossing(
       let side = if (vertex - center).dot(y) > 0.0 { 1.0 } else { -1.0 }
       t => {
         let (a, h) = root(t)
-        guard h > 1.0e-8 * radius * radius else { raise too_large() }
-        center + x.scale(a) + y.scale(side * h.sqrt())
+        guard h > (if closes { -1.0e-9 } else { 1.0e-8 }) * radius * radius else {
+          raise too_large()
+        }
+        center + x.scale(a) + y.scale(side * fmax(h, 0.0).sqrt())
       }
     }
   }
@@ -260,7 +360,7 @@ fn Strip::level_place(
 ) -> @values.Vec3 raise DressError {
   let (t, h) = self.section_place(level.flat, x, grazes=level.grazes)
   let (_, down, _) = self.side_values(2 - level.flat)
-  (level.track)(t) + down.scale(h)
+  level.place(t, h) + down.scale(h)
 }
 
 ///|
@@ -345,7 +445,9 @@ fn Strip::level_edge(
 ) -> DEdge raise DressError {
   let from_flat = outward == (level.flat == 0)
   let (knots, points) = fitted(
-    w => self.level_place(level, if from_flat { w } else { 1.0 - w }),
+    w => {
+      self.level_place(level, level.part(if from_flat { w } else { 1.0 - w }))
+    },
     pieces=self.level_pieces(),
   )
   {
@@ -369,8 +471,9 @@ fn Strip::level_pcurve(
   let (knots, points) = fitted(
     w => {
       let u = if outward { w } else { 1.0 - w }
-      let x = if level.flat == 0 { u } else { 1.0 - u }
-      let (t, _) = self.section_place(level.flat, x, grazes=level.grazes)
+      let x = level.part(if level.flat == 0 { u } else { 1.0 - u })
+      let u = if level.flat == 0 { x } else { 1.0 - x }
+      let (t, h) = self.section_place(level.flat, x, grazes=level.grazes)
       let u = if level.grazes && self.cut is Flat(_, _) {
         let x = x * (2.0 - x)
         if level.flat == 0 {
@@ -381,7 +484,7 @@ fn Strip::level_pcurve(
       } else {
         u
       }
-      v3(u, along((level.track)(t)), 0.0)
+      v3(u, along(level.place(t, h)), 0.0)
     },
     pieces=self.level_pieces(),
   )
@@ -476,7 +579,8 @@ fn Strip::widened(self : Strip) -> Strip raise DressError {
   let from = to(low)
   let half = 0.5 * (high - low)
   // in one piece where that isn't too flat a weight, so that nothing breaks inside
-  let (knots, net) = if half < 1.3 {
+  let one_piece = half < 1.3
+  let (knots, net) = if one_piece {
     let c = @det.cos(half)
     (
       [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
@@ -490,16 +594,36 @@ fn Strip::widened(self : Strip) -> Strip raise DressError {
     arc_net(arc.center, from, arc.axis.cross(from), arc.radius, high - low)
   }
   let pieces = (net.length() - 1) / 2
-  let wide : Wide = { low, high, pieces, knots, net, }
+  let mut wide : Wide = { low, high, pieces, knots, net, }
+  let runs : Array[(Double, Double)] = []
   for e in self.ends {
     if e.level is Some(level) {
       let (_, _, back) = self.side_values(level.flat)
-      let a = arc.angle_of(self.start, (level.track)(0.0))
-      let b = arc.angle_of(self.start, (level.track)(back))
-      guard !wide.joints().iter().any(j => (a < j) != (b < j)) else {
-        raise NotCovered("an end that runs over a joint of its arc")
-      }
+      runs.push(
+        (
+          arc.angle_of(self.start, (level.track)(0.0)),
+          arc.angle_of(self.start, (level.track)(back)),
+        ),
+      )
     }
+  }
+  // no end may run over a joint: in more pieces, shorter ones, they are elsewhere
+  while wide
+        .joints()
+        .iter()
+        .any(j => runs.iter().any(r => (r.0 < j) != (r.1 < j))) {
+    guard !one_piece && wide.pieces < 8 else {
+      raise NotCovered("an end that runs over a joint of its arc")
+    }
+    let (knots, net) = arc_net(
+      arc.center,
+      from,
+      arc.axis.cross(from),
+      arc.radius,
+      high - low,
+      least=wide.pieces + 1,
+    )
+    wide = { ..wide, pieces: (net.length() - 1) / 2, knots, net, }
   }
   { ..self, arc: Some({ ..arc, wide: Some(wide), }), }
 }
@@ -539,6 +663,13 @@ fn Strip::level_volume(self : Strip, flat : Int32) -> Double raise DressError {
         let p = self.start + into.scale(t) + down.scale(0.5 * h)
         let s = (e : StripEnd) => {
           match e.level {
+            Some({ under: Some(under), .. }) => {
+              let mut mean = 0.0
+              gauss(0.0, 1.0, (x, w) => {
+                mean += w * (under(t, x * h) - self.start).dot(self.d)
+              })
+              mean
+            }
             Some(level) => ((level.track)(t) - self.start).dot(self.d)
             None => (e.point - p).dot(e.normal) / e.normal.dot(self.d)
           }
@@ -548,12 +679,19 @@ fn Strip::level_volume(self : Strip, flat : Int32) -> Double raise DressError {
     }
   }
   let grazes = self.ends.iter().any(e => e.level is Some({ grazes: true, .. }))
+  let mut close : Double? = None
+  for e in self.ends {
+    if e.level is Some({ close: Some(k), .. }) {
+      close = Some(fmin(k, close.unwrap_or(k)))
+    }
+  }
+  let part = (x : Double) => part_across(close, x)
   let e = 1.0e-3
   for i in 0..<8 {
     let a = i.to_double() / 8.0
     gauss(a, a + 0.125, (x, w) => {
-      let (t, h) = self.section_place(flat, x, grazes~)
-      let inset = (x : Double) => self.section_place(flat, x, grazes~).0
+      let (t, h) = self.section_place(flat, part(x), grazes~)
+      let inset = (x : Double) => self.section_place(flat, part(x), grazes~).0
       let slope = (
           8.0 * (inset(x - e) - inset(x + e)) -
           (inset(x - 2.0 * e) - inset(x + 2.0 * e))
@@ -562,7 +700,10 @@ fn Strip::level_volume(self : Strip, flat : Int32) -> Double raise DressError {
       sum += w * h * slope * length_at(t, h)
     })
   }
-  sum
+  // (the faces may lean on each other)
+  let (_, into, _) = self.side_values(flat)
+  let (_, down, _) = self.side_values(2 - flat)
+  sum * into.cross(down).len()
 }
 
 ///|
@@ -872,6 +1013,51 @@ fn DFace::over_domain(
 }
 
 ///|
+/// Where, inside [0, 1], a curve in the face's parameters crosses one of its form's knots, as the
+/// quarters of a cylinder's circle are, but for the places near those `known`.
+fn DFace::knots_met(
+  self : DFace,
+  place : (Double) -> @values.Vec2 raise DressError,
+  known : Array[Double],
+) -> Array[Double] raise DressError {
+  guard self.nurbs is Some(RationalSpline(u_knots~, v_knots~, ..)) else {
+    return []
+  }
+  let steps = 32
+  let on = Array::makei(steps + 1, i => place(i.to_double() / steps.to_double()))
+  let out : Array[Double] = []
+  for axis in 0..<2 {
+    let read = (p : @values.Vec2) => if axis == 0 { p.x } else { p.y }
+    for k in distinct(if axis == 0 { u_knots } else { v_knots }) {
+      for i in 0..<steps {
+        let below = read(at(on, i)) < k
+        if below == (read(at(on, i + 1)) < k) {
+          continue
+        }
+        let mut lo = i.to_double() / steps.to_double()
+        let mut hi = (i + 1).to_double() / steps.to_double()
+        for _ in 0..<40 {
+          let m = 0.5 * (lo + hi)
+          if (read(place(m)) < k) == below {
+            lo = m
+          } else {
+            hi = m
+          }
+        }
+        let t = 0.5 * (lo + hi)
+        if t > 1.0e-4 &&
+          t < 1.0 - 1.0e-4 &&
+          known.iter().all(x => (x - t).abs() > 1.0e-4) &&
+          out.iter().all(x => (x - t).abs() > 1.0e-4) {
+          out.push(t)
+        }
+      }
+    }
+  }
+  out
+}
+
+///|
 /// An edge in a face's parameters: exact on a flat face, fitted on a curved one.
 fn DFace::laid(
   self : DFace,
@@ -942,6 +1128,7 @@ fn DFace::laid(
   let shift = (p : @values.Vec2, d : @values.Vec2, k : Double) => {
     v2(p.x + d.x * k, p.y + d.y * k)
   }
+  let breaks = [..breaks, ..face.knots_met(t => place(t).0, breaks)]
   // even pieces, parted where the edge or the wall bends anew
   let stops : Array[Double] = []
   for i in 1..<LEVEL_PIECES {

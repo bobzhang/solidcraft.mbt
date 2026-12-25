@@ -1,0 +1,91 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/sketchfile"
+
+import {
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const JOINED : Double = 1.0e-4
+
+pub fn export_dxf(@sketch.Sketch, unit? : @dxf.LengthUnit, layer? : String, layers? : Layers, join? : Bool, curves? : Curves) -> Exported raise Refused
+
+pub fn export_svg(@sketch.Sketch, unit? : String) -> Exported raise Refused
+
+pub fn insert(@sketch.Sketch, Drawing, Placing) -> Inserted raise Refused
+
+pub fn read_dxf(String, name? : String) -> Drawing raise Refused
+
+pub fn read_svg(BytesView, name? : String, dpi? : Double) -> Drawing raise Refused
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+pub fn Refused::message(Self) -> String
+pub impl Show for Refused
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Curves {
+  Lines
+  Exact
+  Arcs
+}
+
+pub struct Drawing {
+  geoms : Array[@dxf.Geom]
+  lo : @values.Vec2
+  hi : @values.Vec2
+  sheet : (@values.Vec2, @values.Vec2)?
+  warnings : Array[String]
+  // private fields
+}
+pub fn Drawing::fitting(Self) -> Double?
+
+pub struct Exported {
+  text : String
+  curves : Int32
+  warning : String?
+}
+
+pub struct Inserted {
+  curves : Array[String]
+  texts : Array[@dxf.Geom]
+  fixed : Int32
+  group : @sketch.GroupMade?
+  warnings : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Layers {
+  Single
+  Roles
+}
+
+pub(all) struct Placing {
+  at : @values.Vec2
+  angle : Double
+  size : Size
+  centred : Bool
+  sheet : Bool
+  tolerance : Double
+  simplify : Double
+  group : Bool
+  fixed : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Size {
+  Factor(Double)
+  Width(Double)
+  Height(Double)
+}
+
+// Type aliases
+
+// Traits

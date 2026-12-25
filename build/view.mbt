@@ -120,6 +120,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
   let places = document.placements(self.run.unplaced_at(self.marker))
   let names = WorldNames::new(document, self.own_bodies())
   let images = document.mirror_images()
+  let shifted = document.expressed_moves()
   let out = []
   for body in self.own_bodies() {
     let look = match look_in(body_looks.get(body.name)) {
@@ -136,8 +137,13 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         }
       }
     }
+    let own = document.offset(body.name)
     for k, place in places.get(body.component).unwrap_or([]) {
       let (path, at) = place
+      let at = match own {
+        Some(own) => at.times(own)
+        None => at
+      }
       let mut why = body.not_final
       for id in path {
         if self.run.unplaced.get(id) is Some(reason) {
@@ -150,6 +156,9 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
       }
       if self.run.edited && path.any(id => images.contains(id)) {
         why = [..why, IMAGE_NOT_FOLLOWED]
+      }
+      if self.run.edited && path.any(id => shifted.contains(id)) {
+        why = [..why, MOVE_NOT_FOLLOWED]
       }
       let mut stands = at
       let shape = body.shape.at(at) catch {
@@ -223,3 +232,20 @@ fn Document::mirror_images(self : Document) -> Set[UInt64] {
 
 ///|
 const IMAGE_NOT_FOLLOWED : String = "It may stand elsewhere: it is the mirror image of another part, and following that after a change can't be done yet."
+
+///|
+/// The occurrences moved by expressions (`expressed_moves`).
+fn Document::expressed_moves(self : Document) -> Set[UInt64] {
+  let out : Set[UInt64] = Set([])
+  for item in list_in(self.root, "occurrences") {
+    if item is Object(o) &&
+      !list_in(o, "expressed_moves").is_empty() &&
+      whole(o.get("id")) is Some(id) {
+      out.insert(id)
+    }
+  }
+  out
+}
+
+///|
+const MOVE_NOT_FOLLOWED : String = "It may stand elsewhere: it was moved by an expression, and following that after a change can't be done yet."

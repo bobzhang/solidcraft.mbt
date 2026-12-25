@@ -77,7 +77,7 @@ export default page => {
       acts(b("Rename", "Its places follow", () => change("Renaming the component", { act: "rename", component: c.id, name: to })), on ? b("Work on the design", "New steps go into the design itself again", () => work(0)) : b("Work on it", "New steps and sketches go into it", () => work(c.id), c.virtual), b("New one in it", "A component inside this one", () => create(c.id))),
       acts(b("Move bodies into it", "They stay where they are", () => begin("move_bodies")), b("Copy bodies into it", "The bodies themselves stay", () => begin("copy_bodies")), b("Take steps into it", "Sketches and steps, with the bodies they make", () => { show("steps"); steps = []; page.redraw(); }), b("For the part list", "Its part number, material and how it counts", () => { show("texts"); texts = {}; page.redraw(); }), color, b("Next colour", "The one after its own", () => change("Colouring the component", { act: "next_color", component: c.id }))),
       ...(all.occurrences.some(o => o.parent === c.id) ? [acts(b("Unlock what is in it", "Its parts can move on their own again", () => change("Unlocking it", { act: "unlock", component: c.id })))] : []),
-      ...(c.linked !== null ? [p(`Linked to ${c.linked || "a design without a file"}. What changes there is not read here.`), acts(b("Break the link", "It keeps the bodies it has, and can be changed here", async () => { const done = await change("Breaking the link", { act: "break_link", component: c.id }); page.say(done ? done.notes.join(" ") : why); }))] : []),
+      ...(c.linked !== null ? [p(`Linked to ${c.linked || "a design without a file"}, and as that file was when it was last read.`), acts(b("Its link", "Update it, link another design, or break the link", () => page.part("links").list()))] : []),
       el("h4", { textContent: own.length === 1 ? "Its place" : `Its ${own.length} places` }),
       ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Bring to", "Click a place on it and one on another part: they meet", () => { show("align"); line = { occurrence: o.id, name: o.name, spots: [], same: false }; page.redraw(); }, o.grounded), b("Place again", "One more of the same", () => start("place", o)), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded }))), inside(o))),
       said(), acts(b("Delete", "The component, all its places and the steps in it", async () => { if (await change("Deleting the component", { act: "delete", component: c.id })) show("list", 0); }), b("Back", "To the list of components", () => show("list", 0)))];
@@ -151,6 +151,9 @@ export default page => {
   }
 
   const me = {
+    name: "components", places,
+    /** Its details; also right after it was made. */
+    one: id => show("one", id),
     icons: { components: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="8.5" y="13.5" width="7" height="7" rx="1"/>' },
     menu: { title: "Assembly", icon: "components", items: () => [
       ["components", "Components", "Their names, places and bodies", () => show("list", 0)],

@@ -68,26 +68,58 @@ fn root(up : Array[Int32], i : Int32) -> Int32 {
 }
 
 ///|
-/// Which of the face's whole turns the angles lie at an end of.
-fn Fac::seams_at(self : Fac, angle : @values.Vec2) -> (Bool, Bool) {
+/// Which of the face's whole turns the angles lie at an end of, within `slack`.
+fn Fac::seams_at(
+  self : Fac,
+  angle : @values.Vec2,
+  slack : Double,
+) -> (Bool, Bool) {
   let (a, b) = self.map.angles()
   let on = (range : (Double, Double), th : Double) => {
     let (lo, hi) = range
-    if self.winds() {
+    if !(hi > lo) {
+      // no turn that way at all
+      false
+    } else if self.winds() {
       // (its ends lie apart)
-      (th - lo).abs() < 1.0e-7 || (th - hi).abs() < 1.0e-7
+      (th - lo).abs() < slack || (th - hi).abs() < slack
     } else {
-      hi - lo > TAU - 1.0e-9 && (near_angle(th, lo) - lo).abs() < 1.0e-7
+      hi - lo > TAU - 1.0e-9 && (near_angle(th, lo) - lo).abs() < slack
     }
   }
   (on(a, angle.x), on(b, angle.y))
 }
 
 ///|
+/// The angle that is nothing at a point: what the tolerance is on a cylinder or a cone there,
+/// as another body's seam may lie beside this one's by that much.
+fn Work::slack(self : Work, f : Fac, p : @values.Vec3) -> Double {
+  match f.srf {
+    Cylinder(a, ..) | Cone(a, ..) =>
+      match a.turn(p) {
+        Some((rho, _)) if rho > 1.0e3 * self.eps => dmax(1.0e-7, self.eps / rho)
+        _ => 1.0e-7
+      }
+    _ => 1.0e-7
+  }
+}
+
+///|
 /// Whether the point of the face's surface lies on a seam of it.
 fn Work::on_seam(self : Work, f : Fac, p : @values.Vec3) -> Bool {
-  let (a, b) = f.seams_at(f.srf.angles_of(self.chart_in(f, p)))
+  let (a, b) = f.seams_at(
+    f.srf.angles_of(self.chart_in(f, p)),
+    self.slack(f, p),
+  )
   a || b
+}
+
+///|
+/// Whether the arc runs along a seam of the face, and doesn't only cross one half way.
+fn Work::runs_on_seam(self : Work, f : Fac, a : Arc) -> Bool {
+  [0.5, 0.3, 0.7]
+  .iter()
+  .all(k => self.on_seam(f, a.crv.at(a.t0 + k * (a.t1 - a.t0))))
 }
 
 ///|
@@ -128,6 +160,7 @@ fn Work::merge_faces(
   let gone : Map[Int32, Bool] = Map([])
   let touched : Map[Int32, Bool] = Map([])
   let seams = []
+  let (lent, gives) = self.lent(sheets, uses)
   for id, u in uses {
     let a = self.arcs[id]
     if !(a.on_a && a.on_b) || u.length() != 2 {
@@ -145,11 +178,25 @@ fn Work::merge_faces(
       // its own seam
       continue
     }
+    if s.face == t.face && gives.contains(i) != gives.contains(j) {
+      // (a stretch of a wall that goes to the plane it lies in, and the rest of the wall)
+      continue
+    }
     let p = a.middle()
     if s.face != t.face {
       let on = (f : Fac) => f.srf.turns() && self.on_seam(f, p)
       if f.op == g.op && on(f) && on(g) {
         // two faces of one body with their surface's seam between them
+        continue
+      }
+      if lent.get(id) is Some((strip, plane)) {
+        let (x, y) = (root(up, strip), root(up, plane))
+        if x != y {
+          up[x] = y
+        }
+        gone[id] = true
+        touched[a.v0] = true
+        touched[a.v1] = true
         continue
       }
       guard same_surface(f.srf, g.srf, p, a.box.diagonal(), self.eps) is Some(_) else {
@@ -161,38 +208,44 @@ fn Work::merge_faces(
       }
       let n = f.outward(p).scale(if s.forward == f.out { 1.0 } else { -1.0 })
       let m = g.outward(p).scale(if t.forward == g.out { 1.0 } else { -1.0 })
-      if n.dot(m) < 0.0 || !self.one_turn(f, g) {
+      if n.dot(m) < 0.0 {
         continue
       }
     }
-    if (a.src is Cut(_, m, n) && m == n) ||
-      (
-        f.op != g.op &&
-        f.srf.turns() &&
-        (self.on_seam(f, p) || self.on_seam(g, p))
-      ) {
+    let (x, y) = (root(up, i), root(up, j))
+    // the first body's earliest face gives the surface, or else the one that takes the other
+    // in: a full turn a part of one
+    let (kept, lost) = if x < y { (x, y) } else { (y, x) }
+    let one = self.faces[sheets[kept].face]
+    let two = self.faces[sheets[lost].face]
+    let turned = if sheets[kept].face == sheets[lost].face ||
+      self.one_turn(one, two) {
+      false
+    } else if one.srf is (Cylinder(_, ..) | Cone(_, ..)) &&
+      self.one_turn(two, one) {
+      true
+    } else {
+      continue
+    }
+    if (a.src is Cut(_, m, n) && m == n) || f.srf.turns() {
       seams.push(id)
     } else {
       gone[id] = true
     }
     touched[a.v0] = true
     touched[a.v1] = true
-    let (x, y) = (root(up, i), root(up, j))
-    if x != y {
-      // the first body's earliest face gives the surface
-      if x < y {
-        up[y] = x
-      } else {
-        up[x] = y
-      }
+    if turned {
+      up[kept] = lost
+    } else if x != y {
+      up[lost] = kept
     }
   }
-  // a seam run on over the second body stays where the first's face took that in
+  // what lies on the written face's seam stays, a seam run on over the other body too
   for id in seams {
     let a = self.arcs[id]
     guard uses.get(id) is Some(u) else { continue }
     let f = self.faces[sheets[root(up, u[0].0)].face]
-    if f.op != 0 || !self.on_seam(f, a.middle()) {
+    if !self.runs_on_seam(f, a) {
       gone[id] = true
     }
   }
@@ -234,10 +287,10 @@ fn Work::merge_faces(
     let a = self.arcs[id]
     if f.srf.turns() && h.bound && k.bound && sheets[i].face == sheets[j].face {
       // a seam: the written face's own stays
-      if self.on_seam(f, a.middle()) {
+      if self.runs_on_seam(f, a) {
         continue
       }
-    } else if f.srf.turns() && self.on_seam(f, a.middle()) {
+    } else if f.srf.turns() && self.runs_on_seam(f, a) {
       // the first's, run on over the second
       continue
     } else if i == j && f.srf.turns() {
@@ -281,6 +334,14 @@ fn Work::merge_faces(
       }
       let turned = t.forward != s.forward
       for l in t.loops {
+        // (on a surface that goes round more than once a point tells no angle: the face's own
+        // arcs keep theirs, and the others' follow from these along the loop)
+        let own = if f.winds() && t.face == s.face {
+          self.loop_angles(f, l)
+        } else {
+          l.map(h => h.angle)
+        }
+        let l = l.mapi((k, h) => { ..h, angle: own[k], })
         let l = if turned {
           l.rev().map(h => { ..h, forward: !h.forward, })
         } else {
@@ -291,6 +352,8 @@ fn Work::merge_faces(
             halves.push(
               if t.face == s.face {
                 h
+              } else if f.winds() {
+                { ..h, angle: unknown, }
               } else {
                 { ..h, angle: self.angle_on(f, h), }
               },
@@ -408,9 +471,50 @@ fn Work::one_turn(self : Work, f : Fac, g : Fac) -> Bool {
           return false
         }
       }
+      if self.passes(f, e) {
+        return false
+      }
     }
   }
   true
+}
+
+///|
+/// Whether an edge on the surface of a cylinder's or cone's part passes over one of the
+/// part's straight ends: between its samples it may run over a narrow gap.
+fn Work::passes(self : Work, f : Fac, e : Edg) -> Bool {
+  guard f.srf is (Cylinder(_, ..) | Cone(_, ..)) && f.srf.axis() is Some(a) else {
+    return false
+  }
+  let (lo, hi) = f.map.angles().0
+  if hi - lo > TAU - 1.0e-9 {
+    return false
+  }
+  for th in [lo, hi] {
+    let (out, t) = a.spoke(th)
+    guard curve_field(
+        e.crv,
+        e.t0,
+        e.t1,
+        p => ((p - a.o).dot(t), t),
+        if e.crv is Line(_, _) {
+          0
+        } else {
+          1
+        },
+        self.eps,
+      )
+      is At(ts) else {
+      continue
+    }
+    for s in ts {
+      let p = e.crv.at(s)
+      if (p - a.o).dot(out) > 0.0 && !self.at_end(e, p) {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -424,7 +528,7 @@ fn Work::angle_on(self : Work, f : Fac, h : Half) -> @values.Vec2 {
   let t = 0.5 * (a.t0 + a.t1)
   let (p, d, _) = a.crv.ders(t)
   let th = f.srf.angles_of(self.chart_in(f, p))
-  let (first, second) = f.seams_at(th)
+  let (first, second) = f.seams_at(th, self.slack(f, p))
   if !first && !second {
     return th
   }
@@ -462,6 +566,7 @@ fn Work::merge_edges(
 ) -> Unit {
   let ends : Map[Int32, Array[Int32]] = Map([])
   let uses = uses_of(sheets)
+  let both : Map[Int32, (Bool, Bool)] = Map([])
   for a in self.arcs {
     if uses.contains(a.id) {
       for v in [a.v0, a.v1] {
@@ -470,10 +575,26 @@ fn Work::merge_edges(
           None => ends[v] = [a.id]
         }
       }
-      if a.on_a && a.on_b {
-        touched[a.v0] = true
-        touched[a.v1] = true
-      }
+    }
+    // wherever both bodies have an edge
+    for v in [a.v0, a.v1] {
+      let (one, two) = both.get_or_default(v, (false, false))
+      both[v] = (one || a.on_a, two || a.on_b)
+    }
+  }
+  for v, b in both {
+    if b.0 && b.1 {
+      touched[v] = true
+    }
+  }
+  // or where one edge was cut and nothing else meets it
+  for v, e in ends {
+    if e is [i, j] &&
+      i != j &&
+      self.arcs[i].src is Piece(k) &&
+      self.arcs[j].src is Piece(l) &&
+      k == l {
+      touched[v] = true
     }
   }
   let order = touched.keys().collect()
@@ -489,8 +610,19 @@ fn Work::merge_edges(
     if ua.length() != ub.length() {
       continue
     }
-    // not on a seam of a face there
-    if ua.length() == 2 &&
+    // not where an edge comes to a seam; but the pieces of one straight seam are one
+    let along_seam = (u : Array[(Int32, Half)], p : @values.Vec3) => {
+      u.length() == 2 &&
+      u
+      .iter()
+      .all(x => {
+        let f = self.faces[sheets[x.0].face]
+        f.srf is (Cylinder(_, ..) | Cone(_, ..)) && self.on_seam(f, p)
+      })
+    }
+    let seam = along_seam(ua, a.middle()) && along_seam(ub, b.middle())
+    if !seam &&
+      ua.length() == 2 &&
       ua[0].0 == ua[1].0 &&
       self.faces[sheets[ua[0].0].face].srf.turns() {
       continue
@@ -506,11 +638,17 @@ fn Work::merge_edges(
           | Spun({ a: x, .. })
           | Cap({ a: x, .. })) &&
           !(x.turn(self.verts[v]) is Some((rho, _)) && rho > self.eps)
-        pole || (f.srf.turns() && self.on_seam(f, self.verts[v]))
+        pole || (!seam && f.srf.turns() && self.on_seam(f, self.verts[v]))
       }) {
       continue
     }
-    guard self.run_on(a, b, v) is Some(arc) else { continue }
+    let arc = match self.run_on(a, b, v) {
+      Some(arc) => arc
+      None => {
+        guard self.run_round(a, b, v) is Some(arc) else { continue }
+        arc
+      }
+    }
     self.arcs.push(arc)
     // in the loops: the first arc's halves become the new one's, the second's go
     let fresh = []
@@ -551,6 +689,100 @@ fn Work::merge_edges(
       }
     }
   }
+}
+
+///|
+/// The parameters an arc's ends have in the operands' records.
+fn Work::record_ends(self : Work, a : Arc) -> (Double, Double)? {
+  match a.src {
+    Piece(k) => {
+      let e = self.edges[k]
+      Some(
+        (
+          if a.t0 == e.t0 {
+            e.rec.interval.0
+          } else {
+            e.record(a.t0)
+          },
+          if a.t1 == e.t1 {
+            e.rec.interval.1
+          } else {
+            e.record(a.t1)
+          },
+        ),
+      )
+    }
+    Joined(_, r0, r1) => Some((r0, r1))
+    Cut(_, _, _) => None
+  }
+}
+
+///|
+/// The arc over two edges of one operand, or of both, that are parts of one circle or
+/// ellipse with one parameter, as the vertex between them was left by an earlier step (the
+/// original's `is_topological_vertex` asks for the same parameter there).
+fn Work::run_round(self : Work, a : Arc, b : Arc, v : Int32) -> Arc? {
+  guard a.crv is Conic(c) && b.crv is Conic(d) else { return None }
+  if c.o.dist(d.o) > 1.0e-9 * (1.0 + c.a) ||
+    c.x.dist(d.x) > 1.0e-9 ||
+    c.y.dist(d.y) > 1.0e-9 ||
+    (c.a - d.a).abs() > 1.0e-9 * (1.0 + c.a) ||
+    (c.b - d.b).abs() > 1.0e-9 * (1.0 + c.b) {
+    return None
+  }
+  let (one, two) = if a.v1 == v && b.v0 == v {
+    (a, b)
+  } else if a.v0 == v && b.v1 == v {
+    (b, a)
+  } else {
+    return None
+  }
+  guard self.record_ends(one) is Some((r0, r)) &&
+    self.record_ends(two) is Some((s, r1)) else {
+    return None
+  }
+  if (r - s).abs() > 1.0e-9 * (1.0 + r.abs()) {
+    return None
+  }
+  let span = one.t1 - one.t0 + (two.t1 - two.t0)
+  let closed = one.v0 == two.v1
+  if span > TAU + 1.0e-9 || closed != (span > TAU - 1.0e-9) {
+    return None
+  }
+  let span = if closed { TAU } else { span }
+  // a circle's angle from where the arc starts; an ellipse's from its own axis
+  let (crv, t0) = if c.a == c.b {
+    let (s, k) = @det.sin_cos(one.t0)
+    (
+      { ..c, x: along(c.x.scale(k), s, c.y), y: along(c.y.scale(k), -s, c.x), },
+      0.0,
+    )
+  } else {
+    let t0 = one.t0 - (one.t0 / TAU).floor() * TAU
+    if t0 + span > TAU {
+      return None
+    }
+    (c, t0)
+  }
+  let whole : Section = {
+    crv: Conic(crv),
+    t0: 0.0,
+    t1: TAU,
+    closed: true,
+    tangent: false,
+    traced: false,
+  }
+  let arc = self.new_arc(
+    Joined(whole, r0, r1),
+    Conic(crv),
+    t0,
+    t0 + span,
+    one.v0,
+    two.v1,
+  )
+  arc.on_a = a.on_a && b.on_a
+  arc.on_b = a.on_b && b.on_b
+  Some(arc)
 }
 
 ///|

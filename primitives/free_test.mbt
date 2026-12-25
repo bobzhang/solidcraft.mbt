@@ -275,3 +275,31 @@ test "a spline that comes back to the axis inside itself is refused" {
   })
   assert_true(said.contains("touches the revolve axis"), msg=said)
 }
+
+///|
+test "an arc whose centre lies past the axis turns into a barrel" {
+  let (r, c, w) = (50.0, 30.0, 20.0)
+  let high = (r * r - w * w).sqrt() - c
+  let half = @det.atan2(w, high + c)
+  let area = r * r * half - w * (high + c)
+  let volume = pi *
+    (
+      2.0 * (r * r * w - w * w * w / 3.0) -
+      2.0 * c * (area + 2.0 * w * (high + c)) +
+      2.0 * c * c * w
+    )
+  let barrel : Array[@values.Seg2] = [
+    Line(a=v2(-w, 0.0), b=v2(w, 0.0)),
+    Line(a=v2(w, 0.0), b=v2(w, high)),
+    Arc(center=v2(0.0, -c), radius=r, start=pi / 2.0 - half, sweep=2.0 * half),
+    Line(a=v2(-w, high), b=v2(-w, 0.0)),
+  ]
+  for turn in [pi / 2.0, pi, tau] {
+    check_volume(
+      "\{turn}",
+      turn_about(flat_xy, barrel, (1, 0), turn),
+      volume * turn / tau,
+      within=1.0e-9,
+    )
+  }
+}

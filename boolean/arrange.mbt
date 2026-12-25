@@ -110,9 +110,12 @@ fn Work::cut_edges(self : Work) -> Unit raise BooleanError {
       if f.srf is Other(_) {
         continue
       }
+      if self.cut_over_strips(k, i) {
+        continue
+      }
       match curve_surface(e.crv, e.t0, e.t1, f.srf, eps) {
         At(ts) =>
-          for t in ts {
+          for t in self.cut_strips(k, i, ts) {
             let p = e.crv.at(t)
             if self.at_end(e, p) {
               continue
@@ -548,6 +551,10 @@ fn Work::cut_faces(
         is Some(way) {
         same.push((i, j, way))
         continue
+      }
+      if shares_a_strip(f.srf, g.srf) {
+        // one for part of the way
+        same.push((i, j, true))
       }
       let rim = (f : Fac, g : Fac) => {
         f.srf is (Net(_) | Spun(_) | Cap(_)) &&

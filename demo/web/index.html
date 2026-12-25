@@ -4,13 +4,42 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SolidCraft in MoonBit</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%233a88ee'/%3E%3Cpath d='M12 12 21 7M12 12v10M12 12 3 7' stroke='%231c1f26' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="app.css">
+<script>
+// Outside the modules, so that it works when one of them doesn't come: the page is loaded once more by
+// itself, and after that it says what is wrong.
+function notLoaded() {
+  if (notLoaded.done) return;
+  notLoaded.done = true;
+  let again = false;
+  try { again = !sessionStorage.getItem("loaded again"); sessionStorage.setItem("loaded again", "yes"); } catch { /* private window */ }
+  if (again) return setTimeout(() => location.reload(), 1000);
+  notLoaded.says("Part of the page could not be loaded", "The connection may have broken off. Nothing of yours is lost: no design was open yet.");
+}
+notLoaded.says = (title, text) => {
+  const d = document.querySelector("#dialog");
+  if (!d) return addEventListener("DOMContentLoaded", () => notLoaded.says(title, text));
+  const add = (tag, textContent, to = d) => to.appendChild(Object.assign(document.createElement(tag), { textContent }));
+  d.replaceChildren();
+  add("h2", title);
+  add("p", text);
+  const end = add("div", "");
+  end.className = "end";
+  Object.assign(add("button", "Reload", end), { className: "primary", onclick: () => location.reload() });
+  if (!d.open) d.showModal();
+};
+addEventListener("load", () => {
+  if (notLoaded.done) return;
+  try { sessionStorage.removeItem("loaded again"); } catch { /* private window */ }
+  if (!document.querySelector("#tools").firstChild) notLoaded.says("The page did not start", "This browser may be too old for it. Chrome 130, Firefox 134 or Safari 26 and later can run it.");
+});
+</script>
+<link rel="stylesheet" href="app.css" onerror="notLoaded()">
 <body>
 <header id="bar">
   <span class="mark" aria-hidden="true"></span><h1>SolidCraft <small>in MoonBit</small></h1>
   <div class="tab" id="docname" title="The open design">No design</div>
   <span class="grow"></span>
-  <span id="busy" role="status" aria-live="polite"></span>
+  <span id="busy" role="status" aria-live="polite"></span><button id="stop" title="End this and open the design as it was after the last change" hidden>Stop</button>
   <button id="theme" class="quiet" title="Light or dark"></button>
   <button id="about" class="quiet" title="About this demo"></button>
 </header>
@@ -43,5 +72,5 @@
 <div id="menu" popover role="menu"></div>
 <dialog id="dialog"></dialog>
 <input id="file" type="file" accept=".solidcraft,.sc,.step,.stp" hidden>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js" onerror="notLoaded()"></script>
 </html>

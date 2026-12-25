@@ -290,14 +290,34 @@ fn Model::plug(
     let o = get(old_e, e)
     let n = get(new_e, e)
     // the strip lies to the left of the walk: towards the new edge from the old, or back
-    let (mid, d) = self.edge(e).path.at(0.5)
-    let along = if way { d } else { -d }
     guard rim.paths.get(e) is Some(path) else { raise Broken("a plug's edge") }
-    let up = path.at(0.5).0 - mid
-    let outward = along.cross(up).dot(sup.grad(mid)) *
-      (if adds { 1.0 } else { -1.0 })
-    if outward.abs() <= 1.0e-9 * along.len() * up.len() {
+    // (where the two edges are farthest apart: a leaning pin's rims touch in the middle)
+    let mut outward = 0.0
+    let mut against = 0.0
+    let mut size = 0.0
+    for t in [0.5, 0.125, 0.25, 0.375, 0.625, 0.75, 0.875] {
+      let (from, d) = self.edge(e).path.at(t)
+      let along = if way { d } else { -d }
+      let up = path.at(t).0 - from
+      let x = along.cross(up).dot(sup.grad(from)) *
+        (if adds { 1.0 } else { -1.0 })
+      size = fmax(size, along.len() * up.len())
+      if x * outward < 0.0 {
+        if x.abs() > outward.abs() {
+          against = outward.abs()
+          outward = x
+        } else {
+          against = fmax(against, x.abs())
+        }
+      } else if x.abs() > outward.abs() {
+        outward = x
+      }
+    }
+    if outward.abs() <= 1.0e-9 * size {
       raise Unsupported("a move along the surface beside the face")
+    }
+    if against > 0.1 * outward.abs() {
+      raise Unsupported("a face whose edge crosses where it was as it moves")
     }
     let walks = if whole[k] {
       if adds {

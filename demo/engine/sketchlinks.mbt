@@ -4,7 +4,8 @@
 // when the body changes; anything else is refused.
 
 ///|
-/// `project` a face or an edge of a body, set a `text`, or `unlink` curves; false when it is
+/// `project` a face or an edge of a body, set a `text`, insert the
+/// `drawing` that was opened, or `unlink` curves; false when it is
 /// none of these.
 fn linked(
   k : Sketching,
@@ -20,6 +21,7 @@ fn linked(
       guard session.val is Some(s) else { raise Unfit("No design is open.") }
       letters(s, k, asked)
     }
+    "drawing" => insert_drawing(k, asked)
     "unlink" => {
       let links = []
       for c in indexes(asked.get("curves"), k.sketch.curves.length()) {

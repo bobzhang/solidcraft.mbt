@@ -60,20 +60,10 @@ pub fn base(
   } else {
     { x: plane.x, y: -plane.y, z: -up, shift: plane.origin + up.scale(t), }
   }
-  let mirror = (p : @values.Vec2) => if flip { p } else { v2(p.x, -p.y) }
   let drawn = []
   let turned_over = (l : @values.Loop2, names : Array[String]?) => {
     let segs = l.segs.mapi((i, s) => {
-      let m : @values.Seg2 = match s {
-        Line(a~, b~) => Line(a=mirror(a), b=mirror(b))
-        Arc(center~, radius~, start~, sweep~) =>
-          if flip {
-            s
-          } else {
-            Arc(center=mirror(center), radius~, start=-start, sweep=-sweep)
-          }
-        s => s
-      }
+      let m = if flip { s } else { turned_over_seg(s) }
       if names is Some(n) && n.get(i) is Some(k) {
         drawn.push((m, "side:" + k))
       }
@@ -81,10 +71,15 @@ pub fn base(
     })
     ({ segs, } : @values.Loop2)
   }
-  for l in region.loops() {
-    for s in l.segs {
-      known_seg(s)
+  // The kernel sews no wall whose edge closes on itself.
+  let closed = (l : @values.Loop2) => {
+    runs_of(l.segs) is [run] && !(run.segs is [Arc(..), ..])
+  }
+  if closed(region.outer) || region.holes.any(closed) {
+    if region.loops().fold(init=2, (n, l) => n + runs_of(l.segs).length()) < 4 {
+      raise Refused("invalid input: a solid needs 4…200000 faces")
     }
+    raise Refused("invalid input: sew: a degenerate edge")
   }
   let outer = turned_over(region.outer, keys.get(0)).ccw()
   let holes = region.holes.mapi((i, h) => {

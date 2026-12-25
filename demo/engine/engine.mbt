@@ -7,10 +7,9 @@ priv struct Session {
   name : String
   /// The unit of its lengths, such as `mm` or `in`.
   units : String
-  /// Copies of the design from before each change, and after those undone, each with why its
-  /// joints were not solved.
-  undo : Array[(@design.Design, String)]
-  redo : Array[(@design.Design, String)]
+  /// The design from before each change, and after those undone.
+  undo : Array[Past]
+  redo : Array[Past]
   /// Why the joints could not put the parts in place after the last change, or "".
   mut unsettled : String
   /// The bodies the page was last told of, by the index it has for them.
@@ -23,6 +22,24 @@ priv struct Session {
   mut active : @components.Active
   /// The design when it last had the values of a row of its configurations, or was opened.
   mut configured : @design.Design?
+}
+
+///|
+/// A design that undo or redo brings back, with why its joints were not solved and a number of
+/// its own.
+priv struct Past {
+  design : @design.Design
+  unsettled : String
+  number : Int32
+}
+
+///|
+let pasts : Ref[Int32] = Ref(0)
+
+///|
+fn Past::new(design : @design.Design, unsettled : String) -> Past {
+  pasts.val += 1
+  { design, unsettled, number: pasts.val, }
 }
 
 ///|
@@ -122,6 +139,7 @@ fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
   try {
     change(s)
     s.model.update()
+    record_numbers(s)
     if solve {
       settle_joints(s)
     }
@@ -141,7 +159,7 @@ fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
   if s.undo.length() >= MOST_UNDO {
     s.undo.remove(0) |> ignore
   }
-  s.undo.push((before, unsettled))
+  s.undo.push(Past::new(before, unsettled))
   s.redo.clear()
   s.model.set_marker(present(s))
   ""
@@ -294,19 +312,14 @@ fn step_at(s : Session, index : Int32) -> UInt64 raise Unfit {
 }
 
 ///|
-fn swap(
-  from : (Session) -> Array[(@design.Design, String)],
-  to : (Session) -> Array[(@design.Design, String)],
-) -> Unit {
-  guard session.val is Some(s) && from(s).pop() is Some((kept, unsettled)) else {
-    return
-  }
+fn swap(from : (Session) -> Array[Past], to : (Session) -> Array[Past]) -> Unit {
+  guard session.val is Some(s) && from(s).pop() is Some(kept) else { return }
   try {
     let now = s.model.design.copy()
-    s.model.design.restore(kept)
+    s.model.design.restore(kept.design)
     s.model.update()
-    to(s).push((now, s.unsettled))
-    s.unsettled = unsettled
+    to(s).push(Past::new(now, s.unsettled))
+    s.unsettled = kept.unsettled
     s.model.set_marker(present(s))
   } catch {
     _ => ()
@@ -323,6 +336,50 @@ pub fn undo() -> Unit {
 #export_name("redo")
 pub fn redo() -> Unit {
   swap(s => s.redo, s => s.undo)
+}
+
+///|
+/// The last `most` changes that can be undone, the oldest first: the number of the design from
+/// before each, and why its joints were not solved.
+#export_name("undo_list")
+pub fn undo_list(most : Int32) -> String {
+  guard session.val is Some(s) else { return "[]" }
+  let from = (s.undo.length() - most).max(0)
+  Json::array(
+    s.undo[from:]
+    .iter()
+    .map(p => Json::array([whole(p.number), Json::string(p.unsettled)]))
+    .to_array(),
+  ).stringify()
+}
+
+///|
+/// Write the file of the design with this number in the list of `undo_list` to the memory: its
+/// length, or -1.
+#export_name("undo_file")
+pub fn undo_file(number : Int32) -> Int32 {
+  guard session.val is Some(s) &&
+    s.undo.iter().find_first(p => p.number == number) is Some(past) else {
+    return -1
+  }
+  let bytes = past.design.copy().save() catch { _ => return -1 }
+  guard reserve(bytes.length()) else { return -1 }
+  for i, byte in bytes {
+    store_byte(i, byte)
+  }
+  bytes.length()
+}
+
+///|
+/// Make the design whose file is in the memory the one that the next undo brings back.
+#export_name("undo_add")
+pub fn undo_add(length : Int32, unsettled : String) -> String {
+  guard session.val is Some(s) else { return "No design is open." }
+  let design = @design.Design::open(received(length)) catch {
+    e => return reason(e)
+  }
+  s.undo.push(Past::new(design, unsettled))
+  ""
 }
 
 ///|

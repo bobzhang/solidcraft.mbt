@@ -114,7 +114,12 @@ priv struct BlockLayout {
 }
 
 ///|
-fn read_content(json : Json) -> Array[CellPart] raise DrawingError {
+/// A text with fields. How a field is to be written is refused in a title block, and passed over
+/// where `formats` are allowed, as no field reads it.
+fn read_content(
+  json : Json,
+  formats~ : Bool = false,
+) -> Array[CellPart] raise DrawingError {
   as_list(json, "a cell's content").map(part => {
     match variant_of(part, "a part of a cell") {
       ("text", words) => Words(as_text(words, "a cell's text"))
@@ -134,8 +139,11 @@ fn read_content(json : Json) -> Array[CellPart] raise DrawingError {
           let format = fields_of(format, "a field's format", [
             "unit", "decimals",
           ])
-          if given(format, "unit") is Some(_) ||
-            given(format, "decimals") is Some(_) {
+          if !formats &&
+            (
+              given(format, "unit") is Some(_) ||
+              given(format, "decimals") is Some(_)
+            ) {
             damaged(
               "title block: a title block's field is shown as its source gives it",
             )

@@ -13,10 +13,22 @@ pub fn Sketch::add_curve(
   kind : CurveKind,
   id? : String,
 ) -> Int32 raise SketchError {
+  let (prefix, kind) = self.checked_curve(kind)
+  let id = self.curve_id(id, prefix)
+  self.push_curve(id, kind)
+}
+
+///|
+/// A curve that the sketch can take, with the letter its ids start with; raises for one that
+/// is no curve.
+fn Sketch::checked_curve(
+  self : Sketch,
+  kind : CurveKind,
+) -> (String, CurveKind) raise SketchError {
   if kind.point_ids().any(p => p < 0 || p >= self.points.length()) {
     raise Invalid("curve point out of range")
   }
-  let (prefix, kind) : (String, CurveKind) = match kind {
+  match kind {
     Line(..) => ("l", kind)
     Circle(r~, ..) => {
       if !radius_in_range(r) {
@@ -83,8 +95,6 @@ pub fn Sketch::add_curve(
       ("n", kind)
     }
   }
-  let id = self.curve_id(id, prefix)
-  self.push_curve(id, kind)
 }
 
 ///|

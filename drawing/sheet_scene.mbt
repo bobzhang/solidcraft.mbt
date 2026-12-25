@@ -40,7 +40,14 @@ pub struct SheetPicture {
   views : Array[ShownView]
   /// What is on the sheet that this port doesn't draw, in words.
   missing : Array[String]
+  /// What the sheet is without by its own design, which doesn't keep it from being written: the
+  /// leader of a note that stands on what it points at.
+  left_out : Array[String]
   dimensions : Array[ShownDimension]
+  centres : Array[ShownCentre]
+  notes : Array[ShownNote]
+  tables : Array[ShownTable]
+  balloons : Array[ShownBalloon]
   /// The wide line of each view's line group, by its id, and that of the sheet.
   priv wide : Map[UInt64, Double]
   priv sheet_wide : Double
@@ -73,6 +80,7 @@ pub fn Drawing::picture(
   }
   let layout = self.layout(sheet)
   let missing = self.missing_on(id)
+  let left_out = []
   let groups : Array[(Int32, Group)] = []
   let join = (group : Group) => groups.push((group.kind.band(), group))
   let mut unset = false
@@ -188,6 +196,19 @@ pub fn Drawing::picture(
   // The boxes of each view's dimensions, which its label keeps clear of.
   let beside : Map[UInt64, Array[Aabb2]] = Map([])
   let shown_dimensions = []
+  // The dimensions and notes on views, which are painted by view and id.
+  let annotations : Array[(UInt64, UInt64, Group)] = []
+  let marks = self.centre_groups(sheet, on_views, bodies, missing)
+  let strokes : Map[UInt64, Array[(Vec2, Vec2)]] = Map([])
+  for mark in marks {
+    let (view, group) = mark
+    let lines = straight_strokes([group])
+    match strokes.get(view) {
+      Some(on) => on.append(lines)
+      None => strokes[view] = lines
+    }
+  }
+  let obstacles : GapObstacles = { lines: [], boxes: [], }
   for one in self.dimensions_on(id) {
     let (view, read) = one
     // One on a view that isn't drawn goes with it.
@@ -198,17 +219,18 @@ pub fn Drawing::picture(
     }
     let made = try {
       let d = read.unwrap_or_error()
-      no_cut(resolved)
       let bodies = self.source_bodies(resolved, bodies)
-      let items = self.dimension_items(
+      let laid = self.dimension_items(
         d,
         resolved,
         bodies,
         picture.items,
+        strokes.get(view).unwrap_or([]),
         lettering,
       )
       let centre = self.view_centre(view)
-      (d, items.filter_map(item => moved(item, centre)), centre)
+      obstacles.add(laid, centre)
+      (d, laid.items.filter_map(item => moved(item, centre)), centre)
     } catch {
       e => {
         missing.push("a dimension (\{e.message()})")
@@ -230,7 +252,190 @@ pub fn Drawing::picture(
       Some(boxes) => boxes.push(box)
       None => beside[view] = [box]
     }
-    join(group)
+    annotations.push((view, d.id, group))
+  }
+  let shown_notes : Array[ShownNote] = []
+  let values : FieldValues = { drawing: self, sheet, subject, }
+  for one in self.notes_on(id) {
+    let (view, own, read) = one
+    let on = match view {
+      Some(view) =>
+        match on_views.get(view) {
+          Some((resolved, _)) => Some((view, resolved))
+          // One on a view that isn't drawn goes with it.
+          None => continue
+        }
+      None => None
+    }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let (items, text, fields) = try {
+      let note = read.unwrap_or_error()
+      let text = note.says(values)
+      let (items, why) = self.note_items(
+        note,
+        text,
+        on.map(on => (on.1, self.source_bodies(on.1, bodies))),
+        sheet,
+        lettering,
+      )
+      if why is Some(why) {
+        left_out.push("a leader of a note (\{why})")
+      }
+      let middle = match on {
+        Some((view, _)) => self.view_centre(view)
+        None => vec2(0.0, 0.0)
+      }
+      (
+        items.filter_map(item => moved(item, middle)),
+        text,
+        note.content.iter().any(part => part is Field(_, _)),
+      )
+    } catch {
+      e => {
+        missing.push("a note (\{e.message()})")
+        continue
+      }
+    }
+    if items.is_empty() {
+      continue
+    }
+    let group = { object: own, kind: Note, items, }
+    let box = group.bounds()
+    shown_notes.push({ id: own, view, box, text, fields, })
+    match view {
+      Some(view) => {
+        let box = shifted(box, -self.view_centre(view))
+        match beside.get(view) {
+          Some(boxes) => boxes.push(box)
+          None => beside[view] = [box]
+        }
+        annotations.push((view, own, group))
+      }
+      None => join(group)
+    }
+  }
+  let shown_balloons : Array[ShownBalloon] = []
+  for one in self.balloons_on(id) {
+    let (view, own, read) = one
+    // One on a view that isn't drawn goes with it.
+    guard on_views.get(view) is Some((resolved, _)) else { continue }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let (items, item, why) = self.balloon_items(
+      read.unwrap_or_error(),
+      resolved,
+      self.source_bodies(resolved, bodies),
+      subject,
+      sheet,
+      lettering,
+    ) catch {
+      e => {
+        missing.push("a balloon (\{e.message()})")
+        continue
+      }
+    }
+    if why is Some(why) {
+      left_out.push("the number or the leader of a balloon (\{why})")
+    }
+    let centre = self.view_centre(view)
+    let items = items.filter_map(item => moved(item, centre))
+    if items.is_empty() {
+      continue
+    }
+    let group = { object: own, kind: Balloon, items, }
+    let whole = group.bounds()
+    shown_balloons.push({ id: own, view, box: whole, item, })
+    let box = shifted(whole, -centre)
+    match beside.get(view) {
+      Some(boxes) => boxes.push(box)
+      None => beside[view] = [box]
+    }
+    annotations.push((view, own, group))
+  }
+  annotations.sort_by((a, b) => {
+    match a.0.compare(b.0) {
+      0 => a.1.compare(b.1)
+      by => by
+    }
+  })
+  for one in annotations {
+    groups.push((3, one.2))
+  }
+  let sheet_group = sheet.line_group.unwrap_or(self.line_group)
+  for tag in self.revisions().tags {
+    if tag.sheet != id {
+      continue
+    }
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let (items, why) = tag.items(sheet_group.narrow(), lettering)
+    if why is Some(why) {
+      missing.push("the text of a revision tag (\{why})")
+    }
+    join({ object: tag.id, kind: RevisionTag, items, })
+  }
+  let shown_tables = []
+  for table in self.tables_on(id) {
+    guard lettering is Some(lettering) else {
+      unset = true
+      continue
+    }
+    let (kind, name) : (ObjectKind, String) = match table.kind {
+      PartsList(_) => (PartsList, "parts list")
+      Revisions => (RevisionTable, "revision table")
+    }
+    try {
+      let rows = self.rows_of(table, subject)
+      let (items, shown, why) = table.items(
+        rows,
+        self.room(sheet).space,
+        lettering,
+      )
+      if why is Some(why) {
+        missing.push("a text of a \{name} (\{why})")
+      }
+      (items, shown)
+    } catch {
+      e => missing.push("a \{name} (\{e.message()})")
+    } noraise {
+      (items, shown) => {
+        shown_tables.push(shown)
+        join({ object: table.id, kind, items, })
+      }
+    }
+  }
+  let centres : Array[ShownCentre] = []
+  for mark in marks {
+    let (view, group) = mark
+    let centre = self.view_centre(view)
+    let items = obstacles.cut_items(
+      group.items.filter_map(item => moved(item, centre)),
+    ) catch {
+      e => {
+        missing.push("a centre mark (\{e.message()})")
+        continue
+      }
+    }
+    if items.is_empty() {
+      continue
+    }
+    let drawn = { ..group, items, }
+    join(drawn)
+    if group.object != view {
+      let kind = match (group.kind, items) {
+        (CentreMark, _) => "mark"
+        (_, [Stroke(path=[Arc(..)], ..), ..]) => "circle"
+        _ => "line"
+      }
+      centres.push({ id: group.object, view, kind, box: drawn.bounds(), })
+    }
   }
   for view in shown {
     guard self.label_text(view.id) is Some(text) else { continue }
@@ -357,7 +562,12 @@ pub fn Drawing::picture(
     scene,
     views: shown,
     missing,
+    left_out,
     dimensions: shown_dimensions,
+    centres,
+    notes: shown_notes,
+    tables: shown_tables,
+    balloons: shown_balloons,
     wide,
     sheet_wide: sheet.line_group.unwrap_or(self.line_group).wide(),
   }
@@ -495,7 +705,7 @@ fn Bodies::shown_box(
 ) -> Aabb2 raise DrawingError {
   match view.detail {
     Some((region, _)) => region.bounds()
-    None => self.measure(view.drawn())
+    None => self.shows(view.drawn(), view.reference.shown_percent)
   }
 }
 
@@ -511,6 +721,7 @@ fn ResolvedView::key(self : ResolvedView) -> String {
     self.hidden.to_string(),
     self.tangent_edges.to_string(),
     self.line_group.name(),
+    "\{self.reference.hidden} \{self.reference.hides_model} \{self.reference.shown_percent}",
     match self.detail {
       Some((region, border)) => "\{region.to_json().stringify()} \{border}"
       None => ""
@@ -557,6 +768,10 @@ fn Bodies::draw(
     hidden=view.hidden,
     tangent_edges=view.tangent_edges,
     chord~,
+    references=(
+      view.reference,
+      self.shows(view.drawn(), view.reference.shown_percent),
+    ),
   )
   let all = self.hatching(frame, view.line_group)
   all.append(lines.strokes(view.line_group).map(stroke => stroke.0))

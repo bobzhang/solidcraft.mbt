@@ -23,6 +23,8 @@ export const SKETCH_TOOLS = {
   circle_three: { menu: "Curves", title: "Circle through three points", clicks: 3, tip: "What you click on stays on it", hint: "Click three points of the rim." },
   control: { menu: "Curves", title: "Spline by control points", many: true, tip: "The points pull it, it doesn't go through them", hint: "Click its control points. A double click or Enter ends it; the first point closes it.", ask: [["degree", "Degree"], ["hull", "With its control polygon"]] },
   conic: { menu: "Curves", title: "Conic", clicks: 3, tip: "Between two points, drawn towards a third", hint: "Click both ends, then the point its ends aim at.", ask: [["rho", "Fullness, from 0 to 1"]] },
+  equation: { menu: "Curves", title: "Curve from formulas", types: true, tip: "A wave, a spiral, a gear flank\u2026", hint: "Type the formulas; parameters can be in them. sin, cos and tan take degrees: write rad after a number for radians. Then press Enter.", ask: [["given", "Given as", [["plain", "y as a formula of x"], ["both", "x and y as formulas of t"]]], ["fyx", "y =", null, z => z.given === "plain"], ["fx", "x =", null, z => z.given === "both"], ["fy", "y =", null, z => z.given === "both"], ["start", z => `${z.given === "plain" ? "x" : "t"} from`], ["end", "to"], ["near", "Stays this close to them"], ["lengths", z => `${z.given === "plain" ? "x" : "t"} is a length, not a plain number`]] },
+  listed: { menu: "Curves", title: "Spline from a list of points", types: true, tip: "Measured points, or knots and weights", hint: "Paste the points, one on a line: across, up. Then press Ctrl or \u2318 and Enter.", ask: [["list", "Points", "long"], ["as", "The curve goes", [["near", "through as few as it needs"], ["pull", "towards them, by control points"]]], ["off", "The others may be this far off", null, z => z.as === "near"], ["order", "Degree", null, z => z.as === "pull"], ["knots", "Knots (empty: even)", null, z => z.as === "pull"], ["weights", "Weights (empty: equal)", null, z => z.as === "pull"], ["loop", "Closed"]] },
   blend: { menu: "Curves", title: "Blend", ends: true, tip: "A smooth curve from one end to another", hint: "Click near the end of a curve, then near the end of another.", ask: [["bend", "Go over without a change of bend"]] },
   guide: { menu: "Curves", title: "Construction line", tip: "Level, at an angle, along a line, touching a curve\u2026", hint: z => GUIDES[z.way].hint, ask: [["way", "How it runs", () => Object.entries(GUIDES).map(([k, g]) => [k, g.title])], ["tilted", "Angle", null, z => z.way === "angle"], ["apart", "Distance (empty: through the click)", null, z => ["horizontal", "vertical", "parallel"].includes(z.way)], ["long", "Length (empty: endless)", null, z => ["horizontal", "vertical", "angle", "parallel", "perpendicular"].includes(z.way)]] },
   axes: { menu: "Curves", title: "Axes", acts: true, tip: "Two endless lines through the middle of the sketch", hint: "" },
@@ -39,6 +41,7 @@ export const SKETCH_TOOLS = {
   slot_arc: { menu: "Shapes", title: "Arc slot through three points", clicks: 4, tip: "A slot that bends", hint: "Click the middle of each round end, then a point the slot runs through, then its edge for the width." },
   slot_arc_centre: { menu: "Shapes", title: "Arc slot about a centre", clicks: 4, turns: true, tip: "A slot that bends", hint: "Click the centre of the bend, then the middle of one round end, go round to the other, then click its edge for the width." },
   text: { menu: "Shapes", title: "Text", tip: "Letters to raise, sink or cut", hint: "Click where the first line begins.", ask: [["words", "Text", "lines"], ["height", "Height of the capitals"], ["tilt", "Turned by"], ["align", "The place clicked is", [["left", "Where it begins"], ["center", "Its middle"], ["right", "Where it ends"]]]] },
+  drawing: { menu: "Shapes", title: "Insert a drawing", tip: "The curves of a DXF or an SVG file", hint: "Choose the file, then click where it goes.", ask: [["fit", "Its size", [["drawn", "As drawn"], ["factor", "Times a factor"], ["width", "By its width"], ["height", "By its height"]]], ["many", z => ({ factor: "Factor", width: "Width", height: "Height" })[z.fit], "", z => z.fit !== "drawn"], ["spin", "Turned by (degrees)"], ["held", "The place clicked is", [["middle", "Its middle"], ["corner", "Its lower left corner"], ["sheet", "The lower left corner of its page"]]], ["simple", "Simplified within (mm, 0 for not at all)"], ["joined", "Joins ends closer than (mm)"], ["group", "Its curves stay together"], ["fixed", "Its curves can't move"]] },
   ellipse: { menu: "Shapes", title: "Ellipse", key: "v", tip: "From its middle and its two axes", hint: "Click the middle, the end of one axis, then a point the curve goes through." },
   trim: { menu: "Edit", title: "Trim", key: "t", tip: "Cut a piece away, up to the next crossings", hint: "Point at a piece: what would go is red. Click to cut it away." },
   extend: { menu: "Edit", title: "Extend", key: "e", tip: "Let a line or arc run on to the next curve", hint: "Point near the end of a line or an arc: what would come is shown. Click to add it." },
@@ -71,7 +74,7 @@ const GUIDES = {
   bisector: { title: "Halving a corner", takes: ["line", "line", "near"], hint: "Click two lines. Then point at the line you want and click." },
 };
 /** Tools that change what is drawn: they take curves, not places. */
-const EDITS = new Set(["guide", "project", "text", "trim", "extend", "break", "fillet", "chamfer", "offset", "mirror", "divide", "touch_two", "touch_three", "move", "turn", "scale", "rows", "round", "blend", "spline_point", "spline_less"]);
+const EDITS = new Set(["guide", "project", "text", "trim", "extend", "break", "fillet", "chamfer", "offset", "mirror", "divide", "touch_two", "touch_three", "move", "turn", "scale", "rows", "round", "blend", "spline_point", "spline_less", "drawing"]);
 /** How many places a click has to give before the shape is there. */
 const CLICKS = { arc: 3, slot: 3, ellipse: 3, ...Object.fromEntries(Object.entries(SKETCH_TOOLS).flatMap(([k, t]) => (t.clicks ? [[k, t.clicks]] : []))) };
 const NAMES = ["a", "b", "over", "width"];
@@ -134,7 +137,7 @@ export class Sketcher {
   /** `call(message)` asks the engine; `changed()` is told when the toolbar or the panel should be drawn again. */
   constructor(view, canvas, call, changed) {
     Object.assign(this, { view, canvas, call, changed, state: null, on: false, shape: null });
-    this.sizes = { way: "free", tilted: "45 deg", apart: "", long: "", words: "Text", height: "10", tilt: "0 deg", align: "left", degree: "3", hull: false, rho: "0.5", bend: false, slant: "", sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false, corner: "2", segments: "3", dx: "10", dy: "0", copy: false, angle: "90", factor: "2", count: "3", spacing: "10", count2: "1", spacing2: "10", number: "6", over: "360" };
+    this.sizes = { fit: "drawn", many: "1", spin: "0", held: "middle", simple: "0", joined: "0", group: false, fixed: false, way: "free", tilted: "45 deg", apart: "", long: "", list: "0, 0\n10, 4\n20, 5\n30, 2\n40, 0", as: "near", off: "0.01 mm", order: "3", knots: "", weights: "", loop: false, given: "plain", fyx: "5 * sin(x * 12)", fx: "t / 36 * cos(t)", fy: "t / 36 * sin(t)", start: "0", end: "60", near: "0.01 mm", lengths: false, words: "Text", height: "10", tilt: "0 deg", align: "left", degree: "3", hull: false, rho: "0.5", bend: false, slant: "", sides: "6", outside: false, whole: false, radius: "2", cut: "2", second: "", distance: "2", both: false, single: false, corner: "2", segments: "3", dx: "10", dy: "0", copy: false, angle: "90", factor: "2", count: "3", spacing: "10", count2: "1", spacing2: "10", number: "6", over: "360" };
     this.unit = "mm"; this.unitSize = 1;
     this.input = document.createElement("input");
     Object.assign(this.input, { type: "text", id: "size", spellcheck: false, hidden: true, ariaLabel: "Size" });
@@ -221,7 +224,7 @@ export class Sketcher {
     return at;
   }
 
-  use(tool) { this.finish(); if (SKETCH_TOOLS[tool].acts) return this.do({ do: tool }); this.tool = tool; this.rewrites = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); }
+  use(tool) { this.finish(); if (SKETCH_TOOLS[tool].acts) return this.do({ do: tool }); this.tool = tool; this.rewrites = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
   clear() { this.points.clear(); this.curves.clear(); this.marks.clear(); }
   do(op, after) { this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
   take(state) { if (!state || !this.on) return; this.state = state; for (const set of [this.points, this.curves]) for (const i of set) if (i >= (set === this.points ? state.points : state.curves).length) set.delete(i); this.redraw(); }
@@ -247,6 +250,7 @@ export class Sketcher {
       return;
     }
     if (this.tool === "offset" && this.ready) return this.#offset();
+    if (SKETCH_TOOLS[this.tool].types) return this.#change(this.#typed());
     if (this.rewrites) return this.#change(this.#words(this.rewrites.at));
     this.placed = [];
     this.redraw(); this.preview();
@@ -277,6 +281,7 @@ export class Sketcher {
   }
   /** What a click with the pointer here would ask of the engine, or null. */
   wanted() {
+    if (this.on && SKETCH_TOOLS[this.tool].types) return this.#typed();
     if (!this.pointer || !this.on) return null;
     const [cx, cy] = this.pointer, t = this.tool, z = this.sizes, at = c => ({ x: c.x, y: c.y });
     if (t === "trim" || t === "extend" || t === "break") { const c = this.curveAt(cx, cy); return c && { do: t, c: c.c, at: at(c) }; }
@@ -302,6 +307,7 @@ export class Sketcher {
       return { do: t, way: z.way, curves: curves.map(p => p.on), at: place(a || all[0]), to: place(b), near: place(of("near")[0] || curves[0]), angle: z.tilted, apart: z.apart, length: z.long };
     }
     if (t === "text") { const p = this.find(cx, cy); return p && this.#words({ x: p.x, y: p.y }); }
+    if (t === "drawing") { const p = this.file && this.find(cx, cy); return p && this.#inserts({ x: p.x, y: p.y }); }
     if (t === "blend") { const p = this.endAt(cx, cy), a = this.placed[0]; return a && p && p.p !== a.p ? { do: t, points: [a.p, p.p], bend: z.bend } : null; }
     if (t === "divide") { const c = this.curveAt(cx, cy); return c && { do: t, curves: [c.c], segments: Number(z.segments) }; }
     if (SKETCH_TOOLS[t].touch) {
@@ -331,7 +337,8 @@ export class Sketcher {
   }
   /** Ask what the click would do, to show it; one question at a time, the newest wins. */
   preview() {
-    const op = this.wanted(), want = op ? JSON.stringify(op) : "";
+    // A drawing with very many curves only comes with the click.
+    const op = this.tool === "drawing" && this.file?.edges > 2000 ? null : this.wanted(), want = op ? JSON.stringify(op) : "";
     if (op?.side) this.side = op.side;
     if (want === this.want) return;
     this.want = want;
@@ -388,6 +395,20 @@ export class Sketcher {
     return e && { ...e, on: c.c };
   }
   #words(at) { const z = this.sizes; return { do: "text", at, text: z.words, height: z.height, angle: z.tilt, align: z.align, curves: this.rewrites ? [this.rewrites.c] : [] }; }
+  #inserts(at) {
+    const z = this.sizes, size = z.fit === "drawn" ? {} : { [z.fit]: z.many === "" ? NaN : Number(z.many) * (z.fit === "factor" ? 1 : this.unitSize) };
+    return { do: "drawing", of: this.file.nth, at, angle: Number(z.spin), ...size, centred: z.held === "middle", sheet: z.held === "sheet", simplify: Number(z.simple), tolerance: Number(z.joined), group: z.group, fixed: z.fixed };
+  }
+  #typed() { const z = this.sizes; return this.tool === "listed" ? { do: "listed", list: z.list, control: z.as === "pull", tolerance: z.off, degree: z.order, knots: z.knots, weights: z.weights, closed: z.loop } : this.#formulas(); }
+  #formulas() { const z = this.sizes, plain = z.given === "plain"; return { do: "equation", plain, fx: z.fx, fy: plain ? z.fyx : z.fy, start: z.start, end: z.end, tolerance: z.near, lengths: z.lengths, curves: this.rewrites ? [this.rewrites.c] : [] }; }
+  /** Change the formulas the curve `c` is drawn from. */
+  reformulate(c) {
+    const f = this.state.formulas[c];
+    this.use("equation");
+    this.rewrites = { c };
+    Object.assign(this.sizes, { given: f.plain ? "plain" : "both", [f.plain ? "fyx" : "fy"]: f.fy, start: f.start, end: f.end, near: f.tolerance, lengths: f.lengths, ...(!f.plain && { fx: f.fx }) });
+    this.changed(); this.preview();
+  }
   /** Say something else in the text curve `c` belongs to, or put it elsewhere. */
   rewrite(c) {
     const t = this.state.texts[this.state.curves[c].linked];
@@ -515,6 +536,7 @@ export class Sketcher {
   #label(cx, cy) { const r = this.size()[2], x = cx - r.left, y = cy - r.top; return this.hits.findLast(h => Math.abs(h.x - x) <= h.w && Math.abs(h.y - y) <= h.h); }
 
   click(cx, cy, more) {
+    if (SKETCH_TOOLS[this.tool].types) return;
     if (EDITS.has(this.tool)) { this.error = ""; this.#edit(cx, cy); this.redraw(); this.changed(); return this.preview(); }
     const at = this.find(cx, cy, { from: this.tool === "line" ? this.placed.at(-1) : null, exact: this.tool === "select" || this.tool === "dimension" });
     if (!at) return;
@@ -631,8 +653,8 @@ export class Sketcher {
     if (this.on) this.#axes(g, to, w, h);
     s.curves.forEach((c, i) => {
       path(whole(c));
-      g.strokeStyle = this.curves.has(i) || this.line === c.id ? ink.pick : c.linked ? ink.linked : c.construction ? ink.soft : c.done || !this.on ? ink.done : ink.free;
-      g.lineWidth = this.curves.has(i) || this.line === c.id ? 3 : 2;
+      g.strokeStyle = this.curves.has(i) || this.line === c.id || (this.shape && this.lines?.has(c.id)) ? ink.pick : c.linked ? ink.linked : c.construction ? ink.soft : c.done || !this.on ? ink.done : ink.free;
+      g.lineWidth = this.curves.has(i) || this.line === c.id || (this.shape && this.lines?.has(c.id)) ? 3 : 2;
       g.setLineDash(c.construction ? [7, 5] : []);
       g.stroke();
     });

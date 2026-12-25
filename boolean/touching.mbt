@@ -23,7 +23,9 @@ pub fn touching(b : @brep.Brep) -> Bool raise BooleanError {
 
 ///|
 fn touch(a : @brep.Brep, b : @brep.Brep) -> Bool raise BooleanError {
-  let eps = dmax(dmax(a.tolerance, b.tolerance), 2.0e-5)
+  // (as in `boolean`)
+  let eps = dmax(a.tolerance, b.tolerance)
+  let eps = if eps > 2.0e-5 { eps } else { FINE }
   let work = Work::new(eps, a.faces.length())
   work.read(a, 0)
   work.read(b, 1)

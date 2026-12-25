@@ -222,3 +222,133 @@ test "a dimension is made of what is picked on a view" {
   assert_eq(read.unwrap_or_error().override_text, Some("{value} typ."))
   assert_true(fails(() => sheeted.set_dimension(angle.id, decimals=9)))
 }
+
+///|
+/// A box a ring cuts, whose faces from the ring have names that differ in a number alone.
+let ringed_box : String =
+  #|{"format":"solidcraft/98","name":"Ring","units":"mm","next_id":4,"params":[],"features":[
+  #|{"length":"35","width":"41","height":"21","corner":[0,0,0],"operation":"new_body","type":"box","id":1,"name":"Box1","suppressed":false,"param_names":["d1","d2","d3"],"body_names":["Body1"]},
+  #|{"type":"torus","center":[23.5,38,19],"major":"11","minor":"5","operation":"intersect","id":3,"name":"Torus1","suppressed":false,"param_names":["d5","d6"],"name_kept_by":[]}]}
+
+///|
+test "a corner named by faces' numbers is told by the saved value alone" {
+  let (_, bodies) = bodies_of(ringed_box)
+  let ids = IdSource::seeded(6UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let (d, front) = d.add_base(
+    d.sheets[0].id,
+    Front,
+    Some(vec2(200.0, 150.0)),
+    settings,
+    bodies,
+    ids,
+  )
+  let view = d.resolve(front)
+  let named = bodies.named(bodies.parts[0])
+  // The corners on the plane x = 35 between two of the ring's faces.
+  let ring = []
+  for i in 0..<named.count() {
+    let name = named.name(i)
+    if !(name.contains("F3:face:") && !name.contains("F1:")) {
+      continue
+    }
+    if named.ends(i) is Some((a, b)) {
+      let end = if near_to(a.x, 35.0, 1.0e-9) { a } else { b }
+      let (one, other) = name.split_once("|").unwrap()
+      ring.push(
+        (
+          [name, "F1:+x|\{one}", "F1:+x|\{other}"].map(n => Json::string(n)),
+          end,
+        ),
+      )
+    }
+  }
+  assert_eq(ring.length(), 2)
+  let corner = (edges : Array[Json]) => {
+    (
+      { "body": "Body1", "origin_feature": 1, "edges": Json::array(edges) } :
+      Json)
+  }
+  let top = []
+  for i in 0..<named.count() {
+    let at = vec3(35.0, 41.0, 21.0)
+    if named.ends(i) is Some((a, b)) &&
+      (a.dist(at) < 1.0e-9 || b.dist(at) < 1.0e-9) {
+      top.push(Json::string(named.name(i)))
+    }
+  }
+  let plain = corner(top)
+  let measured = (a : Json, b : Json, saved : Json) => {
+    let record : Map[String, Json] = Map([
+      ("id", "0000000000001"),
+      ("view", id_json(front)),
+      (
+        "kind",
+        {
+          "linear": {
+            "a": a,
+            "b": b,
+            "direction": "vertical",
+            "reading": "projected",
+          },
+        },
+      ),
+      ("offset_mm", 10),
+      ("text", "centred"),
+      ("decimals", 2),
+      ("last_good", saved),
+    ])
+    bodies.measured(Dimension::read(Json::object(record)), view)
+  }
+  // Whichever of the two is named, the saved height tells which is meant.
+  for one in ring {
+    for meant in ring {
+      let height = 21.0 - meant.1.z
+      let found = measured(plain, corner(one.0), number(height))
+      assert_true(found.points[1].dist(meant.1) < 1.0e-9)
+    }
+    // A height of neither, or none saved, tells nothing.
+    assert_true(fails(() => measured(plain, corner(one.0), number(9.0))))
+    assert_true(fails(() => measured(plain, corner(one.0), Json::null())))
+  }
+  // Both ends doubtful: each way round reads the same height, so neither is taken.
+  let (a, b) = (ring[0], ring[1])
+  let height = (a.1.z - b.1.z).abs()
+  assert_true(fails(() => measured(corner(a.0), corner(b.0), number(height))))
+}
+
+///|
+test "dimensions keep the standard they are written in when another sheet comes first" {
+  let (_, bodies) = bodies_of(drilled_box)
+  let ids = IdSource::seeded(8UL)
+  let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
+  let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }
+  let (bare, top) = d.add_base(
+    d.sheets[0].id,
+    Top,
+    Some(vec2(200.0, 150.0)),
+    settings,
+    bodies,
+    ids,
+  )
+  let edge = bare.pick(top, vec2(200.0, 135.0), bodies).unwrap()
+  let how = { ..NewDimension::usual(), decimals: 2, }
+  let (written, _) = bare.add_dimension(top, [edge], how, bodies, ids)
+  let ansi_first = (d : Drawing) => {
+    let (d, letter) = d.add_sheet("Letter", a_sheet("ansi_b"), None, ids)
+    d.order_sheets(
+      [letter, ..d.sheets.map(s => s.id).filter(id => id != letter)],
+    )
+  }
+  // 40 mm stays 40.00, and isn't written as 40.
+  let turned = ansi_first(written)
+  assert_false(turned.is_asme())
+  assert_true(turned.number_format(1.0).trailing_zeros)
+  assert_true(
+    turned.record.get("gdt_standard")
+    is Some(String("iso1101_2017_iso5459_2024")),
+  )
+  // Nothing is written in it yet: the first sheet's.
+  assert_true(ansi_first(bare).is_asme())
+}

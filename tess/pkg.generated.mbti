@@ -21,6 +21,8 @@ pub fn face_centre(@brep.Brep, Int32) -> (Double, @values.Vec3) raise TessError
 
 pub fn measure(@brep.Brep) -> Measures raise TessError
 
+pub fn measure_inertia(@brep.Brep) -> (Measures, Array[Array[Double]]) raise TessError
+
 pub fn tessellate(@brep.Brep, Spec) -> BodyMesh raise TessError
 
 // Errors

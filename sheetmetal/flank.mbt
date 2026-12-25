@@ -33,7 +33,88 @@ fn vec_of(v : @values.Vec3) -> @values.Vec3 raise SheetError {
 }
 
 ///|
-/// Face `f` where it is a plane bounded by lines and circles; none where it is no plane.
+/// How far a free curve's ends may lie from its edge's corners, and the curve from the plane.
+const FREE_END : Double = 1.0e-6
+
+///|
+/// An edge on a spline in the plane of `back`'s chart, as its spans there between the spline's
+/// knots, from the edge's start (`segments` of the original).
+fn free_spans(
+  e : @brep.Edge,
+  back : @geom.Rigid3,
+) -> Array[@values.Seg2] raise SheetError {
+  let (knots, points) : (Array[Double], Array[@geom.HPoint]) = match
+    e.parameters() {
+    Spline(knots~, points~) => (knots, points.map(p => hp(p, 1.0)))
+    RationalSpline(knots~, homogeneous~) => (knots, homogeneous)
+    _ => raise NotCovered("a face with an edge that is no line, arc or spline")
+  }
+  let n = points.length()
+  let d = knots.length() - n - 1
+  guard d >= 1 && d <= 9 && n > d && points.all(p => p.w > 0.0) else {
+    raise NotCovered("a face with an edge on a spline of degree \{d}")
+  }
+  let (lo, hi) = e.interval
+  let rational = points.any(p => p.w != points[0].w)
+  let out : Array[@values.Seg2] = []
+  for k in d..<n {
+    let (a, b) = (fmax(knots[k], lo), fmin(knots[k + 1], hi))
+    if !(b > a) {
+      continue
+    }
+    // the span's own control points: the spline's blossom at its two ends, each so many times
+    let ctrl = Array::makei(d + 1, i => {
+      let row = points[k - d:k + 1].to_owned()
+      for r in 1..<(d + 1) {
+        let x = if r <= i { b } else { a }
+        for j = d; j >= r; j = j - 1 {
+          let (from, to) = (knots[j + k - d], knots[j + 1 + k - r])
+          let t = if to > from { (x - from) / (to - from) } else { 0.0 }
+          let (p, q) = (row[j - 1], row[j])
+          row[j] = {
+            x: p.x + (q.x - p.x) * t,
+            y: p.y + (q.y - p.y) * t,
+            z: p.z + (q.z - p.z) * t,
+            w: p.w + (q.w - p.w) * t,
+          }
+        }
+      }
+      row[d]
+    })
+    guard ctrl.all(p => p.w > 0.0) else {
+      raise NotCovered("a face with an edge on a spline that has no end")
+    }
+    let flat = ctrl.map(p => back.point(v3(p.x / p.w, p.y / p.w, p.z / p.w)))
+    guard flat.all(p => p.z.abs() <= FREE_END) else {
+      raise NotCovered("a face with an edge that isn't in its plane")
+    }
+    let ps = flat.map(p => v2(p.x, p.y))
+    if ps.all(p => p.dist2(ps[0]) <= FREE_END) {
+      continue
+    }
+    out.push(
+      match ps {
+        [a, b] => Line(a~, b~)
+        [a, apex, b] => {
+          let w = if rational {
+            ctrl[1].w / (ctrl[0].w * ctrl[2].w).sqrt()
+          } else {
+            1.0
+          }
+          Conic(a~, apex~, b~, w~)
+        }
+        _ if rational =>
+          raise NotCovered("a face with an edge on a rational spline")
+        [p0, p1, p2, p3] => Cubic(p0~, p1~, p2~, p3~)
+        _ => Bezier(ps)
+      },
+    )
+  }
+  out
+}
+
+///|
+/// Face `f` where it is a plane; none where it is no plane.
 fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
   let face = at(b.faces, f)
   let (origin, u, w) = match face.surface {
@@ -44,6 +125,11 @@ fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
   }
   let normal = vec_of(u.cross(w))
   let into = if forward { -normal } else { normal }
+  // the chart's origin is the plane's point nearest the model's
+  let origin = match normal.normalized() {
+    Some(n) => n.scale(n.dot(origin))
+    None => origin
+  }
   guard @geom.plane_from_normal(origin, into) is Some(chart) else {
     raise Broken("a plane with no way")
   }
@@ -60,7 +146,7 @@ fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
     guard l is Edges(edges~) else {
       raise NotCovered("a face bounded by a point")
     }
-    let segs : Array[@values.Seg2] = []
+    let runs : Array[Array[@values.Seg2]] = []
     for u in edges {
       let e = at(b.edges, u.edge)
       let (p, q) = if u.forward {
@@ -72,8 +158,8 @@ fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
         flat(at(b.vertices, p).point),
         flat(at(b.vertices, q).point),
       )
-      let seg : @values.Seg2 = match e.curve {
-        Line(..) => Line(a=p, b=q)
+      let along : Array[@values.Seg2] = match e.curve {
+        Line(..) => [Line(a=p, b=q)]
         Circle(frame~, radius~) => {
           let c = flat(frame.origin)
           let turn = frame.x_axis.cross(frame.y_axis).dot(z)
@@ -86,18 +172,34 @@ fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
           let by = if ccw { b - a } else { a - b }
           let by = by - TAU * (by / TAU).floor()
           let by = if by <= 1.0e-9 { TAU } else { by }
-          Arc(center=c, radius~, start=a, sweep=if ccw { by } else { -by })
+          [Arc(center=c, radius~, start=a, sweep=if ccw { by } else { -by })]
         }
-        _ => raise NotCovered("a face with an edge that is no line or circle")
+        _ => {
+          let spans = free_spans(e, back)
+          let run = if u.forward {
+            spans
+          } else {
+            spans.rev().map(s => s.turned_back())
+          }
+          guard run.get(0) is Some(first) &&
+            run.last() is Some(last) &&
+            first.start().dist2(p) <= FREE_END &&
+            last.end().dist2(q) <= FREE_END else {
+            raise NotCovered("a face with an edge that isn't its curve's")
+          }
+          run
+        }
       }
-      segs.push(seg)
+      runs.push(along)
       for other in e.uses {
         if other.face != f {
-          beyond.push((seg, other.face))
+          for seg in along {
+            beyond.push((seg, other.face))
+          }
         }
       }
     }
-    loops.push({ segs, })
+    loops.push({ segs: kept_apart(runs).flatten(), })
   }
   // the outline is the loop round the rest
   let mut outer = 0

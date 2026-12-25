@@ -26,3 +26,17 @@ test "a post fitted to a side at just 60 degrees says that rounding decides" {
   assert_true(doubts("29 deg") == [[], []])
   assert_true(doubts("31 deg") == [[], []])
 }
+
+///|
+/// Two channels so close along each other that the second is cut lengthwise into two pieces.
+let close_channels : String = "{\"format\":\"solidcraft/99\",\"name\":\"m037-rect-auto-RSC\",\"units\":\"mm\",\"next_id\":5,\"params\":[],\"features\":[{\"type\":\"sketch\",\"plane\":{\"type\":\"custom\",\"plane\":{\"origin\":[0,0,0],\"x_dir\":[1,0,0],\"y_dir\":[0,0,1]}},\"sketch\":{\"constraints\":[],\"counters\":{\"p\":5,\"c\":99,\"l\":99,\"a\":99},\"curves\":[{\"id\":\"c1\",\"construction\":false,\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"c2\",\"construction\":false,\"type\":\"line\",\"a\":2,\"b\":3},{\"id\":\"c3\",\"construction\":false,\"type\":\"line\",\"a\":3,\"b\":4},{\"id\":\"c4\",\"construction\":false,\"type\":\"line\",\"a\":4,\"b\":1}],\"points\":[{\"fixed\":true,\"id\":\"origin\",\"pos\":[0.0,0.0]},{\"fixed\":false,\"id\":\"p1\",\"pos\":[0,0]},{\"fixed\":false,\"id\":\"p2\",\"pos\":[318.3,0]},{\"fixed\":false,\"id\":\"p3\",\"pos\":[318.3,53.0]},{\"fixed\":false,\"id\":\"p4\",\"pos\":[0,53.0]}]},\"id\":1,\"suppressed\":false,\"name\":\"S1\"},{\"type\":\"frame_member\",\"path_sketch\":1,\"profile\":{\"source\":\"library\",\"profile\":{\"kind\":\"channel\",\"height\":\"58.7\",\"width\":\"20.6\",\"web\":\"2.8\",\"flange\":\"3.4\"}},\"corner\":\"auto\",\"fit_ends\":true,\"anchor\":\"top\",\"angle\":\"90 deg\",\"id\":2,\"suppressed\":false,\"name\":\"S2\",\"lines\":[\"c1\",\"c3\"]}]}"
+
+///|
+test "pieces side by side of a member cut lengthwise say that rounding decides their names" {
+  let model = Model::open(@utf8.encode(close_channels))
+  let own = model.own_bodies()
+  assert_eq(own.length(), 3)
+  assert_true(own[0].not_final.is_empty())
+  assert_eq(own[1].not_final, [ORDER_HANGS_ON_ROUNDING])
+  assert_eq(own[2].not_final, [ORDER_HANGS_ON_ROUNDING])
+}

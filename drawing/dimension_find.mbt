@@ -44,7 +44,9 @@ priv struct Part {
   feature : UInt64
   path : Array[UInt64]
   own : @build.Body
+  shape : Shape
   place : @build.Placement
+  reference : Bool
 }
 
 ///|
@@ -446,7 +448,7 @@ fn Bodies::point_reach(
 
 ///|
 /// The most ways to read edges of like names that are tried.
-const MAX_READINGS : Int32 = 256
+const MAX_READINGS : Int32 = 2000
 
 ///|
 /// What `d` measures on `view`. Where its edges have names that differ from others' in a number
@@ -457,59 +459,69 @@ fn Bodies::measured(
   d : Dimension,
   view : ResolvedView,
 ) -> Measured raise DrawingError {
-  self.chosen.clear()
-  self.doubtful.clear()
-  let first : Result[Measured, DrawingError] = Ok(
-    self.measured_as_named(d, view),
-  ) catch {
-    e => Err(e)
-  }
-  if self.doubtful.is_empty() {
-    return first.unwrap_or_error()
-  }
   let unsure = NotYet(
     "telling which of several edges with like names a dimension measures",
   )
+  let (read, doubted) = self.readings(
+    () => self.measured_as_named(d, view),
+    unsure,
+  )
+  if !doubted && read is [only] {
+    return only
+  }
   guard d.last_good is Some(saved) else { raise unsure }
-  let doubtful = self.doubtful.to_array()
-  let ways = doubtful.fold(init=1, (n, one) => {
-    if n > MAX_READINGS {
-      n
-    } else {
-      n * one.1.length()
-    }
+  let meant = read.filter(one => {
+    (one.value - saved).abs() <= 1.0e-6 * fmax(1.0, saved.abs())
   })
-  if ways > MAX_READINGS {
+  guard meant is [first, .. rest] && rest.iter().all(one => one.same(first)) else {
     raise unsure
   }
-  let near = (a : Double, b : Double) => {
-    (a - b).abs() <= 1.0e-6 * fmax(1.0, b.abs())
-  }
-  let mut found : Measured? = None
-  for way in 0..<ways {
-    let mut rest = way
-    for one in doubtful {
-      let (key, alike) = one
-      self.chosen[key] = alike[rest % alike.length()]
-      rest = rest / alike.length()
+  first
+}
+
+///|
+/// All that `read` finds when the edges whose names differ in a kernel's number alone are taken in
+/// each way for one another, and whether there are any. A way that can't be read isn't what was
+/// meant; without such edges its error is raised, and `unsure` when there are too many ways.
+fn[T] Bodies::readings(
+  self : Bodies,
+  read : () -> T raise DrawingError,
+  unsure : DrawingError,
+) -> (Array[T], Bool) raise DrawingError {
+  let out = []
+  let mut doubted = false
+  let mut left = MAX_READINGS
+  // The ways still to try, each with the edges it takes for the names met so far.
+  let ways : Array[Array[(String, Int32)]] = [[]]
+  while ways.pop() is Some(way) {
+    self.chosen.clear()
+    self.doubtful.clear()
+    left -= 1
+    if left < 0 {
+      raise unsure
     }
-    let read = self.measured_as_named(d, view) catch { _ => continue }
-    if !near(read.value, saved) {
+    for one in way {
+      self.chosen[one.0] = one.1
+    }
+    let result : Result[T, DrawingError] = Ok(read()) catch { e => Err(e) }
+    self.chosen.clear()
+    if self.doubtful.iter().next() is Some((key, alike)) {
+      doubted = true
+      let body = key.split("\n").head()
+      for i in alike {
+        // Two names are never of one edge.
+        if !way.any(one => one.1 == i && one.0.split("\n").head() == body) {
+          ways.push([..way, (key, i)])
+        }
+      }
       continue
     }
-    match found {
-      Some(other) if !other.same(read) => {
-        self.chosen.clear()
-        raise unsure
-      }
-      _ => found = Some(read)
+    match result {
+      Ok(found) => out.push(found)
+      Err(e) => if !doubted { raise e }
     }
   }
-  self.chosen.clear()
-  match found {
-    Some(found) => found
-    None => raise unsure
-  }
+  (out, doubted)
 }
 
 ///|

@@ -142,10 +142,16 @@ priv struct Run {
   constructs : Map[UInt64, Construct]
   /// The members of the frames so far, by their lines.
   frames : Map[UInt64, Array[String]]
+  /// The name each member of a frame was given, whether or not it has a body.
+  frame_names : Map[UInt64, Map[String, String]]
   /// Each member's body as its frame or a trim left it (`ModelState::frame_members`).
   frame_members : Array[FrameRecord]
   /// The members that follow paths, as an End Cap takes them.
   frame_paths : Array[PathMember]
+  /// What each Endplate Connector found of its mating faces.
+  mating : Map[UInt64, MatingReport]
+  /// What stands on the ends of members: the member's body, whether at its end, and the part's body.
+  on_ends : Array[(String, Bool, String)]
   /// Round tubes with a cope.
   coped : Array[CopedMember]
   /// Each frame as built, a list for one whose groups are built apart; and those that can't be rebuilt.
@@ -162,6 +168,11 @@ priv struct Run {
   unplaced : Map[UInt64, String]
   /// The copies each pattern of components has now.
   placed_by : Map[UInt64, Array[UInt64]]
+  placing : Placing
+  /// The components a pattern still copies, when some it names are not placed any more.
+  components_left : Map[UInt64, Array[UInt64]]
+  /// Where the occurrences stood that bodies were copied at.
+  read_at : Map[UInt64, Placement]
   /// The patches so far whose edges older versions numbered otherwise (`patch_names.mbt`).
   old_patches : Array[OldPatch]
   /// The sheets whose side isn't known: midsurfaces of bodies whose faces SolidCraft may number
@@ -478,9 +489,25 @@ fn Run::new_name(self : Run, f : Feature, k : Int32) -> String {
 }
 
 ///|
-/// Where a body's component stands.
+/// Where a body stands: its component, and its own offset in that.
 fn Run::world(self : Run, body : Body) -> Placement {
-  self.document.component_transform(body.component)
+  let at = self.document.component_transform(body.component)
+  match self.document.offset(body.name) {
+    Some(own) => at.times(own)
+    None => at
+  }
+}
+
+///|
+/// A body's own place in its component, where the design gives it one (`body_offsets`).
+fn Document::offset(self : Document, name : String) -> Placement? {
+  guard self.root.get("body_offsets") is Some(Object(offsets)) else {
+    return None
+  }
+  match offsets.get(name) {
+    Some(columns) => Placement::read(columns)
+    None => None
+  }
 }
 
 ///|
@@ -766,9 +793,12 @@ fn Run::note_unchanged(self : Run, f : Feature, kind : BooleanKind) -> Unit {
   let by_numbers = f.kind
     is ("box" | "cylinder" | "sphere" | "torus" | "cone" | "wedge")
   let fills = f.kind == "boundary_fill"
+  let combines = f.kind == "combine"
   self.notes.push(
     if kind is Cut {
-      if fills {
+      if combines {
+        "the cut removes no material; check that the tool bodies overlap `\{f.text("target", "")}`"
+      } else if fills {
         "the cut removes no material; check that the cells overlap a body"
       } else if by_numbers {
         "the cut removes no material; check that the \{f.kind} overlaps a body"
@@ -780,7 +810,7 @@ fn Run::note_unchanged(self : Run, f : Feature, kind : BooleanKind) -> Unit {
         [only] => "`\{only.name}`"
         _ => "the bodies"
       }
-      let check = if by_numbers || fills {
+      let check = if by_numbers || fills || combines {
         "check where it lies, the direction and the size"
       } else {
         "check where its profile lies, the direction and the distance"

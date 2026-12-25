@@ -167,13 +167,24 @@ fn Net::turn_chain(
     // `d` turned a quarter counter-clockwise points to the positive side
   ) => o + d.scale(t) + v2(-d.y, d.x).scale(r * side)
   let mut backwards = false
-  let region : @values.Region2 = if closed {
-    let own : @values.Loop2 = { segs: chain, }
+  let region : @values.Region2 = if closed || encloses {
+    // a curve from the axis back to it closes along the axis, which turns into nothing
+    let own : @values.Loop2 = {
+      segs: if closed {
+        chain
+      } else {
+        [..chain, Line(a=tail, b=head)]
+      },
+    }
     if own.is_left() {
       { outer: own, holes: [], }
     } else {
       backwards = true
-      { outer: { segs: chain.rev().map(s => s.turned_back()), }, holes: [], }
+      let segs = chain.rev().map(s => s.turned_back())
+      if !closed {
+        segs.push(Line(a=head, b=tail))
+      }
+      { outer: { segs, }, holes: [], }
     }
   } else {
     let a = place(lo - 2.7 * size, 4.1 * size)

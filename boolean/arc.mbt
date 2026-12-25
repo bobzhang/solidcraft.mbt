@@ -6,6 +6,9 @@ priv enum ArcSource {
   Piece(Int32)
   /// A piece of where two faces' surfaces meet.
   Cut(Section, Int32, Int32)
+  /// Edges of one circle or ellipse that run on into each other, and the parameters their
+  /// records have at the start and the end.
+  Joined(Section, Double, Double)
 }
 
 ///|

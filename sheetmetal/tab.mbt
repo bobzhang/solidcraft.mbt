@@ -99,11 +99,6 @@ fn Sheet::with_tab(
     }) else {
     raise Refused(TAB_OFF_SHEET)
   }
-  for r in regions {
-    for s in edges_of(r) {
-      known_seg(s)
-    }
-  }
   let t = self.rule.thickness
   let places = self.places()
   let normal = plane.normal()

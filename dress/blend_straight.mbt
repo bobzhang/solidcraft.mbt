@@ -433,7 +433,7 @@ fn between_flat(draft : Draft, a : Strip, b : Strip) -> Int32 raise DressError {
 ///|
 /// The height of an edge over its way past vertex `v`: `c1 x + c2 x^2 + c3 x^3` along `d` at the
 /// distance `x` along `along`. After `heights` in `run_on_leaves_the_part` of solidcore-blend's
-/// blend_corner/end.rs, for lines and circles.
+/// blend_corner/end.rs.
 fn Draft::heights(
   self : Draft,
   edge : Int32,
@@ -450,13 +450,57 @@ fn Draft::heights(
       t
     }
   }
-  let bend = match e.curve {
-    Line(..) => v3(0.0, 0.0, 0.0)
-    Circle(frame~, radius~) =>
-      (frame.origin - at(self.vertices, v).point).scale(1.0 / (radius * radius))
-    _ => raise NotCovered("a blend that ends where its edge runs on smoothly")
+  let (d1, d2, d3) = match e.curve {
+    Line(..) => (t, v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0))
+    Circle(frame~, radius~) => {
+      let bend = (frame.origin - at(self.vertices, v).point).scale(
+        1.0 / (radius * radius),
+      )
+      (t, bend, t.scale(-bend.dot(bend)))
+    }
+    _ => {
+      // by its own parameter from that end, inside its first piece
+      let (a, b) = e.interval
+      let curve = e.nurbs.unwrap_or(e.curve)
+      let (from, to) = if e.ends.0 == v { (a, b) } else { (b, a) }
+      let knots = match curve {
+        Spline(knots~, ..) | RationalSpline(knots~, ..) => distinct(knots)
+        _ => []
+      }
+      let mut span = (to - from).abs()
+      for k in knots {
+        let far = (k - from).abs()
+        if far > 1.0e-9 * span && (k - from) * (to - from) > 0.0 {
+          span = fmin(span, far)
+        }
+      }
+      let step = 0.01 * span * (if to > from { 1.0 } else { -1.0 })
+      let turn = if curve_at(curve, from).1.dot(along) < 0.0 {
+        -1.0
+      } else {
+        1.0
+      }
+      let rate = (k : Double) => curve_at(curve, from + step * k).1
+      let (r0, r1, r2, r3, r4) = (
+        rate(0.0),
+        rate(1.0),
+        rate(2.0),
+        rate(3.0),
+        rate(4.0),
+      )
+      let second = (r1.scale(48.0) -
+      r0.scale(25.0) -
+      r2.scale(36.0) +
+      r3.scale(16.0) -
+      r4.scale(3.0)).scale(1.0 / (12.0 * step))
+      let third = (r0.scale(35.0) -
+      r1.scale(104.0) +
+      r2.scale(114.0) -
+      r3.scale(56.0) +
+      r4.scale(11.0)).scale(1.0 / (12.0 * step * step))
+      (r0.scale(turn), second, third.scale(turn))
+    }
   }
-  let (d1, d2, d3) = (t, bend, t.scale(-bend.dot(bend)))
   let x1 = d1.dot(along)
   guard x1 > 0.0 else { raise Broken("an edge that turns back") }
   let (x2, x3) = (d2.dot(along), d3.dot(along))
@@ -522,6 +566,100 @@ const SMOOTH_ANGLE : Double = 0.17453292519943295
 
 ///|
 const CURVED_CORNER : String = "a corner of blends beside a curved face"
+
+///|
+/// Whether the wall a strip ends on rises over its edge at `v`: the next edge of its flat face
+/// turns back there. `out`: along the strip out of its end.
+fn Draft::rises_at(
+  self : Draft,
+  strip : Strip,
+  corners : Array[(Int32, Int32, Int32)],
+  flat : Int32,
+  v : Int32,
+  out : @values.Vec3,
+) -> Bool raise DressError {
+  let own_face = if flat == 0 { strip.faces.0 } else { strip.faces.1 }
+  let mut rises = false
+  for c in corners {
+    if c.0 == own_face {
+      let next = if c.1 == strip.edge { c.2 } else { c.1 }
+      let way = at(self.edges, next).leaving(v)
+      rises = way.dot(out) < -1.0 + 1.0e-6
+    }
+  }
+  rises
+}
+
+///|
+/// The end of a straight strip at the vertex `v`, where one of its faces runs on smoothly into the
+/// cone `face` that stands on the other, a flat one square to its axis.
+fn Draft::end_on_cone(
+  self : Draft,
+  strip : Strip,
+  corners : Array[(Int32, Int32, Int32)],
+  face : Int32,
+  v : Int32,
+  here : Int32,
+) -> StripEnd raise DressError {
+  let no = () => NotCovered(BESIDE_CURVED)
+  guard at(self.faces, face).surface
+    is Cone(frame~, radius_at_origin~, half_angle~) else {
+    raise no()
+  }
+  let axis = frame.x_axis.cross(frame.y_axis)
+  let flat = if strip.normals.0.cross(axis).len() < 1.0e-9 {
+    0
+  } else if strip.normals.1.cross(axis).len() < 1.0e-9 {
+    2
+  } else {
+    raise no()
+  }
+  let (_, into, back) = strip.side_values(flat)
+  let (wall, down, _) = strip.side_values(2 - flat)
+  let vertex = at(self.vertices, v).point
+  let r = vertex - frame.origin
+  let up = r.dot(axis)
+  let out = r - axis.scale(up)
+  let slope = @det.sin(half_angle) / @det.cos(half_angle)
+  let radius = radius_at_origin + slope * up
+  // the flat face beside it touches the cone along its line through the vertex
+  let normal = unit_of(unit_of(out) - axis.scale(slope))
+  let way = strip.d.scale(if here == 0 { -1.0 } else { 1.0 })
+  let past = -out.dot(way)
+  guard normal.cross(wall).len() < 1.0e-3 &&
+    past > -TOUCH_OFF &&
+    past < fmax(1.0e-3 * radius, TOUCH_OFF) &&
+    into.dot(out) < 0.0 else {
+    raise no()
+  }
+  // where it doesn't rise the blend would leave the part
+  guard self.rises_at(strip, corners, flat, v, way) else { raise no() }
+  let grows = slope * down.dot(axis)
+  let under = (t : Double, h : Double) => {
+    let wide = radius + grows * h
+    let side = t * (2.0 * (wide * wide - past * past).sqrt() - t)
+    guard t >= 0.0 && side >= 0.0 else { raise too_large() }
+    vertex + into.scale(t) - way.scale(from_touch(past, side, wide))
+  }
+  // (where the blend ends on the flat face)
+  let track = (t : Double) => under(t, 0.0)
+  let on_flat = (track(back) - strip.start).dot(strip.d)
+  let at_vertex = (vertex - strip.start).dot(strip.d)
+  {
+    how: Face(face~),
+    normal: strip.d,
+    point: vertex,
+    reach: if flat == 0 {
+      (on_flat, at_vertex, at_vertex)
+    } else {
+      (at_vertex, at_vertex, on_flat)
+    },
+    vertices: (-1, -1),
+    edge: -1,
+    outward: true,
+    level: Some({ flat, track, under: Some(under), grazes: true, close: None, }),
+  }
+}
 
 ///|
 /// Works out how strip `k` ends at the vertex `v` at its end `end` (0 start, 1 end).
@@ -590,18 +728,16 @@ fn strip_end(
     let out = section.d.scale(if here == 0 { -1.0 } else { 1.0 })
     // a wall that rises over the edge, as an earlier round beside this one does, stops the blend
     // sooner the deeper it is
-    let own_face = if flat == 0 { strip.faces.0 } else { strip.faces.1 }
-    let mut rises = false
-    for c in corners {
-      if c.0 == own_face {
-        let next = if c.1 == strip.edge { c.2 } else { c.1 }
-        let way = at(draft.edges, next).leaving(v)
-        rises = way.dot(out) < -1.0 + 1.0e-9
-      }
+    let out = if draft.rises_at(strip, corners, flat, v, out) {
+      -out
+    } else {
+      out
     }
-    let out = if rises { -out } else { out }
     let grazing = own.grazing(wall, n, vertex, out)
-    let track = grazing.unwrap_or_else(() => own.crossing(wall, n, vertex))
+    let close = if grazing is None { own.closeness(wall, back) } else { None }
+    let track = grazing.unwrap_or_else(() => {
+      own.crossing(wall, n, vertex, closes=close == Some(0.0))
+    })
     let on_flat = (track(back) - strip.start).dot(strip.d)
     let at_vertex = (vertex - strip.start).dot(strip.d)
     let end : StripEnd = {
@@ -616,7 +752,13 @@ fn strip_end(
       vertices: (-1, -1),
       edge: -1,
       outward: true,
-      level: Some({ flat, track, grazes: grazing is Some(_), }),
+      level: Some({
+        flat,
+        track,
+        under: None,
+        grazes: grazing is Some(_),
+        close,
+      }),
     }
     end
   }
@@ -664,6 +806,16 @@ fn strip_end(
           strip.arc is None ||
           draft.flat_face(face).1.cross(section.d).len() < 1.0e-9
         )
+      if wall is Cone(..) && strip.arc is None {
+        let end = draft.end_on_cone(strip, corners, face, v, here) catch {
+          NotCovered(_) => draft.end_across(strip, corners, face, v)
+          e => raise e
+        }
+        return end
+      }
+      if strip.arc is None && strip.across_wall(wall) {
+        return draft.end_across(strip, corners, face, v)
+      }
       if !square {
         // the side whose face the wall stands on
         let axis = match wall {
@@ -697,9 +849,10 @@ fn strip_end(
         raise NotCovered("a ridge and a valley blended to one corner")
       }
       // two straight edges with a slight turn between them part along a mitre, as at any corner:
-      // so the app does; slighter ones than a third of a degree are left
+      // so the app does; slighter ones than a hundredth of a degree are left: there it takes some
+      // of the pieces for one
       let slight = if strip.arc is None && other.arc is None {
-        0.006
+        1.7e-4
       } else {
         CHAIN_ANGLE
       }

@@ -947,19 +947,8 @@ fn curve_equation(
     s.grad(p).dot(d)
   }
   let found = one_touch(c, out, value, slope, eps, inf)
-  // Where the curve touches the surface to the fourth order it stays within the tolerance
-  // for tenths of a millimetre, and nothing says where along that the vertex belongs.
-  for t in found {
-    let speed = c.ders(t).1.len()
-    let step = 0.05 / dmax(speed, 1.0e-300)
-    if t - step > t0 && t + step < t1 {
-      let (a, b) = (value(t - step), value(t + step))
-      if (a > 0.0) == (b > 0.0) && a.abs() < 1.0e-7 && b.abs() < 1.0e-7 {
-        raise NotCovered(
-          "an edge that all but follows the \{s.name()} near \{show_point(c.at(t))}",
-        )
-      }
-    }
-  }
+  // (Where the curve touches the surface to the fourth order it stays within the tolerance for
+  // tenths of a millimetre. The touch is where it comes nearest all the same: the original's
+  // kernel leaves an edge there from one place within the tolerance to another.)
   Some(At(found))
 }

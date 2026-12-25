@@ -2,8 +2,7 @@
 // and spacings. Ported from `reconcile_component_patterns`, `pattern_mats_in_parent` and
 // `component_in` of `crates/doc/src/eval.rs`, and `classify_pattern_features`,
 // `inactive_pattern_occurrences`, `pattern_seed` and `pattern_seed_at` of
-// `crates/doc/src/assembly.rs`. The design's file is not written to: the app places the
-// copies again itself when it opens it.
+// `crates/doc/src/assembly.rs`.
 
 ///|
 /// Patterns of patterns of components, at most.
@@ -310,9 +309,16 @@ fn Numbering::next(self : Numbering, component : UInt64) -> String {
 /// Puts the copies of every pattern of components where its counts and spacings say. One
 /// that can't be worked out keeps the copies it has, `unplaced`, as does one that copies it.
 fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
+  guard self.placing is ByPatterns else { return }
   let document = self.document
   let occurrences = document.occurrences
   let joined = document.joined()
+  let held : Map[UInt64, Placement] = Map([])
+  for o in occurrences {
+    if joined.contains(o.id) {
+      held[o.id] = o.transform
+    }
+  }
   // The placements of each pattern, its seeds included.
   let all : Map[UInt64, Array[UInt64]] = Map([])
   let mut next = whole(document.root.get("next_id")).unwrap_or(1)
@@ -364,6 +370,7 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
     }
     let changed : Array[(Int32, Occurrence)] = []
     let added : Array[Occurrence] = []
+    let made = []
     let full = []
     let seen : Set[UInt64] = Set([])
     let leftover : Set[UInt64] = Set([])
@@ -423,10 +430,14 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
       } else {
         let seeds = numbers_in(f.fields, "seeds")
         let per = previous.length() / components.length()
+        let left = []
         for c in 0..<components.length() {
           let block = previous[c * per:(c + 1) * per].to_owned()
           match document.pattern_seed_at(components, seeds, c) {
-            Some(o) => blocks.push((o, block))
+            Some(o) => {
+              left.push(components[c])
+              blocks.push((o, block))
+            }
             None =>
               for id in block {
                 leftover.insert(id)
@@ -435,6 +446,9 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
         }
         for id in previous[components.length() * per:] {
           leftover.insert(id)
+        }
+        if !left.is_empty() && left.length() < components.length() {
+          self.components_left[f.id] = left
         }
       }
       for block in blocks {
@@ -488,6 +502,7 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
               id
             }
           }
+          made.push(id)
           if !seen.contains(id) {
             seen.insert(id)
             full.push(id)
@@ -510,62 +525,24 @@ fn Run::place_components(self : Run, results : Array[FeatureResult]) -> Unit {
       }
     }
     for change in changed {
-      let (place, o) = change
-      if joined.contains(o.id) &&
-        occurrences[place].transform.moved_to(o.transform) {
-        self.unplaced[o.id] = "It may stand elsewhere: a joint or a rigid group holds it, and joints in a design with a pattern of components can't be worked out yet."
-      }
-      occurrences[place] = o
+      occurrences[change.0] = change.1
     }
     occurrences.append(added)
     if !leftover.is_empty() {
       occurrences.retain(o => !leftover.contains(o.id))
     }
-    self.placed_by[f.id] = seen_copies(changed, added)
+    self.placed_by[f.id] = made
     all[f.id] = full
   }
-}
-
-///|
-/// The occurrences that joints and rigid groups name.
-fn Document::joined(self : Document) -> Set[UInt64] {
-  let out : Set[UInt64] = Set([])
-  let name = (id : Json) => if whole(Some(id)) is Some(id) { out.insert(id) }
-  let assembly = object_in(self.root.get("assembly"))
-  for item in list_in(assembly, "joints") {
-    guard item is Object(joint) && !(joint.get("suppressed") is Some(True)) else {
-      continue
-    }
-    for side in ["a", "b"] {
-      let side = object_in(joint.get(side))
-      if side.get("occurrence") is Some(id) {
-        name(id)
+  // Joints may have put these there: they stay, marked.
+  for i, o in occurrences {
+    if held.get(o.id) is Some(transform) && transform != o.transform {
+      if transform.moved_to(o.transform) {
+        self.unplaced[o.id] = "It may stand elsewhere: a joint or a rigid group holds it, and joints in a design with a pattern of components can't be worked out yet."
       }
-      for id in list_in(side, "inside") {
-        name(id)
-      }
+      occurrences[i] = { ..o, transform, }
     }
   }
-  for item in list_in(assembly, "rigid_groups") {
-    if item is Object(group) {
-      for id in list_in(group, "members") {
-        name(id)
-      }
-    }
-  }
-  out
-}
-
-///|
-fn seen_copies(
-  changed : Array[(Int32, Occurrence)],
-  added : Array[Occurrence],
-) -> Array[UInt64] {
-  let out = changed.map(c => c.1.id)
-  for o in added {
-    out.push(o.id)
-  }
-  out
 }
 
 ///|

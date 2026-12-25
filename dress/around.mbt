@@ -241,10 +241,17 @@ fn Draft::is_post(
 
 ///|
 /// The largest radius at the foot of a post whose round still ends at the boss beside it: what
-/// that stands out past the post's own wall.
+/// that stands out past the post's own wall; and whether it may be all of that. `step`: that of the
+/// sizes tried.
+///
+/// At that size the round's ends just meet beyond the boss. Of 57 such rounds SolidCraft's app builds
+/// all with a boss under 0.36 times as wide as the post, and none with one from 0.59 times on, where
+/// it takes the size below. Between them it is now one and now the other: up to 0.43 mostly the
+/// first (6 of 8), and from there on it is left.
 fn Draft::room_around(
   self : Draft,
   edges : Array[(Int32, Int32)],
+  step : Double,
 ) -> (Double, Bool)? raise DressError {
   guard edges is [(_, edge), .. others] else { return None }
   let a = self.around(edge)
@@ -253,6 +260,7 @@ fn Draft::room_around(
     return None
   }
   let mut room = @double.infinity
+  let mut wide = 0.0
   for stop in a.stops {
     guard at(self.faces, stop).surface is Cylinder(frame~, radius~) else {
       return None
@@ -264,9 +272,17 @@ fn Draft::room_around(
     }
     let off = frame.origin - a.center
     let off = off - a.up.scale(off.dot(a.up))
-    room = fmin(room, off.len() + radius - a.radius)
+    let left = off.len() + radius - a.radius
+    if left < room {
+      room = left
+      wide = radius / a.radius
+    }
   }
-  Some((room, true))
+  let on_a_step = (room / step - (room / step).round()).abs() < 1.0e-6
+  if on_a_step && wide > 0.43 && wide < 0.59 {
+    return None
+  }
+  Some((room, wide <= 0.43))
 }
 
 ///|

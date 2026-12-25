@@ -27,10 +27,12 @@ const CUTS_NOTHING : String = "the cutting line doesn't cross any part of the pa
 const MAX_KEPT_CUTS : Int32 = 8
 
 ///|
-/// The plane a section view is cut by; what lies on the side of its normal is kept.
+/// What a section view is cut by: a line on its parent's plane, and the plane its first piece cuts
+/// along. What lies on the side of its normal is kept.
 #derive(Eq, @debug.Debug)
 struct Cut {
   line : CuttingLine
+  parent : Plane
   plane : Plane
 }
 
@@ -39,7 +41,7 @@ struct Cut {
 priv enum CutPart {
   Whole
   Gone
-  /// Its geometry, and which of its faces the cut made.
+  /// Its geometry, and which of its faces the cut made and are hatched.
   Part(Shape, Array[Int32])
   Refused(DrawingError)
 }
@@ -47,7 +49,12 @@ priv enum CutPart {
 ///|
 fn Cut::key(self : Cut) -> String {
   let { origin, x, y, } = self.plane
-  [origin.x, origin.y, origin.z, x.x, x.y, x.z, y.x, y.y, y.z]
+  let points = if self.line.kind is Full {
+    []
+  } else {
+    self.line.points.map(p => [p.x, p.y]).flatten()
+  }
+  [origin.x, origin.y, origin.z, x.x, x.y, x.z, y.x, y.y, y.z, ..points]
   .map(v => v.to_string())
   .join(",")
 }
@@ -59,13 +66,23 @@ fn Bodies::cut_part(self : Bodies, i : Int32, cut : Cut) -> CutPart {
   if self.cut_parts.get(key) is Some(part) {
     return part
   }
-  let part = self.bodies[i].cut(cut.plane) catch { e => Refused(e) }
+  let body = self.bodies[i]
+  let part = try {
+    match cut.line.kind {
+      _ if body.reference => Whole
+      Full => body.cut(cut.plane)
+      _ => body.cut_steps(cut.line, cut.parent)
+    }
+  } catch {
+    e => Refused(e)
+  }
   self.cut_parts[key] = part
   part
 }
 
 ///|
-/// The bodies as the cut leaves them, worked out once.
+/// The bodies as the cut leaves them, worked out once. What dimensions and notes look up stays the
+/// whole design's, with what the cut takes away.
 fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
   let key = cut.key()
   if self.cuts.get(key) is Some(kept) {
@@ -73,9 +90,11 @@ fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
   }
   let bodies = []
   let caps = []
-  let parts = []
+  let mut crossed = false
   for i, b in self.bodies {
-    let (shape, faces) = match self.cut_part(i, cut) {
+    let part = self.cut_part(i, cut)
+    crossed = crossed || part is Part(_, _)
+    let (shape, faces) = match part {
       Gone => continue
       Refused(why) => raise why
       Whole => (b.shape, [])
@@ -83,16 +102,15 @@ fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
     }
     bodies.push({ ..b, shape, })
     caps.push(faces)
-    parts.push(self.parts[i])
   }
-  if caps.iter().all(faces => faces.is_empty()) {
+  if !crossed {
     raise Invalid(CUTS_NOTHING)
   }
   let made = {
     ..self,
+    stepped: !(cut.line.kind is Full),
     bodies,
     caps,
-    parts,
     drawn: Map([]),
     cuts: Map([]),
     cut_parts: Map([]),
@@ -233,7 +251,7 @@ fn Bodies::hatching(
   let gaps = []
   for i, b in self.bodies {
     guard self.caps.get(i) is Some(faces) && !faces.is_empty() else { continue }
-    names.push(b.name)
+    names.push(b.title)
     regions.push(faces.map(f => b.cap(f, frame)))
     gaps.push(
       plane_tolerance(@tess.body_size(b.shape.brep)) * frame.scale.factor(),
@@ -262,10 +280,22 @@ fn Bodies::hatching(
       }
       continue
     }
+    // The faces of a stepped cut share lines that keep clear of their corners.
+    let origin = if self.stepped {
+      let all = []
+      for region in of {
+        for ring in region.loops() {
+          all.append(corners(ring))
+        }
+      }
+      hatch_origin(all, angle, spacing)
+    } else {
+      vec2(0.0, 0.0)
+    }
     for region in of {
       let rings = region.loops().map(corners)
       let across = (rings : Array[Array[Vec2]]) => {
-        hatch_lines(rings, angle, vec2(0.0, 0.0), spacing)
+        hatch_lines(rings, angle, origin, spacing)
       }
       // An outline of too many points is followed by fewer, as closely; the original leaves such
       // a cut without its lines.
@@ -418,8 +448,8 @@ fn ViewBody::flat_edge(
     vec2(v.dot(x), v.dot(y))
   }
   let on_plane = (p : Vec3) => {
-    way(p) +
-    vec2((self.translation - origin).dot(x), (self.translation - origin).dot(y))
+    let p = turned(p) + self.translation - origin
+    vec2(p.dot(x), p.dot(y))
   }
   let edge = self.shape.brep.edges[e]
   let (t0, t1) = edge.interval
@@ -674,11 +704,25 @@ fn FlatSpline::segs(
 }
 
 ///|
-/// Refuses reading the parts' own edges on a view that shows them cut.
-fn no_cut(view : ResolvedView) -> Unit raise DrawingError {
-  if view.cut is Some(_) {
-    raise NotYet("a dimension on a section view")
+/// Whether a point of the uncut bodies is on the side that is kept, the cut included.
+fn Cut::keeps(self : Cut, p : Vec3) -> Bool raise DrawingError {
+  let near = 1.0e-6
+  if self.line.kind is Full {
+    return (p - self.plane.origin).dot(self.plane.x.cross(self.plane.y)) >=
+      -near
   }
+  // Towards the arrows a little, off the cut itself.
+  let q = to_local(self.parent, p) + self.line.first_way().1.scale(near)
+  let corners = self.line.kept({ min: q, max: q, })
+  let mut inside = false
+  for i, a in corners {
+    let b = corners[(i + 1) % corners.length()]
+    if (a.y > q.y) != (b.y > q.y) &&
+      q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+      inside = !inside
+    }
+  }
+  inside
 }
 
 ///|
@@ -690,6 +734,23 @@ pub fn Drawing::add_section(
   parent : UInt64,
   from : Vec2,
   to : Vec2,
+  left : Bool,
+  position : Vec2?,
+  bodies : Bodies,
+  ids : IdSource,
+) -> (Drawing, UInt64) raise DrawingError {
+  self.add_section_along(parent, Full, [from, to], left, position, bodies, ids)
+}
+
+///|
+/// The drawing with a section view of view `parent` cut along a line through `points` on the sheet:
+/// a full section's has 2, a half section's 3 with a square corner, a stepped one's 4 or more, all
+/// corners square and all legs running the same way.
+pub fn Drawing::add_section_along(
+  self : Drawing,
+  parent : UInt64,
+  kind : SectionKind,
+  points : Array[Vec2],
   left : Bool,
   position : Vec2?,
   bodies : Bodies,
@@ -707,14 +768,14 @@ pub fn Drawing::add_section(
   let own = self.source_bodies(resolved, () => Ok(bodies))
   let parent_centre = self.view_centre(parent)
   let map = own.view_frame(resolved, parent_centre).map
-  let line = CuttingLine::new(Full, [map.unapply(from), map.unapply(to)], left)
+  let line = CuttingLine::new(kind, points.map(p => map.unapply(p)), left)
   let id = self.new_id(ids)
-  let kind : Json = {
+  let of_kind : Json = {
     "section": { "parent": id_json(parent), "line": line.to_json() },
   }
   let make = (at : Vec2) => {
     self.with_views([
-      view_json(id, of.sheet, kind, At(at), Json::object(Map([]))),
+      view_json(id, of.sheet, of_kind, At(at), Json::object(Map([]))),
     ])
   }
   let staged = make(parent_centre)
@@ -726,7 +787,7 @@ pub fn Drawing::add_section(
       let theirs = Aabb2::from_iter(
         ({
           let b = self.boundary(parent, bodies)
-          [b.min, b.max, from, to]
+          [b.min, b.max, ..points]
         }).iter(),
       )
       let side = line.side(self.projection)

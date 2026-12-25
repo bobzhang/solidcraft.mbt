@@ -3,10 +3,12 @@
 // A part is a file parts/NAME.js, listed below, with its engine calls in a file of its own in
 // demo/engine/. Its default export is given `page` and answers an object; all of it is optional:
 //
+//   name:    what page.part finds it by
 //   menu:    { title, icon, items: () => [[icon, title, what it does, act], …] }
 //            a button of the toolbar with a list under it; parts with the same title share one,
 //            in the order they are listed below: Assembly has the components and what joins them
 //   icons:   { name: '<path d="…"/>' }   drawn in a square of 24, lines only
+//   exports: () => [[icon, title, what it does, act], …]   more under Export
 //   render:  () => [nodes]      the panel at the side while the part is open (page.open)
 //   click:   hit => {}          a click in the 3D view while it is open
 //   grab:    hit => ({ move: point => {}, drop: () => {}, leave: () => {} }) or null
@@ -48,11 +50,12 @@
 //   helper()          another engine beside the first, for work that takes long. What it answers has
 //                     design(name)  brings it the design as it is now: the export gets the length
 //                                   of the design's file in the memory
-//                     call(name, …)  bytes(name, files)  file(ending, file's name, name, …)
+//                     call(name, …)  bytes(name, files, …)  file(ending, file's name, name, …)
 //                                   as above; the page stays free meanwhile
 //                     end()  stops it at once, and what was asked fails; `ended` says so. It holds
 //                                   a design of its own: end it when it isn't needed.
 //   open(part) close() redraw()    `part` is the object above; redraw draws the panel again
+//   part(name)        another part, by its name, for what it offers the others
 //   cover(node)       puts a node over the 3D view, page.cover() takes it away
 //   mark({ edges: [[body, edge], …], spots: [{ at: [x, y, z], text }, …] })  in the view
 //   el(tag, properties, …nodes)  icon(name)  field(label, value, given, note)  button(text, act)
@@ -65,8 +68,10 @@
 import components from "./parts/components.js";
 import configs from "./parts/configs.js";
 import drawings from "./parts/drawings.js";
+import files from "./parts/files.js";
 import history from "./parts/history.js";
 import joints from "./parts/joints.js";
+import links from "./parts/links.js";
 import timeline from "./parts/timeline.js";
 
-export const PARTS = [history, timeline, components, configs, joints, drawings];
+export const PARTS = [history, timeline, components, links, configs, joints, drawings, files];

@@ -37,6 +37,22 @@ pub fn BooleanError::to_string(Self) -> String
 pub impl Show for BooleanError
 
 // Types and methods
+type Caster
+pub fn Caster::curvatures(Self, Int32, @values.Vec3) -> (Double, Double)? raise BooleanError
+pub fn Caster::face_box(Self, Int32) -> (@values.Vec3, @values.Vec3) raise BooleanError
+pub fn Caster::flat(Self, Int32) -> Bool raise BooleanError
+pub fn Caster::hits(Self, @values.Vec3, @values.Vec3) -> Array[Hit] raise BooleanError
+pub fn Caster::new(@brep.Brep) -> Self raise BooleanError
+pub fn Caster::on_face(Self, Int32, @values.Vec3, Double) -> Bool raise BooleanError
+pub fn Caster::outward(Self, Int32, @values.Vec3) -> @values.Vec3 raise BooleanError
+pub fn Caster::within_outline(Self, Int32, @values.Vec3, Double) -> Bool raise BooleanError
+
+pub(all) struct Hit {
+  face : Int32
+  point : @values.Vec3
+  distance : Double
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Lump {
   brep : @brep.Brep

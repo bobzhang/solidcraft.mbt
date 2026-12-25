@@ -37,7 +37,8 @@ pub fn add(text : String) -> String {
       names_made(step) is Some(kept) &&
       kept < made.length() {
       s.model.design.restore(before)
-      add_step(s, text, names=made) |> ignore
+      let (_, values, picks) = asked_of(text)
+      add_step(s, text, names=in_slots(made, values, picks)) |> ignore
     }
   })
 }
@@ -183,6 +184,9 @@ fn step_for(
 ///|
 /// Add `feature` to the design and build it.
 fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
+  if feature.kind is ("frame_end_cap" | "frame_plate" | "frame_member_turn") {
+    pin_members(s, feature)
+  }
   let id = s.model.design.add_feature(feature)
   s.model.update()
   // A feature that does not work is not kept: the tool says why.
@@ -199,6 +203,11 @@ fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
       NotCovered(what) => raise Unfit("This port can't do that yet: \{what}.")
       _ => ()
     }
+  }
+  match feature.kind {
+    "frame_member" => name_members(s, id, feature)
+    "frame_end_cap" | "frame_plate" => name_caps(s, id)
+    _ => ()
   }
 }
 
@@ -341,7 +350,14 @@ fn new_feature(
               "type": "sketch_line",
               "curve": Json::string(typed(given, "line")),
             }
-          axis => { "type": "world", "axis": Json::string(axis) }
+          "x" | "y" as axis =>
+            { "type": "sketch_axis", "axis": Json::string(axis) }
+          axis =>
+            if axis.strip_prefix("c:") is Some(id) {
+              { "type": "construction", "feature": construction_named(s, id).0 }
+            } else {
+              { "type": "world", "axis": Json::string(axis) }
+            }
         }
         fields["angle"] = Json::string(typed(given, "angle"))
         fields["convention"] = "sketch_normal"
@@ -418,7 +434,14 @@ fn new_feature(
               "type": "sketch_line",
               "curve": Json::string(typed(given, "line")),
             }
-          axis => { "type": "world", "axis": Json::string(axis) }
+          "x" | "y" as axis =>
+            { "type": "sketch_axis", "axis": Json::string(axis) }
+          axis =>
+            if axis.strip_prefix("c:") is Some(id) {
+              { "type": "construction", "feature": construction_named(s, id).0 }
+            } else {
+              { "type": "world", "axis": Json::string(axis) }
+            }
         }
         fields["angle"] = Json::string(typed(given, "angle"))
         fields["faced"] = true
@@ -556,10 +579,18 @@ fn new_feature(
       fields["measured_spacing"] = true
     }
     "hole" => {
-      let (at, normal, name) = picked_face(s, asked)
-      fields["position"] = point(at)
-      fields["direction"] = point({ x: -normal.x, y: -normal.y, z: -normal.z, })
-      fields["face_names"] = Json::array([Json::string(name)])
+      if typed(given, "where") == "points" {
+        hole_at_points(s, given, fields)
+      } else {
+        let (at, normal, name) = picked_face(s, asked)
+        fields["position"] = point(at)
+        fields["direction"] = point({
+          x: -normal.x,
+          y: -normal.y,
+          z: -normal.z,
+        })
+        fields["face_names"] = Json::array([Json::string(name)])
+      }
       let text = name => Json::string(typed(given, name))
       fields["hole"] = match typed(given, "shape") {
         "counterbore" =>
@@ -574,10 +605,15 @@ fn new_feature(
             "cs_diameter": text("cs_diameter"),
             "cs_angle": text("cs_angle"),
           }
+        "drilled" => { "type": "drilled", "tip_angle": text("tip_angle") }
         _ => { "type": "simple" }
       }
       fields["diameter"] = text("diameter")
-      inputs = if typed(given, "shape") is ("" | "simple") { 1 } else { 3 }
+      inputs = match typed(given, "shape") {
+        "" | "simple" => 1
+        "drilled" => 2
+        _ => 3
+      }
       if typed(given, "depth") != "" {
         fields["depth"] = text("depth")
         inputs += 1
@@ -916,7 +952,12 @@ fn new_feature(
               inputs = asked
               bodies = made
             }
-            None => raise Unfit("There is no tool \{kind}.")
+            None => {
+              guard frame_fields(s, kind, given, fields) else {
+                raise Unfit("There is no tool \{kind}.")
+              }
+              inputs = inputs_in(kind, fields)
+            }
           }
       }
   }
@@ -1852,33 +1893,9 @@ fn body_step(
         return 2
       }
       if typed(given, "shape") == "circular" {
-        fields["pattern"] = {
-          "type": "circular",
-          "axis": axis("axis"),
-          "origin": [0, 0, 0],
-          "count": text("count"),
-          "angle": text("angle"),
-        }
-        return 2
+        return round_pattern(s, given, fields)
       }
-      let pattern : Map[String, Json] = Map([
-        ("type", Json::string("rectangular")),
-        ("dir1", axis("axis")),
-        ("count1", text("count")),
-        ("spacing1", text("spacing")),
-      ])
-      if typed(given, "count2") is ("" | "1") {
-        fields["pattern"] = Json::object(pattern)
-        return 2
-      }
-      if typed(given, "axis2") == typed(given, "axis") {
-        raise Unfit("The two directions must differ.")
-      }
-      pattern["dir2"] = axis("axis2")
-      pattern["count2"] = text("count2")
-      pattern["spacing2"] = text("spacing2")
-      fields["pattern"] = Json::object(pattern)
-      4
+      row_pattern(s, given, fields)
     }
   }
 }

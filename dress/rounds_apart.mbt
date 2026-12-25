@@ -67,12 +67,14 @@ fn rounds_apart(
 }
 
 ///|
-/// The torus of `after`'s face `index` as the ball that rolls along `edge` between its two faces.
+/// The torus of `after`'s face `index` as the ball that rolls along `edge` between its two faces;
+/// `start`: which way from the axis it starts, where that is known.
 fn Draft::rolled(
   self : Draft,
   edge : Int32,
   after : Draft,
   index : Int32,
+  start? : @values.Vec3,
 ) -> @brep.Surface raise DressError {
   let f = at(after.faces, index)
   guard f.surface is Torus(frame~, major_radius~, minor_radius~, ..) else {
@@ -111,6 +113,7 @@ fn Draft::rolled(
       }
     }
   }
+  let out = start.unwrap_or(out)
   let ball = frame.origin + out.scale(major_radius)
   let (a, b) = self.edge_faces(edge)
   let sides : Array[((Json, Double), @values.Vec2)] = []
@@ -125,6 +128,10 @@ fn Draft::rolled(
       Cylinder(frame=wall, radius~) => {
         let up = axis.scale((ball - wall.origin).dot(axis))
         let contact = wall.origin + up + out.scale(radius)
+        (face.foot(contact).0, contact)
+      }
+      Sphere(frame=wall, radius~) => {
+        let contact = wall.origin + unit_of(ball - wall.origin).scale(radius)
         (face.foot(contact).0, contact)
       }
       _ => raise NotCovered("a round on such a face")

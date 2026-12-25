@@ -1,0 +1,20 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/regions",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/svg",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+}
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/svg",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+} for "test"

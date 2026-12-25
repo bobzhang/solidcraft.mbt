@@ -116,11 +116,10 @@ pub fn Model::open(bytes : Bytes) -> Model raise @design.DesignError {
 
 ///|
 pub fn Model::of(design : @design.Design) -> Model raise @design.DesignError {
-  let run = Run::new(design, None)
-  let results = run.evaluate()
+  let (run, results) = Run::worked_out(design, None, AsSaved)
   let model = { design, run, results, marker: run.document.marker, }
   if model.settle_captures() {
-    model.work_out()
+    model.work_out(AsSaved)
   }
   model.stand()
   model
@@ -131,26 +130,51 @@ pub fn Model::of(design : @design.Design) -> Model raise @design.DesignError {
 pub fn evaluate(
   design : @design.Design,
 ) -> Array[FeatureResult] raise @design.DesignError {
-  Run::new(design, None).evaluate()
+  Run::worked_out(design, None, AsSaved).1
+}
+
+///|
+/// The steps worked out; once more where one copied a body at a placement that a pattern of
+/// components puts elsewhere now.
+fn Run::worked_out(
+  design : @design.Design,
+  before : Run?,
+  placing : Placing,
+) -> (Run, Array[FeatureResult]) raise @design.DesignError {
+  let run = Run::new(design, before, placing~)
+  let results = run.evaluate()
+  if run.copied_where_placed() {
+    return (run, results)
+  }
+  let again = Run::new(design, Some(run), placing~)
+  again.stand_as(run)
+  let results = again.evaluate()
+  (again, results)
 }
 
 ///|
 /// Works the design out again after a change made to `design` itself. What was made from
 /// the same is kept, the same object.
 pub fn Model::update(self : Model) -> Unit raise @design.DesignError {
-  self.work_out()
+  self.work_out(ByPatterns)
+  if self.write_copies() {
+    self.work_out(ByPatterns)
+  }
   // What captured positions and joints moved, the steps after them see.
   if self.settle_captures() {
-    self.work_out()
+    self.work_out(ByPatterns)
   }
   self.run.edited = true
   self.stand()
 }
 
 ///|
-fn Model::work_out(self : Model) -> Unit raise @design.DesignError {
-  let run = Run::new(self.design, Some(self.run))
-  self.results = run.evaluate()
+fn Model::work_out(
+  self : Model,
+  placing : Placing,
+) -> Unit raise @design.DesignError {
+  let (run, results) = Run::worked_out(self.design, Some(self.run), placing)
+  self.results = results
   self.run = run
   if self.marker > self.results.length() {
     self.marker = self.results.length()
@@ -281,6 +305,7 @@ fn shown_value(v : Double, kind : @expr.Kind) -> String {
 fn Run::new(
   design : @design.Design,
   last : Run?,
+  placing~ : Placing = ByPatterns,
 ) -> Run raise @design.DesignError {
   let sketch_index = Map([])
   for i, s in design.sketches {
@@ -332,8 +357,11 @@ fn Run::new(
     stale: Map([]),
     constructs: Map([]),
     frames: Map([]),
+    frame_names: Map([]),
     frame_members: [],
     frame_paths: [],
+    mating: Map([]),
+    on_ends: [],
     coped: [],
     frame_builds: Map([]),
     frames_left: Set([]),
@@ -346,6 +374,9 @@ fn Run::new(
     unplaced: Map([]),
     unsided: [],
     placed_by: Map([]),
+    placing,
+    components_left: Map([]),
+    read_at: Map([]),
     poses: [],
     posed_from: 0,
     astray: false,
@@ -509,7 +540,8 @@ let makers : Array[String] = [
   "patch", "surface_offset", "surface_extrude", "surface_revolve", "surface_sweep",
   "surface_midsurface", "surface_blend", "surface_loft", "surface_ruled", "surface_boundary",
   "surface_tspline", "surface_from_net", "import", "mesh_import", "sheet_base", "sheet_contour",
-  "frame_member", "frame_plate", "cable_body", "bounding_solid",
+  "frame_member", "frame_plate", "frame_gusset", "frame_joint_plate", "cable_body",
+  "bounding_solid",
 ]
 
 ///|
@@ -522,8 +554,8 @@ let keep_to_their_bodies : Array[String] = [
   "split", "offset_face", "transform_face", "delete_face", "replace_face", "finger_joint",
   "tab_slot", "surface_trim", "surface_fillet", "surface_chamfer", "surface_extend",
   "stitch", "unstitch", "repair", "mesh_convert", "mesh_reduce", "surface_match",
-  "surface_network", "reverse_normal", "frame_member_turn", "frame_trim", "frame_end_cap",
-  "frame_cope", "frame_end_plate",
+  "surface_network", "reverse_normal", "surface_untrim", "surface_ruled", "frame_member_turn",
+  "frame_trim", "frame_end_cap", "frame_cope", "frame_end_plate",
 ]
 
 ///|

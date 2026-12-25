@@ -885,6 +885,7 @@ fn Run::build_frame(
     gap,
     numbered: is_on(f.fields, "section_face_order"),
     doubts: [],
+    tied: [],
   }
   let finished = (plan : @frame.Plan?) => {
     match plan {
@@ -1400,6 +1401,7 @@ fn Run::frame_built(self : Run, f : Feature) -> Unit raise Failure {
     return
   }
   let named = self.member_names(ids, parts, pinned, bases)
+  self.frame_names[f.id] = Map::from_array(ids.mapi((k, id) => (id, named[k])))
   let mut at = 0
   for one in built {
     let first = at

@@ -144,8 +144,9 @@ test "coaxial cylinders become one, wherever their seams are" {
     }
     let b = rod(at(0.0, 0.0, 3.0), still.z, 2.0, 2.0).moved(turn)
     let u = run(a, b, Union)
-    // one side and two caps; the second's own seam is gone, its end vertex stays
-    inspect(counts(u), content="3 5 4 1 1")
+    // one side and two caps; the second's own seam is gone, one end vertex of it stays (as
+    // in the app's kernel)
+    inspect(counts(u), content="3 4 3 1 1")
     assert_near(@boolean.measure(u).0, 20.0 * PI, 1.0e-12)
     assert_true(@boolean.boolean(a.brep, b.brep, Intersection).body is None)
     let c = rod(at(0.0, 0.0, 1.0), still.z, 2.0, 4.0).moved(turn)
@@ -440,13 +441,14 @@ test "a pocket the shape of a closed spline" {
   )
   inspect(counts(core), content="3 3 2 1 1")
   assert_near(@boolean.measure(core).0, 60.0 * SPLINE_AREA, 1.0e-8)
-  // stacked, the walls are one again, its seam in two pieces, as with two stacked rods
+  // stacked, the walls are one again: two rods with their seams in line have one seam (as in
+  // the app's kernel), these columns two pieces of it
   let rods = run(
     rod(at(0.0, 0.0, 0.0), still.z, 3.0, 5.0),
     rod(at(0.0, 0.0, 5.0), still.z, 3.0, 7.0),
     Union,
   )
-  inspect(counts(rods), content="3 4 3 1 1")
+  inspect(counts(rods), content="3 3 2 1 1")
   let low = spline_column(side, 5.0)
   let high = spline_column({ ..side, origin: at(65.0, 0.0, 0.0), }, 7.0)
   let both = run(low, high, Union)
@@ -835,4 +837,87 @@ test "a rod with a mitred end is a cylinder like any other" {
     assert_near(sum / v, 1.0, 1.0e-9)
     assert_true(agree(run(pipe, tool, Union)))
   }
+}
+
+///|
+/// The counts are the app's for these very bodies, all but the first two ways with the rod
+/// turned by a quarter or more: there it leaves two edges over (3 5 4), or its own check
+/// refuses the result; the volume is known.
+test "a part of a rod joined to a whole one is part of its wall" {
+  let part = run(
+    rod(at(0.0, 0.0, 0.0), still.z, 6.0, 8.0),
+    block(at(0.0, -10.0, -1.0), at(20.0, 20.0, 20.0)),
+    Intersection,
+  )
+  let half = PI * 36.0 / 2.0
+  for turn in [0.0, 0.3, 0.5 * PI, PI, 1.5 * PI, 6.0] {
+    let (s, c) = @det.sin_cos(turn)
+    let whole = (low : Double, high : Double) => {
+      let r = rod(at(0.0, 0.0, 0.0), still.z, 6.0, high - low)
+      r.moved({
+        x: at(c, s, 0.0),
+        y: at(-s, c, 0.0),
+        z: still.z,
+        at: at(0.0, 0.0, low),
+      })
+    }
+    for
+      way in [
+        (0.0, 12.0, 24.0 * half, (3, 3, 2)),
+        (-3.0, 13.0, 32.0 * half, (3, 3, 2)),
+        // the whole rod's seam lies on the part's wall, or beside it
+        (
+          2.0,
+          6.0,
+          12.0 * half,
+          if c > 1.0e-9 || turn > 4.0 {
+            (7, 15, 10)
+          } else {
+            (7, 12, 8)
+          },
+        ),
+      ] {
+      let (low, high, volume, want) = way
+      let got = @boolean.boolean(part, whole(low, high).brep, Union)
+      guard got.body is Some(b) else { fail("nothing left") }
+      let n = @counts.merged(b)
+      assert_eq((n.faces, n.edges, n.vertices), want)
+      assert_near(@boolean.measure(b).0, volume, 1.0e-9)
+    }
+  }
+}
+
+///|
+test "two parts of a rod that both leave the other's gap open" {
+  // a rod with a flat cut off, and another turned by half a turn: neither wall holds the other
+  let flat = (side : Double, low : Double) => {
+    let r = rod(at(0.0, 0.0, low), still.z, 6.0, 8.0)
+    let x = if side > 0.0 { 5.5 } else { -15.5 }
+    run(r, block(at(x, -10.0, low - 1.0), at(10.0, 20.0, 10.0)), Difference)
+  }
+  let (a, b) = (flat(1.0, 0.0), flat(-1.0, 5.0))
+  let one = @boolean.measure(a).0
+  let r = @boolean.boolean(a, b, Union)
+  guard r.body is Some(both) else { fail("nothing left") }
+  let n = @counts.merged(both)
+  assert_eq((n.faces, n.edges, n.vertices), (7, 15, 10))
+  // where both are, both flats are cut
+  let shared = 3.0 * (PI * 36.0 - 2.0 * (PI * 36.0 - one / 8.0))
+  assert_near(@boolean.measure(both).0, 2.0 * one - shared, 1.0e-9)
+}
+
+///|
+/// (the app's kernel counts: 3 3 2 for all of these)
+test "vertices that nothing meets at any more are gone" {
+  // two rods side by side, touching along a line, are joined, which marks both rims there; what
+  // is left of the first has whole rims again
+  let first = rod(at(0.0, 0.0, 0.0), still.z, 1.0, 2.0)
+  let pair = run(first, rod(at(2.0, 0.0, 0.0), still.z, 1.0, 2.0), Union)
+  let one = run(as_body(pair), first, Intersection)
+  inspect(counts(one), content="3 3 2 1 1")
+  assert_near(@boolean.measure(one).0, 2.0 * PI, 1.0e-9)
+  // two rods end to end, with their seams in line: one seam, not two in a row
+  let low = rod(at(0.0, 0.0, 0.0), still.z, 3.0, 10.0)
+  let long = run(low, rod(at(0.0, 0.0, 10.0), still.z, 3.0, 7.0), Union)
+  inspect(counts(long), content="3 3 2 1 1")
 }

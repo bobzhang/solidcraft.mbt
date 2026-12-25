@@ -1,0 +1,142 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/dxf"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_BYTES : Int32 = 67_108_864
+
+pub const MAX_ENTITIES : Int32 = 1_000_000
+
+pub const MAX_LENGTH : Double = 9_000_000.0
+
+pub fn ellipse_arc(@values.Vec2, @values.Vec2, @values.Vec2, Double) -> EllipseArc?
+
+pub fn fixed(Double, Int32) -> String
+
+pub fn leaves_one_plane(String) -> Bool
+
+pub fn number(StringView) -> Double?
+
+pub fn path_shapes(Array[@values.Seg2], closed~ : Bool, Style) -> Array[Shape] raise DxfError
+
+pub fn polylines(Array[@values.Seg2], Bool) -> Array[Shape] raise DxfError
+
+pub fn read(String, split_long? : Bool) -> Read raise DxfError
+
+pub fn text_of(Bytes) -> FileText raise DxfError
+
+pub fn write(Array[Layer], Array[Entity], unit~ : LengthUnit) -> String raise DxfError
+
+pub fn write_plain(Array[(String, Mark)], unit~ : LengthUnit) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror DxfError {
+  Invalid(String)
+}
+pub fn DxfError::message(Self) -> String
+pub impl Show for DxfError
+
+// Types and methods
+pub struct EllipseArc {
+  centre : @values.Vec2
+  major : @values.Vec2
+  ratio : Double
+  start : Double
+  end : Double
+}
+
+pub(all) struct Entity {
+  layer : String
+  shape : Shape
+  weight : Int32?
+}
+
+pub struct FileText {
+  text : String
+  unread_page : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Geom {
+  Point(@values.Vec2)
+  Line(@values.Vec2, @values.Vec2)
+  Circle(@values.Vec2, Double)
+  Arc(c~ : @values.Vec2, a~ : @values.Vec2, b~ : @values.Vec2)
+  Ellipse(c~ : @values.Vec2, major~ : @values.Vec2, minor~ : Double)
+  Spline(points~ : Array[@values.Vec2], control~ : Bool, degree~ : Int32)
+  Nurbs(points~ : Array[@values.Vec2], degree~ : Int32, knots~ : Array[Double], weights~ : Array[Double])
+  Conic(a~ : @values.Vec2, apex~ : @values.Vec2, b~ : @values.Vec2, rho~ : Double)
+  Text(text~ : String, at~ : @values.Vec2, height~ : Double, angle~ : Double)
+}
+
+pub(all) struct Layer {
+  name : String
+  color : Int32
+  linetype : Linetype
+  weight : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LengthUnit {
+  Inch
+  Foot
+  Millimetre
+  Centimetre
+  Metre
+}
+pub fn LengthUnit::code(Self) -> Int32
+pub fn LengthUnit::per_mm(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Linetype {
+  Continuous
+  Dashed
+  Hidden
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Mark {
+  Line(@values.Vec2, @values.Vec2)
+  Circle(@values.Vec2, Double)
+  Arc(c~ : @values.Vec2, a~ : @values.Vec2, b~ : @values.Vec2)
+}
+
+pub struct Read {
+  geoms : Array[Geom]
+  left_out : Array[(String, Int32)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Shape {
+  Line(@values.Vec2, @values.Vec2)
+  Polyline(vertices~ : Array[Vertex], closed~ : Bool)
+  Plain(vertices~ : Array[Vertex], closed~ : Bool)
+  Circle(c~ : @values.Vec2, r~ : Double)
+  Arc(c~ : @values.Vec2, r~ : Double, a0~ : Double, a1~ : Double)
+  Ellipse(c~ : @values.Vec2, major~ : @values.Vec2, ratio~ : Double, t0~ : Double, t1~ : Double)
+  Spline(controls~ : Array[@values.Vec2], weight~ : Double?)
+  Text(at~ : @values.Vec2, height~ : Double, angle~ : Double, text~ : String)
+}
+pub fn Shape::scaled(Self, Double) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Style {
+  Exact
+  Joined
+  Arcs(tolerance~ : Double, certify~ : Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Vertex {
+  mut at : @values.Vec2
+  bulge : Double
+}
+
+// Type aliases
+
+// Traits

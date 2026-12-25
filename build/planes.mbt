@@ -134,6 +134,11 @@ fn Run::plane_of(
       }
     "face" => {
       let plane = stored_plane(fields.get("plane"))
+      // Without an anchor only a sketch's own plane follows its face (`face_drawn_on`).
+      if field(fields, "anchor") is None &&
+        !(text_in(fields, "name") is Some(name) && name.has_prefix("sheet:")) {
+        return { plane, stored: false, left: false, loose: false, }
+      }
       let left = self.face_left(f, fields, plane) ||
         self.face_lost(f, fields, plane)
       { plane, stored: true, left, loose: false, }

@@ -802,7 +802,7 @@ fn read_poses(json : Json?) -> Array[PlacedPose] {
 }
 
 ///|
-fn PlacedPose::to_json(self : PlacedPose) -> Json {
+pub fn PlacedPose::to_json(self : PlacedPose) -> Json {
   let out : Map[String, Json] = Map([])
   out["occurrence"] = id_json(self.occurrence)
   if !self.through.is_empty() {

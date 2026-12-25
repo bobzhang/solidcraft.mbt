@@ -166,22 +166,29 @@ test "a path that isn't one ellipse isn't taken for one" {
 test "curves are written as what they are" {
   let quarter = quarters(vec2(3.0, -2.0), vec2(5.0, 0.0), vec2(0.0, 2.0))
   assert_true(
-    dxf_shapes(quarter, true) is [Ellipse(t0=0.0, t1~, ratio=0.4, ..)] &&
+    polylines(quarter, true) is [Ellipse(t0=0.0, t1~, ratio=0.4, ..)] &&
     t1 == TAU,
   )
-  guard dxf_shapes([quarter[0]], false) is [Ellipse(t0~, t1~, ..)] else {
+  guard polylines([quarter[0]], false) is [Ellipse(t0~, t1~, ..)] else {
     fail("a part of an ellipse")
   }
   assert_true(t0.abs() < 1.0e-12 && (t1 - PI / 2.0).abs() < 1.0e-12)
   let p = [vec2(0.0, 0.0), vec2(1.0, 2.0), vec2(3.0, 0.0), vec2(4.0, 1.0)]
   let conic = (w : Double) => {
-    dxf_shapes([Conic(a=p[0], apex=p[1], b=p[2], w~)], false)
+    polylines([Conic(a=p[0], apex=p[1], b=p[2], w~)], false)
   }
   assert_true(conic(1.0) is [Spline(controls=[_, _, _], weight=None)])
   assert_true(conic(3.0) is [Spline(controls=[_, _, _], weight=Some(3.0))])
-  assert_true(fails(() => conic(-1.0)))
   assert_true(
-    dxf_shapes(
+    try {
+      conic(-1.0) |> ignore
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_true(
+    polylines(
       [
         Line(a=vec2(9.0, 9.0), b=p[0]),
         Bezier(p),

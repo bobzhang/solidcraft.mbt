@@ -3,7 +3,9 @@ package "bobzhang/solidcraft/components"
 
 import {
   "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/timeline",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -18,6 +20,8 @@ pub fn break_link(@build.Model, UInt64) -> Array[String] raise @timeline.Refused
 
 pub fn capture_position(@build.Model, Active, Array[Captured], joints? : Array[CapturedJoint], name? : String) -> UInt64 raise @timeline.Refused
 
+pub fn copies(@build.Model, UInt64) -> Array[UInt64] raise @timeline.Refused
+
 pub fn copy_bodies(@build.Model, Active, Array[(String, Array[UInt64]?)], UInt64, path? : Array[UInt64]) -> Array[String] raise @timeline.Refused
 
 pub fn copy_occurrence(@build.Model, Active, UInt64, parent? : UInt64, by? : (Double, Double, Double), in_place? : Bool, path? : Array[UInt64], parent_path? : Array[UInt64]) -> UInt64 raise @timeline.Refused
@@ -28,11 +32,21 @@ pub fn cycle_color(@build.Model, UInt64) -> (Int32, Int32, Int32) raise @timelin
 
 pub fn delete(@build.Model, UInt64) -> Deleted raise @timeline.Refused
 
+pub fn extract(@build.Model, UInt64, String) -> Extracted raise @timeline.Refused
+
+pub fn extract_refusal(@build.Model, UInt64) -> String?
+
 pub fn from_bodies(@build.Model, Active, Array[String]) -> Array[UInt64] raise @timeline.Refused
 
 pub fn ground(@build.Model, UInt64, Bool) -> Unit raise @timeline.Refused
 
 pub fn hide_history(@build.Model, UInt64, Bool) -> Unit raise @timeline.Refused
+
+pub fn insert_design(@build.Model, Active, Bytes, path~ : String, name? : String, parent? : UInt64, place? : @joints.Mat, structure? : Bool, flexible? : Bool, reuse? : Bool) -> Inserted raise @timeline.Refused
+
+pub fn linked_file(@build.Model, UInt64) -> String raise @timeline.Refused
+
+pub fn links(@build.Model, (String) -> Bytes?) -> Array[LinkInfo] raise @timeline.Refused
 
 pub fn listed(@build.Model) -> Map[String, @json.Json] raise @timeline.Refused
 
@@ -44,17 +58,27 @@ pub fn move_occurrence(@build.Model, UInt64, Motion, world? : Bool, path? : Arra
 
 pub fn move_sketches(@build.Model, Array[UInt64], UInt64) -> Unit raise @timeline.Refused
 
+pub fn numbered_face_notes(@build.Model, UInt64) -> Array[String]
+
 pub fn paths(@build.Model, UInt64) -> Array[(Array[UInt64], Array[String])] raise @timeline.Refused
 
 pub fn place_new(@build.Model, Active, Map[String, @json.Json], own? : Bool) -> Unit raise @timeline.Refused
+
+pub fn propagate(Map[String, Bytes], String, dry_run? : Bool, max_depth? : Int32, open? : String) -> Propagated raise @timeline.Refused
+
+pub fn relink(@build.Model, UInt64, String, Bytes) -> LinkUpdate raise @timeline.Refused
 
 pub fn rename(@build.Model, UInt64, String) -> Unit raise @timeline.Refused
 
 pub fn reparent(@build.Model, Active, UInt64, UInt64, path? : Array[UInt64], parent_path? : Array[UInt64]) -> Array[UInt64] raise @timeline.Refused
 
+pub fn replace_with_link(@build.Model, Array[UInt64], UInt64) -> Replaced raise @timeline.Refused
+
 pub fn set_bom_type(@build.Model, UInt64, String?) -> Unit raise @timeline.Refused
 
 pub fn set_color(@build.Model, UInt64, (Int32, Int32, Int32)?) -> Unit raise @timeline.Refused
+
+pub fn set_link_mode(@build.Model, UInt64, (String) -> Bytes raise, structure? : Bool, flexible? : Bool, occurrence? : UInt64) -> LinkUpdate raise @timeline.Refused
 
 pub fn set_properties(@build.Model, Active, UInt64, Map[String, @json.Json]) -> Array[String] raise @timeline.Refused
 
@@ -63,6 +87,10 @@ pub fn sketches_to_parts(@build.Model, Array[UInt64]?) -> (Array[UInt64], Array[
 pub fn still(@build.Model, Active) -> Active raise @timeline.Refused
 
 pub fn unlock(@build.Model, UInt64) -> Unit raise @timeline.Refused
+
+pub fn update_link(@build.Model, UInt64, Bytes) -> LinkUpdate raise @timeline.Refused
+
+pub fn where_used(Map[String, Bytes], String, max_depth? : Int32) -> WhereUsed raise @timeline.Refused
 
 // Errors
 
@@ -95,6 +123,43 @@ pub struct Deleted {
   failing : Array[@timeline.Broken]
 }
 
+pub struct Extracted {
+  component : UInt64
+  feature : UInt64
+  bytes : Bytes
+  bodies : Array[String]
+  notices : Array[String]
+  warnings : Array[String]
+  copies : Array[UInt64]
+}
+
+pub struct Inserted {
+  component : UInt64
+  occurrence : UInt64
+  feature : UInt64
+  bodies : Array[String]
+  components : Int32
+  joints : Int32
+  said : Array[String]
+}
+
+pub struct LinkInfo {
+  component : UInt64
+  name : String
+  path : String
+  structure : Bool
+  flexible : Array[UInt64]
+  changed : Bool?
+}
+
+pub struct LinkUpdate {
+  changed : Bool
+  components : Int32
+  joints : Int32
+  flexible : Array[UInt64]
+  said : Array[String]
+}
+
 pub(all) struct Motion {
   by : (Double, Double, Double)
   origin : (Double, Double, Double)
@@ -102,9 +167,63 @@ pub(all) struct Motion {
   angle : Double
 }
 
+pub struct PropagateStep {
+  path : String
+  depth : Int32
+  mut status : StepStatus
+  updated : Array[String]
+  unchanged : Array[String]
+  warnings : Array[String]
+  mut saved : Bool
+  mut error : String?
+}
+
+pub struct Propagated {
+  steps : Array[PropagateStep]
+  files : Map[String, Bytes]
+  direct : Int32
+  transitive : Int32
+  problems : Int32
+  scanned : Int32
+  truncated : Bool
+  unreadable : Array[(String, String)]
+  warnings : Array[String]
+}
+
+pub struct Replaced {
+  component : UInt64
+  replaced : Array[String]
+  warnings : Array[String]
+}
+
 pub(all) struct Spot {
   at : (Double, Double, Double)
   way : (Double, Double, Double)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StepStatus {
+  Planned
+  Updated
+  Unchanged
+  Failed
+  Skipped
+}
+
+pub struct UsedBy {
+  path : String
+  depth : Int32
+  uses : Array[String]
+  cycle : Bool
+}
+
+pub struct WhereUsed {
+  parents : Array[UsedBy]
+  order : Array[String]
+  scanned : Int32
+  truncated : Bool
+  unreadable : Array[(String, String)]
+  warnings : Array[String]
 }
 
 // Type aliases

@@ -650,6 +650,50 @@ test "eggs with smooth ends and with corners, cut at, through and by their poles
 }
 
 ///|
+/// Ends in a spike, as the corner of a round that sweeps its turn does. The numbers are
+/// integrals along the profile, worked out apart from this package.
+test "a spike along the axis, cut along, across and near its tip" {
+  let needle = egg([(0.0, 0.0), (4.0, 9.0), (16.0, 0.0), (24.0, 0.0)])
+  let above = (d : Double) => block(at(-3.0, d, -15.0), at(40.0, 20.0, 30.0))
+  let whole = @boolean.measure(needle.brep)
+  assert_near(whole.0 / 523.4790958781607, 1.0, 1.0e-9)
+  assert_near(whole.1 / 362.1567239117425, 1.0, 1.0e-9)
+  let cases = [
+    (
+      rod(at(-4.0, 0.0, 0.0), still.x, 1.5, 40.0),
+      @boolean.Op::Difference,
+      397.10093851487505,
+      475.99001917289183,
+    ),
+    (above(0.7), Intersection, 188.0894337333858, 247.30503009815075),
+    (above(0.05), Intersection, 256.3417308658139, 286.3882811464169),
+    (
+      block(at(20.0, -9.0, -9.0), at(9.0, 18.0, 18.0)),
+      Intersection,
+      0.8578527414869712,
+      6.084076741633762,
+    ),
+  ]
+  for c in cases {
+    let body = run(needle, c.0, c.1)
+    let (v, a) = @boolean.measure(body)
+    assert_near(v / c.2, 1.0, 1.0e-8)
+    assert_near(a / c.3, 1.0, 1.0e-7)
+    assert_true(agree(body))
+  }
+  // where it is thinner than the search can tell, it is refused
+  let near = try
+    @boolean.boolean(needle.brep, above(1.0e-3).brep, Difference)
+  catch {
+    @boolean.NotCovered(_) => true
+    _ => false
+  } noraise {
+    _ => false
+  }
+  assert_true(near)
+}
+
+///|
 test "a plane that only touches an egg at its end takes nothing" {
   let blunt = egg([(0.0, 0.0), (0.0, 10.0), (24.0, 12.0), (24.0, 0.0)])
   let sharp = egg([(0.0, 0.0), (4.0, 8.0), (18.0, 12.0), (24.0, 0.0)])
@@ -831,4 +875,65 @@ test "a plane that touches an apple in a circle about its hollow takes nothing" 
   assert_near(touched[0].0 / long[0].0, 1.0, 1.0e-10)
   assert_near(touched[0].1 / long[0].1, 1.0, 1.0e-10)
   assert_eq(counts, others)
+}
+
+///|
+/// A plate 2 thick whose lower side is one spline: from y=-1 up to y=0 at x=3 like a cube,
+/// straight along y=0 to x=6, and up to y=1 at x=10 like a cube again. What of it is below y=0
+/// is 0.75 in area, and what is missing above is 1.
+fn flat_for_a_while() -> Body raise {
+  let v = (x : Double, y : Double) => ({ x, y, } : @values.Vec2)
+  let cubic = (p0, p1, p2, p3) => @values.Seg2::Cubic(p0~, p1~, p2~, p3~)
+  let line = (a, b) => @values.Seg2::Line(a~, b~)
+  let segs = [
+    cubic(v(0.0, -1.0), v(1.0, 0.0), v(2.0, 0.0), v(3.0, 0.0)),
+    cubic(v(3.0, 0.0), v(4.0, 0.0), v(5.0, 0.0), v(6.0, 0.0)),
+    cubic(
+      v(6.0, 0.0),
+      v(6.0 + 4.0 / 3.0, 0.0),
+      v(6.0 + 8.0 / 3.0, 0.0),
+      v(10.0, 1.0),
+    ),
+    line(v(10.0, 1.0), v(10.0, 3.0)),
+    line(v(10.0, 3.0), v(0.0, 3.0)),
+    line(v(0.0, 3.0), v(0.0, -1.0)),
+  ]
+  as_body(
+    @extrude.extrude_region(
+      @values.plane_xy,
+      { outer: { segs, }, holes: [], },
+      0.0,
+      2.0,
+      one_curve=(a, b) => a is Cubic(..) && b is Cubic(..),
+    ).brep,
+  )
+}
+
+///|
+/// The stretch in the block's side becomes a part of what the block leaves there, as in the
+/// app (`f901599` of the random designs is one such plate, 7 faces too).
+test "a spline side that lies in a plane for part of its way" {
+  let plate = flat_for_a_while()
+  assert_eq(plate.brep.faces.length(), 6)
+  let low = block(at(-1.0, -4.0, -1.0), at(12.0, 4.0, 4.0))
+  let slot = block(at(-1.0, -4.0, 0.5), at(12.0, 4.0, 1.0))
+  let part = block(at(4.0, -4.0, -1.0), at(1.0, 4.0, 4.0))
+  let out = []
+  for
+    x in [
+      (low, @boolean.Op::Difference, 58.0),
+      (low, Union, 250.0),
+      (low, Intersection, 1.5),
+      (slot, Difference, 58.75),
+      (slot, Union, 48.0 + 59.5 - 0.75),
+      (part, Union, 16.0 + 59.5),
+    ] {
+    let r = run(plate, x.0, x.1)
+    assert_near(@boolean.measure(r).0, x.2, 1.0e-9 * x.2)
+    out.push(counts(r))
+  }
+  inspect(
+    out.join(", "),
+    content="7 17 12 1 1, 12 29 20 1 1, 5 9 6 1 1, 9 23 16 1 1, 13 35 24 1 1, 14 32 20 1 1",
+  )
 }

@@ -225,8 +225,9 @@ fn Sheet::take(
   }
   for k, r in left {
     if k == keep {
-      self.set_region(i, r)
+      self.set_region(i, joined_up(r))
     } else {
+      // it stays as the cut left it, a wall for each of its edges
       self.loose.push((i, r))
     }
   }
@@ -327,18 +328,7 @@ fn Sheet::take_prism(
     let x = f(v2(1.0, 0.0)) - o
     let turned = x.cross2(f(v2(0.0, 1.0)) - o) < 0.0
     let angle = @det.atan2(x.y, x.x)
-    let seg = (s : @values.Seg2) => {
-      match s {
-        Line(a~, b~) => (Line(a=f(a), b=f(b)) : @values.Seg2)
-        Arc(center~, radius~, start~, sweep~) =>
-          if turned {
-            Arc(center=f(center), radius~, start=angle - start, sweep=-sweep)
-          } else {
-            Arc(center=f(center), radius~, start=angle + start, sweep~)
-          }
-        s => s
-      }
-    }
+    let seg = (s : @values.Seg2) => charted_seg(s, f, angle, turned)
     let outer = ({ segs: r.outer.segs.map(seg), } : @values.Loop2)
     let holes = r.holes.map(h => ({ segs: h.segs.map(seg), } : @values.Loop2))
     (
@@ -349,9 +339,6 @@ fn Sheet::take_prism(
     )
   }
   for i, r in tool.regions {
-    for s in edges_of(r) {
-      known_seg(s)
-    }
     let named = (seg : (@values.Seg2) -> @values.Seg2) => {
       let out = []
       let mut k = 0

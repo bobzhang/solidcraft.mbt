@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub const MAX_NEAR : Int32 = 256
+
 pub fn between((@brep.Brep, Pick), (@brep.Brep, Pick)) -> Between raise MeasureError
 
 pub fn measure(@brep.Brep, Pick) -> Measured raise MeasureError
@@ -38,11 +40,28 @@ pub(all) struct Measured {
   direction : @values.Vec3?
 }
 
+pub struct NearFaces {
+  faces : (Int32, Int32)
+  distance : Double
+  from : @values.Vec3
+  to : @values.Vec3
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Pick {
   Face(Int32)
   Edge(Int32)
 }
+
+type Solid
+pub fn Solid::box(Self) -> (@values.Vec3, @values.Vec3)
+pub fn Solid::has(Self, @values.Vec3) -> Bool
+pub fn Solid::holds(Self, Self) -> Bool
+pub fn Solid::mesh_gap(Self, Self, Double) -> Double?
+pub fn Solid::near_faces(Self, Self, Double) -> Array[NearFaces]
+pub fn Solid::nearest(Self, Self, Double) -> (Double, @values.Vec3, @values.Vec3, Bool)?
+pub fn Solid::of(@brep.Brep) -> Self raise MeasureError
+pub fn Solid::slack(Self, Self) -> Double
 
 // Type aliases
 

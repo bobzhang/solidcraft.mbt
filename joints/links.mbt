@@ -87,7 +87,7 @@ fn Assembly::apply_links(self : Assembly, vals : Values) -> Unit {
 
 ///|
 /// Within the joint's limits.
-fn Joint::clamped(self : Joint, q : Array[Double]) -> Array[Double] {
+pub fn Joint::clamped(self : Joint, q : Array[Double]) -> Array[Double] {
   Array::makei(q.length(), i => {
     match self.limit(i) {
       // Rust's `clamp`: a value that is no number stays so.

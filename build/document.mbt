@@ -219,6 +219,13 @@ fn Document::read(
       },
     })
   }
+  match root.get("body_offsets") {
+    None => ()
+    Some(Object(offsets)) if offsets
+      .values()
+      .all(o => Placement::read(o) is Some(_)) => ()
+    _ => raise Invalid("damaged design: a body's own placement is not whole")
+  }
   let (values, errors) = parameter_values(design, root)
   {
     format: design.format,

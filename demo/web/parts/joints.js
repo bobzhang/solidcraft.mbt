@@ -17,17 +17,18 @@ export default page => {
   let pair = null; // two joints to move together: { what, a, b, ra, rb, ratio, offset, internal, reverse }; a size is a text or a hit
   let grabbed = 0; // the number of the drag
   const goals = {}; // how far a value is to go, as typed: by joint and value
+  let places = null, fresh = null; // the places with a name, and the one clicked for a new one
   let held = []; // the bodies of the parts to hold together: { key, name }
 
   const load = () => {
     const mine = ++asked;
-    return page.call("joint_list").then(answer => { if (mine !== asked) return; list = answer; if (chosen != null && !list.joints?.some(j => j.id === chosen)) { chosen = null; if (mode === "one") mode = "list"; } page.redraw(); });
+    return Promise.all([page.call("joint_list"), page.call("joint_origins")]).then(([answer, { all }]) => { if (mine !== asked) return; list = answer; places = all || []; if (mode === "places") markPlaces(); if (chosen != null && !list.joints?.some(j => j.id === chosen)) { chosen = null; if (mode === "one") mode = "list"; } page.redraw(); });
   };
   const change = (what, call, ...args) => page.change(what, call, ...args).then(answer => { why = ""; notes = answer.notes || []; page.redraw(); return answer; }, e => { why = e.message; notes = []; load(); return null; });
   const show = to => { mode = to; notes = []; why = ""; };
 
   // ---- a new joint
-  const begin = () => { show("make"); make = { how: "kind revolute", offset: "", angle: "", flip: false, still: false, rules: [] }; page.open(me); page.mark({}); page.redraw(); };
+  const begin = () => { show("make"); make = { how: "kind revolute", offset: "", angle: "", flip: false, still: false, rules: [] }; page.open(me); page.mark({}); page.redraw(); if (!places) load(); };
   const text = () => { const [what, name] = make.how.split(" "); return JSON.stringify({ a: make.a.hit, b: make.b.hit, [what]: name, offset: make.offset, angle: make.angle, flip: make.flip, still: what === "kind" && make.still }); };
   // Not once both are chosen: then the preview has moved the parts.
   const mark = () => page.mark({ spots: make.a && make.b ? [] : [make.a, make.b].flatMap((s, i) => (s ? [{ at: s.at, text: String(i + 1) }] : [])) });
@@ -41,13 +42,17 @@ export default page => {
     if (hit.body == null) return;
     if (mode === "pair") return clickSize(hit);
     if (mode === "group") return clickPart(hit);
+    if (mode === "places") return clickPlace(hit);
     if (mode !== "make") return;
-    const side = !make.a ? "a" : !make.b ? "b" : null, mine = make;
-    if (!side) return page.say("Both parts are chosen. Press Change beside one to pick it again.");
-    const sent = { body: page.state.bodies[hit.body].key, face: hit.face, edge: hit.edge, point: hit.point };
+    if (make.a && make.b) return page.say("Both parts are chosen. Press Change beside one to pick it again.");
+    choose({ body: page.state.bodies[hit.body].key, face: hit.face, edge: hit.edge, point: hit.point });
+  }
+  /** Take a place, clicked or `{ named }`, for the side that is still open. */
+  async function choose(sent) {
+    const side = !make.a ? "a" : "b", mine = make;
     const found = await page.call("joint_side", JSON.stringify(sent));
     if (mine !== make || make[side]) return;
-    why = found.error || (side === "b" && found.occurrence === make.a.occurrence ? "Click another part than the first one." : "");
+    why = found.error || (side === "b" && String(found.path) === String(make.a.path) ? "Click another part than the first one." : "");
     if (!why) {
       make[side] = { ...found, hit: sent };
       mark();
@@ -60,6 +65,27 @@ export default page => {
     }
     page.redraw();
   }
+
+  // ---- places kept under a name
+  const beginPlaces = () => { show("places"); fresh = null; page.open(me); load(); };
+  async function clickPlace(hit) {
+    const side = { body: page.state.bodies[hit.body].key, face: hit.face, edge: hit.edge, point: hit.point }, found = await page.call("joint_side", JSON.stringify(side));
+    if (mode !== "places") return;
+    why = found.error || "";
+    if (!why) { fresh = { side, name: "", ...found }; markPlaces(); }
+    page.redraw();
+  }
+  const markPlaces = () => page.mark({ spots: [...(places || []).filter(o => o.at).map(o => ({ at: o.at, text: o.name })), ...(fresh ? [{ at: fresh.at, text: "new" }] : [])] });
+  const place = (what, asked) => change(what, "joint_origin", JSON.stringify(asked));
+  const panePlaces = () => [
+    el("h3", { textContent: "Joint origins" }), p("Places with a name, for joints made later. Click a face or an edge to add one."),
+    ...(fresh ? [el("div", { className: "row" }, el("span", { className: "name", textContent: `${fresh.part}: ${fresh.what}` })), page.field("Name", fresh.name, v => { fresh.name = v; }, "without one it is numbered"), page.button("Keep it", async () => { const { side, name } = fresh; if (await place("Keeping the place", { act: "name", side, name })) fresh = null; page.redraw(); }, true), page.button("Leave it", () => { fresh = null; why = ""; markPlaces(); page.redraw(); })] : []),
+    ...(places || []).flatMap((o, i) => [
+      el("div", { className: "row", title: o.part }, el("span", { className: "name" + (o.problem ? " bad" : ""), textContent: `${o.name}, on ${o.part}` }), el("button", { className: "second", style: "width:auto;padding:0 6px", textContent: "×", ariaLabel: `Delete ${o.name}`, title: "Delete it. Joints made from it stay", onclick: () => place("Deleting the place", { act: "delete", name: o.name }) })),
+      ...(o.problem ? [p(o.problem, "bad")] : []), tick("A frame of its own in robot files", `frame${i}`, o.frame, on => place("Changing the place", { act: "frame", name: o.name, on })),
+    ]),
+    ...said(), page.button("All joints", () => { show("list"); page.mark({}); load(); }),
+  ];
   const done = () => page.change("Making the joint", "joint_make", text()).then(answer => { make = null; chosen = answer.joint; show("one"); notes = answer.notes || []; page.mark({}); return load(); }, e => { why = e.message; page.redraw(); });
 
   // ---- joints that move together, and parts that are held together
@@ -110,6 +136,7 @@ export default page => {
       el("h3", { textContent: "New joint" }),
       p(!make.a ? "Click a face or an edge of the part that is to move." : !make.b ? "Now click where it goes, on another part." : "The first part goes to the second one. If it is held already, the second one comes."),
       side("a", "1", "the part that moves"), side("b", "2", "where it goes"),
+      ...(places?.length && !(make.a && make.b) ? [choice("Or a named place", "named", [["", [["", "Choose one"], ...places.map(o => [o.name, `${o.name}, on ${o.part}`])]]], "", v => v && choose({ named: v }))] : []),
       choice("Joint", "how", [kinds, rules(make.rules)], make.how, v => { make.how = v; page.redraw(); attempt(); }),
       page.field("Offset", make.offset, v => { make.offset = v; attempt(); }, "in the direction the places look; empty for none"),
       page.field("Turned by", make.angle, v => { make.angle = v; attempt(); }),
@@ -215,9 +242,10 @@ export default page => {
   }
 
   const me = {
-    menu: { title: "Assembly", icon: "joint", items: () => [["joint", "New joint", "Hold two parts together and choose what may still move", begin], ["joint", "Move together", "Gears, a rack and pinion, a screw, or one joint that follows another", beginPair], ["joint", "Hold together", "Parts that move as one", beginGroup], ["joint", "All joints", "Move the parts, set limits, change and delete joints", () => { show("list"); page.open(me); load(); }]] },
+    name: "joints",
+    menu: { title: "Assembly", icon: "joint", items: () => [["joint", "New joint", "Hold two parts together and choose what may still move", begin], ["joint", "Move together", "Gears, a rack and pinion, a screw, or one joint that follows another", beginPair], ["joint", "Hold together", "Parts that move as one", beginGroup], ["joint", "Joint origins", "Places with a name, for joints made later", beginPlaces], ["joint", "All joints", "Move the parts, set limits, change and delete joints", () => { show("list"); page.open(me); load(); }]] },
     icons: { joint: '<circle cx="12" cy="12" r="3"/><path d="M12 9V3H4v12h5.2M12 15v6h8V9h-5.2"/>' },
-    render: () => ({ make: paneMake, list: paneList, one: paneOne, pair: panePair, group: paneGroup })[mode](),
+    render: () => ({ make: paneMake, list: paneList, one: paneOne, pair: panePair, group: paneGroup, places: panePlaces })[mode](),
     click,
     // In the list and at one joint a part follows the pointer, its joints with it.
     grab(hit) {
@@ -231,7 +259,7 @@ export default page => {
       };
     },
     changed(opened) {
-      asked++; list = null; notes = [];
+      asked++; list = places = fresh = null; notes = [];
       if (opened) { for (const k in goals) delete goals[k]; chosen = null; mode = "list"; why = ""; }
       if (pair) for (const k of ["ra", "rb", "outline", "tip"]) if (typeof pair[k] === "object") pair[k] = "";
       held = [];
@@ -239,7 +267,7 @@ export default page => {
       if (mode === "make" && make && (make.a || make.b)) { make.a = make.b = null; make.rules = []; why = ""; page.mark({}); }
       if (open()) load();
     },
-    closed() { grabbed++; make = pair = null; held = []; drag = false; if (mode !== "one") mode = "list"; page.mark({}); },
+    closed() { grabbed++; make = pair = fresh = null; held = []; drag = false; if (mode !== "one") mode = "list"; page.mark({}); },
   };
   let shown = false;
   const open = () => shown;

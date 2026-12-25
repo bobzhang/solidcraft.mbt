@@ -23,6 +23,61 @@ pub fn boolean(
   if !(eps <= 1.0e-2) {
     raise BadOperand("its tolerance is too coarse to work with")
   }
+  if eps > 2.0e-5 {
+    return within(a, b, op, eps)
+  }
+  // two faces a hair apart are one up to a hundred-thousandth, as in the original, and a step
+  // from there on; where that is too fine for these bodies, their own tolerance
+  let fine = within(a, b, op, FINE) catch { _ => return within(a, b, op, eps) }
+  // corners are one within the bodies' own tolerance all the same: an edge shorter than that
+  // is there for a step's sake or not at all
+  guard fine.body is Some(x) && has_crumb(x, eps) else { return fine }
+  let plain = within(a, b, op, eps) catch { _ => return fine }
+  if plain.body is Some(y) && y.faces.length() == x.faces.length() {
+    plain
+  } else {
+    fine
+  }
+}
+
+///|
+/// Whether an edge between two vertices is no longer than `eps`.
+fn has_crumb(b : @brep.Brep, eps : Double) -> Bool {
+  for e in b.edges {
+    let (i, j) = e.vertices
+    guard i != j &&
+      b.vertices.get(i) is Some(v) &&
+      b.vertices.get(j) is Some(w) &&
+      v.point.dist(w.point) < eps else {
+      continue
+    }
+    let (t0, t1) = e.interval
+    let c = Written::{
+      curve: e.curve,
+      nurbs: e.nurbs,
+      interval: e.interval,
+      tolerance: e.tolerance,
+    }.read() catch {
+      _ => continue
+    }
+    if c.at(0.5 * (t0 + t1)).dist(v.point) < eps {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// How far apart two faces may be and still be one.
+const FINE : Double = 1.0e-5
+
+///|
+fn within(
+  a : @brep.Brep,
+  b : @brep.Brep,
+  op : Op,
+  eps : Double,
+) -> Result raise BooleanError {
   let near = []
   attempt(a, b, op, eps, near) catch {
     Ambiguous(_) as e if !near.is_empty() => {

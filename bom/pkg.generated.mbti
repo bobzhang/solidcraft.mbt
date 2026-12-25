@@ -1,0 +1,183 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/bom"
+
+import {
+  "bobzhang/solidcraft/build",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MAX_ITEM : Int32 = 999_999
+
+pub fn csv_quoted(String) -> String
+
+pub fn item_text(Array[Int32]) -> String
+
+pub fn keep_shown_numbers(@build.Model, Request) -> Unit raise BomError
+
+pub fn number(@build.Model, Request, Numbering) -> Bool raise BomError
+
+pub fn record(@build.Model) -> Bool raise BomError
+
+// Errors
+pub(all) suberror BomError {
+  Invalid(String)
+  NotYet(String)
+}
+pub fn BomError::message(Self) -> String
+pub impl Show for BomError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Amount {
+  Pieces(Double)
+  Length(Double)
+}
+
+pub struct Bom {
+  source : UInt64
+  rows : Array[Row]
+  occurrences : Int64
+  mass : Mass
+  numbered : Bool
+  // private fields
+}
+pub fn Bom::csv(Self, Bool) -> String
+pub fn Bom::item_of(Self, Tree, Array[UInt64]) -> Result[String, Unlisted]
+pub fn Bom::older_links(Self, Tree) -> Array[String]
+pub fn Bom::row_at_path(Self, Tree, Array[UInt64]) -> Result[Row, Unlisted]
+pub fn Bom::rows_deep(Self) -> Array[(Array[Int32], Row)]
+pub fn Bom::rows_json(Self, Request) -> Array[@json.Json]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) enum BomType {
+  Normal
+  Phantom
+  Reference
+  Purchased
+  Inseparable
+}
+pub fn BomType::parse(String) -> Self?
+pub fn BomType::word(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Group {
+  PartNumber
+  Definition
+}
+pub fn Group::parse(String) -> Self?
+pub fn Group::word(Self) -> String
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Holds {
+  All
+  Own
+  AllButPurchased
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Mass {
+  NotAsked
+  Grams(Double)
+  Unknown(Unknown)
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct Member {
+  component : UInt64
+  bom_type : BomType
+}
+
+pub(all) enum Numbering {
+  NewRows
+  Renumber(start~ : Int32, step~ : Int32, by_item~ : Bool)
+  One(row~ : Array[Int32], item~ : Int32?, locked~ : Bool?)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Quantity {
+  Count
+  Pieces(Double)
+  Length(Double)
+  Mixed
+  Invalid
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Request {
+  source : UInt64
+  view : View
+  group : Group
+  fold : Bool
+  mass : Bool
+  purchased_contents : Bool
+  suppressed_parts : Bool
+}
+pub fn Request::usual() -> Self
+
+pub struct Row {
+  key : RowKey
+  mut item : Int32
+  mut provisional : Bool
+  mut locked : Bool
+  mut duplicate : Bool
+  bom_type : BomType
+  assembly : Bool
+  stands_for : Holds
+  components : Array[UInt64]
+  names : Array[String]
+  part_number : String
+  description : String
+  revision : String
+  finish : String
+  properties : Array[(String, String)]
+  mut materials : Array[String]
+  mut static_material : Bool
+  count : Int64
+  each : Int64
+  quantity : Quantity
+  each_quantity : Quantity?
+  members : Array[Array[UInt64]]
+  mut mass : Mass
+  children : Array[Row]
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) struct RowKey {
+  parents : Array[Member]
+  own : Member
+}
+pub fn RowKey::text(Self) -> String
+
+type Tree
+pub fn Tree::component(Self, UInt64) -> (Mass, Array[String]) raise BomError
+pub fn Tree::list(Self, Request, members? : Bool) -> Bom raise BomError
+pub fn Tree::of(@build.Model) -> Self raise BomError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Unknown {
+  NothingToWeigh
+  Unmeasurable
+  Differs
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Unlisted {
+  NotFound
+  Reference
+  NoRow
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum View {
+  PartsOnly
+  FirstLevel
+  AllLevels
+}
+pub fn View::parse(String) -> Self?
+pub fn View::word(Self) -> String
+
+// Type aliases
+
+// Traits

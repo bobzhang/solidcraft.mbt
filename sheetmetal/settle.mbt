@@ -373,7 +373,10 @@ fn Sheet::side_at(
 
 ///|
 /// Every bend's ends settled again: `settle`. Gives what was not cut, in the original's words.
-fn Sheet::settle(self : Sheet) -> (Sheet, Array[String]) raise SheetError {
+fn Sheet::settle(
+  self : Sheet,
+  torn_ends~ : Array[(Int32, Int32, Bool)] = [],
+) -> (Sheet, Array[String]) raise SheetError {
   let rule = self.rule
   let t = rule.thickness
   let places = self.places()
@@ -560,6 +563,11 @@ fn Sheet::settle(self : Sheet) -> (Sheet, Array[String]) raise SheetError {
         Outlined
       } else {
         at(slots, e).2
+      }
+      if relief is Bare &&
+        shape_of(b.joint) is Tear &&
+        (n is None) != (f is None) {
+        torn_ends.push((b.joint, e, n is None))
       }
       put(slots, e, (along(n), along(f), relief))
     }

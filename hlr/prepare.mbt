@@ -47,6 +47,8 @@ pub struct Prepared {
   priv hi : Vec3
   /// Whether every edge is used twice.
   priv closed : Bool
+  /// Where straight outlines aren't drawn.
+  priv outline_clips : Array[OutlineClip]
   /// The faces that are neither planes nor quadrics nor tori.
   freeform_faces : Array[Int32]
   /// The faces whose boundary could not be charted, and why.
@@ -479,6 +481,7 @@ fn prepare_until(
     edges,
     faces,
     offset,
+    outline_clips: [],
     lo,
     hi,
     closed,

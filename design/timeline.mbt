@@ -208,11 +208,14 @@ fn Edits::thin_object(
 /// record for its bodies. Gives the ids of all that went, `id` first.
 ///
 /// Refused for what takes more with it than this port knows of: imported files, forms,
-/// patterns of components and sheet metal flanges. Configurations keep a
+/// patterns of components and sheet metal flanges. The caller that deletes the whole component
+/// and the copies too says so by `with_component`: then an imported file or a pattern of
+/// components is deleted. Configurations keep a
 /// column that suppresses it, as in SolidCraft, and say that it is gone when a row is applied.
 pub fn Design::delete_feature(
   self : Design,
   id : UInt64,
+  with_component~ : Bool = false,
 ) -> Array[UInt64] raise DesignError {
   self.settle()
   let table = self.table()
@@ -239,6 +242,7 @@ pub fn Design::delete_feature(
       continue
     }
     match (kind_of(f), fields.get("occurrences")) {
+      ("import" | "mesh_import" | "pattern", _) if with_component && own => ()
       ("import" | "mesh_import" | "form" | "sheet_flange" as kind, _) =>
         raise Invalid(
           "a feature of the type `\{kind}` can't be deleted here yet",

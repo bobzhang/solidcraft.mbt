@@ -15,11 +15,15 @@ pub struct Bodies {
   priv doubtful : Map[String, Array[Int32]]
   priv chosen : Map[String, Int32]
   priv unit : String
+  /// The features that round or chamfer edges.
+  priv dressings : Array[UInt64]
   /// Of bodies that are cut: which faces of each the cut made.
   priv caps : Array[Array[Int32]]
   /// The bodies as each cut leaves them, and each body alone.
   priv cuts : Map[String, Bodies]
   priv cut_parts : Map[String, CutPart]
+  /// Whether they are cut along a line with turns.
+  priv stepped : Bool
 }
 
 ///|
@@ -53,9 +57,7 @@ pub fn Bodies::of(
         "a view of the body \"\{body.name}\", which isn't built as the design says: \{why}",
       )
     }
-    if body.path.iter().any(id => references.contains(id)) {
-      raise NotYet("a view with reference parts (\"\{body.name}\")")
-    }
+    let reference = body.path.iter().any(id => references.contains(id))
     guard own.get(body.name)
       is Some({ shape: { brep: Some(brep), faces, .. }, .. } as shape_of) else {
       raise NotYet(
@@ -86,9 +88,11 @@ pub fn Bodies::of(
       (
         {
           name: body.name,
+          title: body.title,
           shape,
           rotation,
           translation: body.place.point(vec3_zero),
+          reference,
         } : ViewBody),
     )
     parts.push({
@@ -96,7 +100,9 @@ pub fn Bodies::of(
       feature: shape_of.feature,
       path: body.path,
       own: shape_of,
+      shape,
       place: body.place,
+      reference,
     })
   }
   {
@@ -109,11 +115,45 @@ pub fn Bodies::of(
     caps: [],
     cuts: Map([]),
     cut_parts: Map([]),
+    stepped: false,
+    dressings: dressings_of(root),
     unit: match root.get("units") {
       Some(String(unit)) => unit
       _ => "mm"
     },
   }
+}
+
+///|
+fn dressings_of(root : Map[String, Json]) -> Array[UInt64] {
+  guard root.get("features") is Some(Array(features)) else { return [] }
+  features.filter_map(feature => {
+    match feature {
+      Object({ "type": "fillet" | "chamfer", "id": Number(id, ..), .. }) if id >=
+        0.0 => Some(id.to_uint64())
+      _ => None
+    }
+  })
+}
+
+///|
+/// Whether a later rounding or chamfer may have turned round the way the original runs an edge of
+/// a rounding.
+fn Bodies::may_be_turned(self : Bodies, edge : ModelEdge) -> Bool {
+  guard edge.name.contains("blend(") else { return false }
+  // The features its name tells: `F3:…`.
+  let mut newest = 0UL
+  for part in edge.name.split("F") {
+    let mut id = 0UL
+    for c in part {
+      guard c is ('0'..<='9') && id < 1000000000000UL else { break }
+      id = id * 10UL + (c.to_int() - '0'.to_int()).to_uint64()
+    }
+    if id > newest {
+      newest = id
+    }
+  }
+  self.dressings.any(id => id > newest)
 }
 
 ///|
@@ -184,13 +224,48 @@ fn rigid(m : (Vec3, Vec3, Vec3)) -> Bool {
 }
 
 ///|
-/// The box of the bodies on the plane of a view, in its own coordinates.
+/// The box of the bodies on the plane of a view, in its own coordinates: without the reference
+/// parts, when there are others.
 pub fn Bodies::measure(
   self : Bodies,
   basis : Plane,
 ) -> Aabb2 raise DrawingError {
+  let model = self.bodies.filter(b => !b.reference)
+  box_of(if model.is_empty() { self.bodies } else { model }, basis)
+}
+
+///|
+/// The box of what a view shows: each side of the bodies' own box moved `percent` of the way
+/// towards the box with the reference parts.
+fn Bodies::shows(
+  self : Bodies,
+  basis : Plane,
+  percent : Double,
+) -> Aabb2 raise DrawingError {
+  let model = self.measure(basis)
+  let parts = self.bodies.filter(b => b.reference)
+  if percent <= 0.0 || parts.is_empty() {
+    return model
+  }
+  let all = model.union(box_of(parts, basis))
+  let part = percent / 100.0
+  let side = (from : Double, to : Double) => {
+    if from == to {
+      from
+    } else {
+      from * (1.0 - part) + to * part
+    }
+  }
+  {
+    min: vec2(side(model.min.x, all.min.x), side(model.min.y, all.min.y)),
+    max: vec2(side(model.max.x, all.max.x), side(model.max.y, all.max.y)),
+  }
+}
+
+///|
+fn box_of(bodies : Array[ViewBody], basis : Plane) -> Aabb2 raise DrawingError {
   let on_plane = []
-  for body in self.bodies {
+  for body in bodies {
     let (cx, cy, cz) = body.rotation
     let offset = body.translation - basis.origin
     let axis = (a : Vec3) => {

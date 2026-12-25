@@ -417,16 +417,10 @@ fn Drawing::view_ends(
   self : Drawing,
   view : UInt64,
 ) -> EndStyle raise DrawingError {
-  guard self.view(view) is Some(view) else { return FilledArrow }
-  for json in self.stored("sheets") {
-    if json is Object(fields) && as_id(needed(fields, "id")) == view.sheet {
-      return match given(fields, "terminator") {
-        Some(style) => read_end_style(style)
-        None => FilledArrow
-      }
-    }
+  match self.view(view) {
+    Some(view) => self.sheet_ends(view.sheet)
+    None => FilledArrow
   }
-  FilledArrow
 }
 
 ///|
@@ -437,8 +431,9 @@ fn Drawing::dimension_items(
   view : ResolvedView,
   bodies : Bodies,
   items : Array[Item],
+  marks : Array[(Vec2, Vec2)],
   lettering : Lettering,
-) -> Array[Item] raise DrawingError {
+) -> Laid raise DrawingError {
   let found = bodies.measured(d, view)
   let (_, mm) = self.length_unit(bodies.unit)
   let style : NumberStyle = {
@@ -462,6 +457,7 @@ fn Drawing::dimension_items(
     items,
     rotation: view.rotation,
     group: view.line_group,
+    marks,
   }
   let drawn = on.dimension(
     d,
@@ -478,8 +474,8 @@ fn Drawing::dimension_items(
     },
     i => lettering.text(style.length(found.members[i]), cap),
   )
-  guard drawn is Some(items) else {
+  guard drawn is Some(laid) else {
     raise Invalid("its lines have no place on the view")
   }
-  items
+  laid
 }

@@ -154,6 +154,10 @@ pub struct View {
   scale : Scale?
   /// Hidden lines are drawn (`visible_hidden`) or not (`visible`).
   hidden : Bool?
+  /// The same for reference parts, whether these hide the others, and how much of them shows.
+  priv reference_hidden : Bool?
+  priv reference_hides_model : Bool?
+  priv reference_shown_percent : Double
   tangent_edges : Bool?
   line_group : LineGroup?
   label : ViewLabel?
@@ -161,6 +165,8 @@ pub struct View {
   not_yet : Array[String]
   /// The same, but only for this view and not the views made from it.
   own_not_yet : Array[String]
+  /// The rule of its automatic centre marks, when it has them.
+  priv auto_marks : Json?
 }
 
 ///|
@@ -777,21 +783,25 @@ fn read_view(json : Json) -> View raise DrawingError {
     None => Map([])
   }
   let not_yet = []
-  let hidden = match given(settings, "visual_style") {
-    None => None
-    Some(String("visible")) => Some(false)
-    Some(String("visible_hidden")) => Some(true)
-    Some(
-      String("shaded")
-      | String("shaded_visible")
-      | String("shaded_visible_hidden")
-      | String("unlit_visible"),
-    ) => {
-      not_yet.push("shaded views")
-      None
+  let style = (key : String, words : String) => {
+    match given(settings, key) {
+      None => None
+      Some(String("visible")) => Some(false)
+      Some(String("visible_hidden")) => Some(true)
+      Some(
+        String("shaded")
+        | String("shaded_visible")
+        | String("shaded_visible_hidden")
+        | String("unlit_visible"),
+      ) => {
+        not_yet.push(words)
+        None
+      }
+      _ => damaged("unknown visual style")
     }
-    _ => damaged("unknown visual style")
   }
+  let hidden = style("visual_style", "shaded views")
+  let reference_hidden = style("reference_style", "shaded reference parts")
   let default = (key : String, name : String, words : String) => {
     match given(settings, key) {
       None => ()
@@ -818,9 +828,6 @@ fn read_view(json : Json) -> View raise DrawingError {
     own_not_yet.push("broken views")
   }
   match kind {
-    Section(_, { kind: Half, .. }) => not_yet.push("half section views")
-    Section(_, { kind: Offset, .. }) =>
-      not_yet.push("section views along a stepped line")
     Section(_, { kind: Aligned, .. }) => not_yet.push("aligned section views")
     Flat(_) => not_yet.push("views of a flat pattern")
     _ => ()
@@ -881,6 +888,15 @@ fn read_view(json : Json) -> View raise DrawingError {
       None => None
     },
     hidden,
+    reference_hidden,
+    reference_hides_model: match given(settings, "reference_hides_model") {
+      Some(json) => Some(as_bool(json, "reference_hides_model"))
+      None => None
+    },
+    reference_shown_percent: match given(fields, "reference_shown_percent") {
+      Some(json) => as_number(json, "reference_shown_percent")
+      None => 0.0
+    },
     tangent_edges: match given(settings, "tangent_edges") {
       Some(json) => Some(read_tangent_edges(json))
       None => None
@@ -892,6 +908,7 @@ fn read_view(json : Json) -> View raise DrawingError {
     label,
     not_yet,
     own_not_yet,
+    auto_marks: given(fields, "centre_marks"),
   }
 }
 
@@ -929,6 +946,11 @@ fn Drawing::check(self : Drawing) -> Unit raise DrawingError {
       e => raise e
     }
   }
+  self.check_centres()
+  ignore(self.revisions())
+  self.check_tables()
+  self.check_notes()
+  self.check_balloons()
 }
 
 ///|
@@ -960,8 +982,9 @@ fn Drawing::ids(self : Drawing) -> Array[UInt64] {
     }
   }
   if self.record.get("revisions") is Some(Object(revisions)) {
-    for _, value in revisions {
-      if value is Array(items) {
+    for key, value in revisions {
+      // An issued copy has its row's id.
+      if key != "issued" && value is Array(items) {
         for item in items {
           if item is Object({ "id": String(text), .. }) &&
             decode_id(text) is Some(id) {
@@ -1069,6 +1092,10 @@ fn Drawing::check_view(self : Drawing, view : View) -> Unit raise DrawingError {
     Aligned(along) => is_paper_coordinate(along)
   }
   require(placed, "its place is at most 5000 mm from the sheet's origin")
+  require(
+    view.reference_shown_percent >= 0.0 && view.reference_shown_percent <= 100.0,
+    "its reference_shown_percent is 0 to 100",
+  )
   require(
     view.rotation == kept_turn(view.rotation),
     "its rotation is 0 up to 360 degrees, kept to 0.01°",
@@ -1191,6 +1218,8 @@ pub struct ResolvedView {
   basis : Plane
   scale : Scale
   hidden : Bool
+  /// How it draws reference parts.
+  reference : ReferenceLook
   tangent_edges : Bool
   line_group : LineGroup
   rotation : Double
@@ -1259,7 +1288,7 @@ pub fn Drawing::resolve(
       Section(_, line) => {
         // Views projected from it show their parts whole.
         if i == 0 || (i == 1 && chain[0].kind is Detail(_, _, _)) {
-          cut = Some({ line, plane: line.first_plane(basis), })
+          cut = Some({ line, parent: basis, plane: line.first_plane(basis), })
         }
         line.basis(basis)
       }
@@ -1289,6 +1318,19 @@ pub fn Drawing::resolve(
     basis,
     scale,
     hidden: chain.iter().filter_map(v => v.hidden).head().unwrap_or(false),
+    reference: {
+      hidden: chain
+      .iter()
+      .filter_map(v => v.reference_hidden)
+      .head()
+      .unwrap_or(false),
+      hides_model: chain
+      .iter()
+      .filter_map(v => v.reference_hides_model)
+      .head()
+      .unwrap_or(false),
+      shown_percent: chain[0].reference_shown_percent,
+    },
     tangent_edges,
     line_group,
     rotation: chain[0].rotation,
@@ -1518,14 +1560,8 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
   }
   for
     entry in [
-      ("balloons", "balloon"),
       ("sheet_images", "picture"),
       ("placed_images", "picture"),
-      ("tables", "table"),
-      ("notes", "note"),
-      ("centre_marks", "centre mark"),
-      ("centre_lines", "centre line"),
-      ("centre_circles", "centre circle"),
       ("placed_symbols", "symbol"),
       ("feature_frames", "tolerance frame"),
       ("datum_features", "datum"),
@@ -1546,31 +1582,6 @@ pub fn Drawing::missing_on(self : Drawing, id : UInt64) -> Array[String] {
       let many = if entry.1 == "sketch" { "sketches" } else { entry.1 + "s" }
       out.push(if count == 1 { "1 \{entry.1}" } else { "\{count} \{many}" })
     }
-  }
-  if self.record.get("revisions") is Some(Object({ "tags": Array(tags), .. })) &&
-    tags
-    .iter()
-    .any(tag => {
-      match tag {
-        Object(tag) => sheet_of(tag).unwrap_or(id) == id
-        _ => true
-      }
-    }) {
-    out.push("revision tags")
-  }
-  let raw_views = match self.record.get("views") {
-    Some(Array(views)) => views
-    _ => []
-  }
-  if raw_views
-    .iter()
-    .any(view => {
-      view is Object(fields) &&
-      given(fields, "centre_marks") is Some(_) &&
-      sheet_of(fields) is Some(sheet) &&
-      sheet == id
-    }) {
-    out.push("automatic centre marks")
   }
   out
 }

@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn form_turns(@brep.Face) -> Bool?
+
 pub fn hidden_lines(Array[Prepared], Array[Placement], View, Options) -> Drawing raise HlrError
 
 pub fn hidden_lines_of(Array[Prepared], Array[Placement], Array[Bool], View, Options) -> Drawing raise HlrError
@@ -79,6 +81,10 @@ pub(all) struct Options {
 }
 pub fn Options::new() -> Self
 
+type OutlineClip
+pub fn OutlineClip::new(@values.Vec3, @values.Vec3, @values.Vec3, Array[(Double, Double)], Double) -> Self?
+pub fn OutlineClip::remaining(Self, @values.Vec3, @values.Vec3, Array[(Double, Double)]) -> Array[(Double, Double)]
+
 pub struct Piece {
   mut t : (Double, Double)
   visibility : Visibility
@@ -100,6 +106,7 @@ pub struct Prepared {
   unsupported_trims : Array[(Int32, String)]
   // private fields
 }
+pub fn Prepared::clip_outlines(Self, Array[OutlineClip]) -> Unit
 pub fn Prepared::edge_kind(Self, Int32) -> EdgeKind?
 pub fn Prepared::omit_edges(Self, Array[Int32]) -> Unit
 pub fn Prepared::restrict_line_edge(Self, Int32, Array[(Double, Double)]) -> Bool

@@ -6,6 +6,7 @@ import {
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/dress",
+  "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/extrude",
   "bobzhang/solidcraft/faces",

@@ -82,6 +82,12 @@ fn vec3_of(h : @geom.HPoint) -> @values.Vec3 {
 }
 
 ///|
+/// The tolerance the record says: never finer than the bodies SolidCraft starts from.
+fn Work::said(self : Work) -> Double {
+  dmax(self.eps, 2.0e-5)
+}
+
+///|
 /// An arc as the record's edge curve: the curve, its NURBS and the interval.
 priv struct Written {
   curve : @brep.Curve
@@ -180,8 +186,8 @@ fn Work::write_arc(self : Work, a : Arc) -> Written raise BooleanError {
           }
       }
     }
-    Cut(s, _, _) => {
-      let tolerance = self.eps
+    Cut(s, _, _) | Joined(s, _, _) => {
+      let tolerance = self.said()
       match a.crv {
         Line(_, _) =>
           {
@@ -292,6 +298,121 @@ fn Written::read(self : Written) -> Crv raise BooleanError {
       spline(SplineCrv::new(knots, points.map(hom), false))
     _ => raise NotCovered("an edge whose curve can't be put on a new face")
   }
+}
+
+///|
+/// The face with a net all over its ball or ring, for a sheet of more faces than one of which
+/// each may come with a net of its own part only. `None` where its own net will do.
+fn Work::widened(self : Work, s : Sheet) -> Fac? {
+  let f = self.faces[s.face]
+  guard s.members.length() > 1 &&
+    f.map is Ball(_, ..) &&
+    f.rec.surface is (Sphere(_, ..) | BallPatch(_, ..) | Torus(_, ..)) else {
+    return None
+  }
+  let (a, big, r) = match f.srf {
+    Sphere(a, r~) => (a, 0.0, r)
+    Torus(a, big~, r~) => (a, big, r)
+    _ => return None
+  }
+  let round = f.srf is Torus(_, ..)
+  // where the sheet's boundary lies
+  let (lo, hi) = ([inf, inf], [-inf, -inf])
+  for l in s.loops {
+    let angles = self.loop_angles(f, l)
+    for k, h in l {
+      let c = self.arcs[h.arc]
+      let tm = 0.5 * (c.t0 + c.t1)
+      for t in c.crv.stations(c.t0, c.t1, 24) {
+        let q = f.srf.angles_of(chart_at(f.srf, c.crv, t, angles[k], tm))
+        lo[0] = dmin(lo[0], q.x)
+        hi[0] = dmax(hi[0], q.x)
+        lo[1] = dmin(lo[1], q.y)
+        hi[1] = dmax(hi[1], q.y)
+      }
+    }
+  }
+  // a whole turn that holds it: the net's own, else one with room at both ends
+  let turn = (i : Int32, own : (Double, Double)) => {
+    let wide = hi[i] - lo[i]
+    if own.1 - own.0 > TAU - 1.0e-9 &&
+      lo[i] > own.0 - 1.0e-6 &&
+      hi[i] < own.1 + 1.0e-6 {
+      Some(own.0)
+    } else if wide > TAU - 1.0e-6 && wide < TAU + 1.0e-6 {
+      Some(lo[i])
+    } else if wide > -1.0 && wide < TAU - 0.1 {
+      Some(lo[i] - 0.5 * (TAU - wide))
+    } else {
+      None
+    }
+  }
+  let (own, up) = f.map.angles()
+  guard turn(0, own) is Some(from) else { return None }
+  if from == own.0 &&
+    own.1 - own.0 > TAU - 1.0e-9 &&
+    up.1 - up.0 > (if round { TAU } else { PI }) - 1.0e-9 {
+    return None
+  }
+  let below = if round {
+    guard turn(1, up) is Some(x) else { return None }
+    x
+  } else {
+    -FRAC_PI_2
+  }
+  let quarters = if round { 4 } else { 2 }
+  // the control points of quarter turns from an angle on, homogeneous
+  let arc = (at : Double, n : Int32) => {
+    Array::makei(2 * n + 1, i => {
+      let (s, c) = @det.sin_cos(at + i.to_double() * 0.25 * PI)
+      (c, s, if i % 2 == 0 { 1.0 } else { 0.5.sqrt() })
+    })
+  }
+  let knots = (n : Int32) => {
+    Array::makei(2 * n + 4, i => {
+      let k = clamp(((i - 1) / 2).to_double(), 0.0, n.to_double())
+      k / n.to_double()
+    })
+  }
+  let (lon, lat) = (arc(from, 4), arc(below, quarters))
+  let point = (p : (Double, Double, Double), q : (Double, Double, Double)) => {
+    // (p.0/p.2, p.1/p.2) round the axis, out by big + r q.0/q.2
+    let w = p.2 * q.2
+    let out = big * q.2 + r * q.0
+    let v = along(
+      along(a.x.scale(p.0 * out), p.1 * out, a.y),
+      p.2 * r * q.1,
+      a.z,
+    )
+    let v = along(v, w, a.o)
+    ({ x: v.x, y: v.y, z: v.z, w, } : @geom.HPoint)
+  }
+  let first = f.sign > 0.0
+  let net : @brep.Surface = if first {
+    RationalSpline(
+      u_knots=knots(4),
+      v_knots=knots(quarters),
+      homogeneous=lon.map(p => lat.map(q => point(p, q))),
+    )
+  } else {
+    RationalSpline(
+      u_knots=knots(quarters),
+      v_knots=knots(4),
+      homogeneous=lat.map(q => lon.map(p => point(p, q))),
+    )
+  }
+  let rec = { ..f.rec, nurbs: Some(net), }
+  let read = if round { tube(net_of(rec), a, big, r) } else { ball(rec, a, r) }
+  guard read is Some((Ball(first~, spans~, lat~), sign)) && sign == f.sign else {
+    return None
+  }
+  // (read back, a net's angles start within half a turn of nought)
+  let onto = (spans : Array[ArcSpan], at : Double) => {
+    let by = TAU * ((at - spans_range(spans).0) / TAU).round()
+    spans.map(s => { ..s, th0: s.th0 + by, })
+  }
+  let map = FaceMap::Ball(first~, spans=onto(spans, from), lat=onto(lat, below))
+  Some({ ..f, rec, map, loops: [], })
 }
 
 ///|
@@ -677,11 +798,11 @@ fn grow(b : Array[Double], c : @brep.Curve2) -> Unit {
 /// A face's record with new loops. `box` is what they cover in its parameters.
 fn Work::write_face(
   self : Work,
+  f : Fac,
   s : Sheet,
   loops : Array[@brep.Loop],
   box : Array[Double],
 ) -> @brep.Face {
-  let f = self.faces[s.face]
   let r = f.rec
   if s.whole {
     return { ..r, loops, }
@@ -915,7 +1036,11 @@ fn Work::emit(
     for s in hulls[i].sheets {
       let fi = faces.length()
       used.push(({ face: fi, forward: s.forward, } : @brep.OrientedFace))
-      let f = self.faces[s.face]
+      let f = if s.whole {
+        self.faces[s.face]
+      } else {
+        self.widened(s).unwrap_or(self.faces[s.face])
+      }
       let loops = []
       let box = [inf, -inf, inf, -inf]
       for li, l in s.loops {
@@ -982,7 +1107,7 @@ fn Work::emit(
           }
         }
       }
-      faces.push(self.write_face(s, loops, box))
+      faces.push(self.write_face(f, s, loops, box))
       let from = s.members.map(m => (self.faces[m].op, self.faces[m].idx))
       origins.push({
         faces: from,
@@ -1006,7 +1131,7 @@ fn Work::emit(
         Some(i) => i
         None => {
           let i = verts.length()
-          verts.push({ point: self.verts[v], tolerance: self.eps, })
+          verts.push({ point: self.verts[v], tolerance: self.said(), })
           vert_at[(v, shell)] = i
           i
         }
@@ -1034,7 +1159,7 @@ fn Work::emit(
   let number = (i : Int32) => number.get_or_default(i, 0)
   let b : @brep.Brep = {
     version: @brep.VERSION,
-    tolerance: self.eps,
+    tolerance: self.said(),
     regions: Array::makei(regions.length(), i => {
       shells: regions[i].map(number),
       void_: voids[i],

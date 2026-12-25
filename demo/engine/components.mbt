@@ -46,6 +46,7 @@ fn three(
 /// - `reparent`: `occurrence`, `parent`, `path`, `parent_path`
 /// - `move_sketches`, `move_features`: `features`, `component`; `unlock`: `component`
 /// - `break_link`: `component`; answers `{notes}`, what to say of it
+/// - what `change_links` takes
 /// - `sketches_to_parts`: `features`, all sketches when none are given; answers `{moved, stayed}`
 /// - `ground`: `occurrence`, `on`
 /// - `properties`: `component`, `set` {part_number, description, …} as `@components.set_properties`
@@ -122,6 +123,9 @@ fn change_components(s : Session, text : String) -> String raise {
   let names = bodies.map(b => b.0)
   let to = id("component").unwrap_or(s.active.component)
   let model = s.model
+  if change_links(s, act, given) is Some(made) {
+    return made
+  }
   match act {
     "create" => {
       let grounded = match given.get("grounded") {

@@ -432,7 +432,7 @@ test "a full section through a drilled box" {
 }
 
 ///|
-test "sections that aren't straight are refused by name" {
+test "an aligned section is refused by name" {
   let (_, bodies) = bodies_of(drilled_box)
   let ids = IdSource::seeded(5UL)
   let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
@@ -458,20 +458,55 @@ test "sections that aren't straight are refused by name" {
       e => e.message()
     }
   }
-  let half = cut_line(Half, [(-5.0, 20.0), (20.0, 20.0), (20.0, -5.0)], true)
-  assert_eq(section(half), "This port can't do that yet: half section views")
-  let stepped = cut_line(
-    Offset,
-    [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 1.0)],
-    true,
-  )
-  assert_eq(
-    section(stepped),
-    "This port can't do that yet: section views along a stepped line",
-  )
   let aligned = cut_line(Aligned, [(-10.0, 0.0), (0.0, 0.0), (0.0, 10.0)], true)
   assert_eq(
     section(aligned),
     "This port can't do that yet: aligned section views",
   )
+}
+
+///|
+test "a short run of doubt between hidden pieces is hidden" {
+  // End to end along the x axis, at the lengths given; `closed` ends where it starts.
+  let settled = (
+    seen : Array[@hlr.Visibility?],
+    lengths : Array[Double],
+    closed : Bool,
+  ) => {
+    let at = [0.0]
+    for l in lengths {
+      at.push(at[at.length() - 1] + l)
+    }
+    let n = lengths.length()
+    settled_hidden(seen, k => {
+      let end = if closed && k + 1 == n { 0.0 } else { at[k + 1] }
+      if closed && k + 1 == n {
+        // Out and back, as short as asked.
+        let turn = vec2(at[k] * 0.5, 0.0)
+        [Line(a=vec2(at[k], 0.0), b=turn), Line(a=turn, b=vec2(end, 0.0))]
+      } else {
+        [Line(a=vec2(at[k], 0.0), b=vec2(end, 0.0))]
+      }
+    })
+  }
+  let hidden : @hlr.Visibility? = Some(Hidden)
+  let doubt : @hlr.Visibility? = Some(Uncertain)
+  let visible : @hlr.Visibility? = Some(Visible)
+  assert_eq(
+    settled([hidden, doubt, doubt, hidden], [5.0, 0.1, 0.1, 5.0], false),
+    [false, true, true, false],
+  )
+  // Too long, beside a visible piece, or at the line's own end: still in doubt.
+  assert_eq(settled([hidden, doubt, hidden], [5.0, 0.3, 5.0], false), [
+    false, false, false,
+  ])
+  assert_eq(settled([hidden, doubt, visible], [5.0, 0.1, 5.0], false), [
+    false, false, false,
+  ])
+  assert_eq(settled([doubt, hidden], [0.1, 5.0], false), [false, false])
+  assert_eq(settled([hidden, doubt, hidden], [5.0, 0.0005, 5.0], false), [
+    false, false, false,
+  ])
+  // Around the end of a closed line.
+  assert_eq(settled([doubt, hidden], [0.1, 5.0], true), [true, false])
 }
