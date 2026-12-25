@@ -55,6 +55,14 @@ pub struct SheetPicture {
   /// The wide line of each view's line group, by its id, and that of the sheet.
   priv wide : Map[UInt64, Double]
   priv sheet_wide : Double
+  /// What isn't drawn, by its record.
+  priv unshown : Array[Unshown]
+  /// What is drawn but doesn't find what it points at.
+  priv loose : Array[Unshown]
+  /// The boxes round the views' labels.
+  priv labels : Map[UInt64, Aabb2]
+  /// The bodies its views draw, by name, and whether as reference parts.
+  priv bodies : Array[(String, Bool)]
 }
 
 ///|
@@ -86,6 +94,7 @@ pub fn Drawing::picture(
   let missing = []
   let left_out = []
   let to_check = []
+  let gaps : Omitted = { missing, left_out, unshown: [], loose: [], }
   let groups : Array[(Int32, Group)] = []
   let join = (group : Group) => groups.push((group.kind.band(), group))
   let mut unset = false
@@ -142,6 +151,7 @@ pub fn Drawing::picture(
     }
   }
   let shown = []
+  let seen : Array[(String, Bool)] = []
   let wide : Map[UInt64, Double] = Map([])
   let on_views : Map[UInt64, (ResolvedView, ViewPicture)] = Map([])
   let drawn : Array[((Double, Double), Group)] = []
@@ -201,9 +211,22 @@ pub fn Drawing::picture(
         centre,
         fmin(sheet.dpi, MAX_PICTURE_DPI),
       )
+      for body in drawn.bodies {
+        if resolved.flat is Some(of) && of.body != body.name {
+          continue
+        }
+        if !seen.contains((body.name, body.reference)) {
+          seen.push((body.name, body.reference))
+        }
+      }
       (resolved, picture, under, notes)
     } catch {
-      e => shown.push({ ..one, failed: Some(e), })
+      e => {
+        if is_empty_view(e) {
+          left_out.push("the lines of a view (\{e.message()})")
+        }
+        shown.push({ ..one, failed: Some(e), })
+      }
     } noraise {
       (resolved, picture, under, notes) => {
         wide[view.id] = resolved.line_group.wide()
@@ -252,7 +275,7 @@ pub fn Drawing::picture(
   let shown_dimensions = []
   // The dimensions and notes on views, which are painted by view and id.
   let annotations : Array[(UInt64, UInt64, Group)] = []
-  let marks = self.centre_groups(sheet, on_views, bodies, missing, left_out)
+  let marks = self.centre_groups(sheet, on_views, bodies, gaps)
   let strokes : Map[UInt64, Array[(Vec2, Vec2)]] = Map([])
   for mark in marks {
     let (view, group) = mark
@@ -265,7 +288,7 @@ pub fn Drawing::picture(
   let obstacles : GapObstacles = { lines: [], boxes: [], }
   let measured_lines : Map[UInt64, Array[Array[Vec2]]] = Map([])
   for one in self.dimensions_on(id) {
-    let (view, read) = one
+    let (view, read, own) = one
     // One on a view that isn't drawn goes with it.
     guard on_views.get(view) is Some((resolved, picture)) else { continue }
     guard lettering is Some(lettering) else {
@@ -304,7 +327,7 @@ pub fn Drawing::picture(
       (d, laid.items.filter_map(item => moved(item, centre)), centre)
     } catch {
       e => {
-        e.told("a dimension", missing, left_out)
+        gaps.add(e, "a dimension", Dimension, own)
         continue
       }
     }
@@ -345,7 +368,7 @@ pub fn Drawing::picture(
     let (items, text, fields) = try {
       let note = read.unwrap_or_error()
       let text = note.says(values)
-      let (items, why) = self.note_items(
+      let (items, why, lost) = self.note_items(
         note,
         text,
         on.map(on => (on.1, self.source_bodies(on.1, bodies))),
@@ -354,6 +377,17 @@ pub fn Drawing::picture(
       )
       if why is Some(why) {
         left_out.push("a leader of a note (\{why})")
+      }
+      // The first may be what the note is on, the others are its branches.
+      let own_end = note.ends.length() - note.branches
+      for one in lost {
+        let (i, gone) = one
+        let why = if i < own_end {
+          gone
+        } else {
+          "branch \{i - own_end + 1}: \{gone}"
+        }
+        gaps.loose.push({ kind: Note, id: own, why: Invalid(why), })
       }
       let middle = match on {
         Some((view, _)) => self.view_centre(view)
@@ -366,7 +400,7 @@ pub fn Drawing::picture(
       )
     } catch {
       e => {
-        e.told("a note", missing, left_out)
+        gaps.add(e, "a note", Note, own)
         continue
       }
     }
@@ -397,7 +431,7 @@ pub fn Drawing::picture(
       unset = true
       continue
     }
-    let (items, item, why) = self.balloon_items(
+    let (items, item, why, lost) = self.balloon_items(
       read.unwrap_or_error(),
       resolved,
       self.source_bodies(resolved, bodies),
@@ -406,12 +440,15 @@ pub fn Drawing::picture(
       lettering,
     ) catch {
       e => {
-        e.told("a balloon", missing, left_out)
+        gaps.add(e, "a balloon", Balloon, own)
         continue
       }
     }
     if why is Some(why) {
       left_out.push("the number or the leader of a balloon (\{why})")
+    }
+    if lost is Some(gone) {
+      gaps.loose.push({ kind: Balloon, id: own, why: Invalid(gone), })
     }
     let centre = self.view_centre(view)
     let items = items.filter_map(item => moved(item, centre))
@@ -474,7 +511,7 @@ pub fn Drawing::picture(
       }
       (items, shown)
     } catch {
-      e => e.told("a \{name}", missing, left_out)
+      e => gaps.add(e, "a \{name}", kind, table.id)
     } noraise {
       (items, shown) => {
         shown_tables.push(shown)
@@ -489,8 +526,7 @@ pub fn Drawing::picture(
     view => self.view_marked(sheet, view, on_views, bodies),
     measured_lines,
     bodies,
-    missing,
-    left_out,
+    gaps,
     to_check,
   )
   framed.sort_by((a, b) => a.group.object.compare(b.group.object))
@@ -531,7 +567,7 @@ pub fn Drawing::picture(
       group.items.filter_map(item => moved(item, centre)),
     ) catch {
       e => {
-        e.told("a centre mark", missing, left_out)
+        gaps.add(e, "a centre mark", group.kind, group.object)
         continue
       }
     }
@@ -550,6 +586,7 @@ pub fn Drawing::picture(
     }
   }
   frames_before(None)
+  let labels : Map[UInt64, Aabb2] = Map([])
   for view in shown {
     guard self.label_text(view.id) is Some(text) else { continue }
     guard lettering is Some(lettering) else {
@@ -586,7 +623,9 @@ pub fn Drawing::picture(
         let items = set
           .placed(cap, vec2(0.0, 0.0), vec2(1.0, 0.0))
           .filter_map(item => moved(item, at))
-        join({ object: view.id, kind: ViewLabel, items, })
+        let group = { object: view.id, kind: ObjectKind::ViewLabel, items, }
+        labels[view.id] = group.bounds()
+        join(group)
       }
     }
   }
@@ -657,7 +696,7 @@ pub fn Drawing::picture(
     join(group)
   }
   let (symbols, waits) = self.symbol_groups(
-    sheet, on_views, bodies, values, lettering, missing, to_check,
+    sheet, on_views, bodies, values, lettering, missing, to_check, gaps,
   )
   symbols.each(join)
   unset = unset || waits
@@ -688,6 +727,10 @@ pub fn Drawing::picture(
     gdt: shown_gdt,
     wide,
     sheet_wide: sheet.line_group.unwrap_or(self.line_group).wide(),
+    unshown: gaps.unshown,
+    loose: gaps.loose,
+    labels,
+    bodies: seen,
   }
 }
 
@@ -979,23 +1022,48 @@ fn Bodies::draw(
 }
 
 ///|
-/// Says why `what` isn't on the sheet: SolidCraft leaves it out too and writes the sheet, unless it
-/// is this port that can't draw it.
-fn DrawingError::told(
-  self : DrawingError,
-  what : String,
-  missing : Array[String],
-  left_out : Array[String],
-) -> Unit {
-  let list = if self is NotYet(_) { missing } else { left_out }
-  list.push("\{what} (\{self.message()})")
+/// A record of a sheet that isn't drawn, and why.
+priv struct Unshown {
+  kind : ObjectKind
+  id : UInt64
+  why : DrawingError
 }
 
 ///|
-/// Refuses a sheet that isn't drawn whole: a file must not lack something without a word.
+/// What isn't on a sheet, in words and by record.
+priv struct Omitted {
+  missing : Array[String]
+  left_out : Array[String]
+  unshown : Array[Unshown]
+  /// Those drawn that don't find what they point at.
+  loose : Array[Unshown]
+}
+
+///|
+/// Says why `what` isn't on the sheet: SolidCraft leaves it out too and writes the sheet, unless it
+/// is this port that can't draw it.
+fn Omitted::add(
+  self : Omitted,
+  why : DrawingError,
+  what : String,
+  kind : ObjectKind,
+  id : UInt64,
+) -> Unit {
+  let list = if why is NotYet(_) { self.missing } else { self.left_out }
+  list.push("\{what} (\{why.message()})")
+  self.unshown.push({ kind, id, why, })
+}
+
+///|
+/// Refuses a sheet that isn't drawn whole: a file must not lack something without a word. A view of
+/// nothing is told in `left_out`.
 fn SheetPicture::whole(self : SheetPicture) -> Unit raise DrawingError {
   let failed = self.views.filter_map(view => {
-    view.failed.map(why => "\{encode_id(view.id)} (\{why.message()})")
+    match view.failed {
+      Some(why) if !is_empty_view(why) =>
+        Some("\{encode_id(view.id)} (\{why.message()})")
+      _ => None
+    }
   })
   if !failed.is_empty() {
     raise Invalid(

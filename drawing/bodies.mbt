@@ -47,9 +47,6 @@ pub fn Bodies::of(
   require(!shown.is_empty(), "the view's source has no bodies")
   let root = design_root(model.design)
   let references = reference_occurrences(root)
-  if notes_threads(root) {
-    raise NotYet("a view of a design with threads that are noted, not cut")
-  }
   // A shown body's own geometry is already where its part is; the views place it themselves.
   let own : Map[String, @build.Body] = Map([])
   for body in model.own_bodies() {
@@ -174,21 +171,6 @@ fn Bodies::may_be_turned(self : Bodies, edge : ModelEdge) -> Bool {
     }
   }
   self.dressings.any(id => id > newest)
-}
-
-///|
-/// Whether a feature of the design notes a thread, whose lines a view shows by convention.
-fn notes_threads(root : Map[String, Json]) -> Bool {
-  guard root.get("features") is Some(Array(features)) else { return false }
-  features
-  .iter()
-  .any(feature => {
-    guard feature is Object(fields) && !(fields.get("suppressed") is Some(True)) else {
-      return false
-    }
-    given(fields, "thread") is Some(_) ||
-    (fields.get("type") is Some(String(kind)) && kind.contains("thread"))
-  })
 }
 
 ///|

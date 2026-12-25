@@ -46,7 +46,12 @@ fn Drawing::with_fields(
 ) -> Drawing raise DrawingError {
   let record = self.record.copy()
   for change in changes {
-    record[change.0] = change.1
+    // What isn't there is saved as nothing.
+    if change.1 is Null {
+      record.remove(change.0)
+    } else {
+      record[change.0] = change.1
+    }
   }
   drop_unused(record)
   // What is written in a standard keeps it when the first sheet's paper is another now.

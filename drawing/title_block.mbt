@@ -22,7 +22,7 @@ let symbol_sizes : ReadOnlyArray[Double] = [
 ///|
 /// Where a field's value comes from.
 #derive(Eq, @debug.Debug)
-pub enum FieldSource {
+pub(all) enum FieldSource {
   Component
   Drawing
   Sheet
@@ -47,7 +47,7 @@ fn FieldSource::name(self : FieldSource) -> String {
 ///|
 /// One part of a cell's content.
 #derive(Eq, @debug.Debug)
-pub enum CellPart {
+pub(all) enum CellPart {
   Words(String)
   Field(FieldSource, String)
 }

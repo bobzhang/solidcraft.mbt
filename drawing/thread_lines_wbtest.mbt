@@ -159,3 +159,96 @@ test "from its end the root's arc is seen as its circle is" {
     assert_true((pair.0 - pair.1).abs() < 1.0e-9)
   }
 }
+
+///|
+/// The strokes of the threads of a block of 60 × 30 × 30 mm with this M8 hole in its middle, from
+/// above and from the front: the width, whether dashed, and the ends counted from the block's middle.
+fn thread_strokes_of(hole : String) -> Array[Array[String]] raise {
+  let model = hole_model([
+    a_box(1, "0,0,0", (60.0, 30.0, 30.0), "new_body"),
+    a_hole("30,15,30", "6.8", ",\"thread\":\"M8\"\{hole}"),
+  ])
+  let bodies = Bodies::of(model)
+  let n = (x : Double) => ((x * 1.0e4).round() / 1.0e4 + 0.0).to_string()
+  [NamedView::Top, Front].map(view => {
+    let frame = ViewFrame::new(
+      view.basis(),
+      Scale::parse("1:1"),
+      vec2(0.0, 0.0),
+      vec2(0.0, 0.0),
+    )
+    let lines = view_lines(
+      bodies.bodies,
+      frame,
+      hidden=true,
+      tangent_edges=false,
+    )
+    lines
+    .strokes(Mm0_5)
+    .filter_map(one => {
+      guard one is (Stroke(path=[seg], width~, pattern~, ..), None) else {
+        return None
+      }
+      let (a, b) = (seg.start(), seg.end())
+      let dashed = if pattern is Some(_) { " dashed" } else { "" }
+      Some("\{n(width)}\{dashed} \{n(a.x)},\{n(a.y)} \{n(b.x)},\{n(b.y)}")
+    })
+  })
+}
+
+///|
+test "a view shows the threads noted on its bodies" {
+  assert_eq(thread_strokes_of(",\"depth\":\"20\",\"thread_depth\":\"12\""), [
+    ["0.25 30,19 34,15"],
+    [
+      "0.25 dashed 34,18 34,30", "0.25 dashed 26,18 26,30", "0.25 dashed 34,18 26,18",
+    ],
+  ])
+  // Along a hole that goes through there is no limit line.
+  assert_eq(thread_strokes_of(""), [
+    ["0.25 30,19 34,15"],
+    ["0.25 dashed 34,0 34,30", "0.25 dashed 26,0 26,30"],
+  ])
+}
+
+///|
+test "each placement of a tapped part shows its thread" {
+  let in_part = (step : String) => {
+    step.replace(old="{\"id\":", new="{\"component\":20,\"id\":")
+  }
+  let steps = [
+    in_part(a_box(1, "0,0,0", (40.0, 40.0, 10.0), "new_body")),
+    in_part(a_hole("20,20,10", "6.8", ",\"thread\":\"M8\",\"depth\":\"8\"")),
+  ]
+  // The second is moved and turned by a quarter, the third laid on its side.
+  let text =
+    $|{"format":"solidcraft/99","name":"t","units":"mm","next_id":90,"params":[],"features":[\{steps.join(",")}],
+    #|"components":[{"id":20,"name":"Plate","parent":0}],"occurrences":[
+    #|{"id":21,"component":20,"parent":0,"name":"Plate:1","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]},
+    #|{"id":22,"component":20,"parent":0,"name":"Plate:2","transform":[[0,1,0,0],[-1,0,0,0],[0,0,1,0],[160,0,0,1]]},
+    #|{"id":23,"component":20,"parent":0,"name":"Plate:3","transform":[[1,0,0,0],[0,0,1,0],[0,-1,0,0],[300,0,0,1]]}]}
+  let (_, bodies) = bodies_of(text)
+  assert_eq(bodies.bodies.length(), 3)
+  let frame = ViewFrame::new(
+    NamedView::Top.basis(),
+    Scale::parse("1:1"),
+    vec2(0.0, 0.0),
+    vec2(0.0, 0.0),
+  )
+  let lines = view_lines(bodies.bodies, frame, hidden=true, tangent_edges=false)
+  let arcs = lines.threads.filter_map(piece => {
+    match piece.seg {
+      Arc(center~, radius~, ..) =>
+        Some((piece.body, center, radius, piece.hidden))
+      _ => None
+    }
+  })
+  assert_eq(arcs.length(), 2)
+  assert_true(arcs.all(a => (a.2 - 4.0).abs() < 1.0e-9 && !a.3))
+  assert_true(close_to(arcs[0].1, vec2(20.0, 20.0)))
+  assert_true(close_to(arcs[1].1, vec2(140.0, 20.0)))
+  // From the side: two root lines; along the whole wall there is no limit line.
+  assert_eq(lines.threads.filter(p => p.body == 2).map(p => p.limit), [
+    false, false,
+  ])
+}

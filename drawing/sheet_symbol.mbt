@@ -2,19 +2,21 @@
 // crates/engine/src/drawing_scene/symbol.rs.
 
 ///|
-/// One piece of a symbol, in millimetres of paper from its insertion point.
-priv enum SymbolPiece {
+/// One piece of a symbol, in millimetres of paper from its insertion point: a line, closed or not,
+/// a filled outline, or a text with the height of its capitals.
+pub(all) enum SymbolPiece {
   Drawn(Array[Seg2], Bool, SymbolLine)
   Painted(Array[Seg2])
   Lettered(Vec2, Array[CellPart], Double, TextAlign)
 }
 
 ///|
-/// The kinds of line a symbol is drawn in.
-priv enum SymbolLine {
+/// The kinds of line a symbol is drawn in. Those of centres and thin ones are drawn alike.
+pub(all) enum SymbolLine {
   Wide
   Dashed
-  Narrow
+  Centre
+  Thin
 }
 
 ///|
@@ -45,6 +47,16 @@ fn read_symbol(json : Json) -> Symbol raise DrawingError {
     let path = (f : Map[String, Json], closed : Bool) => {
       let path = as_list(needed(f, "path"), "a symbol's line").map(stored_piece)
       check_path(path, closed)
+      let on_paper = (p : Vec2) => {
+        is_paper_coordinate(p.x) && is_paper_coordinate(p.y)
+      }
+      require(
+        path.all(seg => {
+          let b = seg.bounds()
+          on_paper(b.min) && on_paper(b.max)
+        }),
+        "each line is at most \{MAX_SIDE_MM} mm from its origin",
+      )
       path
     }
     match kind {
@@ -58,7 +70,8 @@ fn read_symbol(json : Json) -> Symbol raise DrawingError {
           as_text(needed(f, "line"), "a symbol's kind of line") {
           "visible" => Wide
           "hidden" => Dashed
-          "centre" | "thin" => Narrow
+          "centre" => Centre
+          "thin" => Thin
           name => damaged("unknown kind of line `\{name}`")
         }
         SymbolPiece::Drawn(path(f, closed), closed, line)
@@ -99,12 +112,12 @@ fn read_symbol(json : Json) -> Symbol raise DrawingError {
           }
           None => TEXT_MM
         }
-        SymbolPiece::Lettered(
-          stored_point(needed(f, "at")),
-          content,
-          cap,
-          read_align(given(f, "align")),
+        let at = stored_point(needed(f, "at"))
+        require(
+          is_paper_coordinate(at.x) && is_paper_coordinate(at.y),
+          "a text starts at most \{MAX_SIDE_MM} mm from its origin",
         )
+        SymbolPiece::Lettered(at, content, cap, read_align(given(f, "align")))
       }
       _ => damaged("unknown piece of a symbol `\{kind}`")
     }
@@ -117,7 +130,9 @@ fn read_symbol(json : Json) -> Symbol raise DrawingError {
     pieces.iter().filter(p => p is Lettered(_, _, _, _)).count() <= 64,
     "at most 64 of its pieces are texts",
   )
-  { name: as_text(needed(f, "name"), "a symbol's name"), pieces, }
+  let name = as_text(needed(f, "name"), "a symbol's name")
+  check_name(name, "its")
+  { name, pieces, }
 }
 
 ///|
@@ -240,6 +255,7 @@ fn Drawing::symbol_groups(
   lettering : Lettering?,
   missing : Array[String],
   to_check : Array[String],
+  gaps : Omitted,
 ) -> (Array[Group], Bool) {
   let out = []
   let mut unset = false
@@ -283,17 +299,26 @@ fn Drawing::symbol_groups(
         on_views.get(id) is Some((resolved, _)) {
         let bodies = self.source_bodies(resolved, bodies)
         ignore(bodies.settled(() => bodies.note_end(end), near_points)) catch {
-          e =>
+          e => {
             to_check.push(
               "what the symbol \{quoted_name(symbol.name)} is placed on was not found again (\{e.message()}): it stays where it was",
             )
+            gaps.loose.push({ kind: PlacedSymbol, id: one.id, why: e, })
+          }
         }
       }
       if !items.is_empty() {
         out.push({ object: one.id, kind: PlacedSymbol, items, })
       }
     } catch {
-      e => missing.push("a symbol (\{e.message()})")
+      e => {
+        missing.push("a symbol (\{e.message()})")
+        gaps.unshown.push({
+          kind: PlacedSymbol,
+          id: stored_id(json).unwrap_or(0UL),
+          why: e,
+        })
+      }
     }
   }
   out.sort_by((a, b) => a.object.compare(b.object))

@@ -139,7 +139,7 @@ fn names_twice(edges : Array[ModelEdge]) -> Bool {
 fn Drawing::centres_on(
   self : Drawing,
   id : UInt64,
-) -> Array[(UInt64, String, Result[Centre, DrawingError])] {
+) -> Array[(UInt64, UInt64, String, Result[Centre, DrawingError])] {
   let out = []
   for list in centre_lists {
     let (key, name) = list
@@ -153,7 +153,7 @@ fn Drawing::centres_on(
       let read : Result[Centre, DrawingError] = Ok(Centre::read(key, json)) catch {
         e => Err(e)
       }
-      out.push((view, name, read))
+      out.push((view, stored_id(json).unwrap_or(0UL), name, read))
     }
   }
   out
@@ -459,15 +459,13 @@ fn Drawing::view_marked(
 
 ///|
 /// The centre marks and centre lines of a sheet's drawn views, the marks first, each with its view
-/// and round that view's middle. Why one isn't drawn goes to `missing`
-/// or, where SolidCraft doesn't draw it either, to `left_out`.
+/// and round that view's middle. Why one isn't drawn goes to `gaps`.
 fn Drawing::centre_groups(
   self : Drawing,
   sheet : Sheet,
   on_views : Map[UInt64, (ResolvedView, ViewPicture)],
   bodies : () -> Result[Bodies, DrawingError],
-  missing : Array[String],
-  left_out : Array[String],
+  gaps : Omitted,
 ) -> Array[(UInt64, Group)] {
   let marked = (view : UInt64) => {
     guard self.view_marked(sheet, view, on_views, bodies) is Some(on) else {
@@ -477,7 +475,7 @@ fn Drawing::centre_groups(
   }
   let out : Array[(UInt64, Group)] = []
   for one in self.centres_on(sheet.id) {
-    let (view, name, read) = one
+    let (view, own, name, read) = one
     // One on a view that isn't drawn goes with it.
     if !on_views.contains(view) {
       continue
@@ -493,7 +491,17 @@ fn Drawing::centre_groups(
       let items = on.shown(on.centre(centre))
       out.push((view, { object: centre.id, kind, items, }))
     } catch {
-      e => e.told("a \{name}", missing, left_out)
+      e =>
+        gaps.add(
+          e,
+          "a \{name}",
+          if name == "centre mark" {
+            CentreMark
+          } else {
+            CentreLine
+          },
+          own,
+        )
     } noraise {
       _ => ()
     }
@@ -506,7 +514,7 @@ fn Drawing::centre_groups(
       let on = marked(view.id)
       on.automatic(rule).map(items => on.shown(items))
     } catch {
-      e => e.told("the automatic centre marks of a view", missing, left_out)
+      e => gaps.add(e, "the automatic centre marks of a view", View, view.id)
     } noraise {
       groups =>
         for items in groups {
