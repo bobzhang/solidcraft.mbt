@@ -129,7 +129,7 @@ fn tree(pieces : Array[Piece]) -> (Array[Node], Array[Int32]) {
 
 ///|
 /// Every two pieces of two bodies whose boxes, and the boxes those are in, are within the
-/// reach, the square of a distance, asked anew each time.
+/// reach, the square of a distance, asked anew each time; not all that are further apart.
 fn Solid::pairs(
   self : Solid,
   other : Solid,
@@ -147,7 +147,9 @@ fn Solid::pairs(
         let i = self.order[i]
         for j in b.first..<(b.first + b.count) {
           let j = other.order[j]
-          if apart(self.pieces[i], other.pieces[j]) <= reach() {
+          let (p, q) = (self.pieces[i], other.pieces[j])
+          let within = reach()
+          if apart(p, q) <= within && !surely_beyond(p, q, within) {
             each(i, j)
           }
         }

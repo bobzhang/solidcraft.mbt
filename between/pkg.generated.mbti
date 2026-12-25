@@ -55,6 +55,7 @@ pub(all) enum Pick {
 
 type Solid
 pub fn Solid::box(Self) -> (@values.Vec3, @values.Vec3)
+pub fn Solid::depth(Self, Self, Double, over? : Double) -> (Double, Bool)
 pub fn Solid::has(Self, @values.Vec3) -> Bool
 pub fn Solid::holds(Self, Self) -> Bool
 pub fn Solid::mesh_gap(Self, Self, Double) -> Double?

@@ -67,6 +67,7 @@ pub(all) struct Colliding {
   steps : Array[(Double, Double)]
   volume : Double
   deepest : Double
+  depth : Double?
 }
 
 pub(all) struct Collisions {

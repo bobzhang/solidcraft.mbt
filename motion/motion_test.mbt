@@ -293,6 +293,13 @@ test "which parts go into each other along a study" {
       #|(false, 1, 5, [("A:1", "B:1", [(3, 4)], 200, 4)])
     ),
   )
+  // How deep, where it is asked: one end 2 mm in the other part.
+  assert_true(done.collisions[0].depth is None)
+  let deep = @motion.interference(
+      model,
+      asked("{\"study\":\"Push\",\"depth\":true}"),
+    ).collisions[0].depth
+  assert_true(deep is Some(d) && (d - 2).abs() < 1.0e-4)
   // Parts that only touch are clear.
   ignore(
     @motion.save(
@@ -434,19 +441,26 @@ test "a chart shows the value wanted of a joint whose parts nothing grounds" {
     }),
   )
   let done = @motion.plot(model, { "study": "Push" })
-  debug_inspect((done.joints.map(s => s.value), done.stopped.unmoved), content=(
-    #|(
-    #|  [[12, 10, 8], [10, 10, 10]],
-    #|  [
-    #|    (
-    #|      51,
-    #|      "A:2 is not connected to anything grounded (ground it, or join it to a grounded part)",
-    #|    ),
-    #|  ],
-    #|)
-  ))
+  debug_inspect(
+    (done.joints.map(s => s.value), done.stopped.unmoved),
+    content=(
+      #|(
+      #|  [[12, 10, 8], [10, 10, 10]],
+      #|  [
+      #|    (
+      #|      51,
+      #|      "A:2 is not connected to anything grounded (ground it, or join it to a grounded part)",
+      #|    ),
+      #|  ],
+      #|)
+    ),
+  )
   // Playing leaves the joint as it is.
   let played = @motion.play(model, "Push", 2.0)
-  debug_inspect((played.values, played.unmoved.length()), content=(#|([(51, [10])], 1)
-  ))
+  debug_inspect(
+    (played.values, played.unmoved.length()),
+    content=(
+      #|([(51, [10])], 1)
+    ),
+  )
 }

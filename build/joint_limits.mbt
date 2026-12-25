@@ -129,6 +129,10 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
     apart: (a, at, b, bt) => {
       bodies_apart(measure(a), breps[a].0, at, measure(b), breps[b].0, bt)
     },
+    deep: (a, at, b, bt, tolerance, over) => {
+      let second = seen_from(at, measure(b), breps[b].0, bt)
+      measure(a).depth(second, tolerance, over~)
+    },
     outlines: i => {
       match read.get(i) {
         Some(found) => found
@@ -163,6 +167,24 @@ pub fn Model::clash_checks(
 }
 
 ///|
+/// A body as it stands to the one that the frame `at` places.
+fn seen_from(
+  at : @joints.Mat,
+  body : @between.Solid,
+  brep : @brep.Brep,
+  bt : @joints.Mat,
+) -> @between.Solid raise @joints.JointError {
+  guard at.inverse() is Some(back) else {
+    raise Invalid("occurrence transform")
+  }
+  let to = back.times(bt)
+  let moved = moved_brep(brep, { columns: to.columns(), }) catch {
+    e => raise e.for_joint()
+  }
+  body.moved(moved, p => to.point(p))
+}
+
+///|
 /// How far apart two bodies are where the frames put them, and how far off that may be: the second
 /// is measured where it stands to the first.
 fn bodies_apart(
@@ -173,14 +195,7 @@ fn bodies_apart(
   second : @brep.Brep,
   bt : @joints.Mat,
 ) -> (Double, Double) raise @joints.JointError {
-  guard at.inverse() is Some(back) else {
-    raise Invalid("occurrence transform")
-  }
-  let to = back.times(bt)
-  let moved = moved_brep(second, { columns: to.columns(), }) catch {
-    e => raise e.for_joint()
-  }
-  let b = b.moved(moved, p => to.point(p))
+  let b = seen_from(at, b, second, bt)
   guard a.nearest(b, @double.infinity) is Some((mm, _, _, exact)) else {
     raise NotCovered("the distance of two bodies")
   }
