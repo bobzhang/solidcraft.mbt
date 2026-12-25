@@ -339,6 +339,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 
 **Limits to know of.**
 
+- **After changing a size in a design made in SolidCraft, check sketches that lie on the side or the end of an
+  extrusion, and what is made from them.** When the body under them is moved by the change, such a sketch can stay
+  where it was, and nothing says so. A design that is only opened is right, and so are sketches placed on faces
+  here. This will be mended in the next version.
 - A round along a curved edge that ends within a boss is refused, unless it runs round a whole rim
   and no other boss or hole stands within 2.5 of its radii: between several, SolidCraft leaves some
   of the edge as it was, by no rule that could be found.
