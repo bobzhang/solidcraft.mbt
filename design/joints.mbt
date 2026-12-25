@@ -25,12 +25,6 @@ pub fn Design::write_joints(
       "the design has captured positions, which its joints go with: they can't be changed here yet",
     )
   }
-  if !deleted.is_empty() &&
-    assembly is Some(Object({ "studies": Array([_, ..]), .. })) {
-    raise Invalid(
-      "the design has motion studies, which may move the joint: it can't be deleted here yet",
-    )
-  }
   let edits = self.edits()
   let place = edits.places.root()
   let set = (name : String, value : Json) => {
@@ -43,7 +37,7 @@ pub fn Design::write_joints(
   match assembly {
     Some(assembly) => {
       if assembly is Object(fields) {
-        for name in ["joints", "rigid_groups"] {
+        for name in ["joints", "rigid_groups", "studies"] {
           for item in list_at(fields, name) {
             if item is Object(item) &&
               whole(item.get("id")) is Some(id) &&

@@ -67,6 +67,18 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
 }
 
 ///|
+/// Which parts to check against which wherever the joints put them, as `find_joint_limits` checks
+/// them: 0 stands for the bodies of the root, without `among` every part.
+pub fn Model::clash_checks(
+  self : Model,
+  among? : Array[UInt64],
+  against? : Array[UInt64],
+) -> @limits.Checks raise @joints.JointError {
+  let scene = self.limits_scene() catch { e => raise e.for_joint() }
+  scene.checks(among, against)
+}
+
+///|
 /// The volume two bodies share where the frames put them (`intersection_volume`).
 fn shared_volume(
   a : (@brep.Brep, Bool),

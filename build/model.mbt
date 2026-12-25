@@ -156,15 +156,36 @@ fn Run::worked_out(
 /// Works the design out again after a change made to `design` itself. What was made from
 /// the same is kept, the same object.
 pub fn Model::update(self : Model) -> Unit raise @design.DesignError {
-  self.work_out(ByPatterns)
-  if self.write_copies() {
-    self.work_out(ByPatterns)
+  // The copies that joints place stand where the last solve put them until the design changes.
+  let placing = match self.run.placing {
+    ByPatterns(_) as solved if Document::read(self.design).root ==
+      self.run.document.root => solved
+    _ => Marked
+  }
+  self.work_out(placing)
+  // Once more where a joint went with a copy: what it held follows its pattern again.
+  for _ in 0..<3 {
+    if !self.write_copies() {
+      break
+    }
+    self.work_out(placing)
+  }
+  if self.follow_moves() {
+    self.work_out(placing)
+    if self.write_copies() {
+      self.work_out(placing)
+    }
   }
   // What captured positions and joints moved, the steps after them see.
   if self.settle_captures() {
-    self.work_out(ByPatterns)
+    self.work_out(Marked)
   }
-  self.run.edited = true
+  // With joints, once these are solved.
+  if self.has_joints() {
+    self.run.behind = self.images_to_follow()
+  } else {
+    self.follow_mirrors(Some(Set([])))
+  }
   self.stand()
 }
 
@@ -305,7 +326,7 @@ fn shown_value(v : Double, kind : @expr.Kind) -> String {
 fn Run::new(
   design : @design.Design,
   last : Run?,
-  placing~ : Placing = ByPatterns,
+  placing~ : Placing = Marked,
 ) -> Run raise @design.DesignError {
   let sketch_index = Map([])
   for i, s in design.sketches {
@@ -318,6 +339,7 @@ fn Run::new(
     design,
     sketch_index,
     sketches: Map([]),
+    hole_starts: Map([]),
     before: match last {
       Some(last) => last.kept
       None => Map([])
@@ -375,12 +397,13 @@ fn Run::new(
     unsided: [],
     placed_by: Map([]),
     placing,
+    held_back: Set([]),
     components_left: Map([]),
     read_at: Map([]),
     poses: [],
     posed_from: 0,
     astray: false,
-    edited: false,
+    behind: Map([]),
     filed: None,
     settled_at: Map([]),
     old_patches: [],

@@ -833,6 +833,19 @@ fn Run::surface_offset_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     body.shape
   }
+  let finder = FaceFinder::new(self, f)
+  for k, p in points {
+    let stored = names.get(k).unwrap_or("")
+    if stored == "" {
+      continue
+    }
+    let name = face_written_now(stored)
+    if finder.locate(self.find(body.name), name, p) is Gone &&
+      !self.suppressed_makers(f, name) &&
+      !finder.unsure(name) {
+      raise reselect(f, stored)
+    }
+  }
   let picked = []
   for k, p in points {
     let i = face_at(

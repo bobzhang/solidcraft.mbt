@@ -28,6 +28,8 @@ pub fn configurations() -> String
 
 pub fn configure(String) -> String
 
+pub fn curvatures(Int32) -> Int32
+
 pub fn delete_step(Int32) -> String
 
 pub fn dependents(Int32) -> String
@@ -66,11 +68,15 @@ pub fn folders() -> String
 
 pub fn frame_sections() -> String
 
+pub fn height_map(Double, Double, Double) -> Int32
+
 pub fn hidden_constructions() -> String
 
 pub fn history(String) -> String
 
 pub fn inputs(Int32) -> String
+
+pub fn inspect(String) -> String
 
 pub fn joint_couple(String) -> String
 
@@ -116,6 +122,10 @@ pub fn joint_uncouple(Int32) -> String
 
 pub fn keep_view(String) -> String
 
+pub fn keepsake(String) -> String
+
+pub fn keepsakes() -> String
+
 pub fn lacks_of_export() -> String
 
 pub fn link_files(Int32, String) -> String
@@ -154,6 +164,10 @@ pub fn rough_mesh(Int32) -> Int32
 
 pub fn save() -> Int32
 
+pub fn saved_sections() -> String
+
+pub fn section(String) -> String
+
 pub fn set(String, String) -> String
 
 pub fn set_all(String) -> String
@@ -188,6 +202,14 @@ pub fn state() -> String
 
 pub fn step_form(Int32) -> String
 
+pub fn studies() -> String
+
+pub fn study(String) -> String
+
+pub fn study_look(String) -> String
+
+pub fn study_try(String) -> String
+
 pub fn suppress(Int32, Bool) -> String
 
 pub fn try_component(String) -> String
@@ -209,6 +231,8 @@ pub fn undo_list(Int32) -> String
 pub fn untry() -> Unit
 
 pub fn used_file(String) -> String
+
+pub fn usual_radius() -> Double
 
 pub fn where_used(String, Bool) -> String
 

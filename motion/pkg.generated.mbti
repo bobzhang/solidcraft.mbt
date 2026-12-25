@@ -1,0 +1,180 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/motion"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn csv(Array[Sample]) -> String
+
+pub fn delete(@build.Model, @json.Json) -> String raise @joints.JointError
+
+pub fn frames(@build.Model, Map[String, @json.Json]) -> Frames raise @joints.JointError
+
+pub fn interference(@build.Model, Map[String, @json.Json]) -> Collisions raise @joints.JointError
+
+pub fn list(@build.Model) -> Array[(Study, Array[Listed], Array[String])] raise @joints.JointError
+
+pub fn long(@values.Vec3) -> Double
+
+pub fn placements(@build.Model, Map[String, @json.Json]) -> (Study, Array[Sample], Array[(UInt64, String)]) raise @joints.JointError
+
+pub fn play(@build.Model, @json.Json, Double, playing? : Playing) -> Played raise @joints.JointError
+
+pub fn plot(@build.Model, Map[String, @json.Json]) -> Plot raise @joints.JointError
+
+pub fn save(@build.Model, Map[String, @json.Json]) -> Saved raise @joints.JointError
+
+pub fn trace(@build.Model, Map[String, @json.Json]) -> Trace raise @joints.JointError
+
+// Errors
+
+// Types and methods
+pub(all) struct Colliding {
+  a : String
+  b : String
+  steps : Array[(Double, Double)]
+  volume : Double
+  deepest : Double
+}
+
+pub(all) struct Collisions {
+  study : Study
+  collisions : Array[Colliding]
+  clear : Bool
+  pairs : Int32
+  samples : Int32
+  intended : Array[(String, String, String)]
+  unchecked : Array[String]
+  stopped : Stopped
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Easing {
+  Linear
+  EaseIn
+  EaseOut
+  EaseInOut
+  Step
+}
+pub fn Easing::name(Self) -> String
+
+pub(all) struct Followed {
+  occurrence : String
+  position : Array[@values.Vec3]
+  velocity : Array[@values.Vec3]
+  acceleration : Array[@values.Vec3]
+}
+
+pub(all) struct Frames {
+  study : Study
+  step : Array[Double]
+  bodies : Array[Int32]
+  moves : Array[Array[@joints.Mat]]
+  stopped : Stopped
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Key {
+  joint : UInt64
+  index : Int32
+  points : Array[(Double, Double)]
+  exprs : Array[String?]
+  easings : Array[Easing]
+  curves : Array[String?]
+}
+
+pub(all) struct Listed {
+  joint : UInt64
+  joint_name : String
+  index : Int32
+  angle : Bool
+  points : Array[(Double, Double)]
+  expressions : Array[String?]
+  easings : Array[Easing]
+  curves : Array[String?]
+}
+
+pub(all) struct Played {
+  study : Study
+  step : Double
+  values : Array[(UInt64, Array[Double])]
+  moved : Bool
+  stopped_by_loop : (String, Double)?
+  unmoved : Array[(UInt64, String)]
+  conflicts : Int32
+  playing : Playing?
+}
+
+pub struct Playing {
+  study : UInt64
+  base : @design.Design
+  after : Bytes
+}
+
+pub(all) struct Plot {
+  study : Study
+  step : Array[Double]
+  time : Array[Double]?
+  joints : Array[Series]
+  point : Followed?
+  stopped : Stopped
+}
+
+pub(all) struct Sample {
+  step : Double
+  stopped_by_loop : (String, Double)?
+  places : Array[(String, @joints.Mat)]
+}
+
+pub(all) struct Saved {
+  study : UInt64
+  name : String
+  steps : Int32
+  keys : Int32
+  warnings : Array[String]
+}
+
+pub(all) struct Series {
+  joint : UInt64
+  name : String
+  index : Int32
+  dof : String
+  angle : Bool
+  value : Array[Double]
+  velocity : Array[Double]
+  acceleration : Array[Double]
+}
+
+pub(all) struct Stopped {
+  at : Int32?
+  by_loop : (String, Double)?
+  unmoved : Array[(UInt64, String)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Study {
+  id : UInt64
+  name : String
+  steps : Int32
+  keys : Array[Key]
+  configs : Array[(Int32, String)]
+  params : Array[(Int32, String, String)]
+}
+pub fn Study::changes_model(Self) -> Bool
+
+pub struct Trace {
+  occurrence : String
+  points : Array[@values.Vec3]
+  stopped : Stopped
+}
+
+// Type aliases
+
+// Traits

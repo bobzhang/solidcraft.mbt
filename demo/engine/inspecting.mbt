@@ -1,0 +1,289 @@
+// What the Inspect commands say of the bodies, for the page.
+
+///|
+/// `{"command", ...}` with the command's own parameters, bodies by the titles they have in the
+/// browser: `mass` (`bodies`), `part_properties` and `assembly_mass` (weighing.mbt), `interference` (`bodies`, `against`, `skip_within`) or
+/// `clearance` (those and `clearance`, `min_volume`, `tolerance`, `nearest`). Or `{"error"}`.
+/// `continuity`, `minimum_radius`, `isocurve` and `curvature_comb` take their faces and edges as
+/// `{"body", "face"}` and `{"body", "edge"}`, by the numbers they have in `mesh`; see
+/// inspecting_faces.mbt. `hole_stacks` is in holes.mbt, `compare`
+/// in comparing.mbt. `not_final` lists the bodies asked about, or all, that lack a step of the design,
+/// and `not_built` (`{"step", "why"}`) the steps that are not built, also beside an error.
+#export_name("inspect")
+pub fn inspect(asked : String) -> String {
+  let answer = try {
+    guard session.val is Some(s) else { raise Unfit("No design is open.") }
+    guard @json.parse(asked) is Object(fields) &&
+      fields.get("command") is Some(String(command)) else {
+      raise Unfit("`command` must say what to look at")
+    }
+    let answer = match command {
+      "mass" => mass(s.model, fields)
+      "part_properties" => part_properties(s, fields)
+      "assembly_mass" => assembly_mass(s.model)
+      "interference" => interference(s.model, fields)
+      "clearance" => clearance(s.model, fields)
+      "continuity" => continuity(s, fields)
+      "minimum_radius" => minimum_radius(s, fields)
+      "isocurve" => isocurve(s, fields)
+      "curvature_comb" => curvature_comb(s, fields)
+      "hole_stacks" => hole_stacks(s.model, fields)
+      "compare" => compare(s, fields)
+      "silhouette" => silhouette(s, fields)
+      "points" => place_points(s, fields)
+      _ => raise Unfit("there is no such command: \{command}")
+    }
+    // Asked of one list against another, the bodies of both.
+    let names = match (titles(fields, "bodies"), titles(fields, "against")) {
+      (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => [..a, ..b]
+      (Some(a), None) => a
+      _ => []
+    }
+    let missing = @inspect.unfinished(s.model, names)
+    if answer is Object(answer) && !missing.is_empty() {
+      answer["not_final"] = reasons(missing)
+    }
+    answer
+  } catch {
+    e => { "error": Json::string(reason(e)) }
+  }
+  // Bodies such a step makes are not among those asked about.
+  if session.val is Some(s) && answer is Object(answer) {
+    let steps = @inspect.unbuilt(s.model)
+    if !steps.is_empty() {
+      answer["not_built"] = Json::array(
+        steps.map(step => {
+          "step": Json::string(step.0),
+          "why": Json::string(sentence(step.1)),
+        }),
+      )
+    }
+  }
+  answer.stringify()
+}
+
+///|
+fn titles(
+  fields : Map[String, Json],
+  key : String,
+) -> Array[String]? raise Unfit {
+  match fields.get(key) {
+    None | Some(Null) => None
+    Some(Array(list)) =>
+      Some(
+        list.map(item => {
+          guard item is String(name) else {
+            raise Unfit("`\{key}` must be the names of bodies")
+          }
+          name
+        }),
+      )
+    _ => raise Unfit("`\{key}` must be the names of bodies")
+  }
+}
+
+///|
+fn number_or(
+  fields : Map[String, Json],
+  key : String,
+  usual : Double,
+) -> Double raise Unfit {
+  match fields.get(key) {
+    None | Some(Null) => usual
+    Some(Number(x, ..)) => x
+    _ => raise Unfit("`\{key}` must be a number")
+  }
+}
+
+///|
+fn asked_bodies(fields : Map[String, Json]) -> @inspect.Among raise Unfit {
+  {
+    bodies: titles(fields, "bodies").unwrap_or([]),
+    against: titles(fields, "against"),
+    skip_within: match fields.get("skip_within") {
+      None | Some(Null) => None
+      Some(String("occurrence")) => Some(Occurrence)
+      Some(String("component")) => Some(Component)
+      _ => raise Unfit("`skip_within` must be occurrence or component")
+    },
+  }
+}
+
+///|
+fn point_json(p : @values.Vec3) -> Json {
+  [p.x, p.y, p.z]
+}
+
+///|
+fn reasons(list : Array[(String, String)]) -> Json {
+  Json::array(
+    list.map(item => {
+      "body": Json::string(item.0),
+      "why": Json::string(item.1),
+    }),
+  )
+}
+
+///|
+fn mass(model : @build.Model, fields : Map[String, Json]) -> Json raise {
+  let m = @inspect.masses(model, names=titles(fields, "bodies").unwrap_or([]))
+  let rows = (t : Array[Array[Double]]) => {
+    Json::array(t.map(row => Json::array(row.map(x => Json::number(x)))))
+  }
+  let answer : Map[String, Json] = {
+    "volume": Json::number(m.volume),
+    "mass": Json::number(m.mass),
+    "center": point_json(m.centre),
+    "skipped": reasons(m.skipped),
+    "no_inertia": reasons(m.no_inertia),
+  }
+  if m.inertia is Some(inertia) {
+    answer["inertia"] = rows(inertia)
+  }
+  if m.principal is Some((moments, axes)) {
+    answer["principal_moments"] = Json::array(moments.map(x => Json::number(x)))
+    answer["principal_axes"] = Json::array(axes.map(point_json))
+  }
+  answer["bodies"] = Json::array(
+    m.bodies.map(b => {
+      let body : Map[String, Json] = {
+        "body": Json::string(b.title),
+        "material": Json::string(b.material),
+        "density": Json::number(b.density),
+        "volume": Json::number(b.volume),
+        "mass": Json::number(b.mass),
+        "center": point_json(b.centre),
+      }
+      if b.inertia is Some(inertia) {
+        body["inertia"] = rows(inertia)
+      }
+      Json::object(body)
+    }),
+  )
+  Json::object(answer)
+}
+
+///|
+fn overlap_json(o : @inspect.Overlap) -> Map[String, Json] {
+  {
+    "a": Json::string(o.a),
+    "b": Json::string(o.b),
+    "volume": Json::number(o.volume),
+    "area": Json::number(o.area),
+    "min": point_json(o.lo),
+    "max": point_json(o.hi),
+    "center": point_json(o.centre),
+  }
+}
+
+///|
+fn unchecked_json(list : Array[@inspect.Unchecked]) -> Json {
+  Json::array(
+    list.map(u => {
+      let item : Map[String, Json] = {
+        "a": Json::string(u.a),
+        "why": Json::string(u.why),
+      }
+      if u.b is Some(b) {
+        item["b"] = Json::string(b)
+      }
+      if u.distance is Some((distance, exact)) {
+        item["distance"] = Json::number(distance)
+        item["exact"] = Json::boolean(exact)
+      }
+      Json::object(item)
+    }),
+  )
+}
+
+///|
+fn interference(model : @build.Model, fields : Map[String, Json]) -> Json raise {
+  let found = @inspect.interference(model, among=asked_bodies(fields))
+  let overlaps = []
+  for i, o in found.overlaps {
+    let item = overlap_json(o)
+    if found.intended[i] is Some(why) {
+      item["intended"] = Json::string(why)
+    }
+    overlaps.push(Json::object(item))
+  }
+  let answer : Map[String, Json] = {
+    "overlaps": Json::array(overlaps),
+    "unchecked": unchecked_json(found.unchecked),
+    "bodies": Json::number(found.bodies.to_double()),
+    "pairs": Json::number(found.pairs.to_double()),
+    "below": Json::number(found.below.to_double()),
+    "left_out": Json::number(found.left_out.to_double()),
+  }
+  if found.note is Some(note) {
+    answer["note"] = Json::string(note)
+  }
+  Json::object(answer)
+}
+
+///|
+fn clearance(model : @build.Model, fields : Map[String, Json]) -> Json raise {
+  let nearest = number_or(fields, "nearest", 0.0)
+  guard nearest >= 0.0 && nearest <= 1000.0 else {
+    raise Unfit("`nearest` must be a number from 0 to 1000")
+  }
+  let found = @inspect.clearance(
+    model,
+    among=asked_bodies(fields),
+    gap=number_or(fields, "clearance", 0.0),
+    least=number_or(fields, "min_volume", 0.01),
+    touching=number_or(fields, "tolerance", 1.0e-6),
+    nearest=nearest.to_int(),
+  )
+  let answer : Map[String, Json] = {
+    "overlaps": Json::array(
+      found.overlaps.map(o => Json::object(overlap_json(o))),
+    ),
+    "near": Json::array(
+      found.near.map(n => {
+        "a": Json::string(n.a),
+        "b": Json::string(n.b),
+        "distance": Json::number(n.distance),
+        "from": point_json(n.from),
+        "to": point_json(n.to),
+        "overlap": Json::number(n.overlap),
+        "exact": Json::boolean(n.exact),
+      }),
+    ),
+    "intended": Json::array(
+      found.intended.map(i => {
+        let item : Map[String, Json] = {
+          "a": Json::string(i.a),
+          "b": Json::string(i.b),
+          "why": Json::string(i.why),
+        }
+        if i.volume is Some(volume) {
+          item["volume"] = Json::number(volume)
+        }
+        if i.distance is Some(distance) {
+          item["distance"] = Json::number(distance)
+        }
+        Json::object(item)
+      }),
+    ),
+    "nearest": Json::array(
+      found.nearest.map(list => {
+        "body": Json::string(list.0),
+        "to": Json::array(
+          list.1.map(n => {
+            "body": Json::string(n.0),
+            "distance": Json::number(n.1),
+          }),
+        ),
+      }),
+    ),
+    "unchecked": unchecked_json(found.unchecked),
+    "bodies": Json::number(found.bodies.to_double()),
+    "pairs": Json::number(found.pairs.to_double()),
+    "left_out": Json::number(found.left_out.to_double()),
+  }
+  if found.note is Some(note) {
+    answer["note"] = Json::string(note)
+  }
+  Json::object(answer)
+}

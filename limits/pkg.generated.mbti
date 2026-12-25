@@ -23,6 +23,20 @@ pub(all) struct Ask {
 }
 pub fn Ask::of(UInt64) -> Self
 
+pub struct Checks {
+  intended : Array[(String, String, String)]
+  // private fields
+}
+pub fn Checks::clashes(Self, @joints.Setting, @joints.Assembly) -> (Array[Clash], Array[String]) raise @joints.JointError
+pub fn Checks::pairs(Self) -> Int32
+
+pub(all) struct Clash {
+  a : String
+  b : String
+  key : String
+  volume : Double
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Found {
   index : Int32
@@ -66,6 +80,7 @@ pub(all) struct Scene {
   shared : (Int32, @joints.Mat, Int32, @joints.Mat) -> Double raise @joints.JointError
   called : (Int32, Array[UInt64]) -> String
 }
+pub fn Scene::checks(Self, Array[UInt64]?, Array[UInt64]?) -> Checks raise @joints.JointError
 pub fn Scene::find_limits(Self, Ask) -> Limits raise @joints.JointError
 pub fn Scene::sweep(Self, Ask, String, String, gaps? : Bool) -> Sweep raise @joints.JointError
 

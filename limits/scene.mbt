@@ -268,18 +268,7 @@ fn Solid::thickness(self : Solid) -> Double raise @joints.JointError {
   }
   let extent = @geom.Aabb3::from_iter(self.points.iter()).size()
   let mut thickness = fmin(fmin(extent.x, extent.y), extent.z)
-  let directions : Array[@values.Vec3] = []
-  for t in self.triangles {
-    let (a, b, c) = (self.points[t.0], self.points[t.1], self.points[t.2])
-    if directions.length() >= 32 {
-      break
-    }
-    guard (b - a).cross(c - a).normalized() is Some(d) else { continue }
-    if !directions.any(o => o.dot(d).abs() > 1.0 - 1.0e-6) {
-      directions.push(d)
-    }
-  }
-  for d in directions {
+  for d in self.normals() {
     let mut low = @double.infinity
     let mut high = @double.neg_infinity
     for p in self.points {
