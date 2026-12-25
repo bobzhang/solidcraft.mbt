@@ -245,7 +245,8 @@ fn boundary_of(
             }
             let mut found = false
             for f in passes {
-              if agree(f.x, q.x) && agree(f.y, q.y) {
+              if (agree(f.x, q.x) && agree(f.y, q.y)) ||
+                one_place(s, f, q, near=b.vertices[v].tolerance.fmin(rules.tol)) {
                 eq[0] = f
                 found = true
                 break
@@ -274,6 +275,18 @@ fn boundary_of(
               }
             } else if placed.length() > FEW_VERTICES {
               file(v)
+            }
+          }
+        }
+      }
+      // (not in the original: a pole is the very end of its patch, so that two passes of it
+      // from one side meet there)
+      for d in 0..<2 {
+        if pole_along(eq[0], d) && dom.range_of(1 - d) is Some((lo, hi)) {
+          let x = comp(eq[0], 1 - d)
+          for side in [lo, hi] {
+            if (x - side).abs() <= 1.0e-9 * (hi - lo) {
+              eq[0] = with_comp(eq[0], 1 - d, side)
             }
           }
         }
@@ -339,6 +352,25 @@ fn[T] rotate_left(items : Array[T], k : Int32) -> Unit {
   for i in 0..<n {
     items[i] = old[(i + k) % n]
   }
+}
+
+///|
+/// Not in the original, which takes the two for different places when they are more than 1e-9
+/// apart, and fills a face that crosses itself there leniently: whether two uses' parameters of
+/// one vertex are one place of the face, but for `near` on the surface. (The two sides of a
+/// seam aren't: half way between them is another point.)
+fn one_place(
+  s : EvalSurface,
+  p : @values.Vec2,
+  q : @values.Vec2,
+  near~ : Double,
+) -> Bool {
+  guard s.point(p) is Some(at) && s.point(q) is Some(to) else { return false }
+  let middle = @values.Vec2::{ x: 0.5 * (p.x + q.x), y: 0.5 * (p.y + q.y), }
+  guard s.point(middle) is Some(half) else { return false }
+  at.dist(to) <= near &&
+  half.dist(at) <= near &&
+  !(s.pole(p, 0, near) || s.pole(p, 1, near))
 }
 
 ///|

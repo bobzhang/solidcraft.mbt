@@ -23,7 +23,7 @@ pub fn export_file(kind : String, bodies : String) -> String {
     match perforated(given) {
       [] => ()
       names =>
-        export_lacks.val = "The holes of the perforation of \{names_listed(names)} are not in the file."
+        export_lacks.val = "\{holes_out(given)} of the perforation of \{names_listed(names)} are not in the file."
     }
     if kind.has_prefix("step") {
       put(@utf8.encode(step_of(s, asked, kind[4:].trim().to_owned())))
@@ -103,6 +103,24 @@ fn perforated(bodies : Array[@build.Shown]) -> Array[String] {
 }
 
 ///|
+/// The holes that `perforated` bodies lack: all, or how many where the others are in the solid.
+fn holes_out(bodies : Array[@build.Shown]) -> String {
+  let mut left = 0
+  let mut cut = false
+  for b in bodies {
+    if b.holes is Some(h) {
+      left += h.count
+      cut = cut || b.faces.any(f => f.name.contains(":perforation"))
+    }
+  }
+  if cut && left > 0 {
+    "\{left} holes"
+  } else {
+    "The holes"
+  }
+}
+
+///|
 /// Names as a sentence lists them: the first five, and how many more there are.
 fn names_listed(names : Array[String]) -> String {
   match names {
@@ -144,7 +162,8 @@ fn put(bytes : Bytes) -> Unit raise Unfit {
 }
 
 ///|
-/// A STEP file with the exact surfaces of the bodies, each with its name and colour.
+/// A STEP file with the exact surfaces of the bodies, each with its name, and the colours and
+/// opacities of it and its faces.
 fn step_of(
   s : Session,
   asked : Array[Json],
@@ -157,14 +176,26 @@ fn step_of(
     guard b.brep is Some(brep) else {
       raise Unfit("\{b.title} could not be built, so it can't be exported.")
     }
-    let part = (x : Int32) => Float::from_int(x) / 255
+    let color = (c : (Int32, Int32, Int32), opacity : Double, name : String?) => {
+      let part = (x : Int32) => Float::from_int(x) / 255
+      {
+        ..@step.Color::rgb(part(c.0), part(c.1), part(c.2)),
+        opacity: Float::from_double(opacity),
+        name: name.unwrap_or(""),
+      }
+    }
+    let names = Map::from_array(b.face_color_names)
+    let faces : Map[Int32, @step.Color] = Map([])
+    for look in b.face_looks {
+      faces[look.0] = color(look.1, look.2, names.get(look.0))
+    }
+    let (own, opacity) = shown_look(s, b)
     @step.Part::new(
       b.title,
       brep,
-      color?=shown_look(s, b).0.map(c => {
-        let (r, g, b) = c
-        @step.Color::rgb(part(r), part(g), part(b))
-      }),
+      color?=own.map(c => color(c, opacity, b.color_name)),
+      // The last look given to a face is the one it shows.
+      faces=[..faces.iter()],
     )
   })
   @step.write(
