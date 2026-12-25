@@ -68,6 +68,7 @@ function between(a, b) {
   return t;
 }
 const undrawn = new Set(); // the bodies, each with its revision, that are built but have no mesh
+const partly = new Map(); // the bodies, each with its revision, whose picture is without some faces -> how many, or rough -> -1
 const nameOf = b => b.key + "@" + b.revision;
 /** The meshes of the bodies that `skip` doesn't let out. Another place of a body whose mesh the page has is sent as that. A body that is right but can't be drawn says so. */
 function collect(bodies, skip, drawn, each) {
@@ -79,15 +80,20 @@ function collect(bodies, skip, drawn, each) {
     if (skip(b)) return;
     each?.();
     const base = b.at && drawn.get(b.own);
+    if (base && base.key !== b.key) partly.delete(nameOf(b));
+    if (base && base.key !== b.key && partly.has(nameOf(base))) partly.set(nameOf(b), partly.get(nameOf(base)));
     if (base && base.key !== b.key) return out.push([b.key, { of: base.key, turn: between(b.at, base.at) }]);
     const m = mesh(i);
-    undrawn.delete(nameOf(b));
+    undrawn.delete(nameOf(b)); partly.delete(nameOf(b));
+    const missing = m ? engine.mesh_left_out() || (engine.mesh_rough() ? -1 : 0) : 0; // (-1: all there, but rough)
+    if (missing) partly.set(nameOf(b), missing);
     if (!m) return void undrawn.add(nameOf(b));
     if (places.get(b.own) >= 100) m.rough = mesh(i, true); // for those far away
     out.push([b.key, m]);
     if (b.at) drawn.set(b.own, { key: b.key, revision: b.revision, at: b.at });
   });
   for (const b of bodies) if (undrawn.has(nameOf(b)) && !b.note) { b.undrawn = true; b.note = "This body is built, but this port can't draw it yet."; }
+  for (const b of bodies) if (partly.has(nameOf(b)) && !b.note) { const n = partly.get(nameOf(b)); b.partly = true; b.note = n < 0 ? "This body is built, but this port can only draw it roughly yet." : `This body is built, but this port can't draw ${n === 1 ? "one of its faces" : `${n} of its faces`} yet.`; }
   return out;
 }
 let drawn = new Map(); // body, wherever it is -> the place whose mesh the page has
@@ -159,7 +165,7 @@ async function reopen(say, then) {
   for (const [from, calls] of tries) {
     engine = null;
     revisions = new Map();
-    drawn = new Map(); undrawn.clear();
+    drawn = new Map(); undrawn.clear(); partly.clear();
     drawing = [];
     pasts.clear();
     try {
@@ -209,7 +215,7 @@ async function handle(data) {
   const began = performance.now();
   if (data.type === "open") {
     revisions = new Map();
-    drawn = new Map(); undrawn.clear();
+    drawn = new Map(); undrawn.clear(); partly.clear();
     const bytes = new Uint8Array(data.bytes);
     put(bytes);
     const error = engine.open(bytes.length, data.name);
@@ -250,6 +256,7 @@ async function handle(data) {
     const error = sketch(data);
     if (CHANGES.has(data.call)) deadly.clear();
     if (data.call === "try") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_try(JSON.stringify(data.arg))) });
+    if (data.call === "copy") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_copy(JSON.stringify(data.arg))) });
     postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(data.call === "shape" ? engine.sketch_shape(data.arg) : engine.sketch_state()) });
   } else if (data.type === "sketched") {
     const error = engine.sketch_end(true);
@@ -302,6 +309,10 @@ async function handle(data) {
     }
     const text = String(engine[data.call](...data.args)), error = data.as === "question" ? "" : refusal(text);
     if (error) throw new Error(error);
+    if (data.as === "taken") {
+      const value = get(engine.exported());
+      return postMessage({ type: "part", id: data.id, value }, [value.buffer]);
+    }
     if (data.as === "file") {
       const bytes = get(engine.exported());
       postMessage({ type: "file", bytes, name: (data.name || last.name) + "." + data.ending }, [bytes.buffer]);
