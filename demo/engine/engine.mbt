@@ -250,6 +250,22 @@ pub fn param(text : String) -> String {
         design.remove_parameter(name)
       { "act": "import", "text": String(list), .. } =>
         design.import_parameters(list) |> ignore
+      {
+        "act": "move",
+        "name": String(name),
+        "target": String(target),
+        "after": after,
+        ..
+      } => {
+        let root = design.root()
+        move_parameter(root, name, target, after is True)
+        design.take_root(root)
+      }
+      Object({ "act": "group", .. } as asked) => {
+        let root = design.root()
+        change_parameter_groups(root, asked)
+        design.take_root(root)
+      }
       _ => raise Unfit("The parameter can't be changed like that.")
     }
   })
@@ -276,10 +292,15 @@ pub fn params_csv() -> String {
 
 ///|
 /// Delete a step of the history, by its index, and what is made from it when it is a
-/// sketch.
+/// sketch; with a pattern of components the copies it made.
 #export_name("delete_step")
 pub fn delete_step(index : Int32) -> String {
-  changed(s => s.model.design.delete_feature(step_at(s, index)) |> ignore)
+  changed(s => {
+    let step = step_at(s, index)
+    if @components.delete_pattern(s.model, step) is None {
+      s.model.design.delete_feature(step) |> ignore
+    }
+  })
 }
 
 ///|
@@ -390,6 +411,15 @@ pub fn undo_add(length : Int32, unsettled : String) -> String {
   }
   s.undo.push(Past::new(design, unsettled))
   ""
+}
+
+///|
+/// Make the design what it was in the file in the memory, one it had itself before, as a change
+/// that can be undone.
+#export_name("go_back_to")
+pub fn go_back_to(length : Int32) -> String {
+  let bytes = received(length)
+  changed(s => s.model.design.restore(@design.Design::open(bytes)))
 }
 
 ///|
@@ -561,6 +591,11 @@ pub fn state() -> String {
     "units": Json::string(s.units()),
     "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
+    "paramGroups": parameter_groups_json(
+      model.design.root() catch {
+        _ => Map([])
+      },
+    ),
     "unsettled": Json::string(s.unsettled),
     "edited": Json::boolean(!s.undo.is_empty()),
     "canUndo": Json::boolean(!s.undo.is_empty()),

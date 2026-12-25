@@ -167,7 +167,8 @@ fn MarkedView::leader_end(
 
 ///|
 /// Frames and datums round their views' middles, with what each says. Why one isn't drawn goes to
-/// `missing`; the leader of one whose edge is gone to `left_out`; one that needs a look to
+/// `missing`, or to `left_out` where SolidCraft doesn't draw it either, as does the leader of one
+/// whose edge is gone; one that needs a look to
 /// `to_check`. `lines` are the dimension lines of the dimensions drawn.
 fn Drawing::gdt_groups(
   self : Drawing,
@@ -246,7 +247,7 @@ fn Drawing::gdt_groups(
         attention: why,
       })
     } catch {
-      e => missing.push("a \{name} (\{e.message()})")
+      e => e.told("a \{name}", missing, left_out)
     } noraise {
       _ => ()
     }
@@ -254,7 +255,7 @@ fn Drawing::gdt_groups(
   for one in frames {
     let f = FeatureFrame::read(one) catch {
       e => {
-        missing.push("a tolerance frame (\{e.message()})")
+        e.told("a tolerance frame", missing, left_out)
         continue
       }
     }
@@ -290,7 +291,7 @@ fn Drawing::gdt_groups(
   for one in datums {
     let d = DatumFeature::read(one) catch {
       e => {
-        missing.push("a datum (\{e.message()})")
+        e.told("a datum", missing, left_out)
         continue
       }
     }

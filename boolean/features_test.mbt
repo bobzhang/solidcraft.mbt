@@ -1236,6 +1236,45 @@ test "bulges that dip a hair into a wall are cut all round" {
 }
 
 ///|
+/// Dips less than half as deep as the bodies' tolerance: whether a part's inside lies on the
+/// other body used to be left open for them. The counts, volumes and depths are the app's.
+test "the shallowest dips of round bodies are cut too" {
+  let sums = (a, b) => {
+    let both = run(a, b, Union)
+    let c = @counts.merged(both)
+    ((c.faces, c.edges, c.vertices), @tess.measure(both).volume)
+  }
+  let agrees = (got : ((Int32, Int32, Int32), Double), want, volume : Double) => {
+    assert_eq(got.0, want)
+    assert_true((got.1 / volume - 1.0).abs() < 1.0e-9)
+  }
+  let cone = as_body(
+    @primitives.make_cone(at(0.0, 0.0, -10.0), still.z, 3.0, 2.0, 20.0).brep,
+  )
+  let (x, z) = (4.497500083494931, 0.09987500417474653)
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  agrees(
+    sums(cone, rod(at(x, -9.0, z), still.y, 2.0, 18.0)),
+    (6, 9, 6),
+    624.129740513,
+  )
+  agrees(sums(cone, ball(at(x, 0.0, z), 2.0)), (4, 7, 6), 431.445391093)
+  agrees(
+    sums(
+      rod(at(0.0, 0.0, -10.0), still.z, 3.0, 20.0),
+      ring(at(6.9999954, 0.0, 0.0), 3.0, 1.0),
+    ),
+    (4, 8, 5),
+    624.704304053,
+  )
+  agrees(
+    sums(ball(at(0.0, 5.9999954, 0.0), 2.0), whole),
+    (2, 6, 5),
+    92.7279480448,
+  )
+}
+
+///|
 /// Bodies that touch in one point, up to the places after the decimal point that a design is
 /// written with, stay apart; the original goes by the depth, whatever the radii. (Two balls that
 /// overlapped by 1e-9 used to become one body, held together by a ring of 7e-5.)
@@ -1292,4 +1331,43 @@ test "the box of a thin slice of a ball holds its dome" {
   assert_true(m.max.x.abs() < 1.0e-9)
   assert_true((m.max.y - rim).abs() < 1.0e-9)
   assert_true((m.min.z + rim).abs() < 1.0e-9)
+}
+
+///|
+/// Where a ring's seam is only touched the original leaves it whole, but for a join that
+/// touches to the last digits and for two seams that meet (f947405, f947454, f947472, f947552
+/// and f947554; the counts are the app's).
+test "a ring's seam is cut where it is touched exactly" {
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  let counts = (a, b, op) => {
+    let c = @counts.merged(run(a, b, op))
+    (c.faces, c.edges, c.vertices)
+  }
+  let beside = (d : Double) => ball(at(0.0, 4.5 - d, 0.0), 0.5)
+  // (a ball has one face, one edge and two vertices)
+  assert_eq(counts(whole, beside(1.0e-9), Union), (2, 3, 3))
+  assert_eq(counts(whole, beside(1.0e-6), Union), (2, 2, 3))
+  let post = rod(at(-5.999998, 0.0, -10.0), still.z, 2.0, 20.0)
+  assert_eq(counts(whole, post, Difference), (1, 1, 1))
+  let other = ring(at(0.0, 7.999998, 0.0), 3.0, 1.0)
+  assert_eq(counts(whole, other, Difference), (1, 2, 1))
+  let round = block(at(-10.0, -4.0, -10.0), at(20.0, 20.0, 20.0))
+  assert_eq(counts(round, whole, Intersection), (1, 1, 1))
+}
+
+///|
+/// Between 2 and 5 millionths of a millimetre the original counts some pairs as touching and
+/// others not, so the result says that it may differ; not where they are deeper or apart.
+test "a dip of a few millionths of a millimetre is spoken of" {
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  let says = (d : Double, op : @boolean.Op) => {
+    let small = ball(at(0.0, 4.5 - d, 0.0), 0.5)
+    @boolean.boolean(whole.brep, small.brep, op).note is Some(_)
+  }
+  for op in ([Union, Difference, Intersection] : Array[@boolean.Op]) {
+    assert_true(says(3.0e-6, op))
+    assert_false(says(1.0e-4, op))
+  }
+  assert_false(says(1.0e-6, Union))
+  assert_false(says(1.0e-6, Difference))
 }
