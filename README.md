@@ -411,8 +411,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   should avoid this.
 - Thicken: a trimmed sheet whose remaining parts touch in only one point gives a faulty solid with volume 0, and nothing
   says so. SolidCraft refuses it.
-- Sheet metal: a counterbored hole that ends just past a bend can come out wrong, and nothing says so. In the one design we
-  found, edges cross by up to 0.9 mm and the volume is off by an unknown amount.
+- Sheet metal: a counterbored hole that reaches over a whole bend of small radius can take away the wrong amount of
+  material, and nothing says so. In our test this was so for 55 of 151 such holes, by 6 to 400 mm³. The 284 plain and
+  countersunk holes built there were right.
 - A surface swept along arcs or splines thickens to the side SolidCraft chooses. Versions up to 17 sometimes took
   the other side: check older parts. A surface swept from a profile that leans on a path with a corner is refused
   where SolidCraft leaves the sheet open at the corner.
