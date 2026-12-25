@@ -41,11 +41,25 @@ fn Skin::turned(self : Skin) -> Turned? raise SurfacesError {
 }
 
 ///|
+/// Whether this is an arc turned about an axis at most a few millionths off its plane: a bend's wall that the
+/// original holds as a net, its ends given with six places.
+fn Skin::nearly_ring(self : Skin) -> Bool raise SurfacesError {
+  guard self.surface is RationalSpline(u_knots~, v_knots~, homogeneous=net) else {
+    return false
+  }
+  let flipped = Array::makei(at(net, 0).length(), j => net.map(r => at(r, j)))
+  let round = (t : Turned?) => t is Some({ round: Some(_), .. })
+  round(recognise_along_u(net, u_knots, v_knots, false, reach=1.0e3)) ||
+  round(recognise_along_u(flipped, v_knots, u_knots, true, reach=1.0e3))
+}
+
+///|
 fn recognise_along_u(
   net : Array[Array[@geom.HPoint]],
   knots : Array[Double],
   profile_knots : Array[Double],
   swapped : Bool,
+  reach~ : Double = 1.0,
 ) -> Turned? raise SurfacesError {
   let n = net.length()
   let m = at(net, 0).length()
@@ -65,7 +79,7 @@ fn recognise_along_u(
       size = fmax(size, fmax(p.x.abs(), fmax(p.y.abs(), p.z.abs())))
     }
   }
-  let near = RECOGNITION * (1.0 + size)
+  let near = RECOGNITION * reach * (1.0 + size)
   let point = (i : Int32, j : Int32) => plain(net[i][j])
   let spread = (j : Int32) => {
     let mut far = 0.0
@@ -102,7 +116,8 @@ fn recognise_along_u(
       extent = fmax(extent, (from - axis.scale(from.dot(axis))).len())
     }
   }
-  let near = RECOGNITION * (1.0 + extent) + 64.0 * 2.220446049250313e-16 * size
+  let near = RECOGNITION * reach * (1.0 + extent) +
+    64.0 * 2.220446049250313e-16 * size
   let dirs = Array::makei(n, i => {
     (point(i, widest) - origin).scale(1.0 / radius)
   })
@@ -134,6 +149,7 @@ fn recognise_along_u(
     }
   }
   let e0 = dirs[0]
+  let mut miss = 0.0
   let profile = []
   for j in 0..<m {
     let from = point(0, j) - origin
@@ -141,6 +157,7 @@ fn recognise_along_u(
     for i in 0..<n {
       let there = origin + axis.scale(x) + dirs[i].scale(r)
       let w = net[i][j].w
+      miss = fmax(miss, point(i, j).dist(there))
       if point(i, j).dist(there) > near ||
         (w - weights[i] * net[0][j].w).abs() > RECOGNITION * w {
         return None
@@ -148,7 +165,12 @@ fn recognise_along_u(
     }
     profile.push(hp(v3(x, r, 0.0), net[0][j].w))
   }
-  let round = round_profile(profile, profile_knots, near)
+  // an arc turned about an axis a rounding off its plane is no ring to the original
+  let round = if reach > 1.0 || miss <= 1.0e-11 * (1.0 + extent) {
+    round_profile(profile, profile_knots, near)
+  } else {
+    None
+  }
   // a profile closed on itself is left to the general net, unless it is round
   if round is None && plain(profile[0]).dist(plain(profile[m - 1])) <= near {
     return None

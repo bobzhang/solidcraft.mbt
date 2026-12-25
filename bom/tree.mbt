@@ -193,10 +193,16 @@ pub fn Tree::of(model : @build.Model) -> Tree raise BomError {
           "the mass of the body \"\{body.name}\", which has no exact faces (a mesh)",
         )
       }
-      Some(@tess.measure(brep).volume) catch {
+      let found = @tess.measure(brep) catch {
         e =>
           raise NotYet("the mass of the body \"\{body.name}\": \{e.message()}")
       }
+      if !body.is_surface() && !encloses(found) {
+        raise NotYet(
+          "the mass of the body \"\{body.name}\": its volume can't be worked out; its shape is probably faulty",
+        )
+      }
+      Some(found.volume)
     }
     bodies.push(
       (
@@ -841,4 +847,12 @@ fn agree(weighed : Array[Weighed]) -> Mass {
 ///|
 fn same_mass(a : Double, b : Double) -> Bool {
   (a - b).abs() <= MEASURE_ACCURACY * Double::max(a.abs(), b.abs())
+}
+
+///|
+/// Whether what was measured of a closed body can be its volume: one that is nothing, less or no
+/// number comes of a faulty shape.
+fn encloses(found : @tess.Measures) -> Bool {
+  let least = 1.0e-12 * found.area * found.area.sqrt()
+  found.volume > least && found.volume < @double.infinity
 }

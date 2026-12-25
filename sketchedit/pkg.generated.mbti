@@ -204,6 +204,7 @@ pub(all) enum Trace {
   Ring(@values.Vec2, Double)
   Bow(@values.Vec2, @values.Vec2, @values.Vec2)
   Parabola(@values.Vec2, @values.Vec2, @values.Vec2)
+  Spot(@values.Vec2)
 }
 
 #derive(Eq, @debug.Debug)
