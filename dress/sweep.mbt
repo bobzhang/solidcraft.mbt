@@ -192,14 +192,14 @@ fn[T] path_order(
 ///|
 /// The profile `region` on `plane` swept along `path`, turning with it: `segment` of a wall's
 /// origin counts the segments of the outer loop, then of each hole; `piece` the path's
-/// stretches. Along a spline the segments that run on smoothly make one wall, but where
-/// `parted(s, t)` says that the wall over `s` ends before `t`. Without `folding` a profile that
+/// stretches. Along a spline the segments that run on smoothly make one wall; with `parted` a
+/// wall ends after the segments it names, counted as `segment` is, and only there. Without `folding` a profile that
 /// reaches past the centre of a bend is `NotCovered`, though the original builds it.
 pub fn sweep(
   plane : @values.Plane,
   region : @values.Region2,
   path : Array[PathPiece],
-  parted~ : (@values.Seg2, @values.Seg2) -> Bool = (_, _) => false,
+  parted? : (Int32) -> Bool,
   folding~ : Bool = true,
 ) -> Dressed raise DressError {
   check_plane(plane)
@@ -555,7 +555,7 @@ fn ring_of(
   place : Station,
   first : Int32,
   hole : Bool,
-  parted : (@values.Seg2, @values.Seg2) -> Bool,
+  parted : ((Int32) -> Bool)?,
 ) -> Ring raise DressError {
   let sides = sides_of(plane, outline)
   let mut top = 1
@@ -605,9 +605,12 @@ fn ring_of(
     let out = point_of(at(a.net, a.net.length() - 1)) -
       point_of(at(a.net, a.net.length() - 2))
     let into = point_of(at(b.net, 1)) - point_of(at(b.net, 0))
-    if unit_of(out).cross(unit_of(into)).len() > 1.0e-3 ||
-      out.dot(into) < 0.0 ||
-      parted(at(outline.segs, i - 1), at(outline.segs, i)) {
+    let ends = match parted {
+      Some(parted) => parted(first + i - 1)
+      None =>
+        unit_of(out).cross(unit_of(into)).len() > 1.0e-3 || out.dot(into) < 0.0
+    }
+    if ends {
       walls.push((from, i))
       from = i
     }
@@ -669,7 +672,7 @@ fn sweep_spline(
   plane : @values.Plane,
   region : @values.Region2,
   spans : Array[Span],
-  parted : (@values.Seg2, @values.Seg2) -> Bool,
+  parted : ((Int32) -> Bool)?,
   folding : Bool,
 ) -> Dressed raise DressError {
   let degree = at(spans, 0).net.length() - 1
