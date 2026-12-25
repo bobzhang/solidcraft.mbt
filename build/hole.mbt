@@ -281,6 +281,9 @@ fn Run::cut_holes(
     .apply_operands(f, tools, "cut", participants, k => self.new_name(f, k))
     .unwrap_or([])
   let missed = took.filter(t => !t).length()
+  if missed < took.length() {
+    self.check_tapped(f, starts.map(s => s.0), dir, drill)
+  }
   if missed == took.length() && self.unsure {
     raise NotCovered("what it needs from an earlier step")
   }

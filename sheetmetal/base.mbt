@@ -147,11 +147,10 @@ fn Sheet::built(
       sheet.check_bead(b, flat, pieces, [], None, [])
     }
   }
-  for l in sheet.loose {
-    pieces.push((OfPanel(l.0), carried(at(flat.places, l.0), l.1)))
-  }
+  let bores = sheet.bores(flat, pieces)
+  pieces.append(sheet.loose_pieces(flat))
   let crossed = sheet.crosses(flat, pieces)
-  let (body, roles) = sheet.solid(flat, pieces)
+  let (body, roles) = sheet.solid(flat, pieces, bores)
   if crossed {
     refuse_shared_edges(body, sheet.rule.thickness * 1.0e-4)
     if !self.crossed {
@@ -161,7 +160,7 @@ fn Sheet::built(
   let faces = roles.map(r => {
     match r {
       (OfPanel(panel), Side(surface~)) => Cap(panel~, surface~)
-      (OfPanel(panel), Wall(_)) => Rim(panel~)
+      (OfPanel(panel), Wall(_) | Bore(_)) => Rim(panel~)
       (OfPanel(_), OnForm(bead, role)) => Formed(bead~, role~)
       (OfZone(z), role) => {
         let bend = at(flat.zones, z).joint
@@ -172,6 +171,7 @@ fn Sheet::built(
           Side(surface~) => Bend(bend~, outer=surface == b.toward)
           Wall(_) => BendEnd(bend~)
           OnForm(_, _) => raise Broken("a bead on a bend")
+          Bore(_) => raise Broken("a perforation on a bend")
         }
       }
       (TabOf(zone~, ..), role) => {
@@ -180,6 +180,7 @@ fn Sheet::built(
           Side(surface~) => Tab(bend~, surface~)
           Wall(_) => TabWall(bend~)
           OnForm(_, _) => raise Broken("a bead on a bend")
+          Bore(_) => raise Broken("a perforation on a bend")
         }
       }
     }

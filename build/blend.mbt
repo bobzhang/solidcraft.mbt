@@ -198,6 +198,9 @@ fn Run::blend_bodies(
 }
 
 ///|
+const BETWEEN_EDGES = "a pick as near to an edge of one body as to one of another (pick the edge again)"
+
+///|
 /// The bodies whose edges run through these points (`body_on_edge_noted`).
 fn Run::bodies_under(
   self : Run,
@@ -230,6 +233,12 @@ fn Run::bodies_under(
     }
     guard best is Some((chosen, least)) else {
       raise NotCovered("an edge that is on no body now")
+    }
+    // Off every edge, as where a cut has taken the picked one, rounding would tell.
+    let near_enough = 1.0e-9 * (1.0 + p.len())
+    if least > 1.0e-6 &&
+      near.any(n => n.0 != chosen && n.1 != least && n.1 - least <= near_enough) {
+      raise NotCovered(BETWEEN_EDGES)
     }
     let first = self.bodies[chosen].name
     let names = near
@@ -674,13 +683,20 @@ fn blended_apart(
   let picked : Array[Array[@values.Vec3]] = Array::makei(lumps.length(), _ => [])
   for p in points {
     let mut near = (@double.infinity, 0)
-    for k, lump in lumps {
-      for edge in lump.brep.edges {
-        let d = edge_distance(edge, p)
-        if d < near.0 {
-          near = (d, k)
-        }
+    let apart = lumps.map(lump => {
+      lump.brep.edges.fold(init=@double.infinity, (least, edge) => {
+        fmin(least, edge_distance(edge, p))
+      })
+    })
+    for k, d in apart {
+      if d < near.0 {
+        near = (d, k)
       }
+    }
+    if apart
+      .mapi((k, d) => (k, d))
+      .any(one => one.0 != near.1 && one.1 - near.0 <= 1.0e-9 * (1.0 + p.len())) {
+      raise NotCovered(BETWEEN_EDGES)
     }
     picked[near.1].push(p)
   }
@@ -1066,6 +1082,7 @@ fn Run::shell_step(self : Run, f : Feature) -> Unit raise Failure {
   let finder = FaceFinder::new(self, f)
   for k, p in picks.points {
     if found.get(k) is Some(None) {
+      finder.within_kernel_reach(i, p)
       finder.single(i, p)
     }
   }

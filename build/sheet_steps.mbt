@@ -305,10 +305,11 @@ fn Run::sheet_kept(
   metal : (@sheetmetal.Sheet) -> Metal,
   make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
   finish~ : (@sheetmetal.Made) -> @sheetmetal.Made raise Failure = m => m,
+  anew~ : Bool = false,
 ) -> Shape raise Failure {
   let shape = self.one("sheet|\{f.id}|\{key}\{self.naming_key(body)}", () => {
     let made = finish(make() catch { e => raise metal_failure(e) })
-    let shape = self.sheet_shape(f, body, made, metal(made.sheet))
+    let shape = self.sheet_shape(f, body, made, metal(made.sheet), anew~)
     { ..shape, said: made.notes.join("; "), }
   })
   if shape.said != "" {
@@ -1179,6 +1180,7 @@ fn Run::change_sheet(
   key : String,
   make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
   finish~ : (@sheetmetal.Made) -> @sheetmetal.Made raise Failure = m => m,
+  anew~ : Bool = false,
 ) -> Unit raise Failure {
   let body = self.bodies[i]
   let shape = self.sheet_kept(
@@ -1188,6 +1190,7 @@ fn Run::change_sheet(
     s => metal.next(s),
     make,
     finish~,
+    anew~,
   )
   self.change(i, shape)
   self.note_dropped(body.name, metal)
@@ -1452,7 +1455,8 @@ fn Run::sheet_unfold_step(self : Run, f : Feature) -> Unit raise Failure {
 }
 
 ///|
-/// Perforates a sheet: its body stays as it is, and measures otherwise.
+/// Perforates a sheet: its body gets the holes with `cut: model`, else it stays as it is and
+/// measures otherwise.
 fn Run::sheet_perforate_step(self : Run, f : Feature) -> Unit raise Failure {
   let body = body_field(f)
   guard self.sheet_for(body, _ => true) is Some(i) else { raise no_sheet(body) }
@@ -1476,36 +1480,78 @@ fn Run::sheet_perforate_step(self : Run, f : Feature) -> Unit raise Failure {
       "perforation needs diameter > 0, pitch > diameter and margin >= 0 (diameter \{shown(diameter)}, pitch \{shown(pitch)}, margin \{shown(margin)})",
     )
   }
-  match field(f.fields, "cut") {
-    None | Some(String("annotate")) => ()
-    Some(String("model")) =>
-      raise NotCovered("a perforation cut into the solid")
+  let model = match field(f.fields, "cut") {
+    None | Some(String("annotate")) => false
+    Some(String("model")) => true
     Some(other) =>
       raise Invalid(
         "perforation cut \{other.stringify()}: use \"annotate\" or \"model\"",
       )
   }
   f.only("a perforation", [
-    "body", "diameter", "pitch", "margin", "pattern", "cut",
+    "body", "diameter", "pitch", "margin", "pattern", "cut", "sketch", "profiles",
   ])
-  if !metal.pockets.is_empty() {
+  if !model && !metal.pockets.is_empty() {
     raise NotCovered("a perforation of a sheet with pockets")
+  }
+  let feature = "F\{f.id}"
+  let mut key = "\{bits(diameter)}|\{bits(pitch)}|\{bits(margin)}|\{square}"
+  let outline = match field(f.fields, "sketch") {
+    None | Some(Null) => None
+    Some(_) => {
+      let ss = self.profile_sketch(f)
+      let picked = match field(f.fields, "profiles") {
+        Some(json) => json
+        None => { "type": "all" }
+      }
+      let regions = select_profiles(ss, Pick::read(Some(picked), 0), self.notes)
+      key = "\{key}|\{ss.revision}|\{plane_key(ss.plane)}|\{picked.stringify()}"
+      let within = parsed(() => {
+        metal.sheet.perforation_outline(ss.plane, regions)
+      })
+      if within.is_empty() {
+        self.notes.push(
+          "the perforation's outline does not overlap the sheet, so it holds no holes",
+        )
+      }
+      Some(within)
+    }
+  }
+  if model {
+    // The body is built again with the holes.
+    return self.change_sheet(f, i, metal, key, anew=true, () => {
+      metal.sheet
+      .perforate(
+        diameter~,
+        pitch~,
+        margin~,
+        square~,
+        outline?,
+        model~,
+        feature~,
+      )
+      .body(feature~)
+    })
   }
   let was = self.bodies[i].shape
   // Another revision: the same record measures otherwise.
-  let shape = self.one(
-    "perforate|\{f.id}|\{was.revision}|\{bits(diameter)}|\{bits(pitch)}|\{bits(margin)}|\{square}",
-    () => {
-      let sheet = metal.sheet.perforate(diameter~, pitch~, margin~, square~) catch {
-        e => raise metal_failure(e)
-      }
-      Shape::new(
-        was.brep,
-        was.faces,
-        metal=Metal::of(sheet, metal.rule, metal.born),
-      )
-    },
-  )
+  let shape = self.one("perforate|\{f.id}|\{was.revision}|\{key}", () => {
+    let sheet = metal.sheet.perforate(
+      diameter~,
+      pitch~,
+      margin~,
+      square~,
+      outline?,
+      feature~,
+    ) catch {
+      e => raise metal_failure(e)
+    }
+    Shape::new(
+      was.brep,
+      was.faces,
+      metal=Metal::of(sheet, metal.rule, metal.born),
+    )
+  })
   self.change(i, shape)
 }
 
@@ -1710,37 +1756,163 @@ fn Run::cut_sheet(
   let cut = self.one(
     "sheet cut|\{f.id}|\{body.shape.revision}|\{shape.revision}\{self.naming_key(body.name)}",
     () => {
-      let made = match metal.cut_by(tools, now, f) {
-        Some(made) => made
-        None => {
-          if self.pocketed(metal, tools, now, f, body.name) is Some(shape) {
-            return shape
-          }
-          metal.read(f, body.name, shape)
-        }
+      if metal.sheet.has_bores() {
+        return self.cut_bored(f, body, metal, tools, now)
       }
-      let cut = self.sheet_shape(
-        f,
-        body.name,
-        made,
-        metal.next(made.sheet),
-        anew=true,
-      )
-      // The sheet was checked without its pockets.
-      if !metal.pockets.is_empty() &&
-        metal.altered is None &&
-        !metal.moved &&
-        cut.brep is Some(left) &&
-        (weight(left) - weight(now)).abs() > 1.0e-9 * weight(now) {
-        raise NotCovered("a cut that reaches a pocket in a sheet")
-      }
-      cut
+      self.sheet_cut_shape(f, body.name, shape, now, metal, tools)
     },
   )
+  if cut.said != "" {
+    self.notes.push(cut.said)
+  }
   self.change(i, cut)
   self.note_dropped(body.name, metal)
   true
 }
+
+///|
+/// The sheet `metal`, which `tools` cut to `shape` (its record `now`), built again without what they
+/// took.
+fn Run::sheet_cut_shape(
+  self : Run,
+  f : Feature,
+  body : String,
+  shape : Shape,
+  now : @brep.Brep,
+  metal : Metal,
+  tools : Array[Operand],
+) -> Shape raise Failure {
+  let made = match metal.cut_by(tools, now, f) {
+    Some(made) => made
+    None => {
+      if self.pocketed(metal, tools, now, f, body) is Some(shape) {
+        return shape
+      }
+      metal.read(f, body, shape)
+    }
+  }
+  let cut = self.sheet_shape(f, body, made, metal.next(made.sheet), anew=true)
+  // The sheet was checked without its pockets.
+  if !metal.pockets.is_empty() &&
+    metal.altered is None &&
+    !metal.moved &&
+    cut.brep is Some(left) &&
+    (weight(left) - weight(now)).abs() > 1.0e-9 * weight(now) {
+    raise NotCovered("a cut that reaches a pocket in a sheet")
+  }
+  cut
+}
+
+///|
+/// A sheet with perforations in its body, which `tools` cut to `now`: they cut the sheet without
+/// those, and the fields are laid out again over what is left. Another change is refused.
+fn Run::cut_bored(
+  self : Run,
+  f : Feature,
+  body : Body,
+  metal : Metal,
+  tools : Array[Operand],
+  now : @brep.Brep,
+) -> Shape raise Failure {
+  let refused = () => {
+    Failure::NotCovered(
+      "a cut in the sheet metal `\{body.name}` with a perforation cut into the solid",
+    )
+  }
+  guard !tools.is_empty() &&
+    metal.altered is None &&
+    !metal.moved &&
+    body.shape.brep is Some(was) else {
+    raise refused()
+  }
+  let feature = "F\{f.id}"
+  let sheet = metal.sheet.without_bores()
+  let whole = { ..metal, sheet, }
+  let first = self.sheet_shape(
+    f,
+    body.name,
+    parsed(() => sheet.body(feature~)),
+    whole,
+    anew=true,
+  )
+  guard first.brep is Some(plain) else { raise refused() }
+  // The same tools on both: they must be all that cut the body.
+  let mut left = was
+  let mut without = plain
+  let mut names = first.faces
+  for t in tools {
+    guard boolean_brep(left, t.brep, Cut) is Some((rest, _)) &&
+      boolean_brep(without, t.brep, Cut) is Some((other, origins)) else {
+      raise refused()
+    }
+    left = rest
+    names = derived_names(
+      origins,
+      [names, t.names],
+      adjacent_faces(other),
+      () => face_middles(other),
+      self.document.format >= 29,
+      f.id,
+    )
+    without = other
+  }
+  if (weight(left) - weight(now)).abs() > 1.0e-9 * weight(now) {
+    raise refused()
+  }
+  let cut = self.sheet_cut_shape(
+    f,
+    body.name,
+    Shape::new(Some(without), names),
+    without,
+    whole,
+    tools,
+  )
+  guard cut.metal is Some(m) else { raise refused() }
+  let made = parsed(() => m.sheet.with_bores().body(feature~))
+  let shape = self.sheet_shape(
+    f,
+    body.name,
+    made,
+    { ..m.next(made.sheet), altered: m.altered, moved: m.moved, },
+    anew=true,
+  )
+  if leaves_discs(f, whole, m, tools, without) &&
+    weight(plain) - weight(without) - (weight(was) - weight(left)) >
+    1.0e-9 * weight(was) {
+    { ..shape, said: DISCS_LEFT, }
+  } else {
+    shape
+  }
+}
+
+///|
+/// Whether SolidCraft reads what `tools` left (`now`) of `whole`, now `cut`, back off the body, and
+/// so keeps the discs of a perforation's holes in it: any cut through the sheet but an extrusion's
+/// or a hole's straight one.
+fn leaves_discs(
+  f : Feature,
+  whole : Metal,
+  cut : Metal,
+  tools : Array[Operand],
+  now : @brep.Brep,
+) -> Bool raise Failure {
+  if f.kind is ("extrude" | "hole") && whole.cut_by(tools, now, f) is Some(_) {
+    return false
+  }
+  if cut.pockets.length() == whole.pockets.length() {
+    return true
+  }
+  // What is left without the pockets: as much as before if nothing went through.
+  let left = (m : Metal) => {
+    weight(parsed(() => m.sheet.body(feature="F\{f.id}")).body)
+  }
+  let before = left(whole)
+  before - left(cut) > 1.0e-9 * before
+}
+
+///|
+/// Where this differs from SolidCraft: its cut fills the holes of the body it cuts first.
+const DISCS_LEFT : String = "The cut takes the perforation's holes in its way with it: SolidCraft leaves the discs of the holes standing in the opening."
 
 ///|
 /// The sheet cut by `tools`, which left the body `now` (`own`: whatever else it lacks); `None` where they are no prisms, or cut
@@ -1795,7 +1967,8 @@ fn Metal::read(
   let why = "a cut in the sheet metal `\{body}`"
   guard shape.brep is Some(now) &&
     self.altered is None &&
-    self.pockets.is_empty() else {
+    self.pockets.is_empty() &&
+    !(self.sheet.has_bores() && !self.sheet.holds_bores()) else {
     raise NotCovered(why)
   }
   self.sheet.read_back(
@@ -1913,6 +2086,7 @@ fn Run::follow_sheets(
   f : Feature,
   before : Array[Body],
 ) -> Unit raise Failure {
+  let tools = self.cutters
   self.cutters = []
   let letters = if before.any(b => b.shape.metal is Some(_)) {
     self.cut_letters(f)
@@ -1967,6 +2141,9 @@ fn Run::follow_sheets(
     let said = metal.lost is None && metal.altered is None
     let key = "sheet change|\{f.id}|\{was.shape.revision}|\{now.shape.revision}"
     let shape = self.one(key, () => {
+      if cuts && metal.sheet.has_bores() && now.shape.brep is Some(left) {
+        return self.cut_bored(f, was, metal, tools, left)
+      }
       let made = if cuts {
         Some(metal.read(f, now.name, now.shape))
       } else if said {
@@ -1986,6 +2163,9 @@ fn Run::follow_sheets(
           })
       }
     })
+    if shape.said == DISCS_LEFT {
+      self.notes.push(shape.said)
+    }
     let shape = lettered(shape)
     if said && shape.metal is Some({ altered: Some(_), .. }) {
       self.notes.push(altered_note(now.name))

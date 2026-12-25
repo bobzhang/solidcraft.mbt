@@ -104,6 +104,27 @@ fn on_reach(size : Double) -> Double {
 }
 
 ///|
+/// How far from its face a pick may lie for Offset Face, Transform Face, Draft and Shell
+/// (`exact_pick_reach`).
+fn kernel_reach(size : Double) -> Double {
+  2.0 * (size * 1.0e-3 + 1.0e-6)
+}
+
+///|
+/// Refuses a pick farther from the body than `kernel_reach`.
+fn FaceFinder::within_kernel_reach(
+  self : FaceFinder,
+  body : Int32,
+  p : @values.Vec3,
+) -> Unit raise Failure {
+  let table = self.table(body)
+  let near = face_distances(table.brep, p).fold(init=@double.infinity, fmin)
+  guard near <= kernel_reach(table.size) else {
+    raise Kernel("no face at \{p}")
+  }
+}
+
+///|
 /// How near a saved pick lies to the face it was made on.
 fn saved_reach(size : Double) -> Double {
   fmax(size * 1.0e-7, 1.0e-6)
@@ -536,6 +557,9 @@ fn Run::picked_faces(
   }
   if !loose.is_empty() {
     for p in loose {
+      if title is ("Offset Face" | "Draft") {
+        finder.within_kernel_reach(body, p)
+      }
       hits.push((body, finder.face_under(body, title, p), p))
     }
   }
@@ -1190,6 +1214,7 @@ fn Run::transform_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let finder = FaceFinder::new(self, f)
   let stored = f.names("face_names").get(0).unwrap_or("")
   let face = if stored == "" {
+    finder.within_kernel_reach(owner, at)
     finder.face_under(owner, "Transform Face", at)
   } else {
     // On its own body or nowhere.
@@ -1328,6 +1353,9 @@ fn Run::copy_faces(
     }
     let faces = []
     for p in moved {
+      if source.kind is ("offset_face" | "draft") {
+        finder.within_kernel_reach(body, p)
+      }
       let face = finder.face_under(body, source.name, p)
       for i in finder.halves(body, face) {
         if !faces.contains(i) {

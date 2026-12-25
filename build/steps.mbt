@@ -1960,6 +1960,8 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     operands
   }
+  // What cuts a sheet with perforations in its body (`follow_sheets`).
+  self.cutters = if kind is Cut { operands } else { [] }
   for tool in operands {
     guard shape.brep is Some(a) else {
       raise NotCovered("a body this step works on")

@@ -408,10 +408,14 @@ fn FaceFinder::flat_under(
     }
   }
   through.sort_by((a, b) => a.2.compare(b.2))
-  let reach = saved_reach(table.size)
+  let reach = kernel_reach(table.size)
   match through {
     [] =>
       raise Invalid("not supported yet: replacing a face that is not planar")
+    [(_, _, d), .. rest] if d > reach &&
+      d <= near &&
+      !rest.any(other => other.2 <= near * 2.0) =>
+      raise Kernel("no face at \{p}")
     [(i, normal, d)] if d <= reach => (i, normal)
     // Clear of the edges of every other flat face.
     [(i, normal, d), (_, _, next), ..] if d <= reach && next > near * 2.0 =>
