@@ -55,6 +55,7 @@ pub(all) struct Thread {
   starts : Int32
 }
 pub fn Thread::check_class(Self, String, internal~ : Bool) -> Unit raise Unread
+pub fn Thread::drill_range(Self) -> (Double, Double)?
 pub fn Thread::fits(Self, internal~ : Bool, Double) -> Bool raise Unread
 pub fn Thread::groove(Self, internal~ : Bool) -> Groove
 pub fn Thread::modelled_groove(Self, internal~ : Bool, String?) -> Groove raise Unread

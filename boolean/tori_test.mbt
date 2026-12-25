@@ -372,3 +372,47 @@ test "a ring that reaches an edge of a block with its lowest circle" {
     assert_near(near[0].y, 20.0, 1.0e-4)
   }
 }
+
+///|
+test "a rod that touches a flat face where the ring's circle in it ends" {
+  // at (23, 21, 4) the circle lies as good as on the rod for a tenth of a millimetre: one corner
+  let part = run(
+    ring(at(25.0, 21.0, 4.0), 3.0, 1.0),
+    block(at(15.0, 21.0, 0.0), at(20.0, 3.0, 12.0)),
+    Intersection,
+  )
+  let left = run(
+    { brep: part, depth: _ => 0.0, text: "", },
+    rod(at(23.0, 25.0, 0.0), still.z, 4.0, 14.0),
+    Difference,
+  )
+  let mut found = false
+  for l in @boolean.lumps(left) {
+    // (the app's volume, as near as `measure` knows a traced edge, and its counts)
+    let v = @boolean.measure(l.brep).0
+    if (v - 0.500950046225).abs() < 5.0e-8 {
+      let c = @counts.merged(l.brep)
+      assert_eq((c.faces, c.edges, c.vertices), (3, 2, 1))
+      found = true
+    }
+  }
+  assert_true(found)
+}
+
+///|
+test "a ring laid on another, where their circles touch" {
+  // the lower one's top circle and the upper one's bottom circle touch in one point, from
+  // outside: along them the gap grows by a fourth power only
+  let low = ring(at(10.0, 10.0, 9.0), 3.0, 2.0)
+  let high = ring(at(16.0, 10.0, 12.0), 3.0, 1.0)
+  let both = run(low, high, Union)
+  // (the app's volumes)
+  assert_near(@boolean.measure(both).0, 236.870505626 + 59.2176264065, 1.0e-8)
+  assert_eq(@boolean.lumps(both).length(), 2)
+  assert_true(@boolean.touching(both))
+  assert_near(
+    @boolean.measure(run(low, high, Difference)).0,
+    236.870505626,
+    1.0e-8,
+  )
+}

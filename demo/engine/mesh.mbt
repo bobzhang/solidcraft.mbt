@@ -7,6 +7,32 @@ let quality : @tess.Spec = Display(Normal)
 let rough = 0.01
 
 ///|
+/// How many faces the last mesh is without, because they can't be filled.
+let faces_left_out : Ref[Int32] = Ref(0)
+
+///|
+/// Whether the mesh made last is a rough one because a fine one can't be made.
+let drawn_roughly : Ref[Bool] = Ref(false)
+
+///|
+/// 1 when the mesh made last is a rough one because a fine one can't be made.
+#export_name("mesh_rough")
+pub fn mesh_rough() -> Int32 {
+  if drawn_roughly.val {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+/// How many faces of the body are missing in the mesh made last.
+#export_name("mesh_left_out")
+pub fn mesh_left_out() -> Int32 {
+  faces_left_out.val
+}
+
+///|
 /// Put the mesh of a body in the memory: the counts of its vertices, triangles and edge
 /// segments; then positions, normals, each vertex's face, the triangles, the segments,
 /// and each segment's edge. Its length in bytes; 0 when there is no mesh.
@@ -19,17 +45,44 @@ pub fn mesh(body : Int32) -> Int32 {
 /// As `mesh`, with fewer triangles.
 #export_name("rough_mesh")
 pub fn rough_mesh(body : Int32) -> Int32 {
-  put_mesh(body, brep => {
-    let size = @tess.body_size(brep)
-    Tolerance({
-      chord: if size > 1.0 {
-        size * rough
-      } else {
-        rough
-      },
-      angle: None,
-    })
+  put_mesh(body, roughly)
+}
+
+///|
+/// The closeness of a rough mesh of a body.
+fn roughly(brep : @brep.Brep) -> @tess.Spec {
+  let size = @tess.body_size(brep)
+  Tolerance({
+    chord: if size > 1.0 {
+      size * rough
+    } else {
+      rough
+    },
+    angle: None,
   })
+}
+
+///|
+/// The mesh of a body and how many of its faces are missing in it. Where some are, or there is
+/// none at all, a rough one if that has more of them: it steps over an outline that crosses
+/// itself by a hair.
+fn best_mesh(brep : @brep.Brep, spec : @tess.Spec) -> (@tess.BodyMesh, Int32)? {
+  let at = (spec : @tess.Spec) => {
+    let (mesh, refused) = @tess.draw(brep, spec) catch { _ => return None }
+    Some((mesh, refused.filter(r => !r.drawn).length()))
+  }
+  let fine = at(spec)
+  if fine is Some((_, 0)) {
+    return fine
+  }
+  match (fine, at(roughly(brep))) {
+    (Some((_, n)), Some((_, m))) if n <= m => fine
+    (_, Some(r)) => {
+      drawn_roughly.val = true
+      Some(r)
+    }
+    _ => fine
+  }
 }
 
 ///|
@@ -68,7 +121,12 @@ fn put_mesh(body : Int32, quality : (@brep.Brep) -> @tess.Spec) -> Int32 {
     b.brep is Some(brep) else {
     return 0
   }
-  let mesh = @tess.tessellate(brep, quality(brep)) catch { _ => return 0 }
+  drawn_roughly.val = false
+  guard best_mesh(brep, quality(brep)) is Some((mesh, missing)) else {
+    return 0
+  }
+  faces_left_out.val = missing
+  guard !mesh.triangles.is_empty() else { return 0 }
   let (vertices, corners) = drawn(mesh)
   let mut segments = 0
   for line in mesh.edges {

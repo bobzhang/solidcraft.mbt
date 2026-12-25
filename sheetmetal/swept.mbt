@@ -251,7 +251,7 @@ fn shown_stretches(
   sag : Double,
   onto : (@values.Vec3) -> @values.Vec2,
 ) -> Array[Stretched] raise SheetError {
-  let unclear = () => NotCovered("a cut that isn't square through the sheet")
+  let unclear = () => NotCovered(NOT_SQUARE)
   let (t0, t1) = e.interval
   guard !(e.parameters() is Circle(..)) else { raise unclear() }
   // along an ellipse or a conic the original takes other places than these: its curve differs
@@ -352,7 +352,7 @@ fn swept_hole(
   sag : Double,
   chart : (@values.Vec3) -> (@values.Vec2, Double, Bool),
 ) -> Swept raise SheetError {
-  let unclear = () => NotCovered("a cut that isn't square through the sheet")
+  let unclear = () => NotCovered(NOT_SQUARE)
   guard by.unit2() is Some(way) else { raise unclear() }
   let left : Array[Stretched] = []
   for e in now.edges {
@@ -552,7 +552,7 @@ fn slanted_holes(
     let sag = sag()
     for f in faces {
       guard ruled_through(now, f, t, by, way, sag, chart) else {
-        raise NotCovered("a cut that isn't square through the sheet")
+        raise NotCovered(NOT_SQUARE)
       }
     }
     let hole = swept_hole(

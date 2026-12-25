@@ -275,6 +275,19 @@ fn asked_direction(asked : Map[String, Json]) -> @drawing.NamedView raise Unfit 
 }
 
 ///|
+/// How a flat pattern lies on the sheet: `lie` is "0", "90", "180", "270" or "longest".
+fn asked_lie(asked : Map[String, Json]) -> @drawing.FlatLie raise Unfit {
+  match asked_text(asked, "lie").unwrap_or("0") {
+    "0" => Turned(0)
+    "90" => Turned(90)
+    "180" => Turned(180)
+    "270" => Turned(270)
+    "longest" => LongestEdge
+    _ => raise Unfit("A flat pattern is turned by 0, 90, 180 or 270 degrees.")
+  }
+}
+
+///|
 /// Change the drawings as a request says (`changed` keeps them as one step to undo), as one step
 /// to undo. The answer is JSON: `{error}`, "" when it worked, and the ids of what was made:
 /// `drawing`, `sheet` and `view`.
@@ -331,6 +344,8 @@ pub fn drawing_do(text : String) -> String {
       @drawing.keep_drawings(s.model.design, all.filter(o => o.id != d.id))
       return
     }
+    let back = rolled_to_end(s)
+    defer back()
     let view = () => asked_id(asked, "view")
     let told = (made_view : (@drawing.Drawing, UInt64)) => {
       made["view"] = id_text(made_view.1)
@@ -363,6 +378,18 @@ pub fn drawing_do(text : String) -> String {
             asked_direction(asked),
             asked_point(asked),
             asked_settings(asked),
+            bodies_to_draw(s),
+            ids,
+          ),
+        )
+      "flat" =>
+        told(
+          d.add_flat(
+            asked_sheet(d, asked),
+            asked_text(asked, "body").unwrap_or(""),
+            asked_lie(asked),
+            asked_scale(asked),
+            asked_point(asked),
             bodies_to_draw(s),
             ids,
           ),
@@ -473,7 +500,11 @@ pub fn drawing_do(text : String) -> String {
       _ =>
         match marked(s, d, what, asked, ids, made) {
           Some(next) => next
-          None => raise Unfit("There is no such change of a drawing.")
+          None =>
+            match toleranced(s, d, what, asked, ids, made) {
+              Some(next) => next
+              None => raise Unfit("There is no such change of a drawing.")
+            }
         }
     }
     @drawing.keep_drawings(
@@ -540,6 +571,8 @@ pub fn drawing_pick(text : String) -> String {
       raise Unfit("Nothing was asked.")
     }
     let d = asked_drawing(s, asked)
+    let back = rolled_to_end(s)
+    defer back()
     match d.pick(asked_id(asked, "view"), at, bodies_to_draw(s)) {
       Some(picked) =>
         {
@@ -580,6 +613,8 @@ pub fn drawing_ahead(text : String) -> String {
       Some(Number(n, ..)) if n >= 1.0 && n <= 1000.0 => n.to_int()
       _ => 1
     }
+    let back = rolled_to_end(s)
+    defer back()
     let bodies = bodies_to_draw(s)
     let views = if asked.get("sheet") is None {
       []
@@ -640,6 +675,15 @@ fn asked_picture(
 }
 
 ///|
+/// Roll the history to its end, as a drawing shows the whole design and reads some of it only when
+/// it needs it. The answer puts the history back.
+fn rolled_to_end(s : Session) -> () -> Unit {
+  let marker = s.model.marker()
+  s.model.set_marker(s.model.features().length())
+  () => s.model.set_marker(marker)
+}
+
+///|
 /// A sheet to look at: `{svg, size, views: [{id, name, kind, scale, at, box, error}], missing}`,
 /// or `{error}`. A view's `box` is `[left, bottom, right, top]` in millimetres from the lower left
 /// corner of the paper; one that can't be drawn has `error` and is not in the picture. `missing`
@@ -650,8 +694,12 @@ pub fn drawing_show(text : String) -> String {
   guard session.val is Some(s) else {
     return "{\"error\":\"No design is open.\"}"
   }
+  let back = rolled_to_end(s)
+  defer back()
   let answer : Json = try {
     let (d, picture) = asked_picture(s, text)
+    // None where the bodies can't be drawn: a view tells why.
+    let flats = bodies_to_draw(s).sheet_metal() catch { _ => [] }
     let views = picture.views.map(v => {
       let box = match v.boundary {
         Some(b) =>
@@ -675,6 +723,10 @@ pub fn drawing_show(text : String) -> String {
           Some(n) => whole(n)
           None => Json::null()
         },
+        "breaks": match seen {
+          Some({ breaks: Some(b), .. }) => whole(b.bands.length())
+          _ => whole(0)
+        },
         "at": on_paper(v.centre),
         "box": box,
         "error": Json::string(
@@ -687,11 +739,14 @@ pub fn drawing_show(text : String) -> String {
     })
     let out : Map[String, Json] = Map([])
     written_on(d, picture, out)
+    toleranced_on(d, picture, out)
     for
       key, value in {
         "svg": Json::string(picture.scene.to_svg()),
         "size": on_paper(picture.scene.size),
         "views": Json::array(views),
+        // The bodies a flat pattern view can be made of.
+        "flats": Json::array(flats.map(name => Json::string(name))),
         "dimensions": Json::array(
           picture.dimensions.map(d => {
             let b = d.box
@@ -736,6 +791,8 @@ pub fn drawing_show(text : String) -> String {
 pub fn drawing_file(kind : String, text : String) -> String {
   exported_size.val = 0
   guard session.val is Some(s) else { return "No design is open." }
+  let back = rolled_to_end(s)
+  defer back()
   try {
     if kind == "pdf" {
       put(asked_pdf(s, text))

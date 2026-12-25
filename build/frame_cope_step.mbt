@@ -379,5 +379,6 @@ fn numbered_cylinder(
         m.length,
       ].map(bits),
     ].join("|"),
+    trace: None,
   }
 }

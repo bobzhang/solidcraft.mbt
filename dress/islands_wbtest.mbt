@@ -171,8 +171,24 @@ test "a round over a low step that would end within a boss rolls past" {
       made.warning,
       "Couldn't keep the edge here, so the round rolls past it.",
     )
-    refused_too_large(() => chamfer(c.0, edge, 2.0))
   }
+  // a chamfer that ends within the slot is cut by it; one that takes the pin's whole foot is
+  // refused (1.599 is the largest); the app's numbers
+  as_the_app(
+    "over the slot",
+    chamfer(with_pin(low, slot, Difference), edge, 2.0).body,
+    (4059.4125, 1667.1649891),
+    (14, 33, 22),
+  )
+  let pinned = with_pin(low, pin, Union)
+  refused_too_large(() => chamfer(pinned, edge, 2.0))
+  let pin = @primitives.make_box(v3(6.0, 10.25, 9.0), v3(0.5, 2.0, 0.5)).brep
+  as_the_app(
+    "clear of a pin",
+    chamfer(with_pin(low, pin, Union), edge, 2.0).body,
+    (4060.4375, 1666.06854249),
+    (14, 33, 22),
+  )
 }
 
 ///|
@@ -196,9 +212,36 @@ test "a tapered round beside a cavity stays clear of it" {
 }
 
 ///|
+/// The round of the whole rim of `disc` under two posts, with the word that SolidCraft may round
+/// less of it: each post changes the volume by as much as it does alone.
+fn whole_rim_under(
+  disc : @brep.Brep,
+  posts : Array[@brep.Brep],
+  edge : EdgePicks,
+  r : Double,
+) -> Unit raise {
+  let (plain, _) = measure(fillet(disc, edge, r).body)
+  let mut want = plain
+  let mut body = disc
+  for post in posts {
+    let (one, _) = measure(fillet(with_pin(disc, post, Union), edge, r).body)
+    want = want + one - plain
+    body = with_pin(body, post, Union)
+  }
+  let made = fillet(body, edge, r)
+  made.body.validate_built()
+  let (got, _) = measure(made.body)
+  guard (got - want).abs() < 1.0e-7 * want else {
+    fail("round \{r}: \{got}, want \{want}")
+  }
+  assert_true(made.warning.contains(WHOLE_RIM))
+}
+
+///|
 /// Posts in the band of a rim's round. Of several of which one stands on the line the round ends
 /// at, SolidCraft's app leaves some of the rim between them as it was (it has 2336.32000846 mm³
-/// for uy-r50, 0.69 more than with all of the rim rounded); which arc, no rule was found for.
+/// for uy-r50, 0.69 more than with all of the rim rounded); which arc, no rule was found for:
+/// here all of it is rounded, and the body says so.
 /// Where all stand wholly in the band (uy-r20), or one alone on the line, it rounds the whole.
 test "a rim's round under several posts" {
   let disc = (r : Double) => {
@@ -239,41 +282,30 @@ test "a rim's round under several posts" {
   for case in cases {
     let (r, size, posts) = case
     let edge = at_points([(r, 0.0, 9.0)])
-    let mut body = disc(r)
-    for post in posts {
-      // each alone is rounded round
-      ignore(fillet(with_pin(disc(r), post, Union), edge, size))
-      body = with_pin(body, post, Union)
-    }
-    refused_too_large(() => fillet(body, edge, size))
+    whole_rim_under(disc(r), posts, edge, size)
   }
   // vd-n125-Oj0: the second post stands clear of the round, 1.25 of its radii off the rim
-  let mut near = @primitives.make_cylinder(
+  let near = @primitives.make_cylinder(
       v3(0.0, 0.0, 0.0),
       v3(0.0, 0.0, 1.0),
       16.987394,
       12.0,
     ).brep
-  for
-    post in [
-      @primitives.make_cylinder(
-        v3(-8.984488, 11.40936, 11.0),
-        v3(0.0, 0.0, 1.0),
-        0.74684,
-        6.0,
-      ).brep,
-      @primitives.make_cylinder(
-        v3(-10.423139, -8.207872, 11.0),
-        v3(0.0, 0.0, 1.0),
-        0.74684,
-        6.0,
-      ).brep,
-    ] {
-    near = with_pin(near, post, Union)
-  }
-  refused_too_large(() => {
-    fillet(near, at_points([(16.987394, 0.0, 12.0)]), 2.378913)
-  })
+  let posts = [
+    @primitives.make_cylinder(
+      v3(-8.984488, 11.40936, 11.0),
+      v3(0.0, 0.0, 1.0),
+      0.74684,
+      6.0,
+    ).brep,
+    @primitives.make_cylinder(
+      v3(-10.423139, -8.207872, 11.0),
+      v3(0.0, 0.0, 1.0),
+      0.74684,
+      6.0,
+    ).brep,
+  ]
+  whole_rim_under(near, posts, at_points([(16.987394, 0.0, 12.0)]), 2.378913)
   // vc-af09: part of a rim, and one post that the round ends within; the app has 17.2 mm³ more
   let half = less(
     @primitives.make_cylinder(
@@ -304,4 +336,28 @@ test "a rim's round under several posts" {
     keep_edges=true,
   )
   measures("inside", made.body, 2149.72264794, 962.810454983, 1.0e-8)
+}
+
+///|
+/// A chain of straight edges and one arc round a box's rounded corner: the post stands beside a
+/// straight one, clear of the arc. The app's volume and area (f461083 of the recorded designs);
+/// of two such posts, or one the arc's round ends within, it makes something else at times.
+test "a chain's round under a post beside a straight part of it" {
+  let pin = (x : Double, y : Double) => {
+    @primitives.make_box(v3(x, y, 11.0), v3(0.3, 1.0, 6.0)).brep
+  }
+  let block = block_of(28.0, 10.0, 12.0)
+  let edge = at_points([(0.0, 5.0, 12.0)])
+  let with_corner = (pins : Array[@brep.Brep]) => {
+    let mut body = block
+    for p in pins {
+      body = with_pin(body, p, Union)
+    }
+    fillet(body, at_points([(0.0, 0.0, 6.0)]), 1.9).body
+  }
+  let one = with_corner([pin(21.0, 0.8)])
+  let made = fillet(one, edge, 1.0, tangent_chain=true)
+  measures("one", made.body, 3344.299282474746, 1457.1729278868663, 1.0e-10)
+  let two = with_corner([pin(21.0, 0.8), pin(12.0, 0.8)])
+  refused_too_large(() => fillet(two, edge, 1.0, tangent_chain=true))
 }
