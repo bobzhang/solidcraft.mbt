@@ -11,6 +11,8 @@
 //   exports: () => [[icon, title, what it does, act], …]   more under Export
 //   render:  () => [nodes]      the panel at the side while the part is open (page.open)
 //   click:   hit => {}          a click in the 3D view while it is open
+//   bodies:  () => true         whole bodies are what `click` takes: a click on one in the browser is
+//            the same, with { body, name } alone
 //   grab:    hit => ({ move: point => {}, drop: () => {}, leave: () => {} }) or null
 //            the pointer went down on a body: takes hold of it instead of turning the view. `move`
 //            gets the pointer's place in the plane of the screen through the grabbed point; `drop`
@@ -31,6 +33,8 @@
 //   state             the design as the engine's `state` gives it
 //   call(name, …)     a question to the engine: the export `name` with texts and numbers. A promise
 //                     of its answer, read as JSON. It must leave the design as it was.
+//   numbers(name, …)  a question whose answer is in the memory: the export says how many bytes it
+//                     takes, and the promise gives them as 32-bit numbers
 //   change(what, name, …)  the same for what changes the design; `what` is shown meanwhile
 //                     ("Making the joint"). The export answers "" or a JSON object when it worked,
 //                     and otherwise the reason, or {"error": reason}: then the promise fails with
@@ -57,10 +61,13 @@
 //   open(part) close() redraw()    `part` is the object above; redraw draws the panel again
 //   part(name)        another part, by its name, for what it offers the others
 //   cover(node)       puts a node over the 3D view, page.cover() takes it away
-//   mark({ edges: [[body, edge], …], spots: [{ at: [x, y, z], text }, …] })  in the view
+//   mark({ edges: [[body, edge], …], spots: [{ at: [x, y, z], text }, …], lines, tints })  in the
+//                     view, until the next call: lines and coloured faces as View.draw takes them
+//   section           the planes that cut the view, [{ normal, at, stripes }, …]: what has
+//                     normal · p > at is left out. Setting it cuts at once; [] shows all.
 //   el(tag, properties, …nodes)  icon(name)  field(label, value, given, note)  button(text, act)
 //   say(text)         under the title bar for some seconds; fail(text) in a window
-//   length(mm)        in the design's unit, as text; parse(text) is left to the engine
+//   length(mm) area(mm²) volume(mm³)  in the design's unit, as text; parse(text) is left to the engine
 //   view              the 3D view (view.js), or null where there is none
 //
 // Files a part needs (a font, a table) are fetched when they are first needed, not before.
@@ -68,10 +75,19 @@
 import components from "./parts/components.js";
 import configs from "./parts/configs.js";
 import drawings from "./parts/drawings.js";
+import folders from "./parts/folders.js";
+import seeing from "./parts/seeing.js";
+import explode from "./parts/explode.js";
 import files from "./parts/files.js";
 import history from "./parts/history.js";
+import inspect from "./parts/inspect.js";
 import joints from "./parts/joints.js";
+import keeps from "./parts/keeps.js";
+import materials from "./parts/materials.js";
 import links from "./parts/links.js";
+import sections from "./parts/sections.js";
+import shading from "./parts/shading.js";
 import timeline from "./parts/timeline.js";
+import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, links, configs, joints, drawings, files];
+export const PARTS = [history, timeline, components, folders, links, configs, joints, explode, drawings, inspect, materials, shading, seeing, sections, keeps, files, unsaved];

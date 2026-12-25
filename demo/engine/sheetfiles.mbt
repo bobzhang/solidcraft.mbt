@@ -22,6 +22,11 @@ pub fn sheet_file(asked : String) -> String {
       Some(String("csv")) => {
         answer["text"] = Json::string(@sheetfile.bend_table(body, flat))
         answer["bends"] = Json::number(flat.sheet.bends.length().to_double())
+        if !flat.left_out.is_empty() {
+          answer["warning"] = Json::string(
+            "The flat pattern it is made from lacks \{flat.left_out.join(", ")}.",
+          )
+        }
       }
       Some(String("dxf")) => {
         let file = @sheetfile.export_dxf(

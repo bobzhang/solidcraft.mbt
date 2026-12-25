@@ -1,5 +1,7 @@
 // Icons drawn for this demo (none are SolidCraft's artwork).
 const P = {
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  rename: '<path d="m4 20 1-4.500L16 4.500l3.500 3.500L8.500 19z"/><path d="m13.500 7 3.500 3.500"/>',
   open: '<path d="M3 7v11a2 2 0 0 0 2 2h13l3-9H7l-3 8"/><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h7a1 1 0 0 1 1 1v3"/>',
   samples: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   export: '<path d="M12 15V3m-4.5 4.500L12 3l4.5 4.500"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
