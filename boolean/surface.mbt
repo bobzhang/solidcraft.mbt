@@ -583,7 +583,11 @@ fn netted(
   }
   let net = Net::new(uk, vk, rows) catch { _ => None }
   match net {
-    Some(n) => (Srf::Net(n), Direct(n), 1.0)
+    Some(n) =>
+      match n.level() {
+        Some(plane) => (plane, Direct(n), 1.0)
+        None => (Srf::Net(n), Direct(n), 1.0)
+      }
     None => other
   }
 }

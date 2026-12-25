@@ -1236,6 +1236,45 @@ test "bulges that dip a hair into a wall are cut all round" {
 }
 
 ///|
+/// Dips less than half as deep as the bodies' tolerance: whether a part's inside lies on the
+/// other body used to be left open for them. The counts, volumes and depths are the app's.
+test "the shallowest dips of round bodies are cut too" {
+  let sums = (a, b) => {
+    let both = run(a, b, Union)
+    let c = @counts.merged(both)
+    ((c.faces, c.edges, c.vertices), @tess.measure(both).volume)
+  }
+  let agrees = (got : ((Int32, Int32, Int32), Double), want, volume : Double) => {
+    assert_eq(got.0, want)
+    assert_true((got.1 / volume - 1.0).abs() < 1.0e-9)
+  }
+  let cone = as_body(
+    @primitives.make_cone(at(0.0, 0.0, -10.0), still.z, 3.0, 2.0, 20.0).brep,
+  )
+  let (x, z) = (4.497500083494931, 0.09987500417474653)
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  agrees(
+    sums(cone, rod(at(x, -9.0, z), still.y, 2.0, 18.0)),
+    (6, 9, 6),
+    624.129740513,
+  )
+  agrees(sums(cone, ball(at(x, 0.0, z), 2.0)), (4, 7, 6), 431.445391093)
+  agrees(
+    sums(
+      rod(at(0.0, 0.0, -10.0), still.z, 3.0, 20.0),
+      ring(at(6.9999954, 0.0, 0.0), 3.0, 1.0),
+    ),
+    (4, 8, 5),
+    624.704304053,
+  )
+  agrees(
+    sums(ball(at(0.0, 5.9999954, 0.0), 2.0), whole),
+    (2, 6, 5),
+    92.7279480448,
+  )
+}
+
+///|
 /// Bodies that touch in one point, up to the places after the decimal point that a design is
 /// written with, stay apart; the original goes by the depth, whatever the radii. (Two balls that
 /// overlapped by 1e-9 used to become one body, held together by a ring of 7e-5.)
@@ -1292,4 +1331,190 @@ test "the box of a thin slice of a ball holds its dome" {
   assert_true(m.max.x.abs() < 1.0e-9)
   assert_true((m.max.y - rim).abs() < 1.0e-9)
   assert_true((m.min.z + rim).abs() < 1.0e-9)
+}
+
+///|
+/// Where a ring's seam is only touched the original leaves it whole, but for a join that
+/// touches to the last digits and for two seams that meet (f947405, f947454, f947472, f947552
+/// and f947554; the counts are the app's).
+test "a ring's seam is cut where it is touched exactly" {
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  let counts = (a, b, op) => {
+    let c = @counts.merged(run(a, b, op))
+    (c.faces, c.edges, c.vertices)
+  }
+  let beside = (d : Double) => ball(at(0.0, 4.5 - d, 0.0), 0.5)
+  // (a ball has one face, one edge and two vertices)
+  assert_eq(counts(whole, beside(1.0e-9), Union), (2, 3, 3))
+  assert_eq(counts(whole, beside(1.0e-6), Union), (2, 2, 3))
+  let post = rod(at(-5.999998, 0.0, -10.0), still.z, 2.0, 20.0)
+  assert_eq(counts(whole, post, Difference), (1, 1, 1))
+  let other = ring(at(0.0, 7.999998, 0.0), 3.0, 1.0)
+  assert_eq(counts(whole, other, Difference), (1, 2, 1))
+  let round = block(at(-10.0, -4.0, -10.0), at(20.0, 20.0, 20.0))
+  assert_eq(counts(round, whole, Intersection), (1, 1, 1))
+}
+
+///|
+/// Between 2 and 5 millionths of a millimetre the original counts some pairs as touching and
+/// others not, so the result says that it may differ; not where they are deeper or apart.
+test "a dip of a few millionths of a millimetre is spoken of" {
+  let whole = ring(at(0.0, 0.0, 0.0), 3.0, 1.0)
+  let says = (d : Double, op : @boolean.Op) => {
+    let small = ball(at(0.0, 4.5 - d, 0.0), 0.5)
+    @boolean.boolean(whole.brep, small.brep, op).note is Some(_)
+  }
+  for op in ([Union, Difference, Intersection] : Array[@boolean.Op]) {
+    assert_true(says(3.0e-6, op))
+    assert_false(says(1.0e-4, op))
+  }
+  assert_false(says(1.0e-6, Union))
+  assert_false(says(1.0e-6, Difference))
+}
+
+///|
+/// A pin in a hole of its own width, the plate turned by a hair about a line in its bottom:
+/// the hole's lower rim stays on the pin while the walls part above. (The numbers are the
+/// app's; slices give the same volumes.)
+test "a pin that leans in a hole of its width" {
+  let plate = block(at(-18.0, -16.0, 1.0), at(36.0, 32.0, 8.0))
+  let hole = rod(at(0.0, 0.0, 0.0), still.z, 3.0, 10.0)
+  let plate = as_body(run(plate, hole, Difference))
+  // the pin as the plate sees it, turned about the y axis through (-18, 0, 1)
+  let pin = (by : Double) => {
+    let (s, c) = @det.sin_cos(by)
+    let base = at(-18.0 + 18.0 * c - s, 0.0, 1.0 - 18.0 * s - c)
+    rod(base, at(s, 0.0, c), 3.0, 18.0)
+  }
+  // less than the tolerance: one wall, and the result says so
+  for op in ([Union, Difference] : Array[@boolean.Op]) {
+    assert_true(
+      @boolean.boolean(plate.brep, pin(1.0e-6).brep, op).note is Some(_),
+    )
+    assert_true(@boolean.boolean(plate.brep, pin(0.0).brep, op).note is None)
+  }
+  let cases = [
+    (1.0e-5, 0.00192004885472, 8989.80340889, 7),
+    (1.0e-4, 0.0192048855224, 8989.78612406, 8),
+    (1.0e-3, 0.192488584299, 8989.61284036, 8),
+  ]
+  for c in cases {
+    let pin = pin(c.0)
+    // (the rim is off the pin's wall by half the turn's square times 18, within the tolerance:
+    // a gap the sum over the faces feels)
+    let gap = 1.0e2 * c.0 * c.0
+    let shared = run(plate, pin, Intersection)
+    assert_near(@boolean.measure(shared).0, c.1, gap)
+    let n = @counts.merged(shared)
+    assert_eq((n.faces, n.edges, n.vertices), (3, 3, 2))
+    let rest = run(plate, pin, Difference)
+    assert_near(@boolean.measure(rest).0, c.2, gap + 1.0e-7)
+    assert_eq(@counts.merged(rest).faces, c.3)
+    assert_true(agree(rest))
+  }
+}
+
+///|
+/// The axes crossing a little above or below the hole's rim, where the walls are still nearer
+/// than the tolerance: the rim is where the bodies part, and not also the walls' crossing beside
+/// it. (The numbers are the app's; slices give the same volumes.)
+test "a pin whose axis crosses the hole's by its rim" {
+  let plate = (h : Double, r : Double) => {
+    as_body(
+      run(
+        block(at(-20.0, -20.0, 0.0), at(40.0, 40.0, h)),
+        rod(at(0.0, 0.0, -1.0), still.z, r, h + 2.0),
+        Difference,
+      ),
+    )
+  }
+  let holed = plate(9.1, 4.7)
+  let pin = rod(
+    at(-0.009029847299255106, 0.0, -1.999996327110102),
+    at(0.0008134997566896492, 0.0, 0.9999996691090182),
+    4.7,
+    13.1,
+  )
+  let rest = run(holed, pin, Difference)
+  assert_near(@boolean.measure(rest).0, 13928.163462, 1.0e-4)
+  let n = @counts.merged(rest)
+  assert_eq((n.faces, n.edges, n.vertices), (8, 18, 12))
+  assert_true(agree(rest))
+  let holed = plate(11.7, 3.5)
+  let pin = rod(
+    at(-0.0012726749412272018, -0.0010778596000058107, -1.9999993046291733),
+    at(0.0006363374706136009, 0.0005389298000029053, 0.9999996523145867),
+    3.5,
+    13.7,
+  )
+  let rest = run(pin, holed, Difference)
+  assert_near(@boolean.measure(rest).0, 526.838336608, 1.0e-4)
+  let n = @counts.merged(rest)
+  assert_eq((n.faces, n.edges, n.vertices), (4, 6, 4))
+  assert_true(agree(rest))
+}
+
+///|
+/// The tool that cuts a gap between the teeth of a shaft, straight and then up in a bend: the
+/// round corner of the one and the cone of the other's side touch in a corner of both, and
+/// nothing else of them meets, as the plane both end on lies between them.
+test "a straight cutter that runs on in a bend is one body" {
+  let v = (x : Double, y : Double) => ({ x, y, } : @values.Vec2)
+  let tilt = PI / 8.0
+  let (r, half) = (0.6505, 1.8)
+  let (c, s) = (@det.cos(tilt), @det.sin(tilt))
+  let inner = (way : Double) => v(r - r * s, way * (half + r * c))
+  let outer = (way : Double) => {
+    v(r - r * s + 2.3 * c, way * (half + r * c + 2.3 * s))
+  }
+  let region : @values.Region2 = {
+    outer: {
+      segs: [
+        Line(a=v(0.0, half), b=v(0.0, -half)),
+        Arc(center=v(r, -half), radius=r, start=PI, sweep=0.5 * PI - tilt),
+        Line(a=inner(-1.0), b=outer(-1.0)),
+        Line(a=outer(-1.0), b=outer(1.0)),
+        Line(a=outer(1.0), b=inner(1.0)),
+        Arc(
+          center=v(r, half),
+          radius=r,
+          start=0.5 * PI + tilt,
+          sweep=0.5 * PI - tilt,
+        ),
+      ],
+    },
+    holes: [],
+  }
+  // (whether rounding let them meet in that corner was chance: turned a few ways)
+  for turn in [0.0, 0.375, 1.0, 2.3] {
+    let plane : @values.Plane = {
+      origin: at(5.0, 1.0, 22.17),
+      x: at(@det.cos(turn), @det.sin(turn), 0.0),
+      y: at(-@det.sin(turn), @det.cos(turn), 0.0),
+    }
+    let straight = @extrude.extrude_region(plane, region, -20.0, 0.0).brep
+    let bend = way => {
+      @primitives.revolve_region(plane, region, v(18.3, 0.0), v(0.0, 1.0), way).brep
+    }
+    let up = bend(1.2)
+    let up = if up.vertices.iter().any(p => p.point.z < 21.0) {
+      bend(-1.2)
+    } else {
+      up
+    }
+    let (v0, a0) = @boolean.measure(straight)
+    let (v1, a1) = @boolean.measure(up)
+    for pair in [(straight, up), (up, straight)] {
+      guard @boolean.boolean(pair.0, pair.1, Union).body is Some(b) else {
+        fail("nothing left")
+      }
+      let (w, a) = @boolean.measure(b)
+      assert_near(w, v0 + v1, 1.0e-9)
+      // (the end between them is gone from both)
+      assert_near(a, a0 + a1 - 2.0 * v0 / 20.0, 1.0e-9)
+      // of 8 faces each one end is gone
+      inspect(counts(b), content="14 30 18 1 1")
+    }
+    assert_true(@boolean.boolean(straight, up, Intersection).body is None)
+  }
 }

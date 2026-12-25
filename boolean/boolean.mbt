@@ -128,6 +128,7 @@ fn attempt(
   work.cut_edges()
   work.mark_touches()
   work.cut_elbows()
+  work.cut_leans()
   work.run_seams_on()
   work.share_cuts()
   work.make_pieces()
@@ -136,12 +137,12 @@ fn attempt(
   work.classify(parts, same)
   let sheets = work.keep(parts, op)
   if sheets.is_empty() {
-    return { body: None, origins: [], note: None, }
+    return { body: None, origins: [], note: work.warning(parts, same, op), }
   }
   let center = work.boxes[0].center()
   let (volume, _) = work.measure(sheets, center)
   let (sheets, touched) = work.merge_faces(work.imprint(sheets))
-  work.merge_edges(sheets, touched)
+  work.merge_edges(sheets, touched, op)
   let hulls = work.hulls(sheets)
   if !sheets.iter().any(s => work.faces[s.face].srf is Other(_)) {
     work.check_volume(
@@ -152,16 +153,41 @@ fn attempt(
   }
   let top = work.nest(hulls)
   let (body, origins) = work.emit(hulls, top, op)
-  {
-    body: Some(body),
-    origins,
-    note: if op is Union && work.rests_on_stretch(parts) {
-      Some(
-        "a flat stretch of a curved wall lies on a flat face; SolidCraft may refuse this join or keep the bodies apart",
-      )
-    } else {
-      None
-    },
+  { body: Some(body), origins, note: work.warning(parts, same, op), }
+}
+
+///|
+/// What the original may make of these bodies instead, when it is known to differ.
+fn Work::warning(
+  self : Work,
+  parts : Array[Part],
+  same : Array[(Int32, Int32, Bool)],
+  op : Op,
+) -> String? {
+  if op is Union && self.rests_on_stretch(parts) {
+    Some(
+      "a flat stretch of a curved wall lies on a flat face; SolidCraft may refuse this join or keep the bodies apart",
+    )
+  } else if op is Union && self.hangs_by_a_hair(parts) {
+    Some(
+      "these bodies only just touch, a few millionths of a millimetre deep; whether SolidCraft joins them or keeps them apart can differ",
+    )
+  } else if !(op is Union) &&
+    parts.iter().any(p => p.side is Inside) &&
+    self.hangs_by_a_hair(parts) {
+    Some(
+      "these bodies dip into each other by only a few millionths of a millimetre; SolidCraft may count that as a touch",
+    )
+  } else if self.nearly_one(same) {
+    Some(
+      "two round walls here differ by less than the tolerance of \{self.eps} mm and count as one",
+    )
+  } else if self.nearly_touches() {
+    Some(
+      "two faces here are off touching by less than the tolerance of \{self.eps} mm and count as touching",
+    )
+  } else {
+    None
   }
 }
 

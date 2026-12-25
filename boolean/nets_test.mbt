@@ -667,6 +667,8 @@ test "a spike along the axis, cut along, across and near its tip" {
     ),
     (above(0.7), Intersection, 188.0894337333858, 247.30503009815075),
     (above(0.05), Intersection, 256.3417308658139, 286.3882811464169),
+    (above(0.005), Intersection, 261.19955415446447, 288.8145797329325),
+    (above(0.001), Intersection, 261.6315480459757, 289.0258216477011),
     (
       block(at(20.0, -9.0, -9.0), at(9.0, 18.0, 18.0)),
       Intersection,
@@ -683,9 +685,12 @@ test "a spike along the axis, cut along, across and near its tip" {
   }
   // where it is thinner than the search can tell, it is refused
   let near = try
-    @boolean.boolean(needle.brep, above(1.0e-3).brep, Difference)
+    @boolean.boolean(needle.brep, above(1.0e-4).brep, Difference)
   catch {
-    @boolean.NotCovered(_) => true
+    @boolean.NotCovered(why) =>
+      why.contains(
+        "corner near (24, 0, 0) where that is less than 0.001 mm thick",
+      )
     _ => false
   } noraise {
     _ => false
@@ -936,4 +941,89 @@ test "a spline side that lies in a plane for part of its way" {
     out.join(", "),
     content="7 17 12 1 1, 12 29 20 1 1, 5 9 6 1 1, 9 23 16 1 1, 13 35 24 1 1, 14 32 20 1 1",
   )
+}
+
+///|
+/// The flat faces that look along y written as nets over their own domains, as a sweep leaves
+/// its flat sides.
+fn as_nets(b : @brep.Brep) -> @brep.Brep raise {
+  let mut n = 0
+  let faces = b.faces.map(f => {
+    guard f.surface is Plane(origin~, u_axis~, v_axis~) &&
+      u_axis.y.abs() + v_axis.y.abs() < 1.0e-9 else {
+      return f
+    }
+    n += 1
+    let ((u0, u1), (v0, v1)) = f.domain
+    let points = [u0, u1].map(u => {
+      [v0, v1].map(v => origin + (u_axis.scale(u) + v_axis.scale(v)))
+    })
+    {
+      ..f,
+      surface: Spline(
+        u_knots=[u0, u0, u1, u1],
+        v_knots=[v0, v0, v1, v1],
+        points~,
+      ),
+      nurbs: None,
+    }
+  })
+  assert_eq(n, 2)
+  { ..b, faces, }
+}
+
+///|
+/// Lofts with straight sides at y = 8 and y = -8, written as nets: what lies flush with them, is
+/// cut into them or stands on them. (The numbers are the app's for the lofts, and the faces that
+/// stay apart are as with its sweeps, whose flat sides are nets.)
+test "the flat sides of a loft are planes to other bodies" {
+  let make = (x : Double, y : Double, w : Double, d : Double) => {
+    let b = as_nets(
+      lofted([
+        (at(x, y, 0.0), sides(w, d)),
+        (at(x + 3.0, y, 12.0), sides(0.6 * w, d)),
+        (at(x - 2.0, y, 25.0), sides(0.9 * w, d)),
+      ]),
+    )
+    as_body(b)
+  }
+  let t = make(0.0, 0.0, 10.0, 8.0)
+  let bar = block(at(-20.0, 0.0, 5.0), at(40.0, 8.0, 6.0))
+  let pin = rod(at(2.0, 8.0, 10.0), still.y, 3.0, 4.0)
+  let bore = rod(at(2.0, 8.0, 10.0), -still.y, 3.0, 4.0)
+  inspect(app(t, bar, Union, 6996.50152012, 2944.62305266), content="14 36 24")
+  inspect(app(bar, t, Union, 6996.50152012, 2944.62305266), content="14 36 24")
+  inspect(
+    app(t, bar, Difference, 5076.50152012, 2325.86994464),
+    content="10 24 16",
+  )
+  inspect(app(t, pin, Union, 5831.80467054, 2283.27327262), content="8 15 10")
+  inspect(
+    app(t, bore, Difference, 5605.60999948, 2283.27327262),
+    content="8 15 10",
+  )
+}
+
+///|
+/// Two flat sides in one plane, both nets, become one face where one net holds the other's side
+/// or where an earlier cut has left a side short of an end of its net, and stay two else. (The
+/// rule is the app's, asked with two sweeps along one path; the sizes here are plain.)
+test "flat nets in one plane join as the app joins them" {
+  let make = (c : @values.Vec3, s : @values.Vec3) => {
+    as_body(as_nets(block(c, s).brep))
+  }
+  let a = make(at(0.0, 0.0, 0.0), at(6.0, 4.0, 9.0))
+  // side by side for a part, and end to end
+  let over = make(at(4.0, 2.0, 0.0), at(5.0, 2.0, 9.0))
+  inspect(app(a, over, Union, 270.0, 294.0), content="9 21 14")
+  let next = make(at(6.0, 2.0, 0.0), at(3.0, 2.0, 9.0))
+  inspect(app(a, next, Union, 270.0, 294.0), content="9 21 14")
+  // one that reaches past the other on both sides
+  let long = make(at(-1.0, 2.0, 0.0), at(8.0, 2.0, 9.0))
+  inspect(app(a, long, Union, 252.0, 272.0), content="10 24 16")
+  // the first cut off at the top before
+  let low = as_body(
+    run(a, block(at(-9.0, -9.0, 5.0), at(30.0, 30.0, 9.0)), Difference),
+  )
+  inspect(app(low, over, Union, 190.0, 246.0), content="10 24 16")
 }

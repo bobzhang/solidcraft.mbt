@@ -150,6 +150,27 @@ fn Work::reaches(self : Work, s : Sheet, srf : Srf) -> Bool {
 }
 
 ///|
+/// Whether a face on a flat net comes to all four of its ends.
+fn Work::fills(self : Work, f : Fac, w : Net) -> Bool {
+  let slack = 10.0 * self.eps
+  let ends = Array::make(4, false)
+  for l in f.loops {
+    for u in l {
+      let e = self.edges[u.edge]
+      for t in e.crv.stations(e.t0, e.t1, 8) {
+        let q = w.foot(e.crv.at(t))
+        let (a, b) = (q.j.u.len(), q.j.v.len())
+        ends[0] = ends[0] || (q.u - w.lo.x) * a <= slack
+        ends[1] = ends[1] || (w.hi.x - q.u) * a <= slack
+        ends[2] = ends[2] || (q.v - w.lo.y) * b <= slack
+        ends[3] = ends[3] || (w.hi.y - q.v) * b <= slack
+      }
+    }
+  }
+  !ends.contains(false)
+}
+
+///|
 /// Joins faces over the edges where the bodies met on one surface.
 fn Work::merge_faces(
   self : Work,
@@ -160,6 +181,7 @@ fn Work::merge_faces(
   let gone : Map[Int32, Bool] = Map([])
   let touched : Map[Int32, Bool] = Map([])
   let seams = []
+  let waiting = []
   let (lent, gives) = self.lent(sheets, uses)
   for id, u in uses {
     let a = self.arcs[id]
@@ -211,6 +233,10 @@ fn Work::merge_faces(
       if n.dot(m) < 0.0 {
         continue
       }
+      if f.map is Direct(v) && g.map is Direct(w) && f.srf is Plane(..) {
+        waiting.push((id, (i, v), (j, w)))
+        continue
+      }
     }
     let (x, y) = (root(up, i), root(up, j))
     // the first body's earliest face gives the surface, or else the one that takes the other
@@ -238,6 +264,44 @@ fn Work::merge_faces(
       up[kept] = lost
     } else if x != y {
       up[lost] = kept
+    }
+  }
+  // Two faces on flat nets, when all else has joined. A net ends, so the pieces on one side must
+  // lie on the other's net; but a face that has joined another is a plane from then on, and so
+  // to the original is one that an earlier cut has left short of an end of its net.
+  let mut more = true
+  while more {
+    more = false
+    for pair in waiting {
+      let (id, (i, v), (j, w)) = pair
+      if gone.contains(id) {
+        continue
+      }
+      let (x, y) = (root(up, i), root(up, j))
+      let free = (r : Int32, i : Int32, own : Net, other : Net) => {
+        let mut on = true
+        for k, s in sheets {
+          if root(up, k) == r {
+            if s.face != sheets[i].face {
+              return true
+            }
+            on = on && self.sheet_on(s, other)
+          }
+        }
+        on || !self.fills(self.faces[sheets[i].face], own)
+      }
+      if x == y || free(x, i, v, w) || free(y, j, w, v) {
+        let a = self.arcs[id]
+        gone[id] = true
+        touched[a.v0] = true
+        touched[a.v1] = true
+        if x < y {
+          up[y] = x
+        } else if y < x {
+          up[x] = y
+        }
+        more = true
+      }
     }
   }
   // what lies on the written face's seam stays, a seam run on over the other body too
@@ -606,6 +670,7 @@ fn Work::merge_edges(
   self : Work,
   sheets : Array[Sheet],
   touched : Map[Int32, Bool],
+  op : Op,
 ) -> Unit {
   let ends : Map[Int32, Array[Int32]] = Map([])
   let uses = uses_of(sheets)
@@ -663,7 +728,19 @@ fn Work::merge_edges(
         f.srf is (Cylinder(_, ..) | Cone(_, ..)) && self.on_seam(f, p)
       })
     }
-    let seam = along_seam(ua, a.middle()) && along_seam(ub, b.middle())
+    let seam = (along_seam(ua, a.middle()) && along_seam(ub, b.middle())) ||
+      // nor a ring's, cut where the other body only touched it: the original cuts it there in
+      // a join, and only by a touch to the last digits; or where that has an edge too
+      (
+        ua.length() == 2 &&
+        ua[0].0 == ua[1].0 &&
+        self.faces[sheets[ua[0].0].face].srf is Torus(_, ..) &&
+        a.src is Piece(k) &&
+        b.src is Piece(l) &&
+        k == l &&
+        !(both.get(v) is Some((true, true))) &&
+        !(op is Union && self.just_touches(sheets[ua[0].0].face, v))
+      )
     if !seam &&
       ua.length() == 2 &&
       ua[0].0 == ua[1].0 &&
@@ -875,4 +952,21 @@ fn Work::run_on(self : Work, a : Arc, b : Arc, v : Int32) -> Arc? {
   arc.on_a = a.on_a && b.on_a
   arc.on_b = a.on_b && b.on_b
   Some(arc)
+}
+
+///|
+/// Whether the other body touches the face at the vertex with no depth at all.
+fn Work::just_touches(self : Work, face : Int32, v : Int32) -> Bool {
+  let f = self.faces[face]
+  let p = self.verts[v]
+  self.faces
+  .iter()
+  .any(g => {
+    g.op != f.op &&
+    g.box.holds(p, self.eps) &&
+    !(g.srf is Other(_)) &&
+    g.srf.dist(p).abs() < self.eps &&
+    contact_from(f.srf, g.srf, p, 2.0e-2) is Some(c) &&
+    c.off.abs() < 1.0e-8
+  })
 }

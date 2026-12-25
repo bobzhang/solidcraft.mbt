@@ -27,6 +27,8 @@ priv struct SplineCrv {
   rational : Bool
   /// Scratch for the points of a span.
   work : FixedArray[Double]
+  /// The stretch last asked for the nearest point: its ends, stations and the points there.
+  mut seen : (Double, Double, Array[Double], Array[@values.Vec3])?
 }
 
 ///|
@@ -42,7 +44,60 @@ fn SplineCrv::new(
   if !(knots[p] < knots[ctrl.length()]) {
     return None
   }
-  Some({ p, knots, ctrl, rational, work: FixedArray::make(4 * @nurbs.W, 0.0), })
+  Some({
+    p,
+    knots,
+    ctrl,
+    rational,
+    work: FixedArray::make(4 * @nurbs.W + 8, 0.0),
+    seen: None,
+  })
+}
+
+///|
+/// The spline without a first or last span as short as rounding (threads end in such): all its
+/// points are one, so that no direction can be told there. The domain stays the same.
+fn SplineCrv::read(
+  knots : Array[Double],
+  ctrl : Array[@geom.HPoint],
+  rational : Bool,
+) -> SplineCrv? {
+  let p = knots.length() - ctrl.length() - 1
+  if p < 1 || ctrl.length() <= p {
+    return None
+  }
+  let (from, to) = (knots[p], knots[ctrl.length()])
+  let short = 1.0e-13 * dmax(to - from, dmax(from.abs(), to.abs()))
+  let bent = (points : ArrayView[@geom.HPoint]) => {
+    points.any(c => {
+      (c.x - points[0].x).abs() +
+      (c.y - points[0].y).abs() +
+      (c.z - points[0].z).abs() +
+      (c.w - points[0].w).abs() >
+      1.0e-12
+    })
+  }
+  let mut knots = knots
+  let mut ctrl = ctrl
+  // (a span that ends in a knot as often there as the degree is a curve of its own)
+  if ctrl.length() > 2 * p &&
+    knots[p + 1] - from > 0.0 &&
+    knots[2 * p] - from < short &&
+    !bent(ctrl[0:p + 1]) {
+    let rest = knots[2 * p + 1:].to_owned()
+    knots = [..Array::make(p + 1, from), ..rest]
+    ctrl = ctrl[p:].to_owned()
+  }
+  let n = ctrl.length()
+  if n > 2 * p &&
+    to - knots[n - 1] > 0.0 &&
+    to - knots[n - p] < short &&
+    !bent(ctrl[n - p - 1:]) {
+    let rest = knots[:n - p].to_owned()
+    knots = [..rest, ..Array::make(p + 1, to)]
+    ctrl = ctrl[:n - p].to_owned()
+  }
+  SplineCrv::new(knots, ctrl, rational)
 }
 
 ///|
@@ -51,17 +106,10 @@ fn SplineCrv::domain(self : SplineCrv) -> (Double, Double) {
 }
 
 ///|
-/// The point and first two derivatives.
-fn SplineCrv::at(
-  self : SplineCrv,
-  t : Double,
-) -> (@values.Vec3, @values.Vec3, @values.Vec3) {
-  let (lo, hi) = self.domain()
-  let t = clamp(t, lo, hi)
-  let n = self.ctrl.length()
-  // the span: the last knot not past t, a non-empty one
+/// The span a parameter lies in, the last knot not past it, its points loaded as scratch.
+fn SplineCrv::load(self : SplineCrv, t : Double) -> Int32 {
   let mut a = self.p
-  let mut b = n
+  let mut b = self.ctrl.length()
   while b - a > 1 {
     let m = (a + b) / 2
     if self.knots[m] <= t {
@@ -73,8 +121,7 @@ fn SplineCrv::at(
   while a > self.p && self.knots[a] >= self.knots[a + 1] {
     a -= 1
   }
-  // de Boor's triangle in place, its last two rows giving the derivatives
-  let (u, q, p) = (self.knots, self.work, self.p)
+  let (q, p) = (self.work, self.p)
   for j in 0..<(p + 1) {
     let c = self.ctrl[a - p + j]
     q[4 * j] = c.x
@@ -82,52 +129,87 @@ fn SplineCrv::at(
     q[4 * j + 2] = c.z
     q[4 * j + 3] = c.w
   }
-  let at = (j : Int32) => {
-    (
-      { x: q[4 * j], y: q[4 * j + 1], z: q[4 * j + 2], w: q[4 * j + 3], } :
-      @geom.HPoint)
+  a
+}
+
+///|
+/// One more row of de Boor's triangle, in place.
+fn SplineCrv::row(self : SplineCrv, a : Int32, r : Int32, t : Double) -> Unit {
+  let (u, q, p) = (self.knots, self.work, self.p)
+  for j in 0..<(p + 1 - r) {
+    let lo = u[a - p + r + j]
+    let hi = u[a + 1 + j]
+    let k = (t - lo) / (hi - lo)
+    let l = (hi - t) / (hi - lo)
+    for i in (4 * j)..<(4 * j + 4) {
+      q[i] = l * q[i] + k * q[i + 4]
+    }
   }
-  let less = (a : @geom.HPoint, b : @geom.HPoint, k : Double) => {
-    (
-      {
-        x: (a.x - b.x) * k,
-        y: (a.y - b.y) * k,
-        z: (a.z - b.z) * k,
-        w: (a.w - b.w) * k,
-      } : @geom.HPoint)
+}
+
+///|
+/// The point alone.
+fn SplineCrv::spot(self : SplineCrv, t : Double) -> @values.Vec3 {
+  let (lo, hi) = self.domain()
+  let t = clamp(t, lo, hi)
+  let a = self.load(t)
+  for r in 1..<(self.p + 1) {
+    self.row(a, r, t)
   }
+  let q = self.work
+  if self.rational {
+    let k = 1.0 / q[3]
+    @values.vec3(q[0] * k, q[1] * k, q[2] * k)
+  } else {
+    @values.vec3(q[0], q[1], q[2])
+  }
+}
+
+///|
+/// The point and first two derivatives.
+fn SplineCrv::at(
+  self : SplineCrv,
+  t : Double,
+) -> (@values.Vec3, @values.Vec3, @values.Vec3) {
+  let (lo, hi) = self.domain()
+  let t = clamp(t, lo, hi)
+  let a = self.load(t)
+  // the triangle's last two rows give the derivatives
+  let (u, q, p) = (self.knots, self.work, self.p)
   let n = p.to_double()
   let wide = u[a + 1] - u[a]
-  let mut h1 = @geom.hpoint_zero
-  let mut h2 = @geom.hpoint_zero
+  let first = 4 * @nurbs.W
+  let second = first + 4
+  for i in first..<(first + 8) {
+    q[i] = 0.0
+  }
   for r in 1..<(p + 1) {
     if r == p - 1 {
-      let (d, e, f) = (at(0), at(1), at(2))
-      let x = less(f, e, 1.0 / (u[a + 2] - u[a]))
-      let y = less(e, d, 1.0 / (u[a + 1] - u[a - 1]))
-      h2 = less(x, y, n * (n - 1.0) / wide)
-    }
-    if r == p {
-      h1 = less(at(1), at(0), n / wide)
-    }
-    for j in 0..<(p + 1 - r) {
-      let lo = u[a - p + r + j]
-      let hi = u[a + 1 + j]
-      let k = (t - lo) / (hi - lo)
-      let l = (hi - t) / (hi - lo)
-      for i in (4 * j)..<(4 * j + 4) {
-        q[i] = l * q[i] + k * q[i + 4]
+      let k = 1.0 / (u[a + 2] - u[a])
+      let l = 1.0 / (u[a + 1] - u[a - 1])
+      let m = n * (n - 1.0) / wide
+      for i in 0..<4 {
+        q[second + i] = ((q[8 + i] - q[4 + i]) * k - (q[4 + i] - q[i]) * l) * m
       }
     }
+    if r == p {
+      let k = n / wide
+      for i in 0..<4 {
+        q[first + i] = (q[4 + i] - q[i]) * k
+      }
+    }
+    self.row(a, r, t)
   }
-  let h = (at(0), h1, h2)
+  let h = @values.vec3(q[0], q[1], q[2])
+  let h1 = @values.vec3(q[first], q[first + 1], q[first + 2])
+  let h2 = @values.vec3(q[second], q[second + 1], q[second + 2])
   if !self.rational {
-    return (h.0.xyz(), h.1.xyz(), h.2.xyz())
+    return (h, h1, h2)
   }
-  let w = h.0.w
-  let c = h.0.xyz().scale(1.0 / w)
-  let d1 = along(h.1.xyz(), -h.1.w, c).scale(1.0 / w)
-  let d2 = along(along(h.2.xyz(), -2.0 * h.1.w, d1), -h.2.w, c).scale(1.0 / w)
+  let k = 1.0 / q[3]
+  let c = h.scale(k)
+  let d1 = along(h1, -q[first + 3], c).scale(k)
+  let d2 = along(along(h2, -2.0 * q[first + 3], d1), -q[second + 3], c).scale(k)
   (c, d1, d2)
 }
 
@@ -139,7 +221,7 @@ fn Crv::at(self : Crv, t : Double) -> @values.Vec3 {
       let (s, k) = @det.sin_cos(t)
       along(along(c.o, c.a * k, c.x), c.b * s, c.y)
     }
-    Spline(s) => s.at(t).0
+    Spline(s) => s.spot(t)
   }
 }
 
@@ -275,10 +357,20 @@ fn Crv::nearest(
       if self.stops(t0, t1) is Some((st, at)) {
         return self.nearest_by_chords(p, st, at)
       }
-      let st = self.stations(t0, t1, 32, per_span=8)
+      let (st, at) = match self {
+        Spline({ seen: Some((a, b, st, at)), .. }) if a == t0 && b == t1 =>
+          (st, at)
+        _ => {
+          let st = self.stations(t0, t1, 32, per_span=8)
+          let at = st.map(t => self.at(t))
+          if self is Spline(s) {
+            s.seen = Some((t0, t1, st, at))
+          }
+          (st, at)
+        }
+      }
       let mut best = 0
       let mut least = inf
-      let at = st.map(t => self.at(t))
       for i, q in at {
         let d = q.dist(p)
         if d < least {
@@ -344,8 +436,13 @@ fn Crv::stops(
   t1 : Double,
 ) -> (Array[Double], Array[@values.Vec3])? {
   if self is Spline(s) && s.ctrl.length() <= 40 {
+    if s.seen is Some((a, b, st, at)) && a == t0 && b == t1 {
+      return Some((st, at))
+    }
     let st = self.stations(t0, t1, 32, per_span=8)
-    Some((st, st.map(t => self.at(t))))
+    let at = st.map(t => self.at(t))
+    s.seen = Some((t0, t1, st, at))
+    Some((st, at))
   } else {
     None
   }

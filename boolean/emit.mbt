@@ -301,10 +301,54 @@ fn Written::read(self : Written) -> Crv raise BooleanError {
 }
 
 ///|
+/// Whether a sheet in a flat net's plane passes none of the net's ends.
+fn Work::sheet_on(self : Work, s : Sheet, w : Net) -> Bool {
+  s.loops
+  .iter()
+  .all(l => {
+    l
+    .iter()
+    .all(h => {
+      let c = self.arcs[h.arc]
+      c.crv
+      .stations(c.t0, c.t1, 8)
+      .iter()
+      .all(t => w.past(c.crv.at(t)) <= 10.0 * self.eps)
+    })
+  })
+}
+
+///|
 /// The face with a net all over its ball or ring, for a sheet of more faces than one of which
 /// each may come with a net of its own part only. `None` where its own net will do.
 fn Work::widened(self : Work, s : Sheet) -> Fac? {
   let f = self.faces[s.face]
+  if s.members.length() > 1 &&
+    f.map is Direct(_) &&
+    f.srf is Plane(o~, x~, y~, n~) {
+    // a flat net ends where its face did: the net of another of the faces, if one holds them
+    // all, else their plane
+    for m in s.members {
+      let g = self.faces[m]
+      if g.map is Direct(w) &&
+        g.srf is Plane(n=k, ..) &&
+        k.dot(n) > 0.0 &&
+        self.sheet_on(s, w) {
+        return if m == s.face {
+          None
+        } else {
+          Some({ ..f, rec: g.rec, map: g.map, loops: [], })
+        }
+      }
+    }
+    let rec = {
+      ..f.rec,
+      surface: @brep.Surface::Plane(origin=o, u_axis=x, v_axis=y),
+      nurbs: None,
+      domain: ((0.0, 0.0), (0.0, 0.0)),
+    }
+    return Some({ ..f, rec, map: Flat(o, x, y), loops: [], })
+  }
   guard s.members.length() > 1 &&
     f.map is Ball(_, ..) &&
     f.rec.surface is (Sphere(_, ..) | BallPatch(_, ..) | Torus(_, ..)) else {
@@ -474,23 +518,27 @@ fn Fac::fitted(
   angle : @values.Vec2,
 ) -> @brep.Curve2 {
   let tm = 0.5 * (t0 + t1)
+  // (a flat net's parameters are still its own)
+  let srf = match self.map {
+    Direct(w) => Srf::Net(w)
+    _ => self.srf
+  }
   // an end on the seam of a net stays on the side the curve comes from
   let held = match self.map {
     Direct(w) => (th : @values.Vec2) => w.held(th, angle)
     _ => th => th
   }
   let at = (t : Double, near : @values.Vec2) => {
-    let q = chart_at(self.srf, crv, t, near, tm)
-    let th = self.srf.angles_of(q)
+    let q = chart_at(srf, crv, t, near, tm)
+    let th = srf.angles_of(q)
     let (p, d, _) = crv.ders(t)
-    let (uv, dd) = self.map.param(self.srf, p, held(th), d)
-    if self.srf.axis() is Some(a) &&
-      !(a.turn(p) is Some((rho, _)) && rho > 1.0e-6) {
+    let (uv, dd) = self.map.param(srf, p, held(th), d)
+    if srf.axis() is Some(a) && !(a.turn(p) is Some((rho, _)) && rho > 1.0e-6) {
       // on an axis the angle's rate comes from a step off it
       let step = 1.0e-4 * (tm - t)
-      let next = self.srf.angles_of(chart_at(self.srf, crv, t + step, th, tm))
+      let next = srf.angles_of(chart_at(srf, crv, t + step, th, tm))
       let (p, d, _) = crv.ders(t + step)
-      let (uw, _) = self.map.param(self.srf, p, next, d)
+      let (uw, _) = self.map.param(srf, p, next, d)
       return (uv, (uw - uv).scale(1.0 / step), th)
     }
     (uv, dd, th)
@@ -505,7 +553,7 @@ fn Fac::fitted(
     dmax((p.x - q.x).abs() * weigh.0, (p.y - q.y).abs() * weigh.1)
   }
   // out from the middle, so that the angle runs on
-  let st = near_axis(self.srf, crv, crv.stations(t0, t1, 24))
+  let st = near_axis(srf, crv, crv.stations(t0, t1, 24))
   let nodes = st.map(t => {
     (t, @values.vec2_zero, @values.vec2_zero, @values.vec2_zero)
   })

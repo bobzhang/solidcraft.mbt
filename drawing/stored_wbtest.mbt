@@ -13,6 +13,7 @@ fn stored(changes : Map[String, Json]) -> Json {
     "name": "D",
     "sources": [{ "id": "0000000000002" }],
     "units": "follow_model",
+    "language": "en",
     "sheets": [
       {
         "id": "0000000000003",
@@ -51,6 +52,8 @@ test "a drawing of a later or an unknown format is refused by name" {
       [
         { "id": "0000000000000" },
         { "name": 3 },
+        { "language": Json::null() },
+        { "language": "not a language" },
         { "sheets": [] },
         { "sheets": 1 },
         { "projection": "second" },
@@ -221,4 +224,45 @@ test "bodies of placed components are drawn where their components stand" {
       (a.3 - b.3).abs() < 1.0e-9,
     )
   }
+}
+
+///|
+test "parts of a component linked to a file are drawn, a view of that file is refused as SolidCraft does" {
+  let linked = placed_boxes().replace(
+    old="\"features\":[",
+    new="\"links\":{\"1\":{\"path\":\"part.solidcraft\",\"feature\":1}},\"features\":[",
+  )
+  let (_, bodies) = bodies_of(linked)
+  let (_, plain) = bodies_of(placed_boxes())
+  let drawn = (bodies : Bodies) => {
+    let frame = bodies.frame(
+      @values.Plane::named("XY").unwrap(),
+      Scale::new(1.0, 1.0),
+      vec2(0.0, 0.0),
+    )
+    view_lines(bodies.bodies, frame, hidden=true, tangent_edges=false)
+    .strokes(Mm0_5)
+    .map(one => item_numbers(one.0))
+  }
+  assert_true(!drawn(plain).is_empty())
+  assert_eq(drawn(bodies), drawn(plain))
+  let d = Drawing::read(
+    stored({
+      "sources": [
+        { "id": "0000000000002" },
+        { "id": "0000000000004", "path": "part.solidcraft" },
+      ],
+    }),
+  )
+  let read = (source : Source) => {
+    d.source_bodies({ ..from_above(Visible), source: source.id, }, () => {
+      Ok(plain)
+    })
+  }
+  assert_eq(read(d.sources[0]).bodies.length(), 3)
+  assert_true(
+    refused_as("not supported yet: reading a linked design (#3890)", () => {
+      ignore(read(d.sources[1]))
+    }),
+  )
 }

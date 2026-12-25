@@ -70,9 +70,9 @@ fn Work::check_loop(
   for k, h in l {
     let a = self.arcs[h.arc]
     guard written.get(h.arc) is Some(w) else { return }
-    let c = uses[k].pcurve
+    let c = flat_curve(uses[k].pcurve)
     let at = (t : Double, p : @values.Vec3) => {
-      let q = curve2_at(c, t)
+      let q = flat_at(c, t)
       if f.map.point(f.srf, q) is Some(x) && !(x.dist(p) <= 10.0 * self.eps) {
         raise Failed(
           "an edge of face \{f.idx} and its curve there part near \{show_point(p)}",
@@ -120,7 +120,7 @@ fn Work::loops_area(
   let mut area = 0.0
   let mut length = 0.0
   for l in loops {
-    area += loop_measure(f.srf, self.loop_chart(f, l), f.box.center()).1
+    area += self.measure_loop(f, l, f.box.center()).1
     for h in l {
       let a = self.arcs[h.arc]
       length += a.box.diagonal()

@@ -755,14 +755,18 @@ fn Work::cut_faces(
       let vf = on.get_or_init(i, () => self.vertices_on(f))
       let vg = on.get_or_init(j, () => self.vertices_on(g))
       let both = vf.filter(v => vg.contains(v))
-      let found = sections(
-        f.srf,
-        g.srf,
-        here,
-        both.map(v => self.verts[v]),
-        eps,
-      )
+      let found = try
+        sections(f.srf, g.srf, here, both.map(v => self.verts[v]), eps)
+      catch {
+        NotCovered(_) | Ambiguous(_) if self.parted_by_a_plane(f, g) => continue
+        e => raise e
+      } noraise {
+        l => l
+      }
       for s in found {
+        if self.beside_a_rim(f, g, s) {
+          continue
+        }
         if s.tangent {
           self.touches.push({ first: i, second: j, along: s, both, })
         } else {
@@ -1139,6 +1143,84 @@ fn Work::ends_under(self : Work, f : Fac, plane : Srf, way : Double) -> Bool {
 }
 
 ///|
+/// Whether a flat face of either body has two faces on different sides of its plane, one of
+/// which reaches it only with edges: they meet nowhere but on these.
+fn Work::parted_by_a_plane(self : Work, f : Fac, g : Fac) -> Bool {
+  // a face that comes to the plane somewhere but on an edge would run along it there
+  let stands = (h : Fac, n : @values.Vec3) => {
+    match h.srf {
+      Plane(n=m, ..) => m.cross(n).len() > 0.1
+      Cylinder(a, ..) => a.z.cross(n).len() < 1.0e-9
+      _ => false
+    }
+  }
+  self.faces
+  .iter()
+  .any(p => {
+    guard p.srf is Plane(n~, ..) &&
+      p.box.meets(f.box, self.eps) &&
+      p.box.meets(g.box, self.eps) &&
+      (stands(f, n) || stands(g, n)) else {
+      return false
+    }
+    [1.0, -1.0]
+    .iter()
+    .any(way => self.lies_over(f, p.srf, way) && self.lies_over(g, p.srf, -way))
+  })
+}
+
+///|
+/// Whether all of a face lies on one side of a plane, `way` telling which: its edges do, and
+/// so does each point inside it where it runs level with the plane.
+fn Work::lies_over(self : Work, f : Fac, plane : Srf, way : Double) -> Bool {
+  guard plane is Plane(n~, ..) && !f.loops.is_empty() else { return false }
+  let over = (p : @values.Vec3) => way * plane.dist(p) >= -self.eps
+  for l in f.loops {
+    for u in l {
+      let e = self.edges[u.edge]
+      if !over(e.crv.at(e.t0)) || !over(e.crv.at(e.t1)) {
+        return false
+      }
+      match e.crv {
+        Line(_, _) => ()
+        Conic(c) => {
+          let level = @det.atan2(c.b * c.y.dot(n), c.a * c.x.dot(n))
+          for k in -4..<=4 {
+            let t = level + k.to_double() * PI
+            if t > e.t0 && t < e.t1 && !over(e.crv.at(t)) {
+              return false
+            }
+          }
+        }
+        Spline(c) =>
+          if !c.ctrl.iter().all(h => over(vec3_of(h))) {
+            return false
+          }
+      }
+    }
+  }
+  let level = match f.srf {
+    // (straight lines run through each point of these, to an edge or a tip)
+    Plane(..) | Cylinder(_, ..) => []
+    Cone(a, r0~, k~, ..) => [along(a.o, -r0 / k, a.z)]
+    Sphere(a, r~) => [along(a.o, r, n), along(a.o, -r, n)]
+    Torus(a, big~, r~) => {
+      let out = n - a.z.scale(n.dot(a.z))
+      guard out.len() > 1.0e-3 && unit(out) is Some(u) else { return false }
+      let l = []
+      for x in [big, -big] {
+        for y in [r, -r] {
+          l.push(along(along(a.o, x, u), y, n))
+        }
+      }
+      l
+    }
+    _ => return false
+  }
+  level.iter().all(p => over(p) || self.place(f, p) is Out)
+}
+
+///|
 /// Points whose hull holds a face: its net's, else its box's corners.
 fn points_of(f : Fac, rows : Array[Array[@values.Vec3]]) -> Array[@values.Vec3] {
   if f.srf is (Other(_) | Net(_) | Wall(_) | Spun(_) | Cap(_)) &&
@@ -1374,7 +1456,22 @@ fn SplineCrv::rolled(self : SplineCrv, _t : Double) -> SplineCrv {
 fn Work::overlay(self : Work) -> Unit {
   let cuts : Map[Int32, Array[(Double, Int32)]] = Map([])
   for f in self.faces {
-    for a in f.drawn {
+    if f.drawn.is_empty() {
+      continue
+    }
+    // (an edge that runs along the other body's face goes through nothing, so a crossing may
+    // end amid the face's own edge too)
+    let all = f.drawn.copy()
+    for l in f.loops {
+      for u in l {
+        for piece in self.edges[u.edge].pieces {
+          if !all.contains(piece.0) {
+            all.push(piece.0)
+          }
+        }
+      }
+    }
+    for a in all {
       let x = self.arcs[a]
       for b in f.drawn {
         if a == b {
@@ -1492,6 +1589,113 @@ fn Work::overlay(self : Work) -> Unit {
           }
           e.pieces.push((id, same, from, to))
           from = to
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Whether a curve round both of two such walls is no other than a rim beside it. The walls part
+/// so slowly from where they cross that a whole rim of one can lie on the other within the
+/// tolerance, a little above or below the curve: that rim is where the bodies meet, and the
+/// curve would be the same boundary once more.
+fn Work::beside_a_rim(self : Work, f : Fac, g : Fac, s : Section) -> Bool {
+  guard f.srf is Cylinder(p, r~) &&
+    g.srf is Cylinder(q, r=other) &&
+    (r - other).abs() <= 2.0e-6 &&
+    p.z.cross(q.z).len() < 0.1 &&
+    s.crv is Conic(c) &&
+    unit(c.x.cross(c.y)) is Some(n) &&
+    n.dot(p.z).abs() > 0.9 else {
+    return false
+  }
+  [(f, g), (g, f)]
+  .iter()
+  .any(pair => {
+    pair.0.loops
+    .iter()
+    .any(l => {
+      l
+      .iter()
+      .any(u => {
+        let e = self.edges[u.edge]
+        e.v0 == e.v1 &&
+        e.crv is Conic(_) &&
+        e.crv
+        .stations(e.t0, e.t1, 24)
+        .iter()
+        .all(t => pair.1.srf.dist(e.crv.at(t)).abs() <= self.eps)
+      })
+    })
+  })
+}
+
+///|
+/// Cuts the edges that run on both of two round walls of one radius whose axes cross at a
+/// small angle, where the walls' crossing leaves them: a hole's rim, all on the pin in it when
+/// that leans about a line in the rim's plane. (Such an edge goes through nothing.)
+fn Work::cut_leans(self : Work) -> Unit raise BooleanError {
+  for i in 0..<self.split {
+    for j in self.split..<self.faces.length() {
+      let (f, g) = (self.faces[i], self.faces[j])
+      guard f.srf is Cylinder(p, r~) &&
+        g.srf is Cylinder(q, r=s) &&
+        (r - s).abs() <= 2.0e-6 &&
+        p.z.cross(q.z).len() < 0.1 &&
+        f.box.meets(g.box, self.eps) else {
+        continue
+      }
+      let mut found : Array[Section]? = None
+      for h in [f, g] {
+        let other = if h.op == f.op { g } else { f }
+        for l in h.loops {
+          for u in l {
+            let e = self.edges[u.edge]
+            guard e.box.meets(other.box, self.eps) &&
+              curve_surface(e.crv, e.t0, e.t1, other.srf, self.eps) is Along else {
+              continue
+            }
+            let lines = match found {
+              Some(x) => x
+              None => {
+                let here = f.box.common(g.box, 2.0 * self.eps)
+                sections(f.srf, g.srf, here, [], self.eps) catch {
+                  _ => []
+                }
+              }
+            }
+            found = Some(lines)
+            for line in lines {
+              guard line.crv is Conic(c) && !self.beside_a_rim(f, g, line) else {
+                continue
+              }
+              let flat = Srf::Plane(o=c.o, x=c.x, y=c.y, n=c.x.cross(c.y))
+              guard curve_surface(e.crv, e.t0, e.t1, flat, self.eps) is At(ts) else {
+                continue
+              }
+              for t in ts {
+                let p = e.crv.at(t)
+                if self.at_end(e, p) ||
+                  line.crv.nearest(p, line.t0, line.t1).1 > self.eps {
+                  continue
+                }
+                let at = self.place(other, p)
+                if at is Out {
+                  continue
+                }
+                let v = self.vertex(p)
+                self.cut(u.edge, t, v)
+                match at {
+                  On(edges) =>
+                    for x in edges {
+                      self.cut(x.0, x.1, v)
+                    }
+                  _ => if !other.inside.contains(v) { other.inside.push(v) }
+                }
+              }
+            }
+          }
         }
       }
     }

@@ -177,3 +177,111 @@ fn level(a : Srf, b : Srf, p : @values.Vec3, reach : Double) -> @values.Vec3 {
   }
   p
 }
+
+///|
+/// Whether the bodies meet nowhere but where two round faces dip into each other by about as
+/// much as the original lets them touch with. Of 32 such pairs 2.2e-6 to 4.6e-6 deep it joined
+/// some and kept others apart, with no rule to be seen in the kinds of face, their sizes or
+/// their order.
+fn Work::hangs_by_a_hair(self : Work, parts : Array[Part]) -> Bool {
+  let close = (
+    f : Fac,
+    g : Fac,
+    start : @values.Vec3,
+    reach : Double,
+    most : Double,
+  ) => {
+    bulging(f.srf, g.srf) &&
+    touch_depth(f.srf, g.srf) < 5.0e-6 &&
+    contact_from(f.srf, g.srf, start, reach) is Some(c) &&
+    c.kind() == -1 &&
+    c.off.abs() > 1.9e-6 &&
+    c.off.abs() < most &&
+    f.box.holds(c.p, self.eps) &&
+    g.box.holds(c.p, self.eps)
+  }
+  let inside = parts.filter(p => p.side is Inside)
+  if !inside.is_empty() {
+    return inside
+      .iter()
+      .all(p => {
+        let f = self.faces[p.face]
+        let at = self.arcs[p.loops[0][0].arc].middle()
+        self.faces
+        .iter()
+        .any(g => {
+          g.op != f.op &&
+          g.box.holds(at, self.eps) &&
+          close(f, g, at, 2.0e-2, 5.0e-6)
+        })
+      })
+  }
+  if parts.iter().any(p => p.side is (Same | Opposite)) {
+    return false
+  }
+  for f in self.faces[0:self.split] {
+    for g in self.faces[self.split:] {
+      if f.box.meets(g.box, self.eps) {
+        let both = f.box.common(g.box, self.eps)
+        let start = both.center()
+        if close(f, g, start, both.diagonal(), touch_depth(f.srf, g.srf)) {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Whether two round walls taken for one are further apart than by rounding, though within the
+/// tolerance: what they share or leave between them is then left out.
+fn Work::nearly_one(self : Work, same : Array[(Int32, Int32, Bool)]) -> Bool {
+  same
+  .iter()
+  .any(x => {
+    let (f, g) = (self.faces[x.0], self.faces[x.1])
+    guard f.srf is Cylinder(p, r~) &&
+      g.srf is Cylinder(q, r=s) &&
+      (p.z.cross(q.z).len() > 0.0 || r != s || p.off(q.o) > 0.0) else {
+      return false
+    }
+    // the ends of what they have in common, along the first's axis
+    let b = f.box.common(g.box, 0.0)
+    let mut lo = inf
+    let mut hi = -inf
+    for x in [b.x0, b.x1] {
+      for y in [b.y0, b.y1] {
+        for z in [b.z0, b.z1] {
+          let h = (@values.vec3(x, y, z) - p.o).dot(p.z)
+          lo = dmin(h, lo)
+          hi = dmax(h, hi)
+        }
+      }
+    }
+    lo < hi &&
+    [lo, hi].iter().any(h => q.off(along(p.o, h, p.z)) + (r - s).abs() > 1.0e-6)
+  })
+}
+
+///|
+/// Whether two faces taken to touch along a curve are off that by more than rounding, though
+/// within the tolerance. (The curve runs midway between them.)
+fn Work::nearly_touches(self : Work) -> Bool {
+  self.touches
+  .iter()
+  .any(x => {
+    let (f, g) = (self.faces[x.first], self.faces[x.second])
+    let c = x.along
+    (0)
+    .until(24)
+    .any(k => {
+      let p = c.crv.at(c.t0 + (k.to_double() + 0.5) / 24.0 * (c.t1 - c.t0))
+      f.box.holds(p, self.eps) &&
+      g.box.holds(p, self.eps) &&
+      f.srf.dist(p).abs() + g.srf.dist(p).abs() > 1.0e-6 &&
+      !(self.place(f, p) is Out) &&
+      !(self.place(g, p) is Out)
+    })
+  })
+}

@@ -286,5 +286,6 @@ pub fn draft_faces(
     None,
     fmin(far, 10.0 * model.size),
     passes=false,
+    leans=true,
   )
 }
