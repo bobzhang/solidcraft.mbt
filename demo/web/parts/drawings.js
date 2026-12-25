@@ -8,7 +8,7 @@ const PAPERS = [["a4", "A4"], ["a3", "A3"], ["a2", "A2"], ["a1", "A1"], ["a0", "
 const SIDES = [["left", "Left of it"], ["right", "Right of it"], ["above", "Above it"], ["below", "Below it"]];
 
 // What needs the shapes of the bodies: work for the second engine.
-const LONG = new Set(["base", "standard", "projected", "detail", "section", "auxiliary", "dimension", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list", "datum", "frame", "break", "mend"]);
+const LONG = new Set(["base", "standard", "flat", "projected", "detail", "section", "auxiliary", "dimension", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list", "datum", "frame", "break", "mend"]);
 const LEVELS = [["flat", "The parts, all together"], ["top", "What the design is made of at first"], ["all", "Every level, one inside the other"]];
 
 const CHARACTERISTICS = { straightness: "Straightness", flatness: "Flatness", roundness: "Roundness", cylindricity: "Cylindricity", line_profile: "Profile of a line", surface_profile: "Profile of a surface", parallelism: "Parallelism", perpendicularity: "Perpendicularity", angularity: "Angularity", position: "Position", concentricity: "Concentricity", symmetry: "Symmetry", circular_runout: "Circular run-out", total_runout: "Total run-out" };
@@ -31,7 +31,7 @@ export default page => {
   const enlarge = { shape: "circle", scale: "" };
   const slice = { left: true }; // the side of its cutting line a new section looks to
   const measure = { direction: "aligned", round: "", other: false, decimals: "2" };
-  const next = { direction: "front", scale: "", hidden: true, tangent: true };
+  const next = { direction: "front", scale: "", hidden: true, tangent: true, flat: "", lie: "0" };
 
   const drawing = () => list.find(d => d.id === at?.drawing);
   const chosen = () => sheet?.views?.find(v => v.id === view);
@@ -512,7 +512,7 @@ export default page => {
   }
 
   /** What a view is called: its own name, or its place among those of the sheet. */
-  const called = v => v.name || `${{ detail: "Detail", section: "Section" }[v.kind] || "View"} ${sheet.views.indexOf(v) + 1}`;
+  const called = v => v.name || `${{ detail: "Detail", section: "Section", flat: "Flat pattern" }[v.kind] || "View"} ${sheet.views.indexOf(v) + 1}`;
 
   function ofView(v) {
     const set = (what, change) => act(what, { do: "set", drawing: at.drawing, view: v.id, ...change });
@@ -521,11 +521,11 @@ export default page => {
       ...(v.error ? [bad(v.error)] : []),
       page.field("View scale", v.scale, x => { scale = x; }, "Such as 1:2"),
       row(page.button("Set the scale", () => set("Scaling the view", { scale })), page.button("Remove the view", () => act("Removing the view", { do: "remove", drawing: at.drawing, view: v.id }))),
-      tick("Its hidden lines", v.hidden, hidden => set("Changing the view", { hidden })),
-      tick("Its smooth edges", v.tangent, tangent => set("Changing the view", { tangent })),
-      ...(v.kind === "detail" ? [] : [el("p", { className: "dim", textContent: "Add the view from another side:" }),
+      ...(v.kind === "flat" ? [] : [tick("Its hidden lines", v.hidden, hidden => set("Changing the view", { hidden })),
+      tick("Its smooth edges", v.tangent, tangent => set("Changing the view", { tangent }))]),
+      ...(v.kind === "detail" || v.kind === "flat" ? [] : [el("p", { className: "dim", textContent: "Add the view from another side:" }),
       row(...SIDES.map(([side, text]) => page.button(text, () => act("Adding the view", { do: "projected", drawing: at.drawing, view: v.id, side }))))]),
-      ...(v.error || v.kind === "detail" ? [] : [row(page.button("Show a part of it larger", () => { part = { view: v.id, from: null }; why = ""; page.redraw(); }), ...(v.kind === "section" ? [] : [page.button("Cut through it", () => { part = { view: v.id, from: null, cut: true }; why = ""; page.redraw(); }), page.button("Cut with corners", () => begin_("section"))]), page.button("Square to an edge", () => begin_("auxiliary")))]),
+      ...(v.error || v.kind === "detail" || v.kind === "flat" ? [] : [row(page.button("Show a part of it larger", () => { part = { view: v.id, from: null }; why = ""; page.redraw(); }), ...(v.kind === "section" ? [] : [page.button("Cut through it", () => { part = { view: v.id, from: null, cut: true }; why = ""; page.redraw(); }), page.button("Cut with corners", () => begin_("section"))]), page.button("Square to an edge", () => begin_("auxiliary")))]),
       ...(v.error || v.kind !== "base" ? [] : [row(page.button("Leave a piece out", () => begin_("break")), ...(v.breaks ? [page.button("Whole again", () => act("Making the view whole", { do: "mend", drawing: at.drawing, view: v.id }))] : []))]),
       ...toSheet(v),
       ...(v.error || v.left_out_marks === undefined ? [] : [
@@ -703,6 +703,7 @@ export default page => {
     const on = { drawing: at.drawing, sheet: at.sheet }, now = d.sheets.find(s => s.id === at.sheet);
     const left = sheet ? [...sheet.missing, ...sheet.views.filter(v => v.error).map(v => `${called(v)}: ${v.error}`)] : [];
     let named = now?.name || "";
+    const flatOf = () => (sheet.flats.includes(next.flat) ? next.flat : sheet.flats[0]);
     const write = (kind, what = on) => Promise.resolve(shown).catch(() => {}).then(() => long(d => d.file(kind, page.state.name || "drawing", "drawing_file", kind, JSON.stringify(what)))).then(() => { why = ""; }, e => { why = e.message; }).then(page.redraw);
     return [
       ...(d.sheets.length > 1 ? [pick("Sheet", at.sheet, d.sheets.map(s => [s.id, s.name]), id => { at = { drawing: d.id, sheet: id }; view = part = hand = null; refresh(); })] : []),
@@ -725,6 +726,11 @@ export default page => {
         page.button("Add the view", () => act("Adding the view", { do: "base", ...on, direction: next.direction, hidden: next.hidden, tangent: next.tangent, ...(next.scale ? { scale: next.scale } : {}) }), true),
         page.button("Front, top, side and isometric", () => act("Adding the views", { do: "standard", ...on, ...(next.scale ? { scale: next.scale } : {}) })),
       ),
+      ...(sheet?.flats?.length ? [
+        ...(sheet.flats.length > 1 ? [pick("Flat pattern of", flatOf(), sheet.flats.map(n => [n, n]), v => { next.flat = v; })] : []),
+        pick("The flat pattern lies", next.lie, [["0", "As it is"], ["90", "Turned by 90°"], ["180", "Turned by 180°"], ["270", "Turned by 270°"], ["longest", "With its longest edge level"]], v => { next.lie = v; }),
+        row(page.button("Add the flat pattern", () => act("Adding the flat pattern", { do: "flat", ...on, body: flatOf(), lie: next.lie, ...(next.scale ? { scale: next.scale } : {}) }))),
+      ] : []),
       el("h4", { textContent: "The sheet" }),
       row(page.button("Save as SVG", () => write("svg")), page.button("Save as DXF", () => write("dxf")), page.button("Save as PDF", () => write("pdf")), ...(d.sheets.length > 1 ? [page.button("All sheets as PDF", () => write("pdf", { drawing: d.id }))] : [])),
       ...ofRevisions(),

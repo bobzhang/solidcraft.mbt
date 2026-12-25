@@ -143,6 +143,20 @@ pub fn untry() -> Unit {
 }
 
 ///|
+/// Which side of its line stays for a new fold or jog, kept in the step where it can be told now.
+fn settle_side(s : Session, feature : @design.NewFeature) -> Unit raise Unfit {
+  let component = id_of(feature.fields.get("component")).unwrap_or(0)
+  match s.model.side_that_stays(feature.kind, feature.fields, component~) {
+    Ok(Some(side)) => {
+      feature.fields["stays"] = Json::string(side)
+      feature.fields.remove("fixed")
+    }
+    Ok(None) => ()
+    Err(why) => raise Unfit(why)
+  }
+}
+
+///|
 fn add_step(
   s : Session,
   text : String,
@@ -158,6 +172,7 @@ fn add_step(
   }
   let feature = step_for(s, text, names~)
   step_in_active(s, text, feature.fields)
+  settle_side(s, feature)
   put_step(s, feature)
   feature
 }

@@ -84,6 +84,7 @@ import explode from "./parts/explode.js";
 import files from "./parts/files.js";
 import history from "./parts/history.js";
 import inspect from "./parts/inspect.js";
+import stack from "./parts/stack.js";
 import joints from "./parts/joints.js";
 import keeps from "./parts/keeps.js";
 import materials from "./parts/materials.js";
@@ -94,4 +95,4 @@ import studies from "./parts/studies.js";
 import timeline from "./parts/timeline.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, folders, links, configs, joints, studies, explode, drawings, inspect, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];
+export const PARTS = [history, timeline, components, folders, links, configs, joints, studies, explode, drawings, inspect, stack, materials, frames, profiles, shading, seeing, sections, keeps, files, unsaved];

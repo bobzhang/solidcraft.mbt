@@ -282,7 +282,7 @@ function setParam(name, expression) {
 }
 /** A mesh file of the bodies that are shown; it says which had to stay out. */
 function exportAs(kind) {
-  const lacks = b => b.note && !(b.undrawn && kind === "step"); // (a STEP file needs no triangles)
+  const lacks = b => b.note && !((b.undrawn || b.partly) && kind === "step"); // (a STEP file needs no triangles)
   const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => lacks(b)).map(([b]) => b.name);
   const bodies = all.filter(([b]) => !lacks(b)).map(([, i]) => i);
   if (!bodies.length) return note("No body is shown that could be exported.");

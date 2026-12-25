@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 474 can be done in it and 50 partly; designs made with 9 more open and rebuild. 596 are not there.
+Of 1129 commands that make sense in a web page, 483 can be done in it and 50 partly; designs made with 11 more open and rebuild. 585 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -25,7 +25,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Assembly joints | 21 | 20 | 0 | 0 | 1 | 0 |
 | Configurations | 10 | 8 | 0 | 0 | 2 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
-| Inspect | 44 | 24 | 0 | 0 | 20 | 0 |
+| Inspect | 44 | 32 | 0 | 2 | 10 | 0 |
 | Files | 37 | 9 | 3 | 0 | 17 | 8 |
 | Documents | 5 | 4 | 0 | 0 | 1 | 0 |
 | Edit | 5 | 3 | 0 | 0 | 2 | 0 |
@@ -37,7 +37,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 47 | 9 | 0 | 69 | 0 |
+| drawing | 125 | 48 | 9 | 0 | 68 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 3 | 1 | 0 | 0 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 0 | 0 | 0 | 6 | 0 |
-| **All** | 1182 | 474 | 50 | 9 | 596 | 53 |
+| **All** | 1182 | 483 | 50 | 11 | 585 | 53 |
 
 ## Sketch
 
@@ -481,16 +481,26 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 | Isocurve Analysis | `inspect.isocurve` | page |  |
 | Measure (I) | `inspect.measure` | page |  |
 | Minimum Radius Analysis | `inspect.minimum_radius` | page |  |
+| Parameter Sweep | `inspect.parameter_sweep` | page |  |
+| Compare Parameter Variants | `inspect.parameter_variants` | engine |  |
 | Section Analysis | `inspect.section` | page |  |
 | Delete Saved Section Analysis | `inspect.section.delete` | page |  |
 | List Saved Section Analyses | `inspect.section.list` | page |  |
 | Rename Saved Section Analysis | `inspect.section.rename` | page |  |
 | Save Section Analysis | `inspect.section.save` | page |  |
 | Show Saved Section Analysis | `inspect.section.show` | page |  |
+| Socket Reach | `inspect.socket_reach` | page |  |
 | Zebra Analysis | `inspect.zebra` | page |  |
+| Control Net Analysis | `inspect.control_net` | engine |  |
+| Rationalize Fasteners | `inspect.fastener_rationalize` | page |  |
+| Free Occurrences | `inspect.free_occurrences` | page |  |
+| Check Machinability | `inspect.machinability` | page |  |
 | Overhang Analysis | `inspect.overhang` | page |  |
+| Measure Overhangs | `inspect.overhang.report` | page |  |
+| Thickness Analysis | `inspect.thickness` | page |  |
+| Tolerance Stackup | `inspect.tolerance_stack` | page |  |
 
-Not there: `inspect.classify_points`, `inspect.compare_picture`, `inspect.parameter_sweep`, `inspect.parameter_variants`, `inspect.silhouette`, `inspect.socket_reach`, `inspect.control_net_check`, `inspect.control_net`, `inspect.fastener_rationalize`, `inspect.free_occurrences`, `inspect.holes`, `inspect.distance_to_body`, `inspect.face_kernel_info`, `inspect.surface_types`, `inspect.machinability`, `inspect.overhang.report`, `inspect.thickness`, `inspect.sweep_clearance`, `inspect.tolerance_stack`, `inspect.where_used`.
+Not there: `inspect.classify_points`, `inspect.compare_picture`, `inspect.silhouette`, `inspect.control_net_check`, `inspect.holes`, `inspect.distance_to_body`, `inspect.face_kernel_info`, `inspect.surface_types`, `inspect.sweep_clearance`, `inspect.where_used`.
 
 ## Files
 
@@ -660,6 +670,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Copy View to Sheet | `drawing.view.copy_to_sheet` | page |  |
 | Detail View | `drawing.view.detail` | page |  |
 | Edit Drawing View | `drawing.view.edit` | page |  |
+| Flat Pattern View | `drawing.view.flat` | page |  |
 | Inspect Drawing View | `drawing.view.inspect` | page |  |
 | Move View | `drawing.view.move` | page |  |
 | Move View to Sheet | `drawing.view.move_to_sheet` | page |  |
@@ -676,7 +687,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | GD&T Choices | `drawing.gdt.choices` | page |  |
 | Move on Sheet | `drawing.object.move` | partly | One thing at a time, dragged on the sheet. |
 
-Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.check`, `drawing.dimension.from_model`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.hole_callout`, `drawing.image.add`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.print`, `drawing.properties`, `drawing.properties.remove`, `drawing.properties.set`, `drawing.revise`, `drawing.revision.edit`, `drawing.revision.tag.add`, `drawing.revision.tag.delete`, `drawing.revision.tag.edit`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.inspect`, `drawing.template.apply`, `drawing.template.list`, `drawing.template.save`, `drawing.title_block.logo`, `drawing.update`, `drawing.view.flat`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.attach`, `drawing.dimension_spacing.set`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`, `drawing.symbol.place`, `drawing.symbol.placed.edit`, `drawing.symbol.placed.delete`, `drawing.symbol.placed.inspect`, `drawing.template.import`.
+Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.check`, `drawing.dimension.from_model`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.hole_callout`, `drawing.image.add`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.print`, `drawing.properties`, `drawing.properties.remove`, `drawing.properties.set`, `drawing.revise`, `drawing.revision.edit`, `drawing.revision.tag.add`, `drawing.revision.tag.delete`, `drawing.revision.tag.edit`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.inspect`, `drawing.template.apply`, `drawing.template.list`, `drawing.template.save`, `drawing.title_block.logo`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.attach`, `drawing.dimension_spacing.set`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`, `drawing.symbol.place`, `drawing.symbol.placed.edit`, `drawing.symbol.placed.delete`, `drawing.symbol.placed.inspect`, `drawing.template.import`.
 
 Only planned in SolidCraft: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.balloon`, `drawing.balloon.auto`, `drawing.centre_mark`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model.planned`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.chamfer`, `drawing.parts_list`, `drawing.replace_model`, `drawing.resources`, `drawing.revise.planned`, `drawing.revision.tag.add.planned`, `drawing.sheet_sketch`, `drawing.surface_texture`, `drawing.table.edit.planned`, `drawing.update.planned`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.section.planned`, `drawing.views.align`, `drawing.weld`, `drawing.centre_line`.
 
