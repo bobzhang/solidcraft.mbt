@@ -257,6 +257,52 @@ fn Reader::check_openings(self : Reader, f : Int32) -> Unit raise SheetError {
 }
 
 ///|
+/// Every face of the body is one of the sheet's: on the side `front`, behind it, or a rim between
+/// the two. Another, as of a recess in the other side or of a boss on it, isn't covered.
+fn Reader::check_whole(
+  self : Reader,
+  front : Array[Bool],
+) -> Unit raise SheetError {
+  let s = self.skins
+  let n = s.skins.length()
+  let near = s.tol * 10.0
+  let back : Array[Bool] = Array::make(n, false)
+  for f in 0..<n {
+    if at(front, f) && at(self.behind, f) is Some((_, h)) {
+      put(back, h, true)
+    }
+  }
+  for g in 0..<n {
+    if at(front, g) || at(back, g) {
+      continue
+    }
+    let beside = at(s.beside, g)
+    let mut own = (false, false)
+    for x in beside {
+      own = (own.0 || at(front, x.1), own.1 || at(back, x.1))
+    }
+    if own is (true, true) {
+      continue
+    }
+    let mut level = false
+    for f in 0..<n {
+      guard at(front, f) else { continue }
+      level = level ||
+        (match (s.level(f, g), self.sheet) {
+          (Some((depth, true)), _) => depth.abs() <= near
+          (Some((depth, false)), Some(t)) => (depth - t).abs() <= near
+          _ => false
+        })
+    }
+    if !level {
+      raise NotCovered(
+        "recognising sheet metal with a recess or a raised part at \{spot(s.point_of(g))}",
+      )
+    }
+  }
+}
+
+///|
 /// `r` run on past its edge from `a` to `z` by `by`, out to a modelled bend's sharp: `to_sharp`.
 fn to_sharp(
   r : @values.Region2,
@@ -425,7 +471,8 @@ fn Sheet::close_body_corners(
 ///|
 /// The faces of `body` as a sheet of the rule's: every face a panel, bent at the edges and round
 /// corners picked and at the body's own round corners, cut open at every other edge between two.
-/// `names` are those of the body's faces; `outward` puts the material outside them.
+/// `names` are those of the body's faces; `outward` puts the material outside them. A pick of
+/// `known` is that of the face beside it, wherever its point is now.
 pub fn from_faces(
   rule : Rule,
   body : @brep.Brep,
@@ -433,6 +480,7 @@ pub fn from_faces(
   faces : Faces,
   bends~ : Array[@values.Vec3] = [],
   outward~ : Bool = false,
+  known~ : Array[(@values.Vec3, Int32)] = [],
   feature~ : String,
 ) -> Made raise SheetError {
   rule.check()
@@ -451,6 +499,11 @@ pub fn from_faces(
     }
   }
   let face_at = (p : @values.Vec3, what : String) => {
+    for x in known {
+      if x.0 == p && x.1 >= 0 && x.1 < n {
+        return x.1
+      }
+    }
     match s.face_at(p) {
       Some(f) => f
       None => {
@@ -1114,6 +1167,7 @@ pub fn from_faces(
     for f in order {
       read.check_openings(f)
     }
+    read.check_whole(side)
   }
   let index = (f : Int32) => {
     match order.search(f) {

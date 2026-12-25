@@ -1626,6 +1626,18 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
     }
     _ => AllBut(points("skip"))
   }
+  // Each pick in the order of its name.
+  let on_faces = match faces {
+    OneSide(face~, skip~) => [..face.map_or([], p => [p]), ..skip]
+    Picked(of) => of
+    AllBut(skip) => skip
+  }
+  let known : Array[(@values.Vec3, Int32)] = []
+  for k, hit in self.named_picks(f, i, on_faces, f.names("face_names")) {
+    if hit is Some(face) {
+      known.push((on_faces[k], face))
+    }
+  }
   let outward = !recognize && f.text("direction", "") == "outside"
   let names = was.shape.faces.map(n => n.name)
   let own = if recognize {
@@ -1644,7 +1656,7 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
     Picked(of) => "of \{list(of)}"
     OneSide(face~, skip~) => "side \{face.map_or("", vec_key)} \{list(skip)}"
   }
-  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}"
+  let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}|\{known.map(x => x.1.to_string()).join(",")}"
   let born = (self.at, 0)
   let shape = self.sheet_kept(f, key, own, s => Metal::of(s, rule_name, born), () => {
     @sheetmetal.from_faces(
@@ -1654,6 +1666,7 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
       faces,
       bends~,
       outward~,
+      known~,
       feature="F\{f.id}",
     )
   })
@@ -1977,8 +1990,10 @@ fn Metal::read(
     feature="F\{f.id}",
   ) catch {
     NotCovered(what) => raise Failure::NotCovered("\{why} (\{what})")
-    Refused(what) if what.has_prefix("reaches the edge of ") ||
-      what.has_prefix("leaves a recess in ") =>
+    Refused(what) if [
+        "reaches the edge of ", "leaves a recess in ", "leaves walls that ", "a fold of a wall ",
+        "a wall of the cut ", "the cut's outline ", "its walls on ",
+      ].any(start => what.has_prefix(start)) =>
       raise Failure::Invalid("`\{body}`: what \{f.name} cut \{what}")
     e => raise metal_failure(e)
   }

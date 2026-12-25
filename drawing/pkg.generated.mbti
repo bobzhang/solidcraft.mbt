@@ -103,6 +103,7 @@ pub fn Bodies::boundary(Self, ResolvedView) -> @geom.Aabb2 raise DrawingError
 pub fn Bodies::frame(Self, @values.Plane, Scale, @values.Vec2) -> ViewFrame raise DrawingError
 pub fn Bodies::measure(Self, @values.Plane) -> @geom.Aabb2 raise DrawingError
 pub fn Bodies::of(@build.Model, before? : Self) -> Self raise DrawingError
+pub fn Bodies::sheet_metal(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct BorderProfile {
@@ -189,6 +190,7 @@ pub fn Drawing::add_detail(Self, UInt64, Region, @values.Vec2?, Scale?, Bodies, 
 pub fn Drawing::add_dimension(Self, UInt64, Array[Picked], NewDimension, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_dimension_set(Self, UInt64, String, Array[Picked], NewDimension, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_feature_frame(Self, UInt64, GdtOn, @values.Vec2, FrameSpec, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_flat(Self, UInt64, String, FlatLie, Scale?, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_parts_list(Self, UInt64, ListLook, () -> Result[Subject, DrawingError], Lettering?, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision(Self, Map[String, String], IdSource) -> (Self, UInt64) raise DrawingError
@@ -284,6 +286,18 @@ pub enum FieldSource {
   Revision
   Prompt
   Row
+}
+
+pub(all) enum FlatLie {
+  Turned(Int32)
+  LongestEdge
+  Bend(Int32, upright~ : Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FlatOf {
+  body : String
+  turn : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -530,6 +544,7 @@ pub struct ResolvedView {
   rotation : Double
   detail : (Region, Bool)?
   breaks : ViewBreaks?
+  flat : FlatOf?
   // private fields
 }
 pub fn ResolvedView::drawn(Self) -> @values.Plane
@@ -805,7 +820,7 @@ pub enum ViewKind {
   Looking(UInt64, @values.Vec3)
   Section(UInt64, CuttingLine)
   Detail(UInt64, Region, Bool)
-  Flat(UInt64)
+  Flat(UInt64, FlatOf)
 }
 pub fn ViewKind::name(Self) -> String
 pub fn ViewKind::parent(Self) -> UInt64?

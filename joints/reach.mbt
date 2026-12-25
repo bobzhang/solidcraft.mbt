@@ -81,6 +81,8 @@ pub(all) struct Reached {
   limits : Array[(UInt64, Int32, Bool)]
   /// The joint whose loop stopped it.
   stopped_by_loop : UInt64?
+  /// The two parts of a contact set that met on the way.
+  stopped_by_contact : (String, String, Double)?
   /// Why nothing can move.
   reason : String?
 }
@@ -919,18 +921,16 @@ fn Setting::shown_at(
 ///|
 /// Brings a point of a part as near as it goes to a target by moving the joints on its chain
 /// (`joint.reach`). With `carry` it is a frame of a drag: quicker, without what stopped it. What
-/// can't move is no error: `reason` says why.
+/// can't move is no error: `reason` says why. With contact sets on it starts where `shown`, the last
+/// frame of the drag, left the parts.
 pub fn Setting::reach(
   self : Setting,
   assembly : Assembly,
   target : Target,
   carry? : Carry,
+  shown? : Written,
 ) -> Reached raise JointError {
-  if assembly.rest.get("contact_enabled") is Some(True) {
-    raise NotCovered(
-      "This port can't check contact yet: turn contact sets off to drive a joint",
-    )
-  }
+  let contact = assembly.rest.get("contact_enabled") is Some(True)
   let occurrence = target.occurrence
   guard self.parts.iter().any(p => p.id == occurrence) else {
     raise Unknown("occurrence \{occurrence}")
@@ -988,6 +988,11 @@ pub fn Setting::reach(
       from = from.with_values(id, q)
     }
   }
+  if contact && !seeded.is_empty() {
+    raise Invalid(
+      "`from` can't be used with contact sets on: the move to it isn't checked for contact",
+    )
+  }
   let aim : Aim = {
     occurrence,
     path: target.path,
@@ -1000,21 +1005,43 @@ pub fn Setting::reach(
     }),
     scope: target.scope,
   }
+  let mut way : Written = { transforms: [], poses: None, assembly: from, }
+  if contact && shown is Some(shown) {
+    way = shown
+  }
   let mut reason = None
-  let pose = self.chase(from, aim, carry) catch {
-    Invalid(why) => {
-      reason = Some(why)
-      { values: SortedMap([]), limits: [], stopped_by_loop: None, }
+  let pose = self.moved(way).chase(way.assembly, aim, carry) catch {
+      Invalid(why) => {
+        reason = Some(why)
+        { values: SortedMap([]), limits: [], stopped_by_loop: None, }
+      }
+      e => raise e
     }
-    e => raise e
-  }
-  let mut after = from
-  for id, q in pose.values {
-    if after.joint(id) is Some(_) {
-      after = after.with_values(id, q)
+  let mut stopped_by_contact = None
+  let went = []
+  if contact && !pose.values.is_empty() {
+    let driven = self
+      .moved(way)
+      .drive_all(way.assembly, pose.values.to_array(), [])
+    way = self.then(way, driven.placed.written)
+    stopped_by_contact = driven.stopped_by_contact
+    // (Not while an axis is turned too: each joint would trade the point against the turn.)
+    if stopped_by_contact is Some(met) && axis is None {
+      let (on, joints) = self.past_contact(
+        way,
+        aim,
+        met,
+        pose,
+        carry is Some(_),
+      )
+      way = on
+      went.append(joints)
     }
+  } else {
+    way = { ..way, assembly: way.assembly.with_all(pose.values), }
   }
-  let placed = self.resolve(after, count=carry is None)
+  let placed = self.moved(way).resolve(way.assembly, count=carry is None)
+  let placed = { ..placed, written: self.then(way, placed.written), }
   let now = self.moved(placed.written)
   let t = now.shown_at(occurrence, target.path)
   let got = t.point(point)
@@ -1035,10 +1062,20 @@ pub fn Setting::reach(
     moved: self.moves(placed.written),
     joints: [
       ..pose.values.keys(),
-      ..seeded.filter(id => !pose.values.contains(id)),
+      ..[..seeded, ..went].filter(id => !pose.values.contains(id)),
     ],
-    limits: pose.limits,
-    stopped_by_loop: pose.stopped_by_loop,
+    // What it met on the way comes before the limits further on.
+    limits: if stopped_by_contact is None {
+      pose.limits
+    } else {
+      []
+    },
+    stopped_by_loop: if stopped_by_contact is None {
+      pose.stopped_by_loop
+    } else {
+      None
+    },
+    stopped_by_contact,
     reason,
   }
 }
@@ -1054,4 +1091,153 @@ fn Assembly::with_values(
     ..self,
     joints: self.joints.map(j => if j.id == id { { ..j, values, } } else { j }),
   }
+}
+
+///|
+fn Assembly::with_all(
+  self : Assembly,
+  values : @sorted_map.SortedMap[UInt64, Array[Double]],
+) -> Assembly {
+  let mut out = self
+  for id, q in values {
+    if out.joint(id) is Some(_) {
+      out = out.with_values(id, q)
+    }
+  }
+  out
+}
+
+///|
+/// Two changes one after the other as one: `next` is of the design as `first` left it.
+fn Setting::then(self : Setting, first : Written, next : Written) -> Written {
+  let now = self.moved(first).moved(next)
+  let transforms = []
+  for i, p in self.parts {
+    let transform = now.parts[i].transform
+    if !physical_equal(p.transform, transform) &&
+      placement_moved(p.transform, transform) {
+      transforms.push((p.id, transform))
+    }
+  }
+  let poses = match next.poses {
+    None => first.poses
+    poses => poses
+  }
+  { transforms, poses, assembly: next.assembly, }
+}
+
+///|
+/// After a contact stopped a reach, the joints of its chain that leave the two parts that met where
+/// they are go on toward the point, together, checked for contact as well
+/// (`reach_on_past_a_contact`). Gives where that leads and the joints that went on. A move that
+/// can't be checked or leads away from the point isn't made.
+fn Setting::past_contact(
+  self : Setting,
+  way : Written,
+  aim : Aim,
+  met : (String, String, Double),
+  pose : Pose,
+  frame : Bool,
+) -> (Written, Array[UInt64]) raise JointError {
+  let still = (way, [])
+  let touching : Ids = SortedSet(
+    self.parts.filter(p => p.name == met.0 || p.name == met.1).map(p => p.id),
+  )
+  let placed = (way : Written) => {
+    let here = self.moved(way)
+    self.then(way, here.resolve(way.assembly, count=false).written)
+  }
+  let chase = (way : Written, joints : Array[UInt64], frame : Bool) => {
+    let aim = { ..aim, joints: Some(SortedSet(joints)), }
+    let here = self.moved(way)
+    let carry = if frame { Some(Carry::new()) } else { None }
+    try here.chase(way.assembly, aim, carry) catch {
+      Invalid(_) => @sorted_map.SortedMap([])
+      e => raise e
+    } noraise {
+      found => found.values
+    }
+  }
+  let miss = (way : Written) => {
+    (self.moved(way).shown_at(aim.occurrence, aim.path).point(aim.point) -
+    aim.to).len()
+  }
+  let way = placed(way)
+  let before = self.moved(way).copies_with(touching)
+  let free = []
+  let tried : Ids = SortedSet([])
+  for joint in pose.values.keys() {
+    // One that followed another's move, in a closed loop, moves what that one does.
+    if tried.contains(joint) {
+      continue
+    }
+    let alone = chase(way, [joint], true)
+    for id in alone.keys() {
+      tried.insert(id)
+    }
+    if alone.is_empty() {
+      continue
+    }
+    let there = placed({ ..way, assembly: way.assembly.with_all(alone), })
+    let after = self.moved(there).copies_with(touching)
+    if before.length() == after.length() &&
+      before.iter().zip(after.iter()).all(two => two.0.near(two.1)) {
+      free.push(joint)
+    }
+  }
+  if free.is_empty() {
+    return still
+  }
+  let want = chase(way, free, frame)
+  if want.is_empty() {
+    return still
+  }
+  let there = try {
+    let driven = self.moved(way).drive_all(way.assembly, want.to_array(), [])
+    placed(self.then(way, driven.placed.written))
+  } catch {
+    _ => return still
+  }
+  if miss(there) > miss(way) + REACH_TOL {
+    return still
+  }
+  (there, want.keys().collect())
+}
+
+///|
+/// Where each copy of the parts `ids` is, and of all that is inside them.
+fn Setting::copies_with(self : Setting, ids : Ids) -> Array[Mat] {
+  let index = Index::of(self)
+  let out = []
+  let stack : Array[(UInt64, Array[Part], Bool)] = [(0, [], false)]
+  while stack.pop() is Some((component, chain, inside)) &&
+        out.length() < MAX_COPIES {
+    for p in self.parts {
+      if p.parent == component && chain.length() < MAX_DEPTH {
+        let chain = [..chain, p]
+        let inside = inside || ids.contains(p.id)
+        if inside {
+          out.push(index.along(chain))
+        }
+        stack.push((p.component, chain, inside))
+      }
+    }
+  }
+  out
+}
+
+///|
+const MAX_COPIES : Int32 = 100000
+
+///|
+fn Mat::near(self : Mat, other : Mat) -> Bool {
+  let (a, b) = (self.columns(), other.columns())
+  for i in 0..<4 {
+    for k in 0..<4 {
+      if (a[i][k] - b[i][k]).abs() > 1.0e-9 {
+        return false
+      }
+    }
+  }
+  true
 }
