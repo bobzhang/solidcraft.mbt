@@ -117,8 +117,34 @@ fn close(a : Double, b : Double) -> Bool {
 
 ///|
 /// The sketch `was` of the feature `at` with the parameters' values, solved; or why it
-/// can't be.
+/// can't be. Its 3D curves come after what lies in its plane. They stay as they were saved when a
+/// constraint holds them to something whose place is not known here.
 fn Table::solved(
+  self : Table,
+  was : @sketch.Sketch,
+  at : Int32,
+) -> @sketch.Sketch raise DesignError {
+  let flat = self.solved_flat(was, at)
+  if flat.wire_constraints.is_empty() {
+    return flat
+  }
+  let values = self.values.copy()
+  values[@sketch.DESIGN_LEN] = @expr.Value::length(doc_len(self.units))
+  let sketch = flat.copy()
+  let report = sketch.follow_new_values(values) catch {
+    e => raise Invalid(said(e))
+  }
+  if !report.ok && report.unplaced.is_empty() {
+    raise Invalid(
+      report.failure(names => "the 3D sketch constraints conflict (\{names})"),
+    )
+  }
+  sketch
+}
+
+///|
+/// `solved`, without the 3D curves.
+fn Table::solved_flat(
   self : Table,
   was : @sketch.Sketch,
   at : Int32,
@@ -212,6 +238,27 @@ pub fn Design::solved(
   self.settle()
   let saved = self.at(index)
   self.table().solved(self.original(saved).sketch, saved.feature)
+}
+
+///|
+/// Whether 3D curves of the sketch stay as they were saved although a parameter that holds them has
+/// another value: they are also held to something of the model, whose place is not known here.
+pub fn Design::wires_wait(
+  self : Design,
+  index : Int32,
+) -> Bool raise DesignError {
+  self.settle()
+  let saved = self.at(index)
+  if !self.text_of(saved).contains("\"wire_constraints\"") {
+    return false
+  }
+  let table = self.table()
+  let values = table.values.copy()
+  values[@sketch.DESIGN_LEN] = @expr.Value::length(doc_len(table.units))
+  let sketch = self.original(saved).sketch
+  sketch.wires_wait(values) catch {
+    e => raise Invalid(said(e))
+  }
 }
 
 ///|

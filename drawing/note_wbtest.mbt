@@ -6,6 +6,7 @@ fn a_note(at : Vec2, align : TextAlign?, wrap : Double?) -> Note {
   {
     on: Sheet(1UL),
     ends: [],
+    branches: 0,
     at,
     content: [Words("aaaaa")],
     cap: None,

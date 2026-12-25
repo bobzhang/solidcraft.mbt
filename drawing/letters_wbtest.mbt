@@ -92,7 +92,7 @@ test "a value too wide shrinks, then breaks, then is cut" {
     cap: 5.0,
     align: Left,
     wrap: false,
-    logo: false,
+    image: None,
     mass_unit: "",
   }
   // 40 mm wide, 12 mm high.
