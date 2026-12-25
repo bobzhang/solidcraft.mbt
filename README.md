@@ -406,6 +406,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   a curve; rounds, chamfers, shells and moved faces beside the walls of such sweeps are refused too.
 - Surface Chamfer: where the chamfer ends at a slanted edge of a sheet, its end can run over its own side beside the
   corner, by up to about 0.05 mm. SolidCraft refuses such chamfers; here some are built without a note.
+- Thicken: a trimmed sheet whose remaining parts touch in only one point gives a faulty solid with volume 0, and nothing
+  says so. SolidCraft refuses it.
+- Sheet metal: a hole across a bend that ends just past it can have edges that cross there by about 0.01 mm. We found one,
+  a counterbore; SolidCraft gives another volume for it, and ours isn't confirmed.
 - A surface swept along arcs or splines thickens to the side SolidCraft chooses. Versions up to 17 sometimes took
   the other side: check older parts. A surface swept from a profile that leans on a path with a corner is refused
   where SolidCraft leaves the sheet open at the corner.
