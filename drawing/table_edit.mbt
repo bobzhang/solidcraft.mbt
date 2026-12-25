@@ -455,13 +455,9 @@ pub fn Drawing::revision_rows(
 }
 
 ///|
-/// The drawing with its revision record as `change` leaves the lists of its rows and tags.
-fn Drawing::changed_revisions(
-  self : Drawing,
-  change : (Array[Json], Array[Json]) -> Unit raise DrawingError,
-) -> Drawing raise DrawingError {
-  ignore(self.revisions())
-  let record : Map[String, Json] = match given(self.record, "revisions") {
+/// The drawing's revision record, or the empty one that a drawing doesn't save.
+fn Drawing::revision_record(self : Drawing) -> Map[String, Json] {
+  match self.record.get("revisions") {
     Some(Object(record)) => record.copy()
     _ =>
       Map([
@@ -472,6 +468,45 @@ fn Drawing::changed_revisions(
         ("tags", []),
       ])
   }
+}
+
+///|
+/// The drawing with this revision record; one that says nothing isn't saved.
+fn Drawing::with_revision_record(
+  self : Drawing,
+  record : Map[String, Json],
+) -> Drawing raise DrawingError {
+  let empty = ["rows", "issued", "tags"]
+    .iter()
+    .all(key => record.get(key) is (None | Some(Array([])))) &&
+    record.get("numbering")
+    is (None | Some(Object({ "start": Number(1, ..), .. })))
+  let next = self.with_fields([
+    ("revisions", if empty { null } else { Json::object(record) }),
+  ])
+  ignore(next.revisions())
+  next
+}
+
+///|
+/// The drawing with new revisions counted from `start`, 0 or 1; those it has stay as typed.
+fn Drawing::count_revisions_from(
+  self : Drawing,
+  start : Int32,
+) -> Drawing raise DrawingError {
+  let record = self.revision_record()
+  record["numbering"] = { "start": number(start.to_double()) }
+  self.with_revision_record(record)
+}
+
+///|
+/// The drawing with its revision record as `change` leaves the lists of its rows and tags.
+fn Drawing::changed_revisions(
+  self : Drawing,
+  change : (Array[Json], Array[Json]) -> Unit raise DrawingError,
+) -> Drawing raise DrawingError {
+  ignore(self.revisions())
+  let record = self.revision_record()
   let items = (key : String) => {
     match record.get(key) {
       Some(Array(items)) => items.copy()
@@ -482,9 +517,7 @@ fn Drawing::changed_revisions(
   change(rows, tags)
   record["rows"] = Json::array(rows)
   record["tags"] = Json::array(tags)
-  let next = self.with_fields([("revisions", Json::object(record))])
-  ignore(next.revisions())
-  next
+  self.with_revision_record(record)
 }
 
 ///|

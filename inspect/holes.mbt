@@ -76,15 +76,29 @@ pub struct HoleGroup {
 }
 
 ///|
-/// A round wall that a hole step left and that isn't in the list: it is open to the side by half
-/// a turn or more, or otherwise cut into.
+/// A round wall that isn't in the list, being open to the side or otherwise cut into: any that a
+/// hole step left, and one of more than half a turn that other steps left.
 pub struct BrokenHole {
   body : String
-  /// The step and its name.
+  /// The step, or the first of several, and its name.
   source : (UInt64, String)
   /// A point on its axis, and the axis.
   at : @values.Vec3
   axis : @values.Vec3
+  diameter : Double
+}
+
+///|
+/// A hole that isn't in the list because material is over both of its ends: a closed void, or one
+/// that opens only part of the way, say on the floor of another hole.
+pub struct ClosedHole {
+  body : String
+  /// The step that made its wall, and the step's name.
+  source : (UInt64, String)?
+  /// Where its wall ends on its axis, and the way to the other end.
+  at : @values.Vec3
+  axis : @values.Vec3
+  /// Where it is narrowest.
   diameter : Double
 }
 
@@ -96,8 +110,10 @@ pub struct HoleTable {
   groups : Array[HoleGroup]
   /// How many holes start outside the box asked for.
   outside : Int32
-  /// What hole steps left that is no whole hole and stands in no line.
+  /// Round walls that are no whole hole and stand in no line.
   broken : Array[BrokenHole]
+  /// Holes with material over both ends.
+  closed : Array[ClosedHole]
   /// The bodies whose holes can't be read, and why.
   unchecked : Array[(String, String)]
   /// The bodies whose holes may have threads that aren't given, and why.
@@ -715,6 +731,8 @@ priv struct Sources {
   tapped : Map[UInt64, String]
   /// The hole steps.
   drilled : Map[UInt64, Unit]
+  /// The steps whose round walls wind up and are no holes.
+  winding : Map[UInt64, Unit]
 }
 
 ///|
@@ -725,6 +743,7 @@ fn Sources::of(model : @build.Model) -> Sources raise Refused {
   }
   let tapped = Map([])
   let drilled = Map([])
+  let winding = Map([])
   if written(model).get("features") is Some(Array(features)) {
     for f in features {
       if f is Object(fields) && fields.get("type") is Some(String("hole")) {
@@ -733,10 +752,13 @@ fn Sources::of(model : @build.Model) -> Sources raise Refused {
         if fields.get("thread") is Some(String(thread)) {
           tapped[id] = thread
         }
+      } else if f is Object(fields) &&
+        fields.get("type") is Some(String("coil" | "thread")) {
+        winding[id_at(fields, "id")] = ()
       }
     }
   }
-  { names, tapped, drilled, }
+  { names, tapped, drilled, winding, }
 }
 
 ///|
@@ -801,7 +823,64 @@ fn Hole::same(self : Hole, other : Hole) -> Bool {
 }
 
 ///|
-/// The round walls of hole steps that are in none of the stretches `read`, each axis and size once.
+/// Into how many parts a turn is divided to see how much of it a round wall takes.
+const TURN_PARTS : Int32 = 36
+
+///|
+/// Round walls on one axis and of one size, and which parts of the turn they take at each of some
+/// heights.
+priv struct RoundWall {
+  hole : BrokenHole
+  /// A direction square to the axis.
+  side : @values.Vec3
+  taken : Map[Int32, Set[Int32]]
+}
+
+///|
+/// Note what the face takes of the turn.
+fn RoundWall::take(self : RoundWall, brep : @brep.Brep, f : Int32) -> Unit {
+  let face = brep.faces[f]
+  let axis = self.hole.axis
+  let other = axis.cross(self.side)
+  // Ten heights to a diameter.
+  let layer = 0.1 * self.hole.diameter
+  let surf = Surf::of(face) catch { _ => return }
+  let trims = Trims::of(brep, f) catch { _ => return }
+  let (u, v) = trims.extent()
+  // Two to each part of a turn: what a cut thread leaves may wind round many times.
+  let steps = (way : @values.Vec3, size : Double, least : Int32) => {
+    let turns = way.len() * size / (0.5 * TAU * self.hole.diameter)
+    if turns > 0.0 {
+      least.max((turns.fmin(20.0) * 72.0).ceil().to_int())
+    } else {
+      least
+    }
+  }
+  let middle = (0.5 * (u.0 + u.1), 0.5 * (v.0 + v.1))
+  guard surf.partials(middle.0, middle.1, 1) is Some(ways) else { return }
+  let across = steps(ways[1][0], u.1 - u.0, 72)
+  let down = steps(ways[0][1], v.1 - v.0, 48)
+  for i in 0..<across {
+    for j in 0..<down {
+      let at = (
+        u.0 + (u.1 - u.0) * (i.to_double() + 0.5) / across.to_double(),
+        v.0 + (v.1 - v.0) * (j.to_double() + 0.5) / down.to_double(),
+      )
+      guard trims.covers(at) && surf.partials(at.0, at.1, 0) is Some(p) else {
+        continue
+      }
+      let off = p[0][0] - self.hole.at
+      let turn = @det.atan2(off.dot(other), off.dot(self.side)) / TAU
+      let part = ((turn - turn.floor()) * TURN_PARTS.to_double()).to_int()
+      let height = (off.dot(axis) / layer).floor().to_int()
+      self.taken.get_or_init(height, () => Set([])).insert(part)
+    }
+  }
+}
+
+///|
+/// The round walls that are in none of the stretches `read`, each axis and size once: all of hole
+/// steps, and those of other steps that go round by more than half a turn.
 fn broken_holes(
   body : @build.Shown,
   book : FaceBook,
@@ -812,46 +891,94 @@ fn broken_holes(
   for f in read {
     known[f] = true
   }
-  let out : Array[BrokenHole] = []
+  let found : Array[RoundWall] = []
   for f, face in book.brep.faces {
     guard !known[f] &&
       book.maker(f) is Some(id) &&
-      sources.drilled.contains(id) &&
       sources.names.get(id) is Some(name) &&
       cylinder_of(face) is Some((frame, radius)) &&
-      frame.x_axis.cross(frame.y_axis).normalized() is Some(axis) else {
+      frame.x_axis.cross(frame.y_axis).normalized() is Some(axis) &&
+      (
+        sources.drilled.contains(id) ||
+        (
+          !sources.winding.contains(id) &&
+          hollow(face, book.outward[f] > 0.0, frame.origin, axis)
+        )
+      ) else {
       continue
     }
-    let there = out
+    let drilled = sources.drilled.contains(id)
+    // What several cuts left of one wall counts together.
+    let wall = match
+      found
       .iter()
-      .any(o => {
+      .find_first(w => {
+        let o = w.hole
         let off = frame.origin - o.at
-        o.source.0 == id &&
+        (o.source.0 == id || !(drilled || sources.drilled.contains(o.source.0))) &&
         (o.diameter - 2.0 * radius).abs() <= COAXIAL &&
         o.axis.dot(axis).abs() >= SAME_WAY &&
         (off - o.axis.scale(off.dot(o.axis))).len() <= COAXIAL
-      })
-    if !there {
-      out.push({
-        body: body.title,
-        source: (id, name),
-        at: frame.origin,
-        axis,
-        diameter: 2.0 * radius,
-      })
+      }) {
+      Some(w) => w
+      None => {
+        let w : RoundWall = {
+          hole: {
+            body: body.title,
+            source: (id, name),
+            at: frame.origin,
+            axis,
+            diameter: 2.0 * radius,
+          },
+          side: square_to(axis),
+          taken: Map([]),
+        }
+        found.push(w)
+        w
+      }
+    }
+    if !drilled {
+      wall.take(book.brep, f)
     }
   }
-  out
+  found
+  .filter(w => {
+    sources.drilled.contains(w.hole.source.0) ||
+    // Half a turn touches one part more than half of them.
+    w.taken.values().any(parts => parts.length() > TURN_PARTS / 2 + 1)
+  })
+  .map(w => w.hole)
 }
 
 ///|
-/// The holes of one body, what is left of others, and why one of them may have a thread that isn't
+/// The step that made a wall, and its name.
+fn FaceBook::source_of(
+  self : FaceBook,
+  wall : Stretch,
+  sources : Sources,
+) -> (UInt64, String)? {
+  let probe = wall.at +
+    wall.axis.scale(0.5 * wall.depth) +
+    square_to(wall.axis).scale(0.5 * wall.d)
+  let round = wall.faces.filter(f => cylinder_of(self.brep.faces[f]) is Some(_))
+  let face = round
+    .iter()
+    .find_first(f => self.on(f, probe) is Some(true))
+    .unwrap_or(round.get(0).unwrap_or(-1))
+  match self.maker(face) {
+    Some(id) => sources.names.get(id).map(name => (id, name))
+    None => None
+  }
+}
+
+///|
+/// The holes of one body, what is left of others, those closed at both ends, and why one of them may have a thread that isn't
 /// given.
 fn body_holes(
   body : @build.Shown,
   brep : @brep.Brep,
   sources : Sources,
-) -> (Array[Hole], Array[BrokenHole], String?) raise Refused {
+) -> (Array[Hole], Array[BrokenHole], Array[ClosedHole], String?) raise Refused {
   let book = FaceBook::of(brep, body.faces)
   let all : Array[Stretch] = crests(book, body.threads)
   let read = all.iter().flat_map(s => s.faces.iter()).collect()
@@ -871,7 +998,7 @@ fn body_holes(
   }
   let broken = broken_holes(body, book, sources, read)
   if all.is_empty() {
-    return ([], broken, None)
+    return ([], broken, [], None)
   }
   if all.length() > MOST_BORES {
     raise Refused("more than \{MOST_BORES} bores")
@@ -899,11 +1026,21 @@ fn body_holes(
     }
   }
   let out = []
+  let closed : Array[ClosedHole] = []
   let mut unsure = body.threads_doubt
   for i, run in runs {
     let (shut_lo, shut_hi) = (shut(ends[i][0]), shut(ends[i][1]))
+    let source = book.source_of(run.narrowest, sources)
     // A closed void has no way in.
     if shut_lo && shut_hi {
+      let (at, out_way, _) = run.ends()[1]
+      closed.push({
+        body: body.title,
+        source,
+        at,
+        axis: -out_way,
+        diameter: run.narrowest.d,
+      })
       continue
     }
     let through = !shut_lo && !shut_hi
@@ -956,19 +1093,6 @@ fn body_holes(
       .fmax(countersink.map_or(0.0, c => 0.5 * c.diameter))
       .fmax(counterbore.map_or(0.0, c => 0.5 * c.diameter))
     let lean = lean_of(book, flats, at, into, widest)
-    let wall = run.narrowest
-    let probe = wall.at +
-      wall.axis.scale(0.5 * wall.depth) +
-      square_to(wall.axis).scale(0.5 * wall.d)
-    let round = wall.faces.filter(f => cylinder_of(brep.faces[f]) is Some(_))
-    let face = round
-      .iter()
-      .find_first(f => book.on(f, probe) is Some(true))
-      .unwrap_or(round.get(0).unwrap_or(-1))
-    let source = match book.maker(face) {
-      Some(id) => sources.names.get(id).map(name => (id, name))
-      None => None
-    }
     let given = match source {
       Some((id, _)) => sources.tapped.get(id)
       None => None
@@ -1017,7 +1141,7 @@ fn body_holes(
       c => c
     }
   })
-  (out, broken, unsure)
+  (out, broken, closed, unsure)
 }
 
 ///|
@@ -1050,6 +1174,7 @@ pub fn holes_of(
   let sources = Sources::of(model)
   let holes : Array[Hole] = []
   let broken = []
+  let closed : Array[ClosedHole] = []
   let unchecked = []
   let unsure = []
   let mut outside = 0
@@ -1063,7 +1188,7 @@ pub fn holes_of(
       unchecked.push((b.title, PERFORATED))
       continue
     }
-    let (own, left, doubt) = body_holes(b, brep, sources) catch {
+    let (own, left, shut, doubt) = body_holes(b, brep, sources) catch {
       Refused(why) => {
         unchecked.push((b.title, why))
         continue
@@ -1074,6 +1199,12 @@ pub fn holes_of(
         continue
       }
       broken.push(h)
+    }
+    for h in shut {
+      if within is Some((lo, hi)) && !inside_box(h.at, lo, hi) {
+        continue
+      }
+      closed.push(h)
     }
     if doubt is Some(why) {
       unsure.push((b.title, why))
@@ -1101,5 +1232,5 @@ pub fn holes_of(
       }
     }
   }
-  { holes, groups, outside, broken, unchecked, unsure, }
+  { holes, groups, outside, broken, closed, unchecked, unsure, }
 }

@@ -70,8 +70,10 @@ fn Mover::motion(f : MFace, m : Motion) -> Mover {
         y_axis: m.turn(g.y_axis),
       } : @brep.Frame)
   }
+  // `take` puts the face on its new surface while others still ask where this one goes
+  let from = f.sup
   {
-    sup: s => Some(f.sup.moved(m.part(s))),
+    sup: s => Some(from.moved(m.part(s))),
     carry: (g, s) => g.moved(m.part(s)),
     surface: old => {
       match old {

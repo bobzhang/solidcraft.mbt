@@ -33,7 +33,7 @@ fn FlatFeatures::saved(
 ///|
 fn refused_as(why : String, what : () -> Unit raise) -> Bool {
   try what() catch {
-    Invalid(said) => said.contains(why)
+    Invalid(said) | NotYet(said) => said.contains(why)
     _ => false
   } noraise {
     _ => false
