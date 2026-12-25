@@ -452,7 +452,52 @@ pub fn Sheet::unfold(
     laid = i
     flat_place = None
   }
-  { ..self, unfolded: true, crossed: false, laid, flat_place, }.built(feature, [])
+  let flat = { ..self, unfolded: true, crossed: false, laid, flat_place, }
+  let notes = []
+  if fixed is None && flat_place is None && flat.nearly_as_large() {
+    notes.push(ALIKE_WALLS)
+  }
+  if flat.has_nearly_equal_pieces() {
+    notes.push(ALIKE_PIECES)
+  }
+  flat.built(feature, notes)
+}
+
+///|
+/// What a sheet laid flat says where rounding decides which of its walls stays in place.
+const ALIKE_WALLS : String = "two walls are the same size to within rounding: which of them stays in place can differ from SolidCraft; choose one with a fixed point"
+
+///|
+/// What a sheet laid flat says where rounding decides which of its loose pieces lies first.
+const ALIKE_PIECES : String = "two loose pieces are the same size to within rounding: which of them lies first can differ from SolidCraft"
+
+///|
+/// Whether two areas are the same but for rounding.
+fn nearly_equal(a : Double, b : Double) -> Bool {
+  a != b && (a - b).abs() <= 1.0e-9 * a
+}
+
+///|
+/// Whether another panel is as large as the one the flat is laid out from but for rounding.
+fn Sheet::nearly_as_large(self : Sheet) -> Bool raise SheetError {
+  let most = at(self.panels, self.laid).region.area()
+  self.panels.iter().any(p => nearly_equal(most, p.region.area()))
+}
+
+///|
+/// Whether the largest panels of two pieces laid beside the one that stays are as large as each
+/// other but for rounding.
+fn Sheet::has_nearly_equal_pieces(self : Sheet) -> Bool raise SheetError {
+  let piece = self.pieces_of()
+  let most : Map[Int32, Double] = Map([])
+  for i, p in self.panels {
+    let first = at(piece, i)
+    if first != at(piece, self.laid) {
+      most[first] = fmax(most.get(first).unwrap_or(0.0), p.region.area())
+    }
+  }
+  let areas = most.values().to_array()
+  areas.iter().any(a => areas.iter().any(b => nearly_equal(a, b)))
 }
 
 ///|

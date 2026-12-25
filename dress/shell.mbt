@@ -479,6 +479,9 @@ pub fn shell(
   if side == Inside {
     draft.holes_have_room(opened, thickness)
   }
+  if out > 0.0 && draft.rises_over(opened) {
+    raise NotCovered("walls outside a body that rises over an opened face")
+  }
   shell_of(body, draft, opened, side, thickness) catch {
     Refused(why) => raise Refused(why)
     why => {
@@ -1163,4 +1166,36 @@ fn joined(
     made = made.parted(i)
   }
   made
+}
+
+///|
+/// Whether some of the body lies above an opened flat face. A shell with walls outside pushes
+/// the opened faces out by twice the wall and 1 mm before it cuts, and takes with them what
+/// walls come to lie there ("outside" | "both" of crates/doc/src/eval.rs).
+fn Draft::rises_over(
+  self : Draft,
+  opened : Array[Int32],
+) -> Bool raise DressError {
+  let points : Array[@values.Vec3] = []
+  for f in self.faces {
+    for l in f.loops {
+      for q in l {
+        let e = at(self.edges, q.edge)
+        let (t0, t1) = e.interval
+        for k in 0..<=16 {
+          let t = t0 + (t1 - t0) * k.to_double() / 16.0
+          points.push(curve_at(e.nurbs.unwrap_or(e.curve), t).0)
+        }
+      }
+    }
+  }
+  for i in opened {
+    if at(self.faces, i).surface is Plane(..) {
+      let (o, n) = self.flat_face(i)
+      if points.iter().any(p => (p - o).dot(n) > 1.0e-6) {
+        return true
+      }
+    }
+  }
+  false
 }
