@@ -64,6 +64,8 @@ pub fn drawing_design(Int32) -> String
 
 pub fn drawing_do(String) -> String
 
+pub fn drawing_ends(String) -> String
+
 pub fn drawing_file(String, String) -> String
 
 pub fn drawing_fonts(Int32, Int32) -> String

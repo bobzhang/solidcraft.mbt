@@ -571,7 +571,16 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
               None =>
                 match furnished(d, what, asked, file, ids, made) {
                   Some(next) => next
-                  None => raise Unfit("There is no such change of a drawing.")
+                  None =>
+                    match drawn_on(s, d, what, asked, file, ids, made) {
+                      Some(next) => next
+                      None =>
+                        match mended(s, d, what, asked) {
+                          Some(next) => next
+                          None =>
+                            raise Unfit("There is no such change of a drawing.")
+                        }
+                    }
                 }
             }
         }
@@ -840,6 +849,8 @@ pub fn drawing_show(text : String) -> String {
     if @json.parse(text) is Object(asked) {
       furnished_on(d, asked_sheet(d, asked), picture, out)
       out["tags"] = Json::array(revision_tags(d, asked_sheet(d, asked)))
+      drawn_there(d, asked_sheet(d, asked), picture, s.model, out)
+      out["spacing"] = number(Some(d.dimension_spacing()))
     }
     for
       key, value in {

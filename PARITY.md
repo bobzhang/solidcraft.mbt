@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 568 can be done in it and 65 partly; designs made with 5 more open and rebuild. 491 are not there.
+Of 1129 commands that make sense in a web page, 579 can be done in it and 77 partly; designs made with 5 more open and rebuild. 468 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -37,7 +37,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 64 | 10 | 0 | 51 | 0 |
+| drawing | 125 | 75 | 22 | 0 | 28 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 568 | 65 | 5 | 491 | 53 |
+| **All** | 1182 | 579 | 77 | 5 | 468 | 53 |
 
 ## Sketch
 
@@ -688,6 +688,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Add Balloon | `drawing.balloon.add` | page |  |
 | Delete Balloon | `drawing.balloon.delete` | page |  |
 | Edit Balloon | `drawing.balloon.edit` | partly | Its place. |
+| Repair Balloon | `drawing.balloon.repair` | page |  |
 | Add Center Line | `drawing.center_line.add` | page |  |
 | Edit Center Line | `drawing.center_line.edit` | page |  |
 | Remove Center Line | `drawing.center_line.remove` | page |  |
@@ -701,7 +702,12 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Add Drawing Dimension | `drawing.dimension.add` | partly | Lengths, distances, angles, diameters and radii; rows of them from one to the next or from the first; no tolerances. |
 | Edit Drawing Dimension | `drawing.dimension.edit` | partly | Its place, text and decimals. |
 | Model Dimensions | `drawing.dimension.from_model` | page |  |
+| Repair Drawing Dimension | `drawing.dimension.repair` | partly | A lost corner, line or axis is shown again by a click; for a lost face a new dimension is needed. |
 | Export Sheet | `drawing.export` | page |  |
+| Delete Sheet Fill | `drawing.fill.delete` | page |  |
+| Edit Sheet Fill | `drawing.fill.edit` | partly | How it is filled; not another outline: remove it and fill that one. |
+| Inspect Sheet Fill | `drawing.fill.inspect` | page |  |
+| List Fill Profiles | `drawing.fill.profiles` | partly | A click finds the outline; there is no list of them. |
 | Hole Callout | `drawing.hole_callout` | page |  |
 | Add Image | `drawing.image.add` | page |  |
 | List Drawings | `drawing.list` | page |  |
@@ -709,23 +715,34 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Delete Note | `drawing.note.delete` | page |  |
 | Edit Note | `drawing.note.edit` | partly | Its text and place; its size and direction only when it is made. |
 | Open Drawing | `drawing.open` | page |  |
+| Delete Fill Pattern | `drawing.pattern.delete` | page |  |
+| Import Fill Pattern | `drawing.pattern.import` | partly | From a file in millimetres or inches and the two built-in ones; without a scale. |
+| Inspect Fill Pattern | `drawing.pattern.inspect` | partly | Its name and what the file says of it; not its lines. |
 | Print Drawing (Ctrl+P) | `drawing.print` | page |  |
 | Drawing Properties | `drawing.properties` | page |  |
 | Remove Drawing Property | `drawing.properties.remove` | page |  |
 | Change Drawing Properties | `drawing.properties.set` | page |  |
+| Issue Revision | `drawing.revise` | page |  |
 | Add Drawing Revision | `drawing.revision` | page |  |
 | Add Revision | `drawing.revision.add` | page |  |
 | Delete Revision | `drawing.revision.delete` | page |  |
 | Edit Revision | `drawing.revision.edit` | page |  |
 | Add Revision Tag | `drawing.revision.tag.add` | page |  |
 | Delete Revision Tag | `drawing.revision.tag.delete` | page |  |
-| Edit Revision Tag | `drawing.revision.tag.edit` | partly | It can be moved; not its size, its text or its sheet. |
+| Edit Revision Tag | `drawing.revision.tag.edit` | partly | Its place, size and text; not its sheet. |
 | Revision Table | `drawing.revision_table` | page |  |
 | Draw Sheet | `drawing.scene` | page |  |
 | Add Sheet | `drawing.sheet.add` | page |  |
 | Delete Sheet | `drawing.sheet.delete` | page |  |
 | Reorder Sheets | `drawing.sheet.reorder` | page |  |
 | Sheet Settings | `drawing.sheet.set` | partly | Its name. |
+| Create Sheet Sketch | `drawing.sketch.create` | partly | Lines, rectangles, circles and arcs on the sheet; not on a view, and without constraints and sizes. |
+| Edit Sheet Sketch | `drawing.sketch.edit` | partly | Shapes are added, moved and removed; no constraints and sizes. |
+| Fill Sheet Sketch | `drawing.sketch.fill` | page |  |
+| Inspect Sheet Sketch | `drawing.sketch.inspect` | partly | How many shapes there are, and which kind one is; not its measures. |
+| Define Symbol | `drawing.symbol.define` | partly | From what is drawn on the sheet, with one text; not on a view, and without painted parts. |
+| Delete Symbol | `drawing.symbol.delete` | page |  |
+| Edit Symbol | `drawing.symbol.edit` | partly | Its name; not its lines. |
 | Add Table | `drawing.table.add` | partly | Parts lists and tables of revisions. |
 | Delete Table | `drawing.table.delete` | page |  |
 | Edit Table | `drawing.table.edit` | partly | The text of its cells, its place, and the levels of a parts list. |
@@ -746,6 +763,8 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Projected View | `drawing.view.projected` | page |  |
 | Section View | `drawing.view.section` | partly | Full, half and stepped ones; not aligned ones. |
 | Standard Views | `drawing.view.standard` | page |  |
+| Attach Drawing Dimension | `drawing.dimension.attach` | partly | Corners, lines and axes; not the face of a dimension of a round face. |
+| Set Dimension Spacing | `drawing.dimension_spacing.set` | page |  |
 | Add Feature Control Frame | `drawing.gdt.frame.add` | page |  |
 | Edit Feature Control Frame | `drawing.gdt.frame.edit` | page |  |
 | Remove Feature Control Frame | `drawing.gdt.frame.remove` | page |  |
@@ -755,9 +774,13 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Set GD&T Standard | `drawing.gdt.standard` | page |  |
 | GD&T Choices | `drawing.gdt.choices` | page |  |
 | Move on Sheet | `drawing.object.move` | partly | One thing at a time, dragged on the sheet. |
+| Place Symbol | `drawing.symbol.place` | partly | On the sheet; not on a view, and without a line to a part. |
+| Edit Placed Symbol | `drawing.symbol.placed.edit` | page |  |
+| Delete Placed Symbol | `drawing.symbol.placed.delete` | page |  |
+| Inspect Placed Symbol | `drawing.symbol.placed.inspect` | page |  |
 | Import Drawing Template | `drawing.template.import` | page |  |
 
-Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.balloon.repair`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.dimension.inspect`, `drawing.dimension.repair`, `drawing.fill.delete`, `drawing.fill.edit`, `drawing.fill.inspect`, `drawing.fill.profiles`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.pattern.delete`, `drawing.pattern.import`, `drawing.pattern.inspect`, `drawing.revise`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.sketch.create`, `drawing.sketch.edit`, `drawing.sketch.fill`, `drawing.sketch.inspect`, `drawing.status`, `drawing.symbol.define`, `drawing.symbol.delete`, `drawing.symbol.edit`, `drawing.table.inspect`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.attach`, `drawing.dimension_spacing.set`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`, `drawing.symbol.place`, `drawing.symbol.placed.edit`, `drawing.symbol.placed.delete`, `drawing.symbol.placed.inspect`.
+Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.dimension.inspect`, `drawing.inspect`, `drawing.note.inspect`, `drawing.parts_list.renumber`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.status`, `drawing.table.inspect`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.add`, `drawing.center_circle.edit`, `drawing.center_circle.inspect`, `drawing.center_circle.remove`, `drawing.center_marks.from_holes`, `drawing.dimension.snaps`, `drawing.open_file`, `drawing.save_file`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`.
 
 Only planned in SolidCraft: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.balloon`, `drawing.balloon.auto`, `drawing.centre_mark`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model.planned`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.chamfer`, `drawing.parts_list`, `drawing.replace_model`, `drawing.resources`, `drawing.revise.planned`, `drawing.revision.tag.add.planned`, `drawing.sheet_sketch`, `drawing.surface_texture`, `drawing.table.edit.planned`, `drawing.update.planned`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.section.planned`, `drawing.views.align`, `drawing.weld`, `drawing.centre_line`.
 
