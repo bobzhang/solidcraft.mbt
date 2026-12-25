@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 375 can be done in it and 42 partly; designs made with 15 more open and rebuild. 697 are not there.
+Of 1129 commands that make sense in a web page, 421 can be done in it and 43 partly; designs made with 15 more open and rebuild. 650 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -25,18 +25,18 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Assembly joints | 21 | 20 | 0 | 0 | 1 | 0 |
 | Configurations | 10 | 8 | 0 | 0 | 2 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
-| Inspect | 44 | 2 | 0 | 0 | 42 | 0 |
+| Inspect | 44 | 23 | 0 | 0 | 21 | 0 |
 | Files | 37 | 9 | 3 | 0 | 17 | 8 |
-| Documents | 5 | 1 | 0 | 0 | 4 | 0 |
-| Edit | 5 | 2 | 0 | 0 | 3 | 0 |
-| appearance | 10 | 1 | 1 | 0 | 8 | 0 |
+| Documents | 5 | 4 | 0 | 0 | 1 | 0 |
+| Edit | 5 | 3 | 0 | 0 | 2 | 0 |
+| appearance | 10 | 3 | 1 | 0 | 6 | 0 |
 | assembly | 12 | 2 | 1 | 0 | 9 | 0 |
 | body | 9 | 0 | 1 | 0 | 8 | 0 |
-| browser | 19 | 5 | 1 | 0 | 13 | 0 |
+| browser | 19 | 7 | 1 | 0 | 11 | 0 |
 | canvas | 8 | 0 | 0 | 0 | 8 | 0 |
 | contact | 7 | 0 | 0 | 0 | 7 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
-| document | 10 | 1 | 0 | 0 | 9 | 0 |
+| document | 10 | 4 | 0 | 0 | 6 | 0 |
 | drawing | 125 | 36 | 9 | 0 | 80 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 0 | 0 | 0 | 4 | 0 |
@@ -50,7 +50,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | mesh | 3 | 0 | 0 | 0 | 3 | 0 |
 | model | 7 | 0 | 0 | 0 | 7 | 0 |
 | motion | 13 | 0 | 0 | 0 | 13 | 0 |
-| note | 4 | 0 | 0 | 0 | 4 | 0 |
+| note | 4 | 4 | 0 | 0 | 0 | 0 |
 | occurrence | 9 | 7 | 0 | 0 | 2 | 0 |
 | panel | 25 | 0 | 0 | 0 | 25 | 0 |
 | parameters | 18 | 10 | 0 | 0 | 8 | 0 |
@@ -66,8 +66,8 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | shaft_spline | 1 | 0 | 0 | 0 | 1 | 0 |
 | storage | 5 | 0 | 0 | 0 | 0 | 5 |
 | tab | 31 | 0 | 0 | 0 | 23 | 8 |
-| ui | 6 | 0 | 0 | 0 | 6 | 0 |
-| view | 64 | 19 | 1 | 0 | 44 | 0 |
+| ui | 6 | 2 | 0 | 0 | 4 | 0 |
+| view | 64 | 27 | 2 | 0 | 35 | 0 |
 | weld | 16 | 0 | 0 | 0 | 16 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 0 | 0 | 0 | 6 | 0 |
-| **All** | 1182 | 375 | 42 | 15 | 697 | 53 |
+| **All** | 1182 | 421 | 43 | 15 | 650 | 53 |
 
 ## Sketch
 
@@ -460,10 +460,31 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Accessibility Analysis | `inspect.accessibility` | page |  |
+| View Analysis | `inspect.analysis` | page |  |
+| Center of Mass | `inspect.center_of_mass` | page |  |
+| Clearance | `inspect.clearance` | page |  |
+| Compare Bodies | `inspect.compare` | page |  |
+| Continuity Analysis | `inspect.continuity` | page |  |
+| Curvature Comb Analysis | `inspect.curvature_comb` | page |  |
+| Curvature Map Analysis | `inspect.curvature_map` | page |  |
+| Draft Analysis | `inspect.draft` | page |  |
+| Environment Map Analysis | `inspect.environment_map` | page |  |
+| Find Hole Stacks | `inspect.hole_stacks` | page |  |
+| Interference | `inspect.interference` | page |  |
+| Isocurve Analysis | `inspect.isocurve` | page |  |
 | Measure (I) | `inspect.measure` | page |  |
+| Minimum Radius Analysis | `inspect.minimum_radius` | page |  |
 | Section Analysis | `inspect.section` | page |  |
+| Delete Saved Section Analysis | `inspect.section.delete` | page |  |
+| List Saved Section Analyses | `inspect.section.list` | page |  |
+| Rename Saved Section Analysis | `inspect.section.rename` | page |  |
+| Save Section Analysis | `inspect.section.save` | page |  |
+| Show Saved Section Analysis | `inspect.section.show` | page |  |
+| Zebra Analysis | `inspect.zebra` | page |  |
+| Overhang Analysis | `inspect.overhang` | page |  |
 
-Not there: `inspect.accessibility`, `inspect.analysis`, `inspect.center_of_mass`, `inspect.classify_points`, `inspect.clearance`, `inspect.colored_components`, `inspect.compare`, `inspect.compare_picture`, `inspect.continuity`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.draft`, `inspect.environment_map`, `inspect.hole_stacks`, `inspect.interference`, `inspect.isocurve`, `inspect.minimum_radius`, `inspect.parameter_sweep`, `inspect.parameter_variants`, `inspect.section.delete`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.save`, `inspect.section.show`, `inspect.silhouette`, `inspect.socket_reach`, `inspect.zebra`, `inspect.control_net_check`, `inspect.control_net`, `inspect.fastener_rationalize`, `inspect.free_occurrences`, `inspect.holes`, `inspect.distance_to_body`, `inspect.face_kernel_info`, `inspect.surface_types`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.sweep_clearance`, `inspect.tolerance_stack`, `inspect.where_used`.
+Not there: `inspect.classify_points`, `inspect.colored_components`, `inspect.compare_picture`, `inspect.parameter_sweep`, `inspect.parameter_variants`, `inspect.silhouette`, `inspect.socket_reach`, `inspect.control_net_check`, `inspect.control_net`, `inspect.fastener_rationalize`, `inspect.free_occurrences`, `inspect.holes`, `inspect.distance_to_body`, `inspect.face_kernel_info`, `inspect.surface_types`, `inspect.machinability`, `inspect.overhang.report`, `inspect.thickness`, `inspect.sweep_clearance`, `inspect.tolerance_stack`, `inspect.where_used`.
 
 ## Files
 
@@ -491,26 +512,32 @@ Outside: `file.gpg_keys`, `file.open_in_easyprint`, `file.send_to_slicer`, `file
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Open (Ctrl+O) | `doc.open` | page |  |
+| Recover Design | `doc.recover` | page |  |
+| Discard Recovered Design | `doc.recovery_discard` | page |  |
+| Recoverable Designs | `doc.recovery_list` | page |  |
 
-Not there: `doc.info`, `doc.recover`, `doc.recovery_discard`, `doc.recovery_list`.
+Not there: `doc.info`.
 
 ## Edit
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Redo (Ctrl+Y) | `edit.redo` | page |  |
+| Repeat Last Command (Shift+R) | `edit.repeat` | page |  |
 | Undo (Ctrl+Z) | `edit.undo` | page |  |
 
-Not there: `edit.checkpoint`, `edit.repeat`, `edit.restore_checkpoint`.
+Not there: `edit.checkpoint`, `edit.restore_checkpoint`.
 
 ## appearance
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Appearance (A) | `appearance.assign` | partly | A colour and an opacity, no materials. |
+| Copy Look (Ctrl+Alt+C) | `appearance.copy` | page |  |
 | Paint Appearance (B) | `appearance.paint` | page |  |
+| Paste Look (Ctrl+Alt+V) | `appearance.paste` | page |  |
 
-Not there: `appearance.chain`, `appearance.copy`, `appearance.favorite`, `appearance.library`, `appearance.list`, `appearance.paste`, `appearance.pick_up`, `appearance.replace`.
+Not there: `appearance.chain`, `appearance.favorite`, `appearance.library`, `appearance.list`, `appearance.pick_up`, `appearance.replace`.
 
 ## assembly
 
@@ -534,6 +561,8 @@ Not there: `body.collision`, `body.edge_lines`, `body.print_face`, `body.print_f
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| Collapse All | `browser.collapse_all` | page |  |
+| Expand All | `browser.expand_all` | page |  |
 | Search the Browser | `browser.find` | page |  |
 | Isolate (Ctrl+I) | `browser.isolate` | page |  |
 | Opacity | `browser.opacity` | page |  |
@@ -541,7 +570,7 @@ Not there: `body.collision`, `body.edge_lines`, `body.print_face`, `body.print_f
 | Show/Hide | `browser.visibility` | page |  |
 | Show All | `browser.show_all` | partly | It ends showing one body alone; hidden ones come back one by one. |
 
-Not there: `browser.collapse_all`, `browser.expand_all`, `browser.group`, `browser.move`, `browser.order`, `browser.rename_group`, `browser.reparent`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.ungroup`, `browser.show_hidden_at`, `browser.swap_visibility`, `browser.expand_visible`.
+Not there: `browser.group`, `browser.move`, `browser.order`, `browser.rename_group`, `browser.reparent`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.ungroup`, `browser.show_hidden_at`, `browser.swap_visibility`, `browser.expand_visible`.
 
 ## canvas
 
@@ -560,8 +589,11 @@ Outside: `diagnostics.crash_report`, `diagnostics.crash_reports`, `diagnostics.c
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Inspect Design | `document.inspect` | page |  |
+| Design Properties | `document.metadata` | page |  |
+| Remove Design Property | `document.metadata.remove` | page |  |
+| Change Design Properties | `document.metadata.set` | page |  |
 
-Not there: `document.activate`, `document.close`, `document.list`, `document.metadata`, `document.metadata.remove`, `document.metadata.set`, `document.revision`, `document.units`, `document.certify_geometry`.
+Not there: `document.activate`, `document.close`, `document.list`, `document.revision`, `document.units`, `document.certify_geometry`.
 
 ## drawing
 
@@ -685,7 +717,12 @@ Not there: `motion.delete`, `motion.export`, `motion.export_animation`, `motion.
 
 ## note
 
-Not there: `note.add`, `note.delete`, `note.list`, `note.update`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Add Note | `note.add` | page |  |
+| Delete Note | `note.delete` | page |  |
+| List Notes | `note.list` | page |  |
+| Edit Note | `note.update` | page |  |
 
 ## occurrence
 
@@ -779,15 +816,22 @@ Outside: `tab.window.clean`, `tab.window.close`, `tab.window.focus`, `tab.window
 
 ## ui
 
-Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok`, `ui.palette`, `ui.toggle_visibility`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Search Commands (S) | `ui.palette` | page |  |
+| Show/Hide Selection (V) | `ui.toggle_visibility` | page |  |
+
+Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok`.
 
 ## view
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Ambient Occlusion | `view.ambient_occlusion` | page |  |
+| Restore Named View | `view.apply` | partly | Not views kept with another axis upwards; one leaning to a side is shown upright. |
 | Back View (Ctrl+2) | `view.back` | page |  |
 | Bottom View (Ctrl+6) | `view.bottom` | page |  |
+| Delete Named View | `view.delete` | page |  |
 | Fit (End) | `view.fit` | page |  |
 | Front View (Ctrl+1) | `view.front` | page |  |
 | Grid | `view.grid` | page |  |
@@ -796,17 +840,24 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Show Isolated-Away Parts | `view.isolate_others` | page |  |
 | Isometric View (Ctrl+7) | `view.isometric` | page |  |
 | Left View (Ctrl+3) | `view.left` | page |  |
+| List Named Views | `view.list` | page |  |
 | Navigation Bar | `view.navigation_bar` | page |  |
 | Custom View Navigator | `view.navigator` | page |  |
+| Normal to Selection | `view.normal_to` | page |  |
 | Orbit Mode | `view.orbit_mode` | page | With the mouse, a pen or fingers, without a mode. |
 | Pan Mode | `view.pan_mode` | page | With the mouse, a pen or fingers, without a mode. |
 | Perspective view | `view.perspective` | page |  |
+| Rename Named View | `view.rename` | page |  |
+| Reset Home View | `view.reset_home` | page |  |
 | Right View (Ctrl+4) | `view.right` | page |  |
+| New Named View | `view.save` | page |  |
+| Set Current View as Home | `view.set_home` | page |  |
 | Top View (Ctrl+5) | `view.top` | page |  |
 | Visual Style | `view.visual_style` | partly | Shaded or not, with edges or without. |
 | Zoom Mode | `view.zoom_mode` | page | With the mouse, a pen or fingers, without a mode. |
+| Toggle Wireframe | `view.wireframe` | page |  |
 
-Not there: `view.angle_readout`, `view.apply`, `view.browser`, `view.delete`, `view.frame`, `view.graphics_preset`, `view.history_layout`, `view.layout`, `view.list`, `view.navigate`, `view.next_tab`, `view.normal_to`, `view.origin_axes_across_view`, `view.parts_library`, `view.pick`, `view.plane_size`, `view.previous_tab`, `view.rename`, `view.render_browser`, `view.render_dock`, `view.render_focus`, `view.render_frame`, `view.render_inspector`, `view.render_live`, `view.render_select`, `view.render_stage`, `view.reset_home`, `view.ribbon_tabs_only`, `view.save`, `view.scale_bar`, `view.set_compass`, `view.set_home`, `view.shots_strip`, `view.spin`, `view.status_details`, `view.status_items`, `view.tool`, `view.tool.zoom`, `view.toolbar_reset_all`, `view.timeline`, `view.level`, `view.wireframe`, `view.quick_measure`, `view.review`.
+Not there: `view.angle_readout`, `view.browser`, `view.frame`, `view.graphics_preset`, `view.history_layout`, `view.layout`, `view.navigate`, `view.next_tab`, `view.origin_axes_across_view`, `view.parts_library`, `view.pick`, `view.plane_size`, `view.previous_tab`, `view.render_browser`, `view.render_dock`, `view.render_focus`, `view.render_frame`, `view.render_inspector`, `view.render_live`, `view.render_select`, `view.render_stage`, `view.ribbon_tabs_only`, `view.scale_bar`, `view.set_compass`, `view.shots_strip`, `view.spin`, `view.status_details`, `view.status_items`, `view.tool`, `view.tool.zoom`, `view.toolbar_reset_all`, `view.timeline`, `view.level`, `view.quick_measure`, `view.review`.
 
 ## weld
 

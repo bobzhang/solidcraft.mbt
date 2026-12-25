@@ -27,7 +27,7 @@ const view = (() => {
 if (view) view.covered = () => {
   const all = $("#view").getBoundingClientRect(), of = id => { const e = $(id), r = e.getBoundingClientRect(); return e.hidden || !r.width || r.height < all.height * 0.3 ? null : r; };
   const l = of("#browser"), r = of("#side"), wide = all.width > 700;
-  return { left: wide && l ? l.right - all.left : 0, right: wide && r ? all.right - r.left : 0, bottom: wide ? 60 : 0 };
+  return { left: wide && l ? l.right - all.left : 0, right: wide && r ? all.right - r.left : 0, bottom: wide ? 60 : r ? all.bottom - r.top : 0 };
 };
 /** What takes long, in words while nothing else says it; it can be ended. */
 let lasting = "";
@@ -53,15 +53,17 @@ function fail(message, title = "That did not work") {
   d.replaceChildren(el("h2", { textContent: title }), el("p", { textContent: message }), el("div", { className: "end" }, el("button", { className: "primary", textContent: "OK", onclick: () => d.close() })));
   if (!d.open) d.showModal();
 }
-/** What is being done; without a text nothing is, and what was said last goes too. */
+/** What is being done; without a text nothing is, and what was said last goes too, but for what stays its time. */
 function busy(text) {
+  if (!text && !lasting && Date.now() < stays.until) return tell(stays.text);
   told = false;
   $("#busy").textContent = text || lasting;
+  $("#busy").classList.remove("told");
   $("#busy").classList.toggle("on", !!(text || lasting));
 }
 
 // ---------------------------------------------------------------- the engine
-let asked = 0, waiting = null, serial = 0, told = false;
+let asked = 0, waiting = null, serial = 0, told = false, stays = { text: "", until: 0 };
 function ask(message, text, transfer = []) {
   if (message.type === "set" && asked) { waiting = [message, text]; return; } // the newest value wins
   asked++;
@@ -98,7 +100,7 @@ worker.onmessage = ({ data }) => {
     if (state && data.revision === state.serial) { data.own ? Object.assign(state.bodies[data.body], data.own) : data.body != null ? (state.bodies[data.body].faceInfo = data.value) : (state.features[data.feature].inputs = data.value); renderPane(); }
     return;
   }
-  if (data.type === "file") { busy(); download(data.bytes, data.name); if (data.note) note(data.note); }
+  if (data.type === "file") { busy(); download(data.bytes, data.name); if (data.design) for (const p of parts) p.saved?.(); if (data.note) note(data.note); }
   if (data.type === "state") {
     // A design that another was opened after is not shown.
     if (data.opened) { if (--opening) return; fresh = true; }
@@ -123,7 +125,7 @@ worker.onmessage = ({ data }) => {
     if (fresh) { hidden.clear(); selected = selectedFeature = isolate = null; tool = null; }
     show();
     if (cut) setCut(fresh ? null : cut);
-    for (const p of parts) p.changed?.(!!data.opened);
+    for (const p of parts) p.changed?.(!!data.opened, origin);
     if (part) renderPane();
     // Something else changed the design while a step's tool was open.
     if (own && !data.opened && state.marker === own.index) own.left();
@@ -192,13 +194,19 @@ function showShape() {
 }
 
 let noteTimer;
-/** Say something for a few seconds. */
-function note(text) {
+/** Say something for a few seconds; what is said only once can stay that long whatever else happens. */
+function note(text, stay) {
+  stays = { text, until: stay === true ? Date.now() + 15000 : 0 };
   busy();
-  $("#busy").textContent = text;
-  told = true;
+  tell(text);
   clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => { if (!asked) busy(); }, 9000);
+  noteTimer = setTimeout(() => { if (!asked) busy(); }, stay === true ? 15100 : 9000);
+}
+function tell(text) {
+  $("#busy").textContent = text;
+  $("#busy").classList.remove("on");
+  $("#busy").classList.add("told");
+  told = true;
 }
 
 const SAMPLES = [
@@ -222,8 +230,11 @@ async function openSample(s) {
     openBytes(await a.arrayBuffer(), s.name);
   } catch (e) { fail(String(e.message || e)); }
 }
-function openBytes(buffer, name) {
+/** What the design opened last came from, when it is work kept by the browser. */
+let origin = null;
+function openBytes(buffer, name, from = null) {
   stop();
+  origin = from;
   opening++;
   ask({ type: "open", name, bytes: buffer }, "Rebuilding " + name, [buffer]);
 }
@@ -348,8 +359,8 @@ function renderTools() {
   };
   const side = t => () => { page.close(); tab = tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
   let menus = [...Map.groupBy(parts.filter(p => p.menu), p => p.menu.title)].map(([title, own]) => ({ title, icon: own[0].menu.icon, items: () => own.flatMap(p => p.menu.items()), on: own.includes(part) }));
-  // One menu for all parts where there isn't room for each.
-  if (menus.length > 1 && innerWidth < 1240 + 80 * menus.length) { const all = menus; menus = [{ title: "Design", icon: all[0].icon, items: () => all.flatMap(m => m.items()), on: all.some(m => m.on) }]; }
+  // One menu for all parts where there isn't room for each; Inspect stays by itself as long as it can.
+  if (menus.length > 1 && innerWidth < 1240 + 80 * menus.length) { const by = innerWidth >= 1280 ? menus.filter(m => m.title === "Inspect") : [], all = menus.filter(m => !by.includes(m)); menus = [{ title: "Design", icon: all[0].icon, items: () => all.flatMap(m => [m.title, ...m.items()]), on: all.some(m => m.on) }, ...by]; }
   $("#tools").replaceChildren(
     group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
@@ -375,7 +386,7 @@ const menuList = (from, kinds) => menuOf(from, kinds.map(k => [k, TOOLS[k].title
 function menuOf(from, items) {
   const m = $("#menu"), again = m.matches(":popover-open") && m.dataset.from === from.id;
   if (again) return m.hidePopover();
-  m.replaceChildren(...items.map(([picture, title, tip, act]) => { const b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
+  m.replaceChildren(...items.map(item => { if (typeof item === "string") return el("h4", { textContent: item }); const [picture, title, tip, act] = item, b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
   m.dataset.from = from.id;
   m.classList.toggle("wide", items.length > 11);
   m.showPopover();
@@ -384,19 +395,22 @@ function menuOf(from, items) {
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.style.top = at.bottom + 6 + "px";
   m.style.maxHeight = innerHeight - at.bottom - 14 + "px";
-  m.firstChild.focus();
+  m.querySelector("button")?.focus();
 }
 function samples() {
   const d = $("#dialog"), cards = el("div", { className: "cards" });
   for (const s of SAMPLES) cards.append(el("button", { onclick: () => { d.close(); openSample(s); } }, el("b", { textContent: s.name }), el("span", { className: "dim", textContent: s.about })));
   d.replaceChildren(el("h2", { textContent: "Designs from SolidCraft" }), cards, el("div", { className: "end" }, el("button", { className: "second", textContent: "Close", onclick: () => d.close() })));
   d.showModal();
+  for (const p of parts) p.designs?.(() => d.close()).then(more => cards.isConnected && cards.after(...more));
 }
 
 // ---------------------------------------------------------------- modelling
 // Each tool gathers the fields of one feature, as SolidCraft saves it; the engine names it,
 // adds it to the design and builds it. Lengths are expressions and may use parameters.
 let tool = null;
+/** The tool started last, to be started again by one key. */
+let lastTool = null;
 const tool_ = () => tool;
 const point = (key, label) => ({ key, label, point: true, value: ["0", "0", "0"] });
 const OPERATION = { key: "operation", label: "Result", options: [["new_body", "New body"], ["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]], value: "new_body" };
@@ -576,6 +590,7 @@ function startTool(kind, own) {
   if (tool?.own && !own) { tool.own.then(kind); return endTool(); }
   if (!own && state.marker < state.features.length && kind !== "measure") return note("Roll the history to its end first: new features go there.");
   stop(); page.close();
+  if (!own) lastTool = kind;
   const t = TOOLS[kind];
   tool = { kind, values: Object.fromEntries(t.fields.map(f => [f.key, f.ref ? (f.many ? [] : null) : startsWith(f)])), edges: [], bodies: [], spots: [], face: null, items: [], found: null, error: "", chooses: t.fields.includes(CHOSEN) };
   if (t.regions) { const all = state.features.filter(f => f.type === "sketch"); tool.values.sketch = String(all.at(-1)?.id ?? ""); if (kind === "sweep") tool.values.path_sketch = String(all.at(-2)?.id ?? ""); }
@@ -1135,7 +1150,7 @@ function renderTree() {
   const under = (id, seen = new Set()) => { if (seen.has(id)) return []; seen.add(id); return [...(byComp.get(id) || []), ...(kids.get(id) || []).flatMap(c => under(c.id, seen))]; };
   const eye = (list, label) => { const on = list.some(shown); return el("button", { title: (on ? "Hide " : "Show ") + label, onclick: e => { e.stopPropagation(); isolate = null; for (const b of list) hidden.set(b.key, !on); relook(); } }, ico(on ? "eye" : "eyeoff")); };
   const bodyRow = (b, depth) => {
-    const r = el("div", { className: "row" + (shown(b) ? "" : " off") + ((wantsBodies() ? tool.bodies.includes(b.key) : selected?.body === b.key) ? " on" : ""), title: b.name, onclick: () => { if (!wantsBodies()) return select(b.key); takeBody(b.key); showPicks(); renderPane(); }, ondblclick: () => view?.fit(new Set([indexOf(b.key)])) });
+    const r = el("div", { className: "row" + (shown(b) ? "" : " off") + ((wantsBodies() ? tool.bodies.includes(b.key) : selected?.body === b.key) ? " on" : ""), title: b.name, onclick: () => { if (part?.bodies?.()) return part.click({ body: indexOf(b.key), name: b.name }); if (!wantsBodies()) return select(b.key); takeBody(b.key); showPicks(); renderPane(); }, ondblclick: () => view?.fit(new Set([indexOf(b.key)])) });
     r.setAttribute("role", "treeitem");
     r.style.paddingLeft = 8 + depth * 14 + "px";
     const sw = el("span", { className: "sw" });
@@ -1373,7 +1388,7 @@ function paneAbout() {
     for (const i of by) list.append(el("li", {}, el("button", { className: "link", textContent: state.features[i].name, onclick: () => { pickFeature(i); $("#strip").scrollLeft = i * STEP - 200; } })));
     out.push(el("h4", { textContent: "Made by" }), list);
   }
-  const act = el("div", { className: "end", style: "display:flex;gap:8px;margin-top:12px" }, el("button", { className: "second", textContent: isolate ? "Show all" : "Show alone", onclick: () => { isolate = isolate ? null : new Set([b.key]); relook(); view?.fit(); renderPane(); } }), el("button", { className: "second", textContent: "Zoom to it", onclick: () => view?.fit(new Set([indexOf(b.key)])) }));
+  const act = el("div", { className: "end", style: "display:flex;gap:8px;margin-top:12px" }, el("button", { className: "second", textContent: isolate ? "Show all" : "Show alone", onclick: () => { isolate = isolate ? null : new Set([b.key]); relook(); view?.fit(); renderPane(); } }), el("button", { className: "second", textContent: "Zoom to it", onclick: () => view?.fit(new Set([indexOf(b.key)])) }), ...(selected.face != null && view?.flat(indexOf(b.key), selected.face) ? [el("button", { className: "second", textContent: "Look straight at it", title: "N", onclick: straight })] : []));
   out.push(act);
   return out;
 }
@@ -1387,7 +1402,7 @@ function paintRow(b) {
   const look = () => view?.setLooks(looks().map((l, i) => (state.bodies[i].name === b.name ? { ...l, ...now(), picked: false } : l)));
   const keep = () => ask({ type: "paint", body: b.name, ...now() }, "Colouring");
   color.oninput = clear.oninput = look; color.onchange = clear.onchange = keep;
-  return el("div", { className: "paint" }, el("span", { className: "dim", textContent: "Colour" }), color, el("span", { className: "dim", textContent: "Opacity" }), clear, el("button", { className: "second", textContent: "Reset", title: "Give the body its first colour again", onclick: () => ask({ type: "paint", body: b.name }, "Colouring") }));
+  return el("div", { className: "paint" }, el("span", { className: "dim", textContent: "Colour" }), color, el("span", { className: "dim", textContent: "Opacity" }), clear, el("button", { className: "second", textContent: "Reset", title: "Give the body its first colour again", onclick: () => ask({ type: "paint", body: b.name }, "Colouring") }), el("button", { className: "second", textContent: "Copy look", title: "Take this colour for another body (Ctrl+Alt+C)", onclick: copyLook }), ...(heldLook ? [el("button", { className: "second", textContent: "Paste look", title: "Give this body the colour taken before (Ctrl+Alt+V)", onclick: pasteLook })] : []));
 }
 function aboutFeature(i) {
   const f = state.features[i];
@@ -1502,19 +1517,22 @@ function renderNav() {
   const b = (id, name, title, act, on) => { const x = el("button", { className: "quiet", id: "n-" + id, title, onclick: act }, ico(name)); if (on != null) x.setAttribute("aria-pressed", on); return x; };
   const flip = k => () => { view.style[k] = !view.style[k]; view.redraw(); renderNav(); };
   $("#navbar").replaceChildren(
-    b("fit", "fit", "Fit (F)", () => view.fit()), b("home", "home", "Home view (H)", () => view.look("home")), el("i"),
+    b("fit", "fit", "Fit (F)", () => view.fit()), b("home", "home", "Home view (H)", goHome), el("i"),
     b("persp", "persp", "Perspective (P)", () => { view.cam.setFov(view.cam.fov ? 0 : 0.7); view.redraw(true); renderNav(); }, view.cam.fov > 0),
     b("wire", "wire", "Wireframe (W)", () => { view.style.faces = !view.style.faces; if (!view.style.faces) view.style.edges = true; view.redraw(); renderNav(); }, !view.style.faces),
     b("edges", "edges", "Edges (E)", flip("edges"), view.style.edges), b("grid", "grid", "Grid (G)", flip("grid"), view.style.grid),
     b("ao", "shade", "Soft shading and ground shadow", () => { view.style.ao = view.style.shadow = !view.style.ao; view.redraw(); renderNav(); }, view.style.ao), el("i"),
-    b("cut", "section", "Section: look inside (X)", () => setCut(cut ? null : { axis: 1, flip: view.cam.back()[1] > 0 }), !!cut));
+    b("cut", "section", "Section: look inside (X)", () => { setCut(cut || planes ? null : { axis: 1, flip: view.cam.back()[1] > 0 }); if (part) renderPane(); }, !!(cut || planes)));
   renderCut();
 }
 /** The section: what is past a plane square to an axis is left out of the picture. The design stays as it is. */
 let cut = null;
+/** The planes of the section that a part has made, in place of the one square to an axis: { normal, at, stripes }. */
+let planes = null;
 const cutRange = () => { const b = view.bounds(); return b ? [b.min[cut.axis], b.max[cut.axis]] : [-50, 50]; };
 function setCut(to) {
   cut = to;
+  planes = null;
   if (cut) { const [lo, hi] = cutRange(); if (!(cut.at >= lo && cut.at <= hi)) cut.at = (lo + hi) / 2; }
   showCut();
   renderNav();
@@ -1522,7 +1540,7 @@ function setCut(to) {
 function showCut() {
   const n = [0, 0, 0];
   if (cut) n[cut.axis] = cut.flip ? 1 : -1;
-  view.setCut(cut && { normal: n, at: cut.flip ? cut.at : -cut.at });
+  view.setCut(planes || (cut && { normal: n, at: cut.flip ? cut.at : -cut.at }));
 }
 function renderCut() {
   const box = $("#cut");
@@ -1537,6 +1555,13 @@ function renderCut() {
   const way = ["X", "Y", "Z"].map((t, axis) => { const x = el("button", { className: "quiet", textContent: t, title: "Cut square to " + t, onclick: () => setCut({ axis, flip: view.cam.back()[axis] > 0 }) }); x.setAttribute("aria-pressed", axis === cut.axis); return x; });
   box.replaceChildren(...way, el("button", { className: "quiet wide", textContent: "Flip", title: "Show the other side", onclick: () => setCut({ ...cut, flip: !cut.flip }) }), slide, typed);
 }
+/** Home: the design's own, else all of it from a corner. */
+const goHome = () => { if (!parts.some(p => p.home?.())) view.look("home"); };
+/** Turn the view square to the flat face that is selected. */
+function straight() {
+  const n = selected?.face != null && view.flat(indexOf(selected.body), selected.face);
+  if (n) view.square(n, selected.point); else note("Click a flat face first, then press N.");
+}
 const AXES = [["right", [1, 0, 0], "X", "#dc3c3c"], ["back", [0, 1, 0], "Y", "#3caa3c"], ["top", [0, 0, 1], "Z", "#3c64e6"], ["left", [-1, 0, 0], "", "#dc3c3c"], ["front", [0, -1, 0], "", "#3caa3c"], ["bottom", [0, 0, -1], "", "#3c64e6"]];
 function drawAxes(cam) {
   const [r, u, b] = cam.basis(), list = AXES.map(([name, d, text, c]) => ({ name, text, c, x: V.dot(d, r) * 34, y: -V.dot(d, u) * 34, z: V.dot(d, b) })).sort((p, q) => p.z - q.z);
@@ -1549,6 +1574,7 @@ if (view) {
   let zoom = 0;
   view.onCamera = cam => {
     drawAxes(cam);
+    for (const p of parts) p.camera?.(cam);
     sketcher.redraw();
     // The marks of a size keep their size on screen: they are laid out again after a zoom.
     if (sketcher.on && Math.abs(cam.halfHeight() / zoom - 1) > 0.02) { zoom = cam.halfHeight(); callSketch({ call: "look" }, s => sketcher.take(s)); }
@@ -1651,30 +1677,37 @@ if (view) {
 // ---------------------------------------------------------------- parts with a file of their own
 // What parts.js says of them.
 let part = null;
+let bare = false; // on a phone, no panel was open before a part was: none is after it either
 const page = {
   get state() { return state; }, view, el, icon: ico, say: note, fail,
-  length: x => long(x),
+  length: x => long(x), area: x => wide(x), volume: x => unit3(x),
   button: (textContent, onclick, main) => el("button", { className: main ? "primary" : "second", textContent, onclick }),
   field: (text, value, given, dim) => {
     const id = "p-" + text.toLowerCase().replace(/\W+/g, "-"), x = el("input", { type: "text", id, value, spellcheck: false, oninput: () => given(x.value.trim()) });
     return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: text }), x, ...(dim ? [el("p", { className: "dim", textContent: dim })] : []));
   },
   call: (call, ...args) => askPart({ as: "question", call, args }),
+  numbers: (call, ...args) => askPart({ as: "numbers", call, args }),
   change(text, call, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, args }); },
   bytes: (call, files, ...more) => askPart({ as: "bytes", call, files, more }),
+  /** The design as it was after the last change, { name, bytes }, or null. */
+  kept: () => worker.kept(),
+  openBytes(bytes, name, from) { reference = null; sample = null; openBytes(bytes, name, from); },
   /** A text of the engine as a file. */
   save: (text, name) => download(new TextEncoder().encode(text), name),
   get picked() { return selected; }, get step() { return selectedFeature; },
   file(text, ending, call, ...args) { asked++; busy(text); return askPart({ as: "file", ending, call, args }).catch(e => { asked = Math.max(0, asked - 1); busy(); throw e; }); },
   helper,
   preview: (call, ...args) => new Promise(done => { if (call) return trial({ call, args }, (text, made) => done(made ? "" : text)); endTrial(); done(""); }),
-  open(p) { if (tool) endTool(); if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
-  close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab ||= "about"; renderTools(); renderPane(); },
+  open(p) { if (tool) endTool(); if (!part) bare = !tab && innerWidth < 560; if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
+  close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab = bare ? null : tab || "about"; renderTools(); renderPane(); },
   redraw() { renderTools(); if (parts.some(p => p.tree)) renderTree(); if (part) renderPane(); },
   tool: startTool, roll: goTo, part: name => parts.find(p => p.name === name),
   pick(i = selectedFeature) { if (i != null) pickFeature(i); drawChips(); },
   cover(node) { $("#cover").replaceChildren(...(node ? [node] : [])); $("#cover").hidden = !node; },
-  mark({ edges = [], spots = [] }) { view?.mark(edges); if (sketcher) { sketcher.spots = spots; sketcher.redraw(); } },
+  get section() { return planes || (cut ? view.cuts : []); },
+  set section(to) { cut = null; planes = to?.length ? to : null; showCut(); renderNav(); },
+  mark({ edges = [], spots = [], lines = [], tints = [] }) { view?.mark(edges); if (lines.length || tints.length || view?.drawn) view.draw({ lines, tints }); if (sketcher) { sketcher.spots = spots; sketcher.redraw(); } },
 };
 let partCalls = 0;
 function askPart(message) {
@@ -1722,8 +1755,61 @@ function hitAt(x, y) {
   return body == null ? { x, y } : { x, y, body, name: state.bodies[body].name, face: p?.face, edge: e && e.body === body ? e.edge : undefined, point: view.hit(x, y, body) };
 }
 
+// ---------------------------------------------------------------- finding a command by its name
+/** All that can be done now, as [icon, name, what it does, doing it]. */
+function commands() {
+  const tools = ["sketch", "extrude", "revolve", ...ALONG[2], "measure", ...MENUS.flatMap(m => m[2])].map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]);
+  const seen = [["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
+  const file = [["open", "Open", "A design or a STEP file of this computer (Ctrl+O)", () => $("#file").click()], ["samples", "Designs", "Designs from the SolidCraft project", samples]];
+  if (!state) return file;
+  const out = [["export", "STEP", "The exact shapes, for other CAD programs", () => exportAs("step")], ["export", "STL", "Triangles only, for 3D printing", () => exportAs("stl")], ["export", "3MF", "For 3D printing, with names and colours", () => exportAs("3mf")], ["export", "OBJ", "Triangles with the names of the bodies", () => exportAs("obj")], ...parts.flatMap(p => p.exports?.() || [])].map(([i, name, tip, act]) => [i, "Export " + name, tip, act]);
+  return [...tools, ...parts.flatMap(p => p.menu?.items() || []), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];
+}
+/** A window to type a part of a command's name in. */
+function palette() {
+  const d = $("#dialog"), all = commands(), list = el("ul", { id: "found", role: "listbox", style: "list-style:none;margin:8px 0 0;padding:0;max-height:50vh;overflow:auto" });
+  let now = [], on = 0;
+  const run = i => { const c = now[i]; if (c) { d.close(); c[3](); } };
+  const show = () => {
+    const words = x.value.toLowerCase().split(/\s+/).filter(Boolean), rank = ([, name, tip]) => { const n = name.toLowerCase(); return !words.length ? 1 : words.every(w => n.split(/\s+/).some(m => m.startsWith(w))) ? 3 : words.every(w => n.includes(w)) ? 2 : words.every(w => (n + " " + tip.toLowerCase()).includes(w)) ? 1 : 0; };
+    now = all.map(c => [c, rank(c)]).filter(([, r]) => r).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    list.replaceChildren(...now.map(([, name, tip], i) => { const r = el("li", { role: "option", id: "found-" + i, onclick: () => run(i) }, el("b", { textContent: name }), el("span", { className: "dim", textContent: "  " + tip })); r.style.cssText = `padding:5px 8px;border-radius:5px;cursor:pointer;${i === on ? "background:var(--accent);color:#fff" : ""}`; if (i === on) r.lastChild.style.color = "inherit"; r.setAttribute("aria-selected", i === on); return r; }), ...(now.length ? [] : [el("li", { className: "dim", textContent: "No command is called that." })]));
+    x.setAttribute("aria-activedescendant", now.length ? "found-" + on : "");
+    list.children[on]?.scrollIntoView({ block: "nearest" });
+  };
+  const x = el("input", { type: "search", id: "palette", placeholder: "What to do", autocomplete: "off", spellcheck: false, oninput: () => { on = 0; show(); }, onkeydown: e => { const go = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (go && now.length) { e.preventDefault(); on = (on + go + now.length) % now.length; show(); } if (e.key === "Enter") { e.preventDefault(); run(on); } } });
+  x.setAttribute("aria-label", "Search commands"); x.setAttribute("role", "combobox"); x.setAttribute("aria-controls", "found"); x.setAttribute("aria-expanded", "true"); x.style.width = "min(520px, 80vw)";
+  d.replaceChildren(el("h2", { textContent: "Search commands" }), x, list);
+  show();
+  if (!d.open) d.showModal();
+  x.focus();
+}
+/** Show or hide the body that is selected. */
+function toggleSelected() {
+  const b = selected && state.bodies[indexOf(selected.body)];
+  if (!b) return note("Click a body first, then press V to hide or show it.");
+  isolate = null; hidden.set(b.key, !shown(b)); relook(); renderPane();
+}
+// A colour and how clear it is, taken from one body for others.
+let heldLook = null;
+function copyLook() {
+  const b = selected && state.bodies[indexOf(selected.body)];
+  if (!b) return note("Click a body first, to take its colour.");
+  heldLook = { color: [...b.color], opacity: b.opacity };
+  note(`The colour of ${b.name} is held for others.`);
+  renderPane();
+}
+function pasteLook() {
+  const b = selected && state.bodies[indexOf(selected.body)];
+  if (!heldLook || !b) return note(heldLook ? "Click a body first, to give it the colour." : "Take the colour of a body first.");
+  ask({ type: "paint", body: b.name, ...heldLook }, "Colouring");
+}
+
 // ---------------------------------------------------------------- the rest
-matchMedia("(min-width: 1720px)").addEventListener("change", renderTools);
+// The toolbar is laid out anew when another number of its menus finds room.
+const room = () => [1280, 1240 + 80 * new Set(parts.filter(p => p.menu).map(p => p.menu.title)).size, 1720].filter(w => innerWidth >= w).length;
+let roomy = 0;
+addEventListener("resize", () => { if (roomy !== room()) { roomy = room(); renderTools(); } });
 $("#menu").addEventListener("keydown", e => {
   const go = { ArrowDown: "nextSibling", ArrowUp: "previousSibling" }[e.key];
   if (go) { document.activeElement[go]?.focus(); e.preventDefault(); }
@@ -1740,9 +1826,12 @@ addEventListener("keydown", e => {
   if (mod && k === "z") { e.preventDefault(); return step(e.shiftKey ? "redo" : "undo"); }
   if (mod && k === "o") { e.preventDefault(); return $("#file").click(); }
   if (mod && k === "s") { e.preventDefault(); return state && save(); }
+  if (mod && e.altKey && state && !tool && (e.code === "KeyC" || e.code === "KeyV")) { e.preventDefault(); return e.code === "KeyC" ? copyLook() : pasteLook(); }
+  if (!mod && !e.altKey && k === "s") { e.preventDefault(); return palette(); }
+  if (!mod && !e.altKey && e.shiftKey && k === "r") { e.preventDefault(); return state && (lastTool ? startTool(lastTool) : note("There is no command to repeat yet.")); }
   if (mod || e.altKey || !view) return;
   if ((k === "delete" || k === "backspace") && !tool && selectedFeature != null && state?.features[selectedFeature]) { e.preventDefault(); return deleteStep(selectedFeature); }
-  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: () => view.look("home"), escape: () => { if (part) return part.back?.() || page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
+  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: goHome, escape: () => { if (part) return part.back?.() || page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), n: () => view && straight(), v: () => state && toggleSelected(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
   if (act) { e.preventDefault(); act(); }
 });
 $("#file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
@@ -1759,6 +1848,7 @@ $("#about").onclick = () => {
     el("p", {}, "A port of the modelling side of ", link("https://github.com/tangency-labs/solidcraft", "SolidCraft"), ", an open source CAD program in Rust, to MoonBit. It opens SolidCraft's own design files, works out their sketches and parameters, and builds the bodies in this browser. It is a separate project, not made by SolidCraft's authors."),
     el("p", { textContent: "What it cannot build it marks with “!” in the browser and lists under Details, and never draws a guess." }),
     el("p", {}, "The SELENE rover is by 0xlillith; its showcase version is by Mateusz Sych (SychPL). The other samples are by SolidCraft's contributors. All are under the MIT or Apache 2.0 licence."),
+    el("p", { textContent: "Designs never leave this computer. Changes you haven't saved as a file are kept in this browser for 30 days." }),
     el("p", { className: "dim", textContent: "Drag to turn, right-drag or Shift-drag to move, scroll to zoom, click to select, double-click to zoom to a body." }),
     el("div", { className: "end" }, el("button", { className: "primary", textContent: "OK", onclick: () => d.close() })));
   d.showModal();

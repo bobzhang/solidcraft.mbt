@@ -353,6 +353,23 @@ if (!names.length) {
   console.log(wrong.length ? `joints differ: ${wrong.join("; ")}` : "joints: a part follows what it is joined to, and undo puts it back");
   if (wrong.length) failed++;
 }
+// Named views, notes and properties are in the file, come back from it, and one undo takes each out.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, path = new URL("enclosure.solidcraft", designs);
+  const start = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "enclosure") === ""); e.state(); return e; };
+  const file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)); }, e = await start(fs.readFileSync(path));
+  const camera = { target: [1, 2, 3], yaw: 0.5, pitch: 0.25, distance: 150, fov: 0 };
+  for (const [what, asked] of Object.entries({ "a view": { do: "view", name: "Mine", camera }, home: { do: "home", camera }, "a note": { do: "note", anchor: [1, 2, 3], text: "Mine" }, "a property": { do: "properties", values: { author: "Mine" } } })) {
+    const was = file(e), before = e.keepsakes();
+    check(what, e.keepsake(JSON.stringify(asked)) === "" && e.keepsakes() !== before);
+    const now = file(e);
+    check(`${what} comes back`, (await start(now)).keepsakes() === e.keepsakes());
+    e.undo(); check(`undo of ${what}`, file(e).equals(was));
+    e.redo(); check(`redo of ${what}`, file(e).equals(now));
+  }
+  console.log(wrong.length ? `kept beside the shape: not so: ${wrong.join("; ")}` : "named views, notes and properties come back from the file, and undo takes them out");
+  if (wrong.length) failed++;
+}
 if (!names.length) {
   const wrong = await (await import("./check-stops.mjs")).stopping();
   console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");

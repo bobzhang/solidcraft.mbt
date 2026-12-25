@@ -1,6 +1,7 @@
 import {
   "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/sheetfile",
+  "bobzhang/solidcraft/inspect",
   "bobzhang/solidcraft/sketchfile",
   "bobzhang/solidcraft/between",
   "bobzhang/solidcraft/counts",

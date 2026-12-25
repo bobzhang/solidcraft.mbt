@@ -12,6 +12,8 @@ import {
 // Values
 pub fn and_list(Array[String]) -> String
 
+pub fn checked_body_name(String) -> String raise DesignError
+
 pub fn content_digest(BytesView) -> String raise DesignError
 
 pub fn copy_name(String, (String) -> Bool) -> String
@@ -36,6 +38,12 @@ pub impl Show for DesignError
 pub struct Applied {
   followed : Followed
   rules : Array[(String, String, Bool)]
+}
+
+pub(all) enum BodySlot {
+  Made(Int32)
+  Split(Int32)
+  Member(String)
 }
 
 #derive(Eq)
@@ -79,6 +87,7 @@ pub fn Design::ahead_of_used(Self, History) -> Array[(UInt64, Array[String])] ra
 pub fn Design::apply_row(Self, RowKey) -> Applied raise DesignError
 pub fn Design::blob(Self, String, limit? : Int32) -> Bytes? raise DesignError
 pub fn Design::change_parameters(Self, ArrayView[(String, String)]) -> Followed raise DesignError
+pub fn Design::change_units(Self, String) -> Array[String] raise DesignError
 pub fn Design::check_quantity(Self, String) -> Unit raise DesignError
 pub fn Design::configurations(Self) -> ConfigTable raise DesignError
 pub fn Design::configure(Self, ArrayView[Column]) -> Unit raise DesignError
@@ -109,8 +118,10 @@ pub fn Design::quantity(Self, String) -> (Double, Bool) raise DesignError
 pub fn Design::redefine_feature(Self, UInt64, NewFeature, give? : Array[String]) -> Unit raise DesignError
 pub fn Design::remove_column(Self, Column) -> Unit raise DesignError
 pub fn Design::remove_parameter(Self, String) -> Unit raise DesignError
+pub fn Design::rename_body(Self, NewBodyName) -> Unit raise DesignError
 pub fn Design::rename_feature(Self, UInt64, String) -> Unit raise DesignError
 pub fn Design::rename_parameter(Self, String, String) -> Int32 raise DesignError
+pub fn Design::rename_placed_bodies(Self, Map[String, String]) -> Bool raise DesignError
 pub fn Design::rename_section(Self, String, String) -> Unit raise DesignError
 pub fn Design::replace(Self, Int32, @sketch.Sketch) -> Followed raise DesignError
 pub fn Design::restore(Self, Self) -> Unit raise DesignError
@@ -158,6 +169,11 @@ pub(all) struct Followed {
   left : Array[(Int32, String)]
 }
 
+pub(all) enum HeldNames {
+  InOrder(Array[String])
+  ByLine(Map[String, String])
+}
+
 pub struct History {
   mut order : Array[UInt64]
   mut folders : Array[Folder]
@@ -179,6 +195,17 @@ pub fn History::ungroup(Self, Array[UInt64]) -> Unit raise DesignError
 pub struct KeptRound {
   by : String
   edges : Array[((Double, Double, Double), Double)]
+}
+
+pub(all) struct NewBodyName {
+  old : String
+  name : String
+  maker : UInt64
+  slot : BodySlot
+  own : HeldNames
+  held : Array[(UInt64, HeldNames)]
+  from : Int32
+  along : Map[String, String]
 }
 
 #derive(@debug.Debug)

@@ -39,6 +39,7 @@ import {
 
 import {
   "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/counts",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",

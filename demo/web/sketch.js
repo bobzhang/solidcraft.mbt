@@ -727,13 +727,16 @@ export class Sketcher {
     }
     return best;
   }
-  /** The places a tool was clicked at, numbered when their order matters. */
+  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. */
   #spots(g, w, h) {
     const color = document.documentElement.dataset.theme === "light" ? "#b25c00" : "#ffb45c";
     for (const { at, text } of this.spots) {
       const [x, y] = this.view.cam.toScreen(at, w, h);
-      g.fillStyle = color; g.beginPath(); g.arc(x, y, text ? 9 : 3.5, 0, 7); g.fill();
-      if (text) { g.fillStyle = "#1b1f27"; g.font = "700 12px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y + 0.5); }
+      g.fillStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : 3.5, 0, 7); g.fill();
+      if (text?.length > 2) {
+        g.font = "600 12px system-ui"; g.textAlign = "left"; g.textBaseline = "middle";
+        const wide = g.measureText(text).width; g.beginPath(); g.roundRect(x + 8, y - 10, wide + 12, 20, 5); g.fill(); g.fillStyle = "#1b1f27"; g.fillText(text, x + 14, y + 0.5);
+      } else if (text) { g.fillStyle = "#1b1f27"; g.font = "700 12px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y + 0.5); }
     }
   }
   /** The line between the nearest points of what is measured, with its length. */

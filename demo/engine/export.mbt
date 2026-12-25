@@ -14,11 +14,7 @@ pub fn export_file(kind : String, bodies : String) -> String {
       raise Unfit("There is no body to export.")
     }
     let given = asked.filter_map(index => {
-      if index is Number(i, ..) {
-        s.shown.get(i.to_int())
-      } else {
-        None
-      }
+      if index is Number(i, ..) { s.shown.get(i.to_int()) } else { None }
     })
     match perforated(given) {
       [] => ()

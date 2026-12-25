@@ -104,6 +104,9 @@ priv struct Run {
   sketch_index : Map[UInt64, Int32]
   /// The sketches so far, or why they failed.
   sketches : Map[UInt64, Result[Solved, Failure]]
+  /// Where the holes of each Hole step begin, with what the names of their faces have for the
+  /// sketch point there, and the way they go.
+  hole_starts : Map[UInt64, (Array[(@values.Vec3, String)], @values.Vec3)]
   /// What the last run worked out, by what it was worked out from, and what this one did.
   before : Map[String, Kept]
   kept : Map[String, Kept]
