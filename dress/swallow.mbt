@@ -293,14 +293,26 @@ fn Draft::ends_fit(
       continue
     }
     if s.cut is Flat(_, _) {
-      over = over || self.overruns(s, picked)
+      // (one that leaves nothing of a face beside it takes that off whole, and doesn't run past its
+      // ends)
+      over = over ||
+        (
+          self.overruns(s, picked) &&
+          self.keeps_some(s.faces.0, [s]) &&
+          self.keeps_some(s.faces.1, [s])
+        )
     } else if !self.keeps_edges(s) {
       return false
     }
   }
   if over {
     for s in strips {
-      guard s.arc is None && s.bent is None && !s.concave && self.cut_fits(s) else {
+      guard s.arc is None && s.bent is None && !s.concave else { return false }
+      guard (
+          s.cut is Flat(_, _) &&
+          !(self.keeps_some(s.faces.0, [s]) && self.keeps_some(s.faces.1, [s]))
+        ) ||
+        self.cut_fits(s) else {
         return false
       }
     }
@@ -833,6 +845,28 @@ fn Draft::far_side(
 }
 
 ///|
+/// The flat faces all of whose edges are straight ridges. A piece in one that only such faces
+/// bound beside the blend's own is convex (as `plan_chamfer_cut` of run_out.rs has it).
+fn Draft::among_ridges(self : Draft) -> Array[Int32] raise DressError {
+  let out : Array[Int32] = []
+  for i, f in self.faces {
+    guard f.surface is Plane(..) else { continue }
+    let mut all = true
+    for l in f.loops {
+      for q in l {
+        all = all &&
+          at(self.edges, q.edge).curve is Line(..) &&
+          self.convex(q.edge) == Some(true)
+      }
+    }
+    if all {
+      out.push(i)
+    }
+  }
+  out
+}
+
+///|
 /// The prism of a lone blend wider than a flat face beside its edge, that face's far side
 /// (`plan_past_narrow_side` of run_out.rs, and the tests of the original's blend_room.rs and
 /// features.rs for the rest). Past a ridge it is the whole section. Past a valley, the foot of
@@ -865,7 +899,23 @@ fn past_far_side(
     }
   }
   guard narrow is Some((side, wide, beyond, g, valley)) else {
-    raise too_large()
+    // no far side along all of the edge: among flat faces that only ridges part a chamfer takes
+    // the half-space of its plane all the same
+    guard s.cut is Flat(_, _) else { raise too_large() }
+    // (at a corner of four faces the original's cut fails)
+    let corners = draft.corners()
+    let ends = at(draft.edges, s.edge).ends
+    guard at(corners, ends.0).length() == 3 && at(corners, ends.1).length() == 3 else {
+      raise too_large()
+    }
+    let bounds = draft.among_ridges()
+    guard plain.bounds.iter().all(f => bounds.contains(f)) else {
+      raise too_large()
+    }
+    guard !(draft.keeps_some(s.faces.0, [s]) && draft.keeps_some(s.faces.1, [s])) else {
+      raise too_large()
+    }
+    return { ..plain, bounds, }
   }
   // the kept face and the narrow one: into each from the edge, and out of the body
   let (a_in, a_out, a_back, f_in, f_out, f_face) = if side == 0 {
