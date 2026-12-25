@@ -1,0 +1,52 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/animation"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn delays(Int32, Double) -> Array[Int32]
+
+pub fn gif(Int32, Int32, Array[Bytes], Array[Int32]) -> Bytes?
+
+pub fn sampled(Int32, Int64, most? : Int64) -> (Array[Bool], Int32)
+
+// Errors
+
+// Types and methods
+type Apng
+pub fn Apng::finish(Self) -> Bytes?
+pub fn Apng::new(Int32, Int32, Int32) -> Self?
+pub fn Apng::push(Self, BytesView, Int32) -> Bool
+
+type Counts
+pub fn Counts::add(Self, BytesView, stride? : Int32) -> Unit
+pub fn Counts::new() -> Self
+pub fn Counts::palette(Self) -> Palette
+
+type Film
+pub fn Film::count(Self, BytesView) -> Bool
+pub fn Film::counted(Self) -> Array[Int32]
+pub fn Film::finish(Self) -> Bytes?
+pub fn Film::new(Format, Int32, Int32, Array[Int32]) -> Self?
+pub fn Film::push(Self, BytesView) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Format {
+  Gif
+  Apng
+}
+
+type Gif
+pub fn Gif::finish(Self) -> Bytes?
+pub fn Gif::new(Int32, Int32, Palette) -> Self?
+pub fn Gif::push(Self, BytesView, Int32) -> Bool
+
+type Palette
+pub fn Palette::colour(Self, Int32) -> Int32
+pub fn Palette::place(Self, Int32) -> Int32
+
+// Type aliases
+
+// Traits

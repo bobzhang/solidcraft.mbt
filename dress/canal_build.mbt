@@ -305,22 +305,33 @@ fn Draft::on_a_slanted_cone(
 }
 
 ///|
+/// How the outward normals of the faces lean on each other all along a chain, if that is alike.
+fn lean_at_all(canals : Array[Canal]) -> Double? raise DressError {
+  let mut low = @double.infinity
+  let mut high = -low
+  for c in canals {
+    for i in 0..<33 {
+      let k = c.station(i.to_double() / 32.0)
+      let (_, _, _, normal) = c.wall_at(k.along, k.across_e)
+      let q = normal.dot(c.normal)
+      low = fmin(low, q)
+      high = fmax(high, q)
+    }
+  }
+  if high - low < 1.0e-9 {
+    Some(0.5 * (low + high))
+  } else {
+    None
+  }
+}
+
+///|
 /// Whether the two faces of a curved edge meet at one angle all along it.
 fn Draft::leans_alike(
   self : Draft,
   cut : (Int32, Int32, Cut),
 ) -> Bool raise DressError {
-  let c = self.canal(cut.1, cut.2)
-  let mut low = @double.infinity
-  let mut high = -low
-  for i in 0..<33 {
-    let k = c.station(i.to_double() / 32.0)
-    let (_, _, _, normal) = c.wall_at(k.along, k.across_e)
-    let q = normal.dot(c.normal)
-    low = fmin(low, q)
-    high = fmax(high, q)
-  }
-  high - low < 1.0e-9
+  lean_at_all([self.canal(cut.1, cut.2)]) is Some(_)
 }
 
 ///|
@@ -357,6 +368,10 @@ fn Draft::held_along(
     let closed = ends
       .iter()
       .all(v => ends.iter().filter(w => w == v).count() == 2)
+    // where the faces meet at one angle all along the chain every place gives the same offset
+    if !closed && lean_at_all(canals) is Some(_) {
+      return canals
+    }
     guard closed == alone else {
       raise NotCovered(
         if closed {

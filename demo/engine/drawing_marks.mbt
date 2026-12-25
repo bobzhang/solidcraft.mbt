@@ -350,7 +350,10 @@ fn record_numbers(s : Session) -> Unit {
 
 ///|
 /// The sheet that `{drawing, sheet}` names as a PDF file, or without `sheet` all of the drawing's.
-fn asked_pdf(s : Session, text : String) -> Bytes raise {
+fn asked_pdf(
+  s : Session,
+  text : String,
+) -> (Bytes, Array[(String, @drawing.SheetPicture)]) raise {
   guard @json.parse(text) is Object(asked) else {
     raise Unfit("Nothing was asked.")
   }
@@ -369,7 +372,52 @@ fn asked_pdf(s : Session, text : String) -> Bytes raise {
     )
   })
   // A viewer is asked to print it as large as the paper.
-  @drawing.pdf_of(pictures, d.name, actual_size=true)
+  let file = @drawing.pdf_of(pictures, d.name, actual_size=true)
+  let named = pictures.mapi((i, picture) => (sheet_name(d, sheets[i]), picture))
+  (file, named)
+}
+
+///|
+fn sheet_name(d : @drawing.Drawing, sheet : UInt64) -> String {
+  for s in d.sheets {
+    if s.id == sheet {
+      return s.name
+    }
+  }
+  ""
+}
+
+///|
+/// What a file made of these sheets is without, by sheet, as `drawing_file` answers it: "" when it
+/// has everything. In a DXF that is every picture too.
+fn file_lacks(
+  sheets : Array[(String, @drawing.SheetPicture)],
+  dxf~ : Bool,
+) -> String {
+  let out = []
+  for one in sheets {
+    let (name, picture) = one
+    let what = picture.left_out.copy()
+    let pictures = if dxf { picture.scene.pictures() } else { 0 }
+    if pictures == 1 {
+      what.push("1 picture or shaded view, which a DXF can't hold")
+    } else if pictures > 1 {
+      what.push("\{pictures} pictures or shaded views, which a DXF can't hold")
+    }
+    if !what.is_empty() {
+      out.push(
+        Json::object({
+          "sheet": Json::string(name),
+          "what": Json::array(what.map(w => Json::string(w))),
+        }),
+      )
+    }
+  }
+  if out.is_empty() {
+    ""
+  } else {
+    Json::object({ "without": Json::array(out) }).stringify()
+  }
 }
 
 ///|

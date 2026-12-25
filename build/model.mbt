@@ -398,6 +398,7 @@ fn Run::new(
     doubts: [],
     sources: Map([]),
     moves: [],
+    carries: [],
     families: [],
     cutters: [],
     extra: 0,
@@ -451,6 +452,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
         self.follow_sheets(f, after)
         self.follow_sides(f)
         self.follow_threads(f, after)
+        self.note_level_names(after)
         outcome
       } catch {
         e => {
@@ -519,7 +521,7 @@ fn Run::evaluate(self : Run) -> Array[FeatureResult] {
     if !same_bodies(bodies, after) {
       after = bodies
     }
-    if !self.touched.is_empty() {
+    if !self.touched.is_empty() && !f.makes_envelope() {
       self.feature_bodies[f.id] = self.touched
     }
     results.push({

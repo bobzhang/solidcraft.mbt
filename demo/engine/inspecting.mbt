@@ -2,7 +2,7 @@
 
 ///|
 /// `{"command", ...}` with the command's own parameters, bodies by the titles they have in the
-/// browser: `mass` (`bodies`), `interference` (`bodies`, `against`, `skip_within`) or
+/// browser: `mass` (`bodies`), `part_properties` and `assembly_mass` (weighing.mbt), `interference` (`bodies`, `against`, `skip_within`) or
 /// `clearance` (those and `clearance`, `min_volume`, `tolerance`, `nearest`). Or `{"error"}`.
 /// `continuity`, `minimum_radius`, `isocurve` and `curvature_comb` take their faces and edges as
 /// `{"body", "face"}` and `{"body", "edge"}`, by the numbers they have in `mesh`; see
@@ -24,6 +24,8 @@ pub fn inspect(asked : String) -> String {
     }
     let answer = match command {
       "mass" => mass(s.model, fields)
+      "part_properties" => part_properties(s, fields)
+      "assembly_mass" => assembly_mass(s.model)
       "interference" => interference(s.model, fields)
       "clearance" => clearance(s.model, fields)
       "free_occurrences" => free_occurrences(s.model, fields)

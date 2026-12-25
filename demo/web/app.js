@@ -45,7 +45,7 @@ worker.onerror = e => unloaded("The modelling engine did not start" + (e.message
 function unloaded(text) {
   const kept = worker.kept();
   fail(text + (kept ? " Save your design before you reload the page." : " The connection may have broken off."), "The modelling engine could not be loaded");
-  $("#dialog .end").replaceChildren(...(kept ? [el("button", { className: "second", textContent: "Save the design", onclick: () => download(kept.bytes, kept.name + ".solidcraft") })] : []), el("button", { className: "primary", textContent: "Reload", onclick: () => location.reload() }));
+  $("#dialog .end").replaceChildren(...(kept ? [el("button", { className: "second", textContent: "Save the design", onclick: () => download(kept.bytes, kept.name + (new Uint8Array(kept.bytes)[0] === 0x50 ? ".sc" : ".solidcraft")) })] : []), el("button", { className: "primary", textContent: "Reload", onclick: () => location.reload() }));
 }
 
 function fail(message, title = "That did not work") {
@@ -372,9 +372,13 @@ function renderTools() {
     return b;
   };
   const side = t => () => { const from = part || tool_(); if (tool_()) endTool(); page.close(); tab = !from && tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
-  let menus = [...Map.groupBy(parts.filter(p => p.menu), p => p.menu.title)].map(([title, own]) => ({ title, icon: own[0].menu.icon, items: () => own.flatMap(p => p.menu.items()), on: own.includes(part) }));
-  // One menu for all parts where there isn't room for each; Inspect stays by itself as long as it can.
-  if (menus.length > 1 && innerWidth < 1240 + 80 * menus.length) { const by = innerWidth >= 1280 ? menus.filter(m => m.title === "Inspect") : [], all = menus.filter(m => !by.includes(m)); menus = [{ title: "Design", icon: all[0].icon, items: () => all.flatMap(m => [m.title, ...m.items()]), on: all.some(m => m.on) }, ...by]; }
+  let menus = partMenus().map(([title, own]) => ({ title, icon: own[0].icon, items: () => own.flatMap(m => m.items()), on: own.some(m => m.part === part && (!m.on || m.on())) }));
+  // One menu for all parts where there isn't room for each; Inspect and View stay by themselves as long as they can.
+  if (menus.length > 1 && innerWidth < 1240 + 95 * menus.length) {
+    const into = (title, all) => ({ title, icon: (all.find(m => m.title === title) || all[0]).icon, items: () => all.flatMap(m => [...(all.length > 1 ? [m.title] : []), ...m.items()]), on: all.some(m => m.on) });
+    const [inspect, view] = [["Inspect"], ["View", "Details"]].map(names => names.flatMap(name => menus.filter(m => m.title === name))), rest = menus.filter(m => !inspect.includes(m) && !view.includes(m));
+    menus = innerWidth >= 1280 ? [into("Design", rest), into("Inspect", inspect), into("View", view)] : [into("Design", menus)];
+  }
   $("#tools").replaceChildren(
     group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
@@ -394,6 +398,9 @@ function renderTools() {
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
 const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_fillet", "surface_chamfer", "surface_match", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
+/** The menus of the parts, in their order: [title, [{ part, icon, items }]]. */
+const PART_MENUS = ["Assembly", "Drawings", "Variants", "Details", "Inspect", "View"];
+const partMenus = () => [...Map.groupBy(parts.flatMap(p => [p.menu || []].flat().map(m => ({ part: p, ...m }))), m => m.title)].sort((a, b) => PART_MENUS.indexOf(a[0]) - PART_MENUS.indexOf(b[0]));
 /** The tools behind a button of the toolbar, under it. */
 const menuList = (from, kinds) => menuOf(from, kinds.map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]));
 /** A list to choose from under a button: picture, name, what it does, and doing it. */
@@ -403,12 +410,13 @@ function menuOf(from, items) {
   m.replaceChildren(...items.map(item => { if (typeof item === "string") return el("h4", { textContent: item }); const [picture, title, tip, act] = item, b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
   m.dataset.from = from.id;
   m.classList.toggle("wide", items.length > 11);
-  m.classList.remove("widest");
+  m.classList.remove("widest", "four");
   m.style.maxHeight = "none";
   m.showPopover();
   const at = from.getBoundingClientRect();
-  // What two columns can't show at once gets a third where there is room for it.
+  // What two columns can't show at once gets a third where there is room for it, then a fourth.
   if (m.offsetHeight > innerHeight - at.bottom - 14) m.classList.add("widest");
+  if (m.offsetHeight > innerHeight - at.bottom - 14) m.classList.add("four");
   m.style.left = "8px"; // it is as wide as it needs before it moves under its button
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.style.top = at.bottom + 6 + "px";
@@ -827,6 +835,7 @@ function pickForTool(x, y) {
     const e = view.pickEdge(x, y, 9, true), body = e && state.bodies[e.body].key;
     if (!e) return;
     const i = tool.edges.findIndex(o => o.body === body && o.edge === e.edge);
+    tool.said = "";
     i >= 0 ? tool.edges.splice(i, 1) : (tool.edges.length && tool.edges[0].body !== body && (tool.edges = []), tool.edges.push({ body, edge: e.edge }));
   } else if (b && want === "face") {
     if (p.face == null) return; // the cut of a section is no face
@@ -839,6 +848,78 @@ function pickForTool(x, y) {
     if (f && at) tool.values[f.key] = at.map(v => String(state.units === "mm" ? +v.toFixed(3) : +(v / state.unitSize).toFixed(5)));
   }
   showPicks(); renderPane();
+}
+/** The body that edges are chosen on: that of those picked, or the only one shown. */
+function edgesOf() {
+  if (tool.edges.length) return tool.edges.at(-1).body;
+  const seen = state.bodies.filter(shown);
+  return seen.length === 1 ? seen[0].key : null;
+}
+/** Take many edges at once: `how` is "loop", "parallel" or "sharp"; those picked stay, the last one last. */
+async function takeEdges(how, more = {}) {
+  const t = tool, body = edgesOf(), last = t.edges.at(-1), again = how === "loop" && t.loop?.edge === last?.edge && t.loop?.body === body ? t.loop : null;
+  const before = again ? again.before : t.edges, face = again && again.faces[(again.faces.indexOf(again.face) + 1) % again.faces.length];
+  let got;
+  try { got = await page.call("choose_edges", JSON.stringify({ how, body: indexOf(body), ...(last ? { edge: last.edge } : {}), ...(face != null ? { face } : {}), ...more })); } catch (e) { got = { error: e.message }; }
+  if (tool !== t || (t.edges.length && t.edges.at(-1) !== last)) return;
+  t.said = got.error || (!got.edges.length ? "The body has no such edges." : got.unsure ? `${got.unsure} ${got.unsure === 1 ? "corner" : "corners"} left out: whether outward or inward can't be told.` : "");
+  if (!got.error) {
+    const had = new Set(before.map(e => e.edge));
+    t.edges = [...got.edges.filter(e => !had.has(e)).map(edge => ({ body, edge })), ...before];
+    t.loop = how === "loop" ? { body, edge: last.edge, before, face: got.face, faces: got.faces } : null;
+  }
+  showPicks(); renderPane();
+}
+/** The buttons for it. */
+function manyEdges() {
+  const on = edgesOf(), some = tool.edges.length, corners = ["fillet", "chamfer"].includes(tool.kind), b = (text, title, act) => el("button", { type: "button", className: "second", textContent: text, title, onclick: act });
+  const looped = tool.loop && tool.loop.edge === tool.edges.at(-1)?.edge && tool.loop.faces.length > 1;
+  const all = [
+    ...(some ? [b(looped ? "Its other loop" : "Its whole loop", "The edges round the face, with the last one picked", () => takeEdges("loop")), b("All parallel", "Every straight edge that runs as the last one picked", () => takeEdges("parallel"))] : []),
+    ...(corners && on ? [b("Outward corners", "Every sharp edge that stands out", () => takeEdges("sharp", { side: "outward" })), b("Inward corners", "Every sharp edge that lies in a corner", () => takeEdges("sharp", { side: "inward" }))] : []),
+    ...(some > 1 ? [b("None", "Start over", () => { tool.edges = []; tool.loop = null; tool.said = ""; showPicks(); renderPane(); })] : []),
+  ];
+  return [...(all.length ? [el("div", { className: "acts", id: "many-edges" }, ...all)] : []), ...(tool.said ? [el("p", { className: "dim", id: "many-said", role: "status", textContent: tool.said })] : [])];
+}
+/** Every body shown, or those shown hidden and the hidden ones shown. */
+function showBodies(on) { const next = new Map(state.bodies.map(b => [b.key, on ?? !shown(b)])); isolate = null; for (const [k, v] of next) hidden.set(k, v); relook(); renderTree(); renderPane(); }
+/** The buttons that choose many bodies at once. */
+function manyBodies() {
+  const seen = state.bodies.filter(b => shown(b)).map(b => b.key), b = (text, title, to) => el("button", { type: "button", className: "second", textContent: text, title, onclick: () => { tool.bodies = to; showPicks(); syncPicked(); renderTree(); renderPane(); } });
+  if (seen.length < 3) return [];
+  const rest = seen.filter(k => !tool.bodies.includes(k));
+  const look = k => { const x = state.bodies[indexOf(k)]; return x && JSON.stringify([x.color, x.opacity]); }, last = tool.bodies.at(-1), alike = last ? rest.filter(k => look(k) === look(last)) : [];
+  return [el("div", { className: "acts", id: "many-bodies" }, ...(rest.length ? [b("All shown", "Every body in the picture", [...tool.bodies, ...rest])] : []), ...(tool.bodies.length && rest.length ? [b("The others", "The shown bodies that are not picked, in place of those picked", rest)] : []), ...(alike.length ? [b("Same look", "The shown bodies with the colour of the last one picked", [...tool.bodies, ...alike])] : []), ...(tool.bodies.length > 1 ? [b("None", "Start over", [])] : []))];
+}
+/** What the open tool has picked, as things to keep under a name. */
+const chosenNow = () => !tool ? [] : TOOLS[tool.kind].pick === "edges" ? tool.edges.map(e => ({ type: "edge", body: indexOf(e.body), edge: e.edge })) : wantsBodies() ? tool.bodies.map(k => ({ type: "body", body: indexOf(k) })) : [];
+/** Give a tool what was kept: that which it takes, in place of what it has. */
+function giveChosen(items, from) {
+  const edges = TOOLS[tool.kind].pick === "edges", got = items.filter(i => i.type === (edges ? "edge" : "body"));
+  // A tool takes edges of one body.
+  const body = got.at(-1)?.body, own = edges ? got.filter(i => i.body === body) : got;
+  if (edges) { tool.edges = own.map(i => ({ body: state.bodies[i.body].key, edge: i.edge })); tool.loop = null; tool.said = own.length < got.length ? "Only the edges of one body: a step takes no more." : ""; } else tool.bodies = own.map(i => state.bodies[i.body].key);
+  tool.kept = from && { name: from, had: JSON.stringify(chosenNow()), rest: items.filter(i => !own.includes(i)) };
+  showPicks(); syncPicked(); renderTree(); renderPane();
+}
+/** Keep the picks of the open tool under a name, new or that of the set they were taken from; the tool goes on as it was. */
+async function keepChosen(into) {
+  const { kind, values, edges, bodies } = tool, had = state, items = chosenNow();
+  try { await page.change("Keeping the selection", "chosen_set", JSON.stringify(into ? { do: "update", set: into.name, items: [...into.rest, ...items] } : { do: "save", items })); } catch (e) { if (tool) { tool.said = e.message; renderPane(); } return; }
+  for (let i = 0; i < 100 && state === had; i++) await new Promise(r => setTimeout(r, 20));
+  if (tool || state === had || sketcher?.on) return;
+  startTool(kind);
+  if (tool?.kind !== kind) return;
+  Object.assign(tool, { values, edges, bodies }); tool.said = into ? "Changed: it holds these now." : "Kept. Inspect, Kept selections has it.";
+  showPicks(); syncPicked(); renderTree(); renderPane();
+}
+/** The row to keep what is picked, and to take what was kept before. */
+function keptRow() {
+  const type = TOOLS[tool.kind].pick === "edges" ? "edge" : "body", now = chosenNow(), sets = (page.part("chosen")?.sets || []).filter(s => s.items.some(i => i.type === type));
+  const from = el("select", { id: "kept-from", ariaLabel: "Take a kept selection", onchange: () => { const s = sets[+from.value]; if (s) giveChosen(s.items, s.name); } }, el("option", { value: "", textContent: "Take a kept selection…" }), ...sets.map((s, i) => el("option", { value: i, textContent: s.name })));
+  const keep = now.length > 1 && !tool.own ? [el("button", { type: "button", className: "second", textContent: "Keep these", title: "Keep them under a name in the design, to choose them again", onclick: () => keepChosen() })] : [];
+  const into = tool.kept, put = into && !tool.own && now.length && JSON.stringify(now) !== into.had && sets.some(s => s.name === into.name) ? [el("button", { type: "button", className: "second", textContent: "Change " + into.name, title: "Keep these in it, in place of those it had", onclick: () => keepChosen(into) })] : [];
+  return [...(keep.length || sets.length ? [el("div", { className: "acts", id: "kept-row" }, ...keep, ...put, ...(sets.length ? [from] : []))] : []), ...(type === "body" && tool.said ? [el("p", { className: "dim", id: "many-said", role: "status", textContent: tool.said })] : [])];
 }
 /** The curve of the sketch a tool uses that is under the pointer, of those that `fits`. */
 function curveUnder(x, y, fits) {
@@ -1109,7 +1190,11 @@ function paneTool() {
     out.push(el("p", { className: "dim", textContent: t.many ? (n ? `${n} ${n === 1 ? "corner" : "corners"} picked. Click one again to leave it out.` : t.ask) : t.asks[n] && (!n || tool.values.onto === "pick") ? t.asks[n] : "Click again to start over." }));
     if (n && !t.many) out.push(facts(tool.spots.slice(0, tool.values.onto === "pick" ? 2 : 1).map((s, i) => [i ? "2. To" : "1. Bring", what(s)])));
   } else if (t.pick === "refs") out.push(el("p", { className: "dim", textContent: refFields().some(f => !given(tool.values[f.key]) && !f.free) || refAt()?.many ? `Click in the view: ${refAt().label.toLowerCase()}.` : "A click goes to the last place, or to the one you touch here." }));
-  else if (t.pick) out.push(el("p", { className: "dim", textContent: t.pick === "edges" && tool.edges.length ? `${tool.edges.length} ${tool.edges.length === 1 ? "edge" : "edges"} picked. Click one again to leave it out.` : t.pick === "face" && tool.face ? `On ${state.bodies[indexOf(tool.face.body)]?.name || "a face"}.` : t.ask }));
+  else if (t.pick) {
+    out.push(el("p", { className: "dim", textContent: t.pick === "edges" && tool.edges.length ? `${tool.edges.length} ${tool.edges.length === 1 ? "edge" : "edges"} picked. Click one again to leave it out.` : t.pick === "face" && tool.face ? `On ${state.bodies[indexOf(tool.face.body)]?.name || "a face"}.` : t.ask }));
+    if (t.pick === "edges") out.push(...manyEdges(), ...keptRow());
+    else if (t.pick === "bodies") out.push(...manyBodies(), ...keptRow());
+  }
   if (tool.bodies.length) { const names = tool.bodies.map(k => state.bodies[indexOf(k)]?.name); out.push(facts(tool.kind === "combine" ? [["Keep", names[0]], ...names.slice(1).map(n => ["With", n])] : tool.kind === "finger_joint" ? names.map((n, i) => [i ? "Joined to it" : "First plate", n]) : names.length > 6 ? [["Bodies", String(names.length)]] : names.map(n => ["Body", n]))); }
   else if (state.bodies.length && t.fields.some(f => f.point)) out.push(el("p", { className: "dim", textContent: "Click a body to take a point from it." }));
   const form = el("form", { onsubmit: e => { e.preventDefault(); applyTool(); } });
@@ -1182,7 +1267,7 @@ function renderTree() {
   for (const c of state.components) { if (!kids.has(c.parent)) kids.set(c.parent, []); kids.get(c.parent).push(c); }
   const frag = document.createDocumentFragment();
   const under = (id, seen = new Set()) => { if (seen.has(id)) return []; seen.add(id); return [...(byComp.get(id) || []), ...(kids.get(id) || []).flatMap(c => under(c.id, seen))]; };
-  const eye = (list, label) => { const on = list.some(shown); return el("button", { title: (on ? "Hide " : "Show ") + label, onclick: e => { e.stopPropagation(); isolate = null; for (const b of list) hidden.set(b.key, !on); relook(); } }, ico(on ? "eye" : "eyeoff")); };
+  const eye = (list, label) => { const on = list.some(shown); return el("button", { title: (on ? "Hide " : "Show ") + label, onclick: e => { e.stopPropagation(); isolate = null; for (const b of list) hidden.set(b.key, !on); relook(); if (!tool && !part) renderPane(); } }, ico(on ? "eye" : "eyeoff")); };
   const bodyRow = (b, depth) => {
     const r = el("div", { className: "row" + (shown(b) ? "" : " off") + ((wantsBodies() ? tool.bodies.includes(b.key) : selected?.body === b.key) ? " on" : ""), title: b.name, onclick: () => { if (part?.bodies?.()) return part.click({ body: indexOf(b.key), name: b.name }); if (!wantsBodies()) return select(b.key); takeBody(b.key); showPicks(); renderPane(); }, ondblclick: () => view?.fit(new Set([indexOf(b.key)])) });
     r.setAttribute("role", "treeitem");
@@ -1334,6 +1419,25 @@ function renderPane() {
 const ranges = new Map(); // a slider keeps the range it had when the design was opened
 /** Do something with a parameter of the user; what it says when that fails shows where it was asked. */
 function param(act, more, text) { fresh = false; ask({ type: "param", act, ...more }, text); }
+/** The groups of the parameters, each after the one it is in, with its whole name. */
+function paramGroups() {
+  const all = state.paramGroups?.groups || [], out = [], walk = (parent, path, deep) => { for (const g of all) if ((g.parent || 0) === parent && deep < 9) { const name = path ? path + (g.namespace ? "." : " / ") + g.name : g.name; out.push({ ...g, path: name }); walk(g.id, name, deep + 1); } };
+  walk(0, "", 0);
+  return out;
+}
+const groupOf = p => paramGroups().find(g => g.id === state.paramGroups.members[p.name]);
+/** The parameters of the user in a group, 0 for those in none, favourites first. */
+const listed = id => state.params.filter(p => p.user && (groupOf(p)?.id || 0) === id).sort((a, b) => b.favorite - a.favorite);
+/** A window to rename or delete a group. */
+function editGroup(g) {
+  const d = $("#dialog"), name = el("input", { type: "text", id: "g-name", value: g.name, spellcheck: false, autocomplete: "off" });
+  const form = el("form", { onsubmit: e => { e.preventDefault(); d.close(); if (name.value.trim() && name.value.trim() !== g.name) param("group", { do: "rename", group: g.id, label: name.value.trim() }, "Renaming " + g.name); } },
+    el("div", { className: "field" }, el("label", { htmlFor: "g-name", textContent: "Name" }), name),
+    el("div", { className: "end" }, el("button", { type: "button", className: "second", textContent: "Delete the group", title: "Its parameters stay", onclick: () => { d.close(); param("group", { do: "delete", group: g.id }, "Deleting " + g.name); } }), el("button", { type: "button", className: "second", textContent: "Cancel", onclick: () => d.close() }), el("button", { className: "primary", textContent: "OK" })));
+  d.replaceChildren(el("h2", { textContent: "Group " + g.path }), form);
+  d.showModal();
+  name.focus();
+}
 /** A window to add a parameter, or to rename one, comment on it, see its uses or delete it. */
 function editParam(p) {
   const d = $("#dialog"), field = (id, label, x) => el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), Object.assign(x, { id }));
@@ -1341,6 +1445,13 @@ function editParam(p) {
   const name = text(p?.name || ""), value = text(""), comment = text(p?.comment || ""), all = [state.units, ...["mm", "cm", "in"].filter(u => u !== state.units), "deg", ""];
   const unit = el("select", {}, ...all.map(u => el("option", { value: u, textContent: u === "deg" ? "deg, an angle" : u || "none, a plain number" })));
   const bad = el("p", { className: "bad", role: "alert", hidden: true }), uses = el("div", { id: "users" });
+  // Where it stands in the list: its group, and its place among those it is listed with.
+  const own = p && groupOf(p), mates = p ? listed(own?.id || 0) : [], here = mates.findIndex(q => q.name === p?.name), beside = p && mates[here - 1] && mates[here - 1].favorite === p.favorite, under = p && mates[here + 1] && mates[here + 1].favorite === p.favorite;
+  const go = (to, after) => { d.close(); param("move", { name: p.name, target: mates[to].name, after }, "Moving " + p.name); };
+  const group = el("select", {}, el("option", { value: "0", textContent: "None" }), ...paramGroups().map(g => el("option", { value: g.id, textContent: g.path, disabled: !!g.namespace, selected: g.id === own?.id })), el("option", { value: "new", textContent: "A new group…" }));
+  const label = text(""), fresh = field("v-new-group", "Name of the group", label); fresh.hidden = true;
+  group.disabled = !!own?.namespace; group.onchange = () => { fresh.hidden = group.value !== "new"; if (!fresh.hidden) label.focus(); };
+  const place = [field("v-group", "Group", group), fresh, el("div", { className: "acts" }, el("button", { type: "button", className: "second", textContent: "Earlier in the list", disabled: !beside || p.unit === "text", onclick: () => go(here - 1, false) }), el("button", { type: "button", className: "second", textContent: "Later in the list", disabled: !under || p.unit === "text", onclick: () => go(here + 1, true) }))];
   const form = el("form", { onsubmit: e => {
     e.preventDefault();
     const to = name.value.trim(), why = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(to) ? "A name is letters, digits and _, and starts with a letter." : state.params.some(q => q.name === to && q !== p) ? `There is a parameter ${to} already.` : !p && !value.value.trim() ? "Give it a value." : "";
@@ -1348,7 +1459,9 @@ function editParam(p) {
     d.close();
     if (!p) return param("add", { name: to, expression: value.value.trim(), unit: unit.value, comment: comment.value.trim() }, "Adding " + to);
     if (to !== p.name || comment.value.trim() !== p.comment) param("edit", { name: p.name, to, comment: comment.value.trim() }, "Changing " + p.name);
-  } }, field("v-name", "Name", name), ...(p ? [] : [el("div", { className: "two" }, field("v-value", "Value", value), field("v-unit", "Unit", unit))]), field("v-comment", "Comment", comment), uses, bad,
+    if (group.value === "new") { if (label.value.trim()) param("group", { do: "create", label: label.value.trim(), name: to }, "Making the group " + label.value.trim()); }
+    else if (+group.value !== (own?.id || 0)) param("group", { do: "assign", name: to, group: +group.value }, "Moving " + to);
+  } }, field("v-name", "Name", name), ...(p ? [] : [el("div", { className: "two" }, field("v-value", "Value", value), field("v-unit", "Unit", unit))]), field("v-comment", "Comment", comment), ...(p ? place : []), uses, bad,
   el("div", { className: "end" }, ...(p ? [el("button", { type: "button", className: "second", textContent: "Delete", disabled: !!p.uses, title: p.uses ? "Something uses it" : "", onclick: () => { d.close(); param("delete", { name: p.name }, "Deleting " + p.name); } })] : []), el("button", { type: "button", className: "second", textContent: "Cancel", onclick: () => d.close() }), el("button", { className: "primary", textContent: p ? "Keep" : "Add" })));
   if (p) worker.postMessage({ type: "users", name: p.name });
   d.replaceChildren(el("h2", { textContent: p ? "Parameter " + p.name : "New parameter" }), form);
@@ -1365,7 +1478,7 @@ function importParams() {
   x.click();
 }
 function paneParams() {
-  const user = state.params.filter(p => p.user).sort((a, b) => b.favorite - a.favorite || !!b.uses - !!a.uses);
+  const groups = paramGroups(), user = [0, ...groups.map(g => g.id)].flatMap(listed);
   const does = el("div", { className: "keyrow" }, el("button", { textContent: "Add…", onclick: () => editParam() }), el("button", { textContent: "Import…", title: "Take parameters from a CSV or JSON list", onclick: importParams }), ...(user.length ? [el("button", { textContent: "Export", title: "The parameters as a CSV list", onclick: () => ask({ type: "csv" }, "Exporting") })] : []));
   if (!user.length) return [el("p", { className: "dim", textContent: "This design has no parameters of its own." }), does, ...others()];
   const rows = user.map(p => {
@@ -1396,7 +1509,10 @@ function paneParams() {
     if (p.comment) box.append(el("div", { className: "dim", textContent: p.comment }));
     return box;
   });
-  return [...rows, does, ...built(), ...others()];
+  const heads = new Map(groups.map(g => [g.id, el("div", { className: "head pgroup" }, el("h3", { textContent: g.path }), ...(g.namespace ? [] : [el("button", { className: "quiet more-of", title: "Rename or delete the group " + g.path, onclick: () => editGroup(g) }, ico("edit"))]))]));
+  const list = user.flatMap((p, i) => { const g = groupOf(p)?.id || 0; return [...(g && g !== (user[i - 1] && groupOf(user[i - 1])?.id || 0) ? [heads.get(g)] : []), rows[i]]; });
+  const empty = groups.filter(g => !listed(g.id).length && !groups.some(o => o.parent === g.id)).map(g => heads.get(g.id));
+  return [...list, ...empty, does, ...built(), ...others()];
 }
 function built() {
   const t = state.times;
@@ -1424,7 +1540,7 @@ function paneAbout() {
   const b = selected && state.bodies[indexOf(selected.body)];
   if (!b) {
     const seen = state.bodies.filter(shown), vol = state.bodies.reduce((s, b) => s + (b.volume || 0), 0);
-    return [el("h3", { textContent: state.name || "Design" }), facts([["Bodies", `${num(state.bodies.length, 0)}, ${num(seen.length, 0)} shown`], ["Components", num(state.components.length, 0)], ["Features", num(state.features.length, 0)], ["Total volume", unit3(vol)], ["Triangles drawn", num(view?.counts?.triangles || 0, 0)]]), ...notCovered(), ...built()];
+    return [el("h3", { textContent: state.name || "Design" }), facts([["Bodies", `${num(state.bodies.length, 0)}, ${num(seen.length, 0)} shown`], ["Components", num(state.components.length, 0)], ["Features", num(state.features.length, 0)], ["Total volume", unit3(vol)], ["Triangles drawn", num(view?.counts?.triangles || 0, 0)]]), ...(seen.length < state.bodies.length ? [el("div", { className: "acts", id: "all-bodies" }, el("button", { className: "second", textContent: "Show all bodies", onclick: () => showBodies(true) }), el("button", { className: "second", textContent: "Swap shown and hidden", onclick: () => showBodies() }))] : []), ...notCovered(), ...built()];
   }
   const comp = state.components.find(c => c.id === b.component), size = b.max && V.sub(b.max, b.min);
   if (b.measured && b.area != null && !b.max && !b.sizing) { b.sizing = true; ask({ type: "measure", body: indexOf(b.key), revision: state.serial }); }
@@ -1768,6 +1884,8 @@ const page = {
   numbers: (call, ...args) => askPart({ as: "numbers", call, args }),
   change(text, call, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, args }); },
   bytes: (call, files, ...more) => askPart({ as: "bytes", call, files, more }),
+  /** The same for a call that takes files. */
+  changeWith(text, call, files, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, files, args }); },
   /** The design as it was after the last change, { name, bytes }, or null. */
   kept: () => worker.kept(),
   openBytes(bytes, name, from) { reference = null; sample = null; openBytes(bytes, name, from); },
@@ -1782,7 +1900,7 @@ const page = {
   open(p) { if (tool) endTool(); if (!part) bare = !tab && innerWidth < 560; if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
   close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab = bare ? null : tab || "about"; renderTools(); renderPane(); },
   redraw() { renderTools(); if (parts.some(p => p.tree)) renderTree(); if (part) renderPane(); },
-  tool: startTool, roll: goTo, part: name => parts.find(p => p.name === name),
+  tool: startTool, give: items => giveChosen(items), roll: goTo, part: name => parts.find(p => p.name === name),
   pick(i = selectedFeature) { if (i != null) pickFeature(i); drawChips(); },
   cover(node) { $("#cover").replaceChildren(...(node ? [node] : [])); $("#cover").hidden = !node; },
   get section() { return planes || (cut ? view.cuts : []); },
@@ -1840,11 +1958,11 @@ function hitAt(x, y) {
 /** All that can be done now, as [icon, name, what it does, doing it]. */
 function commands() {
   const tools = ["sketch", "extrude", "revolve", ...ALONG[2], "measure", ...MENUS.flatMap(m => m[2])].map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]);
-  const seen = [["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
+  const seen = [["Show all bodies", "Those that are hidden too", () => showBodies(true)], ["Swap shown and hidden", "Hide what is shown, and show what is hidden", () => showBodies()], ["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
   const file = [["open", "Open", "A design or a STEP file of this computer (Ctrl+O)", () => $("#file").click()], ["samples", "Designs", "Designs from the SolidCraft project", samples]];
   if (!state) return file;
   const out = [["export", "STEP", "The exact shapes, for other CAD programs", () => exportAs("step")], ["export", "STL", "Triangles only, for 3D printing", () => exportAs("stl")], ["export", "3MF", "For 3D printing, with names and colours", () => exportAs("3mf")], ["export", "OBJ", "Triangles with the names of the bodies", () => exportAs("obj")], ...parts.flatMap(p => p.exports?.() || [])].map(([i, name, tip, act]) => [i, "Export " + name, tip, act]);
-  return [...tools, ...parts.flatMap(p => p.menu?.items() || []), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];
+  return [...tools, ...partMenus().flatMap(([, own]) => own.flatMap(m => m.items())), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];
 }
 /** A window to type a part of a command's name in. */
 function palette() {
@@ -1888,7 +2006,7 @@ function pasteLook() {
 
 // ---------------------------------------------------------------- the rest
 // The toolbar is laid out anew when another number of its menus finds room.
-const room = () => [1280, 1240 + 80 * new Set(parts.filter(p => p.menu).map(p => p.menu.title)).size, 1720].filter(w => innerWidth >= w).length;
+const room = () => [1280, 1240 + 95 * partMenus().length, 1720].filter(w => innerWidth >= w).length;
 let roomy = 0;
 addEventListener("resize", () => { if (roomy !== room()) { roomy = room(); renderTools(); } });
 $("#menu").addEventListener("keydown", e => {
@@ -1900,7 +2018,7 @@ addEventListener("keydown", e => {
   if (e.target.matches("input,textarea,select") || $("#dialog").open) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (sketcher?.on) {
-    const does = mod ? (k === "z" ? () => sketcher.step(!e.shiftKey) : k === "s" ? () => {} : k === "c" && !getSelection().toString() ? () => sketcher.copy() : k === "x" ? () => sketcher.cut() : k === "v" ? () => sketcher.paste(true) : null) : k === "escape" ? () => sketcher.escape() : k === "delete" || k === "backspace" ? () => sketcher.remove() : k === "x" ? () => sketcher.construction() : k === "f" ? () => sketcher.face() : k === "enter" ? () => sketcher.enter() : e.altKey ? null : /^[\d.]$/.test(k) ? (x => x && (() => { x.value = k; x.dispatchEvent(new Event("input")); x.focus(); }))(document.querySelector("#pane .field input[id^=k-]")) : ((t => t && (() => sketcher.use(t[0])))(Object.entries(SKETCH_TOOLS).find(([, t]) => t.key === k)));
+    const does = mod ? (k === "z" ? () => sketcher.step(!e.shiftKey) : k === "s" ? () => {} : k === "c" && !getSelection().toString() ? () => sketcher.copy() : k === "x" ? () => sketcher.cut() : k === "a" ? () => sketcher.all() : k === "v" ? () => sketcher.paste(true) : null) : k === "escape" ? () => sketcher.escape() : k === "delete" || k === "backspace" ? () => sketcher.remove() : k === "x" ? () => sketcher.construction() : k === "f" ? () => sketcher.face() : k === "enter" ? () => sketcher.enter() : e.altKey ? null : /^[\d.]$/.test(k) ? (x => x && (() => { x.value = k; x.dispatchEvent(new Event("input")); x.focus(); }))(document.querySelector("#pane .field input[id^=k-]")) : ((t => t && (() => sketcher.use(t[0])))(Object.entries(SKETCH_TOOLS).find(([, t]) => t.key === k)));
     if (does && !(k === "enter" && e.target.matches("button"))) { e.preventDefault(); does(); }
     return;
   }

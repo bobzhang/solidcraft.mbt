@@ -473,12 +473,8 @@ test "a contact set doesn't stop the check of what goes into each other along a 
   )
   let done = @motion.interference(model, { "study": "In" })
   assert_true(done.stopped.at is None && !done.clear && done.samples == 5)
-  debug_inspect(
-    done.collisions.map(c => (c.a, c.b, c.steps, c.volume)),
-    content=(
-      #|[("A:1", "B:1", [(3, 4)], 600)]
-    ),
-  )
+  debug_inspect(done.collisions.map(c => (c.a, c.b, c.steps, c.volume)), content=(#|[("A:1", "B:1", [(3, 4)], 600)]
+  ))
 }
 
 ///|
