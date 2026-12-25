@@ -398,6 +398,7 @@ fn Run::new(
     doubts: [],
     sources: Map([]),
     moves: [],
+    carries: [],
     families: [],
     cutters: [],
     extra: 0,

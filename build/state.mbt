@@ -169,6 +169,9 @@ priv struct Run {
   frames_left : Set[UInt64]
   /// What the moves so far moved: their places in the timeline, and how.
   moves : Array[(Int32, Placement, Array[String])]
+  /// What the steps so far moved, turned or scaled in place: their places in the timeline, the
+  /// body, and how.
+  carries : Array[(Int32, String, Placement)]
   /// The bodies the step split, and how many names it has given pieces of them.
   mut families : Array[Family]
   /// What cuts the body changed next, in its own frame (`cut_sheet`).

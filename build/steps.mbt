@@ -477,7 +477,11 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
     over = self.leans_on(f)
     changed = self.saved_over.get(f.id) is Some(saved) && saved != over
   }
-  let followed = if left || changed { self.follow(f, at, solved) } else { None }
+  let followed = if left || changed {
+    self.follow(f, at, solved, changed)
+  } else {
+    None
+  }
   if leaning && !self.saved_over.contains(f.id) {
     self.saved_over[f.id] = over
   }
@@ -1024,6 +1028,7 @@ fn Run::each_moved(
       }
       self.add_copy(f, body, self.unique_name(base), motions[k], 1, f.component)
     } else {
+      self.carries.push((self.at, self.bodies[i].name, motions[k]))
       self.change(i, shapes[k])
       if f.kind != "scale" {
         self.move_threads(i, motions[k])

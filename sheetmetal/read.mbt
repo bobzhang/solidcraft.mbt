@@ -873,6 +873,12 @@ fn Sheet::cut_flat(
 }
 
 ///|
+/// Where the flat pattern's own coordinates lie: those of the panel it is laid out from.
+pub fn Sheet::flat_origin(self : Sheet) -> @geom.Rigid3 raise SheetError {
+  self.laid_place()
+}
+
+///|
 /// Where each panel's chart is now: folded, or unfolded in the flat. x and y run along the panel's
 /// surface, z into the material.
 pub fn Sheet::charts(self : Sheet) -> Array[@geom.Rigid3] raise SheetError {
