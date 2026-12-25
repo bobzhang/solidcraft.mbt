@@ -470,12 +470,15 @@ fn Run::sketch_step(self : Run, f : Feature) -> Outcome raise Failure {
   }
   let mut changed = false
   let mut over = []
-  if at.stored || !solved.links.is_empty() {
+  let leaning = at.stored ||
+    !solved.links.is_empty() ||
+    self.document.on_a_face(f.fields.get("plane"), 0)
+  if leaning {
     over = self.leans_on(f)
     changed = self.saved_over.get(f.id) is Some(saved) && saved != over
   }
   let followed = if left || changed { self.follow(f, at, solved) } else { None }
-  if (at.stored || !solved.links.is_empty()) && !self.saved_over.contains(f.id) {
+  if leaning && !self.saved_over.contains(f.id) {
     self.saved_over[f.id] = over
   }
   let solved = followed.unwrap_or(solved)
