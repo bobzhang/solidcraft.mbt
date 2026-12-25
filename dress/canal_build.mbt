@@ -305,22 +305,33 @@ fn Draft::on_a_slanted_cone(
 }
 
 ///|
+/// How the outward normals of the faces lean on each other all along a chain, if that is alike.
+fn lean_at_all(canals : Array[Canal]) -> Double? raise DressError {
+  let mut low = @double.infinity
+  let mut high = -low
+  for c in canals {
+    for i in 0..<33 {
+      let k = c.station(i.to_double() / 32.0)
+      let (_, _, _, normal) = c.wall_at(k.along, k.across_e)
+      let q = normal.dot(c.normal)
+      low = fmin(low, q)
+      high = fmax(high, q)
+    }
+  }
+  if high - low < 1.0e-9 {
+    Some(0.5 * (low + high))
+  } else {
+    None
+  }
+}
+
+///|
 /// Whether the two faces of a curved edge meet at one angle all along it.
 fn Draft::leans_alike(
   self : Draft,
   cut : (Int32, Int32, Cut),
 ) -> Bool raise DressError {
-  let c = self.canal(cut.1, cut.2)
-  let mut low = @double.infinity
-  let mut high = -low
-  for i in 0..<33 {
-    let k = c.station(i.to_double() / 32.0)
-    let (_, _, _, normal) = c.wall_at(k.along, k.across_e)
-    let q = normal.dot(c.normal)
-    low = fmin(low, q)
-    high = fmax(high, q)
-  }
-  high - low < 1.0e-9
+  lean_at_all([self.canal(cut.1, cut.2)]) is Some(_)
 }
 
 ///|
@@ -357,6 +368,10 @@ fn Draft::held_along(
     let closed = ends
       .iter()
       .all(v => ends.iter().filter(w => w == v).count() == 2)
+    // where the faces meet at one angle all along the chain every place gives the same offset
+    if !closed && lean_at_all(canals) is Some(_) {
+      return canals
+    }
     guard closed == alone else {
       raise NotCovered(
         if closed {
@@ -703,6 +718,10 @@ fn blend_canals_on(
     }
   }
   let picked = run.map(c => c.1)
+  let mut off = 0.0
+  for edge in picked {
+    off = fmax(off, draft.edge_off(edge))
+  }
   // the runs' ends
   let meets : Map[Int32, Int32] = Map([])
   for edge in picked {
@@ -1217,6 +1236,13 @@ fn blend_canals_on(
       })
     }
   }
+  if first.cut is Flat(_, _) {
+    for i, f in draft.faces {
+      if f.from is Blend(edge~, ..) && picked.contains(edge) {
+        draft.faces[i] = f.laid_flat(draft)
+      }
+    }
+  }
   let expected = if first.convex { before - volume } else { before + volume }
   // the face a wall goes on in is by the blend's end, yet in none of the spaces: up to the end
   // face the last one's, the others' only on their walls' outer sides
@@ -1263,14 +1289,17 @@ fn blend_canals_on(
   }
   draft.check_clear([canal_taken(canals, ribs, [..beside, ..onward]), ..taken])
   // The body as it was is known only as well as its walls' outlines follow the edges there: a
-  // ten-millionth off all along, at the body's far side.
+  // ten-millionth off all along, or as far as the edges are off, at the body's far side.
   let (lo, hi) = bounds(draft)
   let mut long = 0.0
   for rib in ribs {
     long += length_of(Spline(knots=rib.knots, points=rib.e), 0.0, 1.0)
   }
   let slack = 1.0e-9 * before.abs() +
-    fmin(1.0e-7 * long * (hi - lo).len() / 3.0, 1.0e-3 * volume.abs())
+    fmin(
+      fmax(1.0e-7, off) * long * (hi - lo).len() / 3.0,
+      1.0e-3 * volume.abs(),
+    )
   draft.checked(v => (v - expected).abs() <= slack)
 }
 

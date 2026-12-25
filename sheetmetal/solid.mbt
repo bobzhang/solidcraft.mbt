@@ -376,6 +376,8 @@ fn Sheet::solid(
   let net = Net::new()
   let roles = []
   let owner = []
+  let ring : Array[Int32] = []
+  let mut rings = 0
   // every straight edge at the sheet's surface, to find the ones two pieces share
   let lines : Array[
     (
@@ -454,13 +456,16 @@ fn Sheet::solid(
       net.cap(rule, pressed, depth, side == 1)
       roles.push((cell.piece, Side(surface=side == 1)))
       owner.push(c)
+      ring.push(-1)
     }
     for l in cell.loops {
+      rings += 1
       for s in l {
         if !shared(c, cell, s) {
           net.wall(rule, cell, s)
           roles.push((cell.piece, Wall(s.one())))
           owner.push(c)
+          ring.push(rings)
         }
       }
     }
@@ -476,10 +481,11 @@ fn Sheet::solid(
       for role in net.form(bead, t, at(places, bead.panel)) {
         roles.push((cell.piece, OnForm(f.1, role)))
         owner.push(c)
+        ring.push(-1)
       }
     }
   }
-  let (body, order) = net.parted(owner).finish()
+  let (body, order) = net.parted(owner, ring).finish()
   let sorted = []
   for i in order {
     sorted.push(at(roles, i))
