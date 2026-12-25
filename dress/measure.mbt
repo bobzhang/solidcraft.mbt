@@ -103,7 +103,7 @@ fn DFace::gaps(
 ) -> Array[(@values.Vec2, @values.Vec2)] raise DressError {
   let surface = self.nurbs.unwrap_or(self.surface)
   let ((u0, u1), (v0, v1)) = self.domain
-  let least = 1.0e-7 * fmax((u1 - u0).abs(), (v1 - v0).abs())
+  let least = 1.0e-9 * fmax((u1 - u0).abs(), (v1 - v0).abs())
   let out = []
   let n = uses.length()
   for i, q in uses {
@@ -220,7 +220,13 @@ fn face_measure(
       },
     )
   }
-  let u0 = face.domain.0.0
+  // (on a plane from one of its own corners: its domain may lie far off, and a corner that is
+  // open by a ten-millionth would count by that way)
+  let u0 = match (surface, face.loops) {
+    (Plane(..), [[q, ..], ..]) =>
+      pcurve_at(q.pcurve, at(draft.edges, q.edge).interval.0).0.x
+    _ => face.domain.0.0
+  }
   let v0 = face.domain.1.0
   // across v where u runs over many spans, as along a thread's turns
   let upward = u_breaks.length() > 16 &&

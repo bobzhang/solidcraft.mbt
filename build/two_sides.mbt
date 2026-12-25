@@ -127,6 +127,7 @@ fn Run::paired(
         brep: first.brep,
         names: made_names(first.roles, f.id),
         key,
+        trace: None,
       })
       continue
     }
@@ -162,7 +163,7 @@ fn Run::paired(
     guard shape.brep is Some(brep) else {
       raise NotCovered("an extrude like this")
     }
-    operands.push({ brep, names: shape.faces, key, })
+    operands.push({ brep, names: shape.faces, key, trace: None, })
   }
   operands
 }

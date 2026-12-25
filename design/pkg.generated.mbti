@@ -143,7 +143,7 @@ pub fn Design::save_section(Self, SavedSection) -> Unit raise DesignError
 pub fn Design::saved_sections(Self) -> Array[SavedSection] raise DesignError
 pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Double) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
-pub fn Design::set_drawings(Self, Array[@json.Json]) -> Unit raise DesignError
+pub fn Design::set_drawings(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
 pub fn Design::set_row(Self, RowKey, from? : RowKey, values? : ArrayView[(String, String)], rename? : String) -> UInt64 raise DesignError

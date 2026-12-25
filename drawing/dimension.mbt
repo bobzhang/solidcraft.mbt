@@ -80,6 +80,12 @@ priv enum Measures {
   Torus(ModelEdge)
   /// Each target's distance from an origin, as a number at the end of a leader.
   Ordinate(ModelPoint, Array[ModelPoint], Way)
+  /// On a view of a body's flat pattern: between two places of it.
+  FlatDistance(String, FlatRef, FlatRef, Way)
+  /// The length of a straight edge or a bend line of the flat.
+  FlatLength(String, FlatRef, Way)
+  /// The size of a round cut-out of the flat.
+  FlatRadial(String, FlatRef, diameter~ : Bool)
 }
 
 ///|
@@ -455,8 +461,47 @@ fn read_measures(json : Json) -> Measures raise DrawingError {
         read_way(needed(f, "direction")),
       )
     }
-    "flat_distance" | "flat_length" | "flat_radial" =>
-      raise NotYet("dimensions of a flat pattern")
+    "flat_distance" => {
+      let f = fields_of(inner, "a distance on a flat pattern", [
+        "body", "a", "b", "direction",
+      ])
+      FlatDistance(
+        as_text(needed(f, "body"), "a flat pattern's body"),
+        read_flat_ref(needed(f, "a")),
+        read_flat_ref(needed(f, "b")),
+        read_way(needed(f, "direction")),
+      )
+    }
+    "flat_length" => {
+      let f = fields_of(inner, "a length on a flat pattern", [
+        "body", "line", "direction",
+      ])
+      let line = read_flat_ref(needed(f, "line"))
+      require(
+        line is (FlatEdge(_, _) | FlatBendLine(_, _, ..)),
+        "a flat pattern length is a straight edge's or a bend line's",
+      )
+      FlatLength(
+        as_text(needed(f, "body"), "a flat pattern's body"),
+        line,
+        read_way(needed(f, "direction")),
+      )
+    }
+    "flat_radial" => {
+      let f = fields_of(inner, "a size on a flat pattern", [
+        "body", "hole", "diameter",
+      ])
+      let hole = read_flat_ref(needed(f, "hole"))
+      require(
+        hole is FlatHole(_, ..),
+        "a flat pattern radius or diameter is a round cut-out's",
+      )
+      FlatRadial(
+        as_text(needed(f, "body"), "a flat pattern's body"),
+        hole,
+        diameter=flag(f, "diameter"),
+      )
+    }
     _ => damaged("unknown kind of dimension `\{kind}`")
   }
 }

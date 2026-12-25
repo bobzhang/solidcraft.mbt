@@ -134,3 +134,38 @@ test "drawings that can't be read are not replaced" {
     assert_eq(design.save(), bytes)
   }
 }
+
+///|
+/// A drawing with an image in the file `part`.
+fn pictured(id : String, part : String) -> Json {
+  { "id": Json::string(id), "image_files": [{ "part": Json::string(part) }] }
+}
+
+///|
+test "images of drawings are files of the package, which a plain design becomes" {
+  let name = (c : String) => "blobs/" + c.repeat(64) + ".png"
+  let one = pictured("0000000000001", name("a"))
+  let two = pictured("0000000000002", name("b"))
+  let design = @design.Design::open(@utf8.encode(plain))
+  design.set_drawings([first])
+  // Without images it stays plain.
+  assert_true(design.save() is [.. b"{", ..])
+  let before = design.copy()
+  design.set_drawings([one, two], files=[(name("a"), b"A"), (name("b"), b"B")])
+  assert_eq(design.blob(name("a")), Some(b"A"))
+  let packed = @design.Design::open(design.save())
+  assert_eq(packed.drawings(), [one, two])
+  assert_eq(packed.blob(name("b")), Some(b"B"))
+  // One that no drawing shows now goes, and a new one comes.
+  let three = pictured("0000000000003", name("c"))
+  packed.set_drawings([two, three], files=[(name("c"), b"C")])
+  let again = @design.Design::open(packed.save())
+  assert_eq(again.drawings(), [two, three])
+  assert_eq(["a", "b", "c"].map(c => again.blob(name(c))), [
+    None,
+    Some(b"B"),
+    Some(b"C"),
+  ])
+  design.restore(before)
+  assert_true(design.save() is [.. b"{", ..])
+}

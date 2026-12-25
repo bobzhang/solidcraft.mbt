@@ -137,13 +137,14 @@ fn sticks_out(
     ways.append([@values.vec3_x, @values.vec3_y, @values.vec3_z])
   }
   let step = skin_step(solid)
+  let skin = skin_of(solid)
   // The wall can only come out through an opened face.
   let ask = []
   for p in outer_spots(hollow, ways) {
     if !open.round && !open.beyond(p, hair) {
       continue
     }
-    let away = face_distances(solid, p).fold(init=@double.infinity, fmin)
+    let away = far_from(skin, p).fold(init=@double.infinity, fmin)
     if out > 0.0 && away > out - hair {
       // On the wall's own outside.
       continue
@@ -180,6 +181,7 @@ fn outer_spots(
       turning_points(edge, way, p => spots.push(p))
     }
   }
+  let skin = skin_of(brep)
   for i, face in brep.faces {
     let own = match face.surface {
       Sphere(frame={ origin: centre, .. }, radius~)
@@ -211,7 +213,7 @@ fn outer_spots(
       _ => []
     }
     for p in own {
-      if face_distances(brep, p).get(i) is Some(far) &&
+      if far_from(skin, p).get(i) is Some(far) &&
         far <= 1.0e-7 * (1.0 + p.len()) {
         spots.push(p)
       }

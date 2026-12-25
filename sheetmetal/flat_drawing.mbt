@@ -383,3 +383,57 @@ pub fn Sheet::flat_of(
   }
   Some(out)
 }
+
+///|
+/// `drawing`, this sheet's, with round openings cut through it: each the panel it is in, its centre
+/// in the panel's chart and its radius.
+pub fn Sheet::opened(
+  self : Sheet,
+  drawing : FlatDrawing,
+  openings : Array[(Int32, @values.Vec2, Double)],
+) -> FlatDrawing raise SheetError {
+  if openings.is_empty() {
+    return drawing
+  }
+  let flat = self.settle().0.flat()
+  let read = self.reader(flat)
+  let mut regions = drawing.regions
+  for o in openings {
+    let (panel, center, radius) = o
+    let outer : @values.Loop2 = {
+      segs: [Arc(center~, radius~, start=0.0, sweep=2.0 * PI)],
+    }
+    let disc = read(carried(at(flat.places, panel), { outer, holes: [], }))
+    // One that reaches no edge, or only touches one, is a cut-out of its own, in place of its bore.
+    let mut placed = false
+    if disc.outer.segs is [Arc(center=c, ..), ..] {
+      let off = (s : @values.Seg2) => @profile.Seg2Geom::distance_to(s, c)
+      let bore = (h : @values.Loop2) => {
+        h.segs.all(s => {
+          s is Arc(center=a, radius=r, ..) &&
+          @geom.Vec2Geom::dist(a, c) <= 1.0e-9 &&
+          r <= radius + 1.0e-9
+        })
+      }
+      regions = regions.map(r => {
+        if placed ||
+          !r.outer.holds(c) ||
+          !r.outer.segs.all(s => off(s) >= radius - 1.0e-9) {
+          return r
+        }
+        let holes = r.holes.filter(h => !bore(h))
+        if holes.any(h => {
+            h.holds(c) || h.segs.any(s => off(s) <= radius + 1.0e-9)
+          }) {
+          return r
+        }
+        placed = true
+        { ..r, holes: [..holes, disc.outer], }
+      })
+    }
+    if !placed {
+      regions = minus(regions, [disc])
+    }
+  }
+  { ..drawing, regions, }
+}

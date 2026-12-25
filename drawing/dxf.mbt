@@ -128,6 +128,8 @@ pub fn Scene::to_dxf(
             })
           }
         }
+        // A DXF names pictures by files of their own: they are left out.
+        Picture(_) => ()
         Fill(loops) => {
           on(Fill, wide)
           for l in loops {

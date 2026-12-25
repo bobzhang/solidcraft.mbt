@@ -53,3 +53,41 @@ test "bodies in contact, crossing, and one inside the other" {
   assert_true(ring.has(v(-25, 0, 1)))
   assert_false(ring.has(v(-20, 0, 1)))
 }
+
+///|
+test "a body moved is measured as one made there" {
+  let block = solid(@primitives.make_box(v(0, 0, 0), v(40, 30, 10)))
+  let by = v(3.5, -2.25, 1.75)
+  for
+    made in [
+      (
+        @primitives.make_sphere(v(17.3, 11.1, 25), 4),
+        @primitives.make_sphere(v(20.8, 8.85, 26.75), 4),
+      ),
+      (
+        @primitives.make_cylinder(v(-20, -10, 5), v(1, 0, 0), 5, 100),
+        @primitives.make_cylinder(v(-16.5, -12.25, 6.75), v(1, 0, 0), 5, 100),
+      ),
+      (
+        @primitives.make_torus(v(20, 15, 30), 30, 8),
+        @primitives.make_torus(v(23.5, 12.75, 31.75), 30, 8),
+      ),
+    ] {
+    let there = solid(made.1)
+    let moved = solid(made.0).moved(made.1.brep, p => p + by)
+    guard block.nearest(there, 100) is Some((d, _, _, exact)) &&
+      block.nearest(moved, 100) is Some((m, _, _, also)) else {
+      fail("nothing")
+    }
+    close(m, d)
+    assert_true(exact == also)
+    let ((a, b), (c, e)) = (there.box(), moved.box())
+    for two in [(a, c), (b, e)] {
+      close(two.0.x, two.1.x)
+      close(two.0.y, two.1.y)
+      close(two.0.z, two.1.z)
+    }
+    let near = v(20, 15, 31)
+    assert_true(there.has(near) == moved.has(near))
+  }
+}
