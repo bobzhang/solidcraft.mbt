@@ -156,12 +156,46 @@ pub fn Drawing::picture(
     }
     try {
       let resolved = self.resolve(view.id)
-      let picture = self.source_bodies(resolved, bodies).picture(resolved)
-      (resolved, picture)
+      let drawn = self.source_bodies(resolved, bodies)
+      let picture = drawn.picture(resolved)
+      let notes = match resolved.flat {
+        Some(of) => {
+          let flat = drawn.flat_lines(resolved, of)
+          for what in flat.unshown {
+            to_check.push(
+              "a flat pattern view of `\{of.body}` doesn't show \{what}",
+            )
+          }
+          let (_, mm) = self.length_unit(drawn.unit)
+          let texts = { ..drawn, unfolded: false, }.bend_texts(
+            of.body,
+            mm,
+            to_check,
+          )
+          if texts.is_empty() {
+            []
+          } else {
+            match lettering {
+              Some(lettering) =>
+                flat.notes(
+                  drawn.view_frame(resolved, vec2(0.0, 0.0)),
+                  texts,
+                  lettering,
+                )
+              None => {
+                unset = true
+                []
+              }
+            }
+          }
+        }
+        None => []
+      }
+      (resolved, picture, notes)
     } catch {
       e => shown.push({ ..one, failed: Some(e), })
     } noraise {
-      (resolved, picture) => {
+      (resolved, picture, notes) => {
         wide[view.id] = resolved.line_group.wide()
         on_views[view.id] = (resolved, picture)
         drawn.push(
@@ -170,7 +204,9 @@ pub fn Drawing::picture(
             {
               object: view.id,
               kind: View,
-              items: picture.items.filter_map(item => moved(item, centre)),
+              items: [..picture.items, ..notes].filter_map(item => {
+                moved(item, centre)
+              }),
             },
           ),
         )
@@ -245,6 +281,11 @@ pub fn Drawing::picture(
       if laid.by_size {
         to_check.push(
           "the edge of dimension \{encode_id(d.id)} was found again by its size alone, among edges with like names: check it",
+        )
+      }
+      if laid.by_place {
+        to_check.push(
+          "what dimension \{encode_id(d.id)} measures on its flat pattern was found again by its place alone: check it",
         )
       }
       (d, laid.items.filter_map(item => moved(item, centre)), centre)
@@ -599,6 +640,14 @@ pub fn Drawing::picture(
     let items = mark.filter_map(item => moved(item, centre))
     join({ object: view.id, kind: ViewLabel, items, })
   }
+  for group in self.sketched(sheet, on_views, bodies, subject, missing) {
+    join(group)
+  }
+  let (symbols, waits) = self.symbol_groups(
+    sheet, on_views, bodies, values, lettering, missing, to_check,
+  )
+  symbols.each(join)
+  unset = unset || waits
   if unset {
     missing.push("its texts, as the drawing fonts aren't loaded")
   }
@@ -641,6 +690,9 @@ fn Drawing::source_bodies(
     raise NotYet("a view of another design's file")
   }
   let bodies = bodies().unwrap_or_error()
+  if view.flat is Some(_) {
+    return { ..bodies, unfolded: true, }
+  }
   match view.cut {
     Some(cut) => bodies.cut(cut)
     None => bodies
@@ -761,6 +813,15 @@ fn Bodies::view_frame(
   view : ResolvedView,
   at : Vec2,
 ) -> ViewFrame raise DrawingError {
+  if view.flat is Some(of) {
+    let box = self.flat_lines(view, of).box
+    return ViewFrame::new(
+      view.drawn(),
+      view.scale,
+      (box.min + box.max).scale(0.5),
+      at,
+    )
+  }
   match view.detail {
     Some((region, _)) =>
       ViewFrame::new(view.basis, view.scale, region.centre(), at)
@@ -774,6 +835,9 @@ fn Bodies::shown_box(
   self : Bodies,
   view : ResolvedView,
 ) -> Aabb2 raise DrawingError {
+  if view.flat is Some(of) {
+    return self.flat_lines(view, of).box
+  }
   match view.detail {
     Some((region, _)) => region.bounds()
     None => self.shows(view.drawn(), view.reference.shown_percent)
@@ -799,6 +863,10 @@ fn ResolvedView::key(self : ResolvedView) -> String {
     },
     match self.breaks {
       Some(breaks) => breaks.to_json().stringify()
+      None => ""
+    },
+    match self.flat {
+      Some(of) => "\{of.body} \{of.turn} \{self.rotation}"
       None => ""
     },
   ].join(";")
@@ -836,6 +904,10 @@ fn Bodies::draw(
   view : ResolvedView,
 ) -> ViewPicture raise DrawingError {
   let frame = self.view_frame(view, vec2(0.0, 0.0))
+  if view.flat is Some(of) {
+    let items = self.flat_lines(view, of).items(frame, view.line_group)
+    return { items, boundary: self.boundary(view), }
+  }
   let chord = view.chord()
   let lines = view_lines(
     self.bodies,

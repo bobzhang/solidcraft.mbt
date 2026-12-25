@@ -138,6 +138,106 @@ fn stays_field(f : Feature) -> @sheetmetal.FoldSide? raise Failure {
 }
 
 ///|
+/// Which side of its line stays where it is for a fold or a jog about to be added to the design as
+/// it is now, "left" or "right", to be saved in its `stays` in place of `fixed` (`settle_side` of
+/// crates/engine/src/cmd/sheet.rs). `kind` and `fields` are the step's, `component` the one it is
+/// added to. None where it can't be told: the step decides as it is evaluated, or fails. `Err`:
+/// the fixed point is not on the sheet, and the command refuses it.
+pub fn Model::side_that_stays(
+  self : Model,
+  kind : String,
+  fields : Map[String, Json],
+  component~ : UInt64 = 0,
+) -> Result[String?, String] {
+  guard kind is ("sheet_fold" | "sheet_jog") && !fields.contains("stays") else {
+    return Ok(None)
+  }
+  let f : Feature = {
+    id: 0xffffffffffffffffUL,
+    name: "",
+    kind,
+    component,
+    suppressed: false,
+    body_names: [],
+    fields,
+  }
+  let fixed = fixed_field(f) catch { _ => return Ok(None) }
+  let found = self.run.fold_ground(f) catch { _ => None }
+  guard found is Some((metal, (a, b), pockets)) else { return Ok(None) }
+  if fixed is Some(p) {
+    let near = fmax(metal.sheet.rule().thickness * 1.0e-3, 1.0e-6)
+    let on = metal.sheet.touches(p, near) catch { _ => true }
+    if !on {
+      return Err(
+        "the fixed point (\{fixed3(p.x)}, \{fixed3(p.y)}, \{fixed3(p.z)}) is not on the sheet: pick a point on the face of the side that stays",
+      )
+    }
+  }
+  let side = self.run.kept_side(f, metal, (a, b), fixed, pockets) catch {
+    _ => return Ok(None)
+  }
+  Ok(
+    Some(
+      match side {
+        Left => "left"
+        Right => "right"
+      },
+    ),
+  )
+}
+
+///|
+/// The sheet a fold or a jog lies on, its line, and what is cut into the panels.
+fn Run::fold_ground(
+  self : Run,
+  f : Feature,
+) -> (Metal, (@values.Vec3, @values.Vec3), Array[@sheetmetal.Footprint])? raise Failure {
+  let line = self.fold_line(f, "fold")
+  guard self.sheet_under(f, line.0, line.1) is Some(i) else { return None }
+  let metal = self.workable(i)
+  if metal.sheet.is_unfolded() {
+    return None
+  }
+  let pockets = if metal.pockets.is_empty() {
+    []
+  } else {
+    metal.footprints(parsed(() => metal.sheet.body(feature="F\{f.id}")).body)
+  }
+  Some((metal, line, pockets))
+}
+
+///|
+fn Run::kept_side(
+  self : Run,
+  f : Feature,
+  metal : Metal,
+  line : (@values.Vec3, @values.Vec3),
+  fixed : @values.Vec3?,
+  pockets : Array[@sheetmetal.Footprint],
+) -> @sheetmetal.FoldSide raise Failure {
+  let angle = self.value_of(f.fields, "angle", Angle)
+  let radius = self.fold_radius(f, metal)
+  let position = if f.kind == "sheet_jog" {
+    "start"
+  } else {
+    f.text("position", "centerline")
+  }
+  parsed(() => {
+    metal.sheet.side_kept(
+      line.0,
+      line.1,
+      angle~,
+      radius~,
+      position~,
+      flip=is_on(f.fields, "flip"),
+      fixed?,
+      as_before=is_on(f.fields, "side_as_before"),
+      pockets~,
+    )
+  })
+}
+
+///|
 /// Where a fold or a jog was asked to stay put.
 fn fixed_field(f : Feature) -> @values.Vec3? raise Failure {
   match field(f.fields, "fixed") {
@@ -300,6 +400,12 @@ fn Run::fold_sheet(
   )
   let name = self.bodies[i].name
   self.change(i, made)
+  if made.said.contains(@sheetmetal.ALIKE_SIDES) {
+    self.leave(
+      i,
+      "It may stand the other way round: \{f.name}'s line halves the sheet to within rounding.",
+    )
+  }
   self.note_dropped(name, metal)
 }
 

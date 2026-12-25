@@ -883,7 +883,8 @@ export class View {
     this.redraw();
   }
   /** Draw lines and coloured faces beside the design, until the next call. `lines`: { body, points: [[x, y, z], …],
-   *  color: [r, g, b] up to 255, width, over } where `over` draws through the section; `tints`: { body, faces: Set, color }. */
+   *  color: [r, g, b] up to 255, width, over } where `over` draws through the section; `tints`: { body, faces: Set, color },
+   *  or { body, places: [[x, y, z], …], color }, three for each triangle. */
   draw({ lines = [], tints = [] } = {}) {
     const gl = this.gl;
     this.drawn = lines.length || tints.length ? { lines, tints } : null;
@@ -903,12 +904,16 @@ export class View {
       const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false } = same[0];
       this.lines.push({ lines: vao, b, ne: n, color, width, over });
     }
-    for (const { body, faces, color } of tints) {
+    for (const { body, faces, places, color } of tints) {
       const m = own.get(body), corners = [];
       if (!m) continue;
-      for (const v of m.triangles) if (faces.has(m.faces[v])) corners.push(v);
+      if (places) places.forEach((q, i) => corners.push(i)); else for (const v of m.triangles) if (faces.has(m.faces[v])) corners.push(v);
       const buf = new ArrayBuffer(corners.length * 28), f = new Float32Array(buf), s = new Int16Array(buf), u = new Uint32Array(buf);
-      corners.forEach((v, i) => {
+      if (places) corners.forEach(i => {
+        const t = i - (i % 3), w = V.unit(V.cross(V.sub(places[t + 1], places[t]), V.sub(places[t + 2], places[t])));
+        for (let a = 0; a < 3; a++) { f[i * 7 + a] = places[i][a] - o[a]; s[i * 14 + 6 + a] = (w[a] || 0) * 32767; }
+        u[i * 7 + 5] = body;
+      }); else corners.forEach((v, i) => {
         const p = placed(m, [...m.positions.subarray(v * 3, v * 3 + 3)]), w = placed(m, [...m.normals.subarray(v * 3, v * 3 + 3)], 0);
         for (let a = 0; a < 3; a++) { f[i * 7 + a] = p[a] - o[a]; s[i * 14 + 6 + a] = w[a] * 32767; }
         u[i * 7 + 5] = body; u[i * 7 + 6] = m.faces[v];
