@@ -429,10 +429,7 @@ pub fn move_occurrence(
           "\{name} is held in \{top} by a rigid group: move \{top}, or Unlock Contents (component.unlock) first",
         )
       }
-      if tree.root.get("assembly") is Some(Object(assembly)) &&
-        objects(assembly, "mirrors").any(m => id_at(m, "occurrence") == id) {
-        refuse("\{name} is placed by a mirror: move what it mirrors")
-      }
+      tree.free_of_mirror(id)
       let delta = motion.matrix()
       let delta = if world {
         let path = tree.path_to(o, path)

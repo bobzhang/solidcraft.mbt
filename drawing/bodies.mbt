@@ -10,6 +10,8 @@ pub struct Bodies {
   /// What dimensions look up: the bodies as shown, their edges by name, and the design's unit.
   priv parts : Array[Part]
   priv names : Map[String, @build.NamedEdges]
+  /// What tells whether a point is on a face of a body, made when asked for.
+  priv casters : Map[String, @boolean.Caster]
   /// While a dimension is read: its edges whose names tell them apart by a number alone, with all
   /// that are named so, and which are taken for now.
   priv doubtful : Map[String, Array[Int32]]
@@ -110,6 +112,7 @@ pub fn Bodies::of(
     drawn: Map([]),
     parts,
     names: Map([]),
+    casters: Map([]),
     doubtful: Map([]),
     chosen: Map([]),
     caps: [],

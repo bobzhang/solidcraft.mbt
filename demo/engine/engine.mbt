@@ -6,7 +6,6 @@ priv struct Session {
   mut model : @build.Model
   name : String
   /// The unit of its lengths, such as `mm` or `in`.
-  units : String
   /// The design from before each change, and after those undone.
   undo : Array[Past]
   redo : Array[Past]
@@ -14,6 +13,8 @@ priv struct Session {
   mut unsettled : String
   /// The bodies the page was last told of, by the index it has for them.
   mut shown : Array[@build.Shown]
+  /// The looks of those that have none but their material's.
+  mut made_looks : Map[String, ((Int32, Int32, Int32), Double)]
   /// Measures by body and revision, so a body is measured once.
   mut measured : Map[(String, Int32), String]
   /// The design as it is, while a feature is only being tried.
@@ -64,6 +65,9 @@ fn reason(error : Error) -> String {
     @sketch.TooLarge => "The sketch is too large."
     @sketchedit.Refused(why) => sentence(why)
     @timeline.Refused(why) => sentence(why)
+    @inspect.Refused(why) => sentence(why)
+    @build.TemplateError(why) => sentence(why)
+    @build.ProfileError(why) => sentence(why)
     e => sentence(e.to_string())
   }
 }
@@ -98,13 +102,11 @@ pub fn open(length : Int32, name : String) -> String {
   session.val = Some({
     model,
     name,
-    units: model.design.units() catch {
-      _ => "mm"
-    },
     undo: [],
     redo: [],
     unsettled: "",
     shown: [],
+    made_looks: Map([]),
     measured: Map([]),
     tried: None,
     active: @components.Active::design(),
@@ -117,6 +119,14 @@ pub fn open(length : Int32, name : String) -> String {
     },
   })
   ""
+}
+
+///|
+/// What the lengths of the design are given in.
+fn Session::units(self : Session) -> String {
+  self.model.design.units() catch {
+    _ => "mm"
+  }
 }
 
 ///|
@@ -442,6 +452,7 @@ pub fn state() -> String {
   guard session.val is Some(s) else { return "null" }
   let model = s.model
   s.shown = model.bodies()
+  s.made_looks = material_looks(s)
   if s.active.component != 0 {
     s.active = @components.still(model, s.active) catch {
       _ => @components.Active::design()
@@ -452,7 +463,8 @@ pub fn state() -> String {
     places[b.own_revision] = places.get(b.own_revision).unwrap_or(0) + 1
   }
   let bodies = s.shown.map(b => {
-    let (r, g, blue) = b.color.unwrap_or(plain)
+    let (color, opacity) = shown_look(s, b)
+    let (r, g, blue) = color.unwrap_or(plain)
     let out : Map[String, Json] = {
       "key": Json::string(b.key),
       "revision": whole(b.revision),
@@ -461,12 +473,25 @@ pub fn state() -> String {
       "component": Json::number(b.component.to_double()),
       "shown": Json::boolean(b.visible),
       "color": Json::array([whole(r), whole(g), whole(blue)]),
-      "opacity": Json::number(b.opacity),
+      "opacity": Json::number(opacity),
       "sheet": Json::boolean(b.sheet),
       "by": Json::array(b.features.map(whole)),
     }
+    if !b.face_looks.is_empty() {
+      out["faceLooks"] = Json::array(
+        b.face_looks.map(f => {
+          let (at, (r, g, blue), opacity) = f
+          Json::array([
+            whole(at),
+            Json::array([whole(r), whole(g), whole(blue)]),
+            Json::number(opacity),
+          ])
+        }),
+      )
+    }
     if !b.path.is_empty() {
       out["path"] = Json::array(b.path.map(id => Json::number(id.to_double())))
+      out["called"] = Json::string(b.name)
     }
     // Where each of several places of one body is, row by row: the page draws one mesh there.
     if places.get(b.own_revision) is Some(n) && n > 1 {
@@ -533,7 +558,7 @@ pub fn state() -> String {
   })
   Json::object({
     "name": Json::string(s.name),
-    "units": Json::string(s.units),
+    "units": Json::string(s.units()),
     "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
     "unsettled": Json::string(s.unsettled),
@@ -552,6 +577,7 @@ pub fn state() -> String {
         })
       }),
     ),
+    "folders": folders_shown(s),
     "params": Json::array(parameters),
     "features": Json::array(features),
     "bodies": Json::array(bodies),

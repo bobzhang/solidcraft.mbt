@@ -354,6 +354,7 @@ fn blend_past_islands(
       let e = at(draft.edges, c.1)
       e.ends.0 == e.ends.1
     })
+  let mut warning = made.warning
   let mut hanging : Array[Bool] = islands.map(_ => false)
   if convex && cuts.iter().any(c => c.2 is Flat(_, _)) {
     hanging = draft.hang_over(cuts, islands)
@@ -370,8 +371,18 @@ fn blend_past_islands(
         hangs = at(hanging, n)
       } else if !straight {
         // else the original leaves some of the edge between them, or beyond the one, as it was
-        guard one_on_a_rim else {
-          raise NotCovered("a round of a curved edge that ends within a boss")
+        if !one_on_a_rim {
+          guard crowd <= islands.length() &&
+            draft.posts_apart(cuts, islands) is Some(far) else {
+            raise NotCovered("a round of a curved edge that ends within a boss")
+          }
+          if far > 2.001 && !warning.contains(WHOLE_RIM) {
+            warning = if warning == "" {
+              WHOLE_RIM
+            } else {
+              warning + " " + WHOLE_RIM
+            }
+          }
         }
       }
     }
@@ -394,14 +405,16 @@ fn blend_past_islands(
         }
       }
       let due = v.abs() + area * i.depth
+      // (the gap at a hair's corner, within the tolerance, counts by how far off the body is)
+      let slack = if own.has_a_hair() { 1.0e-4 } else { 1.0e-9 }
       let long = own
         .moved(delta, i.depth, k => sole.faces.get(k).unwrap_or(Operand(k)))
-        .checked(x => (x - due).abs() <= 1.0e-9 * due)
+        .checked(x => (x - due).abs() <= slack * due)
       // which is all inside the body as it was, or all outside
       let (inside, _) = combined(plain.body, long.body, Intersection)
       let (x, _) = Draft::reading(inside).measure()
       let own = if is_boss { area * i.depth } else { v.abs() }
-      guard (x - own).abs() <= 1.0e-9 * due else {
+      guard (x - own).abs() <= slack * due else {
         raise NotCovered("a hole or a boss that would run into the body")
       }
       long
@@ -474,7 +487,7 @@ fn blend_past_islands(
   solid.validate_built() catch {
     e => raise Broken(e.to_string())
   }
-  { body: solid, faces: names, warning: made.warning, }
+  { body: solid, faces: names, warning, }
 }
 
 ///|
@@ -491,6 +504,52 @@ priv enum Under {
   /// Refused, beside a straight edge: one with both kinds of wall of which it reaches the round one
   /// alone.
   TooNear
+}
+
+///|
+const WHOLE_RIM : String = "SolidCraft may round only one of the gaps between these posts; this port rounds the whole rim."
+
+///|
+/// How far apart the two posts beside the cut that are farthest from each other are, in radii of
+/// its round, where the cut is one whole circle and all beside it are posts at least a tenth of that
+/// apart: then its round is at each as if that stood alone.
+///
+/// SolidCraft's app goes all the way round such a rim where the posts are up to 2 radii apart, as
+/// asked of it from 0.1 on. Farther apart (from 2.5 on) it rounds one of the gaps between them and
+/// leaves the rest of the rim as it was, without a word and wherever the rim was picked. What a
+/// round takes off can't depend on the angle between two posts, and doesn't here.
+fn Draft::posts_apart(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+  islands : Array[Beside],
+) -> Double? raise DressError {
+  guard cuts is [(_, edge, Round(r))] else { return None }
+  let e = at(self.edges, edge)
+  guard e.curve is Circle(..) && e.ends.0 == e.ends.1 else { return None }
+  let feet : Array[Array[@values.Vec3]] = []
+  for i in islands {
+    guard i.island.rims is [(face, rim)] &&
+      self.island_body(i.island, true).measure().0 > 0.0 else {
+      return None
+    }
+    feet.push(self.loop_points(at(at(self.faces, face).loops, rim), 32))
+  }
+  let mut far = 0.0
+  for i, a in feet {
+    for j in 0..<i {
+      let mut near = @double.infinity
+      for p in a {
+        for q in at(feet, j) {
+          near = fmin(near, (p - q).len())
+        }
+      }
+      if near < 0.099 * r {
+        return None
+      }
+      far = fmax(far, near / r)
+    }
+  }
+  Some(far)
 }
 
 ///|
@@ -950,6 +1009,7 @@ fn blend_all(
   curvature~ : Bool = false,
   rounds~ : Array[Int32] = [],
   chained~ : Bool = false,
+  carried~ : Bool = false,
 ) -> Dressed raise DressError {
   let style = if curvature {
     "G2 fillet"
@@ -1012,13 +1072,17 @@ fn blend_all(
   let before = (b, c) => {
     before(b, c) catch {
       Refused(why) if past_the_seam(why) => raise Refused(why)
+      NotCovered(why) as e if !styled && why.contains(UNLIKE) =>
+        blend_odd_first(b, c, warning, before) catch {
+          _ => raise e
+        }
       e if !styled && (e.is_at_a_valley() || e.is_too_large()) =>
         blend_valley(b, c, warning, before) catch {
           _ => raise e
         }
       NotCovered(why) as e if !styled && why.contains(FOUR_FACES) =>
         blend_in_layer(b, c, warning, before) catch {
-          _ => raise e
+          _ => blend_sewn_layers(b, c, warning, before) catch { _ => raise e }
         }
       e => raise e
     }
@@ -1026,6 +1090,7 @@ fn blend_all(
   let blend = (b, c) => {
     before(b, c) catch {
       Refused(why) if past_the_seam(why) => raise Refused(why)
+      e if !styled && e.is_too_large() && !stops_short(b, c) => raise e
       e if !styled && (e.is_too_large() || e.is_hidden() || e.is_a_corner()) =>
         blend_to_walls(b, c, warning) catch {
           _ =>
@@ -1053,7 +1118,14 @@ fn blend_all(
   let blend = (b, c) => {
     blend(b, c) catch {
       Refused(why) => raise Refused(why)
-      e if !styled => blend_rim_past(b, c, warning) catch { _ => raise e }
+      e if !styled =>
+        blend_rim_past(b, c, warning) catch {
+          _ if c.iter().all(c => c.2 is Round(_)) =>
+            blend_sewn_layers(b, c, warning, before) catch {
+              _ => raise e
+            }
+          _ => raise e
+        }
       e => raise e
     }
   }
@@ -1077,7 +1149,25 @@ fn blend_all(
       e => raise e
     }
   }
-  let made = blend_or_past(body, cuts, style, blend, past, last=seams)
+  let made = blend_or_past(body, cuts, style, blend, past, last=seams) catch {
+    Refused(why) => raise Refused(why)
+    e if !styled &&
+      !curvature &&
+      cuts.length() > 1 &&
+      (e.is_too_large() || e.is_a_corner()) =>
+      blend_chain_to_walls(body, cuts, warning, (b, c) => {
+        blend_all(b, c, warning, keep_edges, rounds~, chained~, carried~)
+      }) catch {
+        _ => raise e
+      }
+    e if !styled && !curvature && !carried && e.is_too_large() =>
+      blend_carried(body, cuts, warning, (b, c) => {
+        blend_all(b, c, warning, keep_edges, rounds~, chained~, carried=true)
+      }) catch {
+        _ => raise e
+      }
+    e => raise e
+  }
   if curvature {
     return rings_apart(body, cuts, made)
   }

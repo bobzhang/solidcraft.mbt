@@ -514,3 +514,90 @@ test "a_plates_top_beside_two_close_bosses_moves_with_both_rounds" {
     }
   }
 }
+
+///|
+test "a face whose foot's round runs past its edge doesn't move" {
+  // a boss beside the plate's edge, its foot's round cut off there: what is left of the round
+  // touches the plate in two pieces
+  let boss = join(
+    block((0.0, 0.0, 0.0), (40.0, 30.0, 10.0)),
+    rod((20.0, 6.5, 10.0), (0.0, 0.0, 1.0), 5.0, 12.0),
+  )
+  let foot = rounded(boss, [at3(15.0, 6.5, 10.0)], 2.5)
+  for d in [1.0, -1.0] {
+    assert_eq(
+      not_moved(foot, [(37.0, 27.0, 10.0)], d),
+      "not supported yet: SMLib offset faces: a blend on a moved face has its contact line in pieces: it cannot be taken off and put back",
+    )
+  }
+  // the boss's top does
+  let was = @tess.measure(foot).volume
+  check(moved(foot, [(20.0, 6.5, 22.0)], 1.0), was + 25.0 * PI, faces=9)
+}
+
+///|
+/// A flat face moved in as far as a wall that faces the other way, or past it: SolidCraft refuses
+/// both, though the wall between them is all that goes.
+test "a face moved onto a wall that faces the other way" {
+  let block = block((0.0, 0.0, 0.0), (40.0, 30.0, 20.0))
+  let tube = cut(
+    block,
+    @primitives.make_box(at3(2.0, 2.0, -1.0), at3(36.0, 26.0, 30.0)).brep,
+  )
+  let cup = cut(
+    block,
+    @primitives.make_box(at3(2.0, 2.0, 2.0), at3(36.0, 26.0, 30.0)).brep,
+  )
+  let pocket = cut(
+    block,
+    @primitives.make_box(at3(10.0, 5.0, 12.0), at3(28.0, 20.0, 30.0)).brep,
+  )
+  let slot = cut(
+    block,
+    @primitives.make_box(at3(10.0, -1.0, -1.0), at3(28.0, 20.0, 30.0)).brep,
+  )
+  let step = cut(
+    block,
+    @primitives.make_box(at3(38.0, -1.0, 10.0), at3(10.0, 40.0, 30.0)).brep,
+  )
+  let touch = "the walls would meet along a line"
+  for
+    case in [
+      (tube, (40.0, 15.0, 10.0), 4380.0),
+      (cup, (40.0, 15.0, 10.0), 6252.0),
+      (cup, (20.0, 15.0, 0.0), 5352.0),
+      (pocket, (40.0, 15.0, 6.0), 18620.0),
+      (slot, (40.0, 15.0, 10.0), 12460.0),
+    ] {
+    let (body, at, less) = case
+    check(moved(body, [at], -1.5), less)
+    assert_true(not_moved(body, [at], -2.0).contains(touch))
+    ignore(not_moved(body, [at], -2.5))
+  }
+  assert_true(not_moved(tube, [(38.0, 15.0, 10.0)], -2.0).contains(touch))
+  // one that comes to lie in the plane of a wall that faces the same way is made
+  check(moved(step, [(40.0, 15.0, 4.0)], -2.0), 22800.0, counts=(6, 12, 8))
+  // the walls beside it aslant: a three-sided tube, 1 thick
+  let outer = [(19.0, -10.0), (31.0, -5.0), (25.0, 10.0)]
+  let tube = cut(prism(outer, 0.0, 10.0), prism(inset(outer, 1.0), -1.0, 11.0))
+  let side = (22.0, 0.0, 5.0)
+  ignore(moved(tube, [side], -0.5))
+  assert_true(not_moved(tube, [side], -1.0).contains(touch))
+}
+
+///|
+/// A three-sided outline given counter-clockwise, `d` further in.
+fn inset(p : Array[(Double, Double)], d : Double) -> Array[(Double, Double)] {
+  let side = i => {
+    let (a, b) = (p[i % 3], p[(i + 1) % 3])
+    let (x, y) = (b.0 - a.0, b.1 - a.1)
+    let l = (x * x + y * y).sqrt()
+    (-y / l, x / l, (-y * a.0 + x * a.1) / l + d)
+  }
+  [0, 1, 2].map(i => {
+    let (a, b, c) = side(i + 2)
+    let (e, f, g) = side(i)
+    let w = a * f - b * e
+    ((c * f - b * g) / w, (a * g - c * e) / w)
+  })
+}

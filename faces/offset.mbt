@@ -171,6 +171,7 @@ fn Model::clashes(
   self : Model,
   rim : Rim,
   movers : Map[Int32, Mover],
+  behind~ : (Cloud, Int32) -> Bool = (_, _) => false,
 ) -> Bool raise FacesError {
   let gap = 10.0 * self.tolerance + 1.0e-6
   let swept : Array[(Int32, Cloud)] = []
@@ -245,14 +246,18 @@ fn Model::clashes(
       continue
     }
     if !f.loops.iter().any(l => l.iter().any(u => changed(u.edge))) {
-      if near(self.face_cloud(f)) && patch_near(f, near) {
+      if near(self.face_cloud(f)) &&
+        !behind(self.face_cloud(f), i) &&
+        patch_near(f, near) {
         return true
       }
       continue
     }
     for l in f.loops {
       for u in l {
-        if !changed(u.edge) && near(cloud(self.edge(u.edge).path)) {
+        if !changed(u.edge) &&
+          near(cloud(self.edge(u.edge).path)) &&
+          !behind(cloud(self.edge(u.edge).path), i) {
           return true
         }
       }
@@ -471,6 +476,10 @@ fn move_faces(
       }
     }
   }
+  if rounds is Some(d) && d < 0.0 {
+    // `model` may have been moved just above
+    Model::of(body).check_walls(movers, made, -d)
+  }
   if passes && Model::of(body).passed_whole(movers, made, straight, lands) {
     raise Refused(PASSES)
   }
@@ -679,6 +688,64 @@ fn Model::passed_whole(
 }
 
 ///|
+const WALLS_TOUCH : String = "offset faces: the walls would meet along a line (between a hole and the side, for example), which leaves no solid there; use a thinner or thicker wall, or move the feature"
+
+///|
+/// Raises where a flat face moved in by `far` came onto a flat wall that faces the other way,
+/// or went past it, as the side of a tube through to its inside. SolidCraft refuses both: the
+/// first in these words (`WallsTouch` of solidcore-ops/src/error.rs), the second as loops that
+/// cross, or for want of room behind the face (solidcore-offset's wall_room.rs).
+fn Model::check_walls(
+  self : Model,
+  movers : Map[Int32, Mover],
+  made : Edited,
+  far : Double,
+) -> Unit raise FacesError {
+  let near = 1.0e-6 * fmax(self.size, 1.0)
+  let now = Model::of(made.body)
+  let middles = (m : Model, f : MFace) => {
+    let out : Array[@values.Vec3] = []
+    for l in f.loops {
+      for u in l {
+        out.push(m.edge(u.edge).path.at(0.5).0)
+      }
+    }
+    out
+  }
+  for i, _ in movers {
+    let f = self.face(i)
+    guard f.sup is Plane(o, n) else { continue }
+    let out = n.scale(f.outward())
+    for k, g in self.faces {
+      guard g is Some(g) &&
+        !movers.contains(k) &&
+        g.sup is Plane(p, q) &&
+        out.dot(q.scale(g.outward())) < -1.0 + 1.0e-12 else {
+        continue
+      }
+      let depth = (o - p).dot(out)
+      if depth < near || depth > far + near {
+        continue
+      }
+      let old = middles(self, g)
+      let mine : Array[@values.Vec3] = []
+      for j, from in made.faces {
+        if from.contains(k) {
+          mine.append(middles(now, now.face(j)))
+        }
+      }
+      let within = (a : Array[@values.Vec3], b : Array[@values.Vec3]) => {
+        a.iter().all(x => b.iter().any(y => (x - y).len() <= near))
+      }
+      if !mine.is_empty() && within(old, mine) && within(mine, old) {
+        continue
+      }
+      raise Refused(if depth >= far - near { WALLS_TOUCH } else { PASSES })
+    }
+  }
+}
+
+///|
 /// The body after faces were shifted along all that is beside them, where nothing is in the
 /// way: `why` it wasn't found step by step.
 fn Model::after_gliding(
@@ -834,7 +901,11 @@ pub fn offset_faces(
     Some(distance > 0.0),
     distance.abs(),
     rounds=distance,
-  )
+  ) catch {
+    Unsupported(s) as e if all is [i] && changes_shape(s) =>
+      offset_in_stages(body, i, distance, e, 8)
+    e => raise e
+  }
   { ..made, added: all.filter(i => !picked.contains(i)), }
 }
 

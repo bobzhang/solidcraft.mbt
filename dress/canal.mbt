@@ -909,7 +909,7 @@ fn root_near(
   }
   let mut ends : (Double, Double)? = None
   let step = 0.02
-  for k in 1..<=50 {
+  for k in 1..<=100 {
     for way in [-1.0, 1.0] {
       let a = fmin(fmax(s + way * step * (k - 1).to_double(), low), high)
       let b = fmin(fmax(s + way * step * k.to_double(), low), high)

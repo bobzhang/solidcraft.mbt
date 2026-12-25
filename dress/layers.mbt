@@ -36,10 +36,36 @@ fn blend_in_layer(
         }
       }
       guard flat is [f] && (top is None || top == Some(f)) else { raise no() }
+      // not where SolidCraft stops it at the wall instead
+      let others : Array[Int32] = []
+      for h in here {
+        if h.0 != a && h.0 != b && !others.contains(h.0) {
+          others.push(h.0)
+        }
+      }
+      let stop = Some(draft.valley_stop(c.1, v, others)) catch { _ => None }
+      guard stop is None || (stop is Some((_, _, side)) && side == f) else {
+        raise no()
+      }
       top = Some(f)
     }
   }
   guard top is Some(top) else { raise no() }
+  blend_behind(body, cuts, warning, draft, top, blend)
+}
+
+///|
+/// The body with `cuts`, all of them behind the plane of the flat face `top`, blended by `blend`
+/// as if the body ended in that plane, and what is beyond it put back.
+fn blend_behind(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  draft : Draft,
+  top : Int32,
+  blend : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError,
+) -> Dressed raise DressError {
+  let no = () => NotCovered("a blend that doesn't end at a flat face")
   let (o, n) = draft.flat_face(top)
   for c in cuts {
     guard (at(draft.edges, c.1).middle() - o).dot(n) < -1.0e-6 else {
@@ -67,6 +93,30 @@ fn blend_in_layer(
     o,
     size,
   )
+  blend_on_part(
+    cuts,
+    warning,
+    draft,
+    (low, low_faces),
+    (high, high_faces),
+    blend,
+  )
+}
+
+///|
+/// `cuts` blended by `blend` on the part `low` of the body alone, the part `high` put back; each
+/// with what its faces are to the body.
+fn blend_on_part(
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  draft : Draft,
+  low : (@brep.Brep, Array[ToolFace]),
+  high : (@brep.Brep, Array[ToolFace]),
+  blend : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError,
+) -> Dressed raise DressError {
+  let no = () => NotCovered("a part of a body that a blend runs out of")
+  let (low, low_faces) = low
+  let (high, high_faces) = high
   let named = (kinds : Array[ToolFace], i : Int32) => {
     match at(kinds, i) {
       Carried(f) | Wall(f) => Operand(f)

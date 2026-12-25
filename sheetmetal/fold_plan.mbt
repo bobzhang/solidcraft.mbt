@@ -1033,6 +1033,7 @@ pub fn Sheet::fold(
     raise Broken("a fold's length that is no number")
   }
   let f = self.fold_setup(a, b, angle, radius, flip)
+  let notes = self.side_notes(f, fixed, stays, as_before)
   let stays = match stays {
     Some(s) => s
     None => self.fold_side_of(f, position, fixed, as_before, pockets)
@@ -1041,7 +1042,7 @@ pub fn Sheet::fold(
   match self.plan_fold(f, n, position, pockets) {
     Good(plan) => {
       let (sheet, on) = self.apply_fold(f, plan, feature, pockets)
-      (sheet.built(feature, []), on)
+      (sheet.built(feature, notes), on)
     }
     Cannot(why) | Bad(why) => raise Refused(why)
   }

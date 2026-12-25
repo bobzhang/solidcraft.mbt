@@ -3,8 +3,9 @@
 import { View, V, another, placed } from "./view.js";
 import { icon, kindIcon, addIcons } from "./icons.js";
 import { beside } from "./beside.js";
-import { Sketcher, SKETCH_TOOLS, CONSTRAINTS } from "./sketch.js";
+import { Sketcher, SKETCH_TOOLS, CONSTRAINTS, keptAs } from "./sketch.js";
 import { PARTS } from "./parts.js";
+import { SECTIONS, FAMILIES, ANCHORS, standard, sizesOf, keepSize } from "./profiles.js";
 
 const $ = s => document.querySelector(s), el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -27,7 +28,7 @@ const view = (() => {
 if (view) view.covered = () => {
   const all = $("#view").getBoundingClientRect(), of = id => { const e = $(id), r = e.getBoundingClientRect(); return e.hidden || !r.width || r.height < all.height * 0.3 ? null : r; };
   const l = of("#browser"), r = of("#side"), wide = all.width > 700;
-  return { left: wide && l ? l.right - all.left : 0, right: wide && r ? all.right - r.left : 0, bottom: wide ? 60 : 0 };
+  return { left: wide && l ? l.right - all.left : 0, right: wide && r ? all.right - r.left : 0, bottom: wide ? 60 : r ? all.bottom - r.top : 0 };
 };
 /** What takes long, in words while nothing else says it; it can be ended. */
 let lasting = "";
@@ -53,15 +54,17 @@ function fail(message, title = "That did not work") {
   d.replaceChildren(el("h2", { textContent: title }), el("p", { textContent: message }), el("div", { className: "end" }, el("button", { className: "primary", textContent: "OK", onclick: () => d.close() })));
   if (!d.open) d.showModal();
 }
-/** What is being done; without a text nothing is, and what was said last goes too. */
+/** What is being done; without a text nothing is, and what was said last goes too, but for what stays its time. */
 function busy(text) {
+  if (!text && !lasting && Date.now() < stays.until) return tell(stays.text);
   told = false;
   $("#busy").textContent = text || lasting;
+  $("#busy").classList.remove("told");
   $("#busy").classList.toggle("on", !!(text || lasting));
 }
 
 // ---------------------------------------------------------------- the engine
-let asked = 0, waiting = null, serial = 0, told = false;
+let asked = 0, waiting = null, serial = 0, told = false, stays = { text: "", until: 0 };
 function ask(message, text, transfer = []) {
   if (message.type === "set" && asked) { waiting = [message, text]; return; } // the newest value wins
   asked++;
@@ -98,22 +101,25 @@ worker.onmessage = ({ data }) => {
     if (state && data.revision === state.serial) { data.own ? Object.assign(state.bodies[data.body], data.own) : data.body != null ? (state.bodies[data.body].faceInfo = data.value) : (state.features[data.feature].inputs = data.value); renderPane(); }
     return;
   }
-  if (data.type === "file") { busy(); download(data.bytes, data.name); if (data.note) note(data.note); }
+  if (data.type === "file") { busy(); download(data.bytes, data.name); if (data.design) for (const p of parts) p.saved?.(); if (data.note) note(data.note); }
   if (data.type === "state") {
     // A design that another was opened after is not shown.
     if (data.opened) { if (--opening) return; fresh = true; }
     const empty = !data.opened && state && !state.bodies.length;
     endTrial(true);
     for (const [key, mesh] of data.meshes) meshes.set(key, mesh.of ? another(meshes.get(mesh.of), mesh.turn) : mesh);
-    const live = new Set(data.state.bodies.map(b => b.key));
+    const live = new Set(data.state.bodies.filter(b => !b.undrawn).map(b => b.key)); // (not the picture of what a body was before)
     for (const key of [...meshes.keys()]) if (!live.has(key)) meshes.delete(key);
+    const before = new Set(data.opened ? [] : state?.bodies.filter(b => b.undrawn).map(b => b.key)), unseen = data.state.bodies.filter(b => b.undrawn && !before.has(b.key));
     state = data.state;
     state.serial = ++serial;
+    if (fresh) designs++;
     if (fresh) first = { steps: state.features.length, params: valuesOf(state) };
     const own = tool?.own;
     if (tool?.waiting) { tool = null; view?.mark([]); tab = "about"; selectedFeature = own ? own.index : state.features.length - 1; } else if (tool) { tool = null; view?.mark([]); }
     if (sketcher?.on && (sketcher.ending || fresh)) {
       const made = sketcher.ending && !sketcher.editing && sketcher.state?.profiles.length;
+      if (sketcher.ending && !sketcher.editing) keptAs(sketcher.home.sketch, String(state.features.find(f => f.type === "sketch" && !sketcher.before.has(f.id))?.id ?? ""));
       sketcher.ending = false;
       sketcher.end();
       if (made) { show(); busy(); view.look("home"); startTool("extrude"); return; }
@@ -123,12 +129,16 @@ worker.onmessage = ({ data }) => {
     if (fresh) { hidden.clear(); selected = selectedFeature = isolate = null; tool = null; }
     show();
     if (cut) setCut(fresh ? null : cut);
-    for (const p of parts) p.changed?.(!!data.opened);
+    for (const p of parts) p.changed?.(!!data.opened, origin);
     if (part) renderPane();
     // Something else changed the design while a step's tool was open.
     if (own && !data.opened && state.marker === own.index) own.left();
     if (empty && !trialFitted && state.bodies.length) view?.fit(null, 300);
     busy();
+    if (unseen.length) {
+      const text = unseen.length === 1 ? `${unseen[0].name} is built, but this port can't draw it yet.` : `${unseen.length} bodies are built, but this port can't draw them yet.`, more = stays.until > Date.now();
+      note(more ? `${text} ${stays.text}` : text, more);
+    }
   }
   if (!asked) stepping = false;
   if (!asked && presses.length) step(presses.shift());
@@ -154,7 +164,7 @@ function openedAgain(data) {
 
 /** Ask the engine about the open sketch; the answer goes to `then`. */
 const answers = new Map();
-let calls = 0;
+let calls = 0, designs = 0; // questions about the sketch, and designs opened
 function callSketch(message, then) {
   answers.set(++calls, then);
   worker.postMessage({ type: "sketch", id: calls, px: view?.canvas.clientHeight ? sketcher.px() : 0.1, ...message });
@@ -169,6 +179,8 @@ function startSketch(where) {
     tool = null; selected = selectedFeature = null; view.mark([]);
     view.setLooks(looks()); syncPicked(); renderTree(); markChips();
     sketcher.editing = where.sketch ?? null;
+    sketcher.home = { design: designs, sketch: where.sketch ?? "new " + calls };
+    sketcher.says = note;
     const m = where.face && meshes.get(where.face.body), around = [];
     if (m) for (let k = 0; k < m.faces.length; k++) if (m.faces[k] === where.face.face) around.push(placed(m, [...m.positions.subarray(k * 3, k * 3 + 3)]));
     sketcher.measuredIn(state.units, state.unitSize);
@@ -180,6 +192,7 @@ function endSketch(keep) {
   sketcher.finish(true);
   fresh = false;
   sketcher.ending = true;
+  sketcher.before = new Set(state.features.map(f => f.id));
   ask({ type: "sketched" }, "Building");
 }
 /** The sketch a tool takes its regions or lines from, drawn over the view. */
@@ -192,13 +205,19 @@ function showShape() {
 }
 
 let noteTimer;
-/** Say something for a few seconds. */
-function note(text) {
+/** Say something for a few seconds; what is said only once can stay that long whatever else happens. */
+function note(text, stay) {
+  stays = { text, until: stay === true ? Date.now() + 15000 : 0 };
   busy();
-  $("#busy").textContent = text;
-  told = true;
+  tell(text);
   clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => { if (!asked) busy(); }, 9000);
+  noteTimer = setTimeout(() => { if (!asked) busy(); }, stay === true ? 15100 : 9000);
+}
+function tell(text) {
+  $("#busy").textContent = text;
+  $("#busy").classList.remove("on");
+  $("#busy").classList.add("told");
+  told = true;
 }
 
 const SAMPLES = [
@@ -222,8 +241,11 @@ async function openSample(s) {
     openBytes(await a.arrayBuffer(), s.name);
   } catch (e) { fail(String(e.message || e)); }
 }
-function openBytes(buffer, name) {
+/** What the design opened last came from, when it is work kept by the browser. */
+let origin = null;
+function openBytes(buffer, name, from = null) {
   stop();
+  origin = from;
   opening++;
   ask({ type: "open", name, bytes: buffer }, "Rebuilding " + name, [buffer]);
 }
@@ -260,10 +282,11 @@ function setParam(name, expression) {
 }
 /** A mesh file of the bodies that are shown; it says which had to stay out. */
 function exportAs(kind) {
-  const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => b.note).map(([b]) => b.name);
-  const bodies = all.filter(([b]) => !b.note).map(([, i]) => i);
+  const lacks = b => b.note && !(b.undrawn && kind === "step"); // (a STEP file needs no triangles)
+  const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => lacks(b)).map(([b]) => b.name);
+  const bodies = all.filter(([b]) => !lacks(b)).map(([, i]) => i);
   if (!bodies.length) return note("No body is shown that could be exported.");
-  ask({ type: "export", kind, bodies, note: out.length ? `Not in the file, because they could not be built: ${out.slice(0, 5).join(", ")}${out.length > 5 ? ` and ${out.length - 5} more` : ""}.` : "" }, "Exporting");
+  ask({ type: "export", kind, bodies, note: out.length ? `Not in the file, because they could not be built or drawn: ${out.slice(0, 5).join(", ")}${out.length > 5 ? ` and ${out.length - 5} more` : ""}.` : "" }, "Exporting");
 }
 /** Undo and Redo pressed while one of them is at work: they follow it. */
 let stepping = false, presses = [];
@@ -281,7 +304,9 @@ function goTo(marker) {
 
 // ---------------------------------------------------------------- showing it
 const shown = b => (isolate ? isolate.has(b.key) : hidden.has(b.key) ? hidden.get(b.key) : b.shown);
-const looks = () => state.bodies.map(b => ({ sheet: b.sheet, color: b.color, opacity: b.opacity, shown: shown(b), picked: tool?.bodies.includes(b.key) || (selected?.body === b.key && selected.face == null) }));
+/** A colour for each body in place of its own, while they are told apart by it: b => [r, g, b]. */
+let coloured = null;
+const looks = () => state.bodies.map(b => ({ sheet: b.sheet, color: coloured?.(b) || b.color, opacity: b.opacity, faces: coloured ? null : b.faceLooks, shown: shown(b), picked: tool?.bodies.includes(b.key) || (selected?.body === b.key && selected.face == null) }));
 const indexOf = key => state.bodies.findIndex(b => b.key === key);
 
 function show() {
@@ -326,7 +351,7 @@ function renderTools() {
       group(tool("undo", "undo", "Undo", () => k.step(true), { off: !s.canUndo, title: "Undo (Ctrl+Z)" }), tool("redo", "redo", "Redo", () => k.step(false), { off: !s.canRedo, title: "Redo (Ctrl+Shift+Z)" })),
       group(...Object.entries(SKETCH_TOOLS).filter(([, t]) => !t.menu).map(([id, t]) => tool("k-" + id, id, t.title, () => k.use(id), { on: k.tool === id, title: `${t.title} (${t.key.toUpperCase()}). ${t.hint}` })), ...[["Curves", "arc_tangent"], ["Shapes", "polygon"], ["Edit", "trim"], ["Change", "move"]].map(([name, picture]) => {
         const all = Object.entries(SKETCH_TOOLS).filter(([, t]) => t.menu === name), now = all.find(([id]) => id === k.tool), id = "k-menu-" + name.toLowerCase();
-        const b = tool(id, now?.[0] || picture, name, () => menuOf(b, all.map(([id, t]) => [id, t.key ? `${t.title} (${t.key.toUpperCase()})` : t.title, t.tip, () => { k.use(id); $("#ink").focus({ preventScroll: true }); }])), { on: !!now, title: all.map(([, t]) => t.title).join(", ") });
+        const b = tool(id, now?.[0] || picture, name, () => menuOf(b, all.map(([id, t]) => [id, t.key ? `${t.title} (${t.key.toUpperCase()})` : t.chord ? `${t.title} (${/Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+"}${t.chord})` : t.title, t.tip, () => { k.use(id); $("#ink").focus({ preventScroll: true }); }])), { on: !!now, title: all.map(([, t]) => t.title).join(", ") });
         b.setAttribute("aria-haspopup", "menu");
         b.append(el("span", { className: "more" }));
         return b;
@@ -346,17 +371,17 @@ function renderTools() {
     b.append(el("span", { className: "more" }));
     return b;
   };
-  const side = t => () => { page.close(); tab = tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
+  const side = t => () => { const from = part || tool_(); if (tool_()) endTool(); page.close(); tab = !from && tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
   let menus = [...Map.groupBy(parts.filter(p => p.menu), p => p.menu.title)].map(([title, own]) => ({ title, icon: own[0].menu.icon, items: () => own.flatMap(p => p.menu.items()), on: own.includes(part) }));
-  // One menu for all parts where there isn't room for each.
-  if (menus.length > 1 && innerWidth < 1240 + 80 * menus.length) { const all = menus; menus = [{ title: "Design", icon: all[0].icon, items: () => all.flatMap(m => m.items()), on: all.some(m => m.on) }]; }
+  // One menu for all parts where there isn't room for each; Inspect stays by itself as long as it can.
+  if (menus.length > 1 && innerWidth < 1240 + 80 * menus.length) { const by = innerWidth >= 1280 ? menus.filter(m => m.title === "Inspect") : [], all = menus.filter(m => !by.includes(m)); menus = [{ title: "Design", icon: all[0].icon, items: () => all.flatMap(m => [m.title, ...m.items()]), on: all.some(m => m.on) }, ...by]; }
   $("#tools").replaceChildren(
     group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
       tool("save", "save", "Save copy", () => save(), { off: !state, title: "Save the design, with your changes, as a file SolidCraft opens" }),
       exportButton()),
     group(tool("undo", "undo", "Undo", () => step("undo"), { off: !state?.canUndo, title: "Undo (Ctrl+Z)" }), tool("redo", "redo", "Redo", () => step("redo"), { off: !state?.canRedo, title: "Redo (Ctrl+Shift+Z)" })),
-    group(tool("params", "params", "Parameters", side("params"), { off: !state, on: !!tab && !tool && !part, title: "Parameters, details and the comparison with SolidCraft" }), make("measure")),
+    group(tool("params", "params", "Parameters", side("params"), { off: !state, on: !!tab && !tool_() && !part, title: "Parameters, details and the comparison with SolidCraft" }), make("measure")),
     group(...["sketch", "extrude", "revolve"].map(make), ...(innerWidth >= 1720 ? ALONG[2].map(make) : [menu(ALONG)])),
     group(...MENUS.map(menu)),
     ...(menus.length ? [group(...menus.map(({ title, icon, items, on }) => {
@@ -368,14 +393,14 @@ function renderTools() {
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
-const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "delete_face", "dogbone", "frame_trim", "frame_cope", "frame_member_turn"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_extend", "surface_fillet", "surface_chamfer", "surface_match", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
+const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_fillet", "surface_chamfer", "surface_match", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
 /** The tools behind a button of the toolbar, under it. */
 const menuList = (from, kinds) => menuOf(from, kinds.map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]));
 /** A list to choose from under a button: picture, name, what it does, and doing it. */
 function menuOf(from, items) {
   const m = $("#menu"), again = m.matches(":popover-open") && m.dataset.from === from.id;
   if (again) return m.hidePopover();
-  m.replaceChildren(...items.map(([picture, title, tip, act]) => { const b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
+  m.replaceChildren(...items.map(item => { if (typeof item === "string") return el("h4", { textContent: item }); const [picture, title, tip, act] = item, b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
   m.dataset.from = from.id;
   m.classList.toggle("wide", items.length > 11);
   m.showPopover();
@@ -384,19 +409,22 @@ function menuOf(from, items) {
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.style.top = at.bottom + 6 + "px";
   m.style.maxHeight = innerHeight - at.bottom - 14 + "px";
-  m.firstChild.focus();
+  m.querySelector("button")?.focus();
 }
 function samples() {
   const d = $("#dialog"), cards = el("div", { className: "cards" });
   for (const s of SAMPLES) cards.append(el("button", { onclick: () => { d.close(); openSample(s); } }, el("b", { textContent: s.name }), el("span", { className: "dim", textContent: s.about })));
   d.replaceChildren(el("h2", { textContent: "Designs from SolidCraft" }), cards, el("div", { className: "end" }, el("button", { className: "second", textContent: "Close", onclick: () => d.close() })));
   d.showModal();
+  for (const p of parts) p.designs?.(() => d.close()).then(more => cards.isConnected && cards.after(...more));
 }
 
 // ---------------------------------------------------------------- modelling
 // Each tool gathers the fields of one feature, as SolidCraft saves it; the engine names it,
 // adds it to the design and builds it. Lengths are expressions and may use parameters.
 let tool = null;
+/** The tool started last, to be started again by one key. */
+let lastTool = null;
 const tool_ = () => tool;
 const point = (key, label) => ({ key, label, point: true, value: ["0", "0", "0"] });
 const OPERATION = { key: "operation", label: "Result", options: [["new_body", "New body"], ["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]], value: "new_body" };
@@ -416,20 +444,11 @@ const AXIS = { key: "axis", label: "Along", options: [["Z", "Z"], ["X", "X"], ["
 // What a construction can be built on: a click on one of these, or a name from the list.
 const FLAT = ["plane", "face"], LINE = ["axis", "edge", "face"], SPOT = ["point", "corner"];
 const ONTO = { key: "onto", label: "Onto", options: [["pick", "The place I click"], ["XY", "XY plane"], ["XZ", "XZ plane"], ["YZ", "YZ plane"]], value: "pick", again: true };
-/** The sections of a frame, with their dimensions and what those are to begin with, in mm. */
-const SECTIONS = {
-  rect_tube: ["Rectangular tube", { width: ["Width", 40], height: ["Height", 40], wall: ["Wall", 3], outer_radius: ["Outer round (or empty)"], inner_radius: ["Inner round (or empty)"] }],
-  round_tube: ["Round tube", { diameter: ["Diameter", 42.4], wall: ["Wall", 3.2] }],
-  bar: ["Flat or square bar", { width: ["Width", 40], height: ["Height", 10], corner_radius: ["Corners (or empty)"] }],
-  round_bar: ["Round bar", { diameter: ["Diameter", 20] }],
-  angle: ["L-angle", { width: ["Width", 50], height: ["Height", 50], thickness: ["Thickness", 5], root_radius: ["Inside round (or empty)"], toe_radius: ["Round of the toes (or empty)"] }],
-  channel: ["Channel", { height: ["Height", 100], width: ["Width", 50], web: ["Web", 6], flange: ["Flanges", 8], root_radius: ["Inside round (or empty)"], toe_radius: ["Round of the toes (or empty)"], flange_slope: ["Slope of the flanges (or empty)"] }],
-  i_beam: ["I-beam", { height: ["Height", 100], width: ["Width", 50], web: ["Web", 4.5], flange: ["Flanges", 7], root_radius: ["Inside round (or empty)"] }],
-};
-const FAMILIES = { SHS: "Square hollow (SHS)", RHS: "Rectangular hollow (RHS)", CHS: "Round hollow (CHS)", RSA: "Angles (RSA)", RSC: "Channels, sloped flanges (RSC)", PFC: "Channels, parallel flanges (PFC)" };
-/** The standard sizes by family, asked for when a frame is first made. */
-let standard = null;
-const sizesOf = v => (standard?.find(f => f.family === v.family)?.names || []).map(n => [n, n]);
+/** Have the standard sizes of frames, then go on. */
+function askSizes(then) { if (!standard.families) askPart({ as: "question", call: "frame_sections", args: [] }).then(all => { standard.families = all; then(); }, () => {}); }
+/** The metric sizes a hole can be made for: to go through, and threaded. */
+const THROUGH = "1.6 2 2.5 3 3.5 4 4.5 5 6 8 10 12 14 16 18 20 22 24 27 30 33 36 39 42 45 48 52 56 60 64".split(" ").map(n => ["M" + n, "M" + n]), TAPPED = THROUGH.filter(([n]) => !["M4.5", "M52", "M56", "M60", "M64"].includes(n));
+const noHead = v => v.made_for !== "screw" || !v.head;
 const NO_YES = [["no", "No"], ["yes", "Yes"]];
 const TOOLS = {
   box: { title: "Box", tip: "A box from its corner and sizes", fields: [{ key: "length", label: "Length (X)", value: "20 mm" }, { key: "width", label: "Width (Y)", value: "20 mm" }, { key: "height", label: "Height (Z)", value: "20 mm" }, point("corner", "Corner"), CHOSEN] },
@@ -447,8 +466,10 @@ const TOOLS = {
   sweep: { title: "Sweep", tip: "Move the regions of a sketch along the lines of another", regions: true, fields: [{ key: "sketch", label: "Section", sketch: true }, { key: "path_sketch", label: "Along", sketch: true }, { key: "orientation", label: "The section", options: [["perpendicular", "Turns with the path"], ["parallel", "Keeps its direction"]], value: "perpendicular", again: true }, { key: "twist", label: "Twist", value: "0 deg", half: true, when: v => v.orientation !== "parallel" }, { key: "scale", label: "Size at the end", value: "1", half: true, when: v => v.orientation !== "parallel" }, CHOSEN] },
   pipe: { title: "Pipe", tip: "A round bar or tube along the lines of a sketch", fields: [{ key: "path_sketch", label: "Along", sketch: true, again: true }, { key: "diameter", label: "Diameter", value: "5 mm", half: true }, { key: "wall", label: "Wall (empty: solid)", value: "", half: true, free: true }, OPERATION] },
   loft: { title: "Loft", tip: "A body through the outlines of several sketches", fields: [{ key: "sections", label: "Through, in this order", sections: true, value: [] }, CHOSEN] },
-  hole: { title: "Hole", tip: "A round hole at a point of a flat face", get pick() { return tool?.values?.where === "points" ? undefined : "face"; }, ask: "Click where the hole goes on a flat face.", fields: [{ key: "where", label: "Where", options: [["face", "At a click on a face"], ["points", "At the points of a sketch"]], value: "face", again: true }, { key: "path_sketch", label: "Points of", sketch: true, when: v => v.where === "points" }, { key: "which", label: "Which points", options: [["own", "Those it has"], ["all", "All of the sketch"]], value: "own", when: v => v.where === "points" && v.sites?.length > 0 }, { key: "way", label: "Direction", options: [["one", "Into the material"], ["other", "The other way"]], value: "one", when: v => v.where === "points" }, { key: "shape", label: "Shape", options: [["simple", "Plain"], ["drilled", "With a drill point"], ["counterbore", "Counterbored"], ["countersink", "Countersunk"]], value: "simple", again: true }, { key: "diameter", label: "Diameter", value: "5 mm" }, { key: "depth", label: "Depth (empty: through)", value: "10 mm" }, { key: "tip_angle", label: "Point angle", value: "118 deg", when: v => v.shape === "drilled" },
-    { key: "cb_diameter", label: "Bore diameter", value: "9 mm", half: true, when: v => v.shape === "counterbore" }, { key: "cb_depth", label: "Bore depth", value: "3 mm", half: true, when: v => v.shape === "counterbore" }, { key: "cs_diameter", label: "Head diameter", value: "10 mm", half: true, when: v => v.shape === "countersink" }, { key: "cs_angle", label: "Head angle", value: "90 deg", half: true, when: v => v.shape === "countersink" }] },
+  hole: { title: "Hole", tip: "A round hole at a point of a flat face", get pick() { return tool?.values?.where === "points" ? undefined : "face"; }, ask: "Click where the hole goes on a flat face.", fields: [{ key: "where", label: "Where", options: [["face", "At a click on a face"], ["points", "At the points of a sketch"]], value: "face", again: true }, { key: "path_sketch", label: "Points of", sketch: true, when: v => v.where === "points" }, { key: "which", label: "Which points", options: [["own", "Those it has"], ["all", "All of the sketch"]], value: "own", when: v => v.where === "points" && v.sites?.length > 0 }, { key: "way", label: "Direction", options: [["one", "Into the material"], ["other", "The other way"]], value: "one", when: v => v.where === "points" }, { key: "made_for", label: "Its size", options: [["own", "A diameter I type"], ["screw", "For a screw to go through"], ["thread", "With a thread for a screw"]], value: "own", again: true }, { key: "screw", label: "Screw", options: v => (v.made_for === "thread" ? TAPPED : THROUGH), value: "M6", half: true, when: v => v.made_for === "screw" || v.made_for === "thread" }, { key: "fit", label: "Fit", options: [["close", "Close"], ["normal", "Normal"], ["loose", "Loose"]], value: "normal", half: true, when: v => v.made_for === "screw" },
+    { key: "head", label: "Room for its head", options: [["", "None"], ["ISO 4762", "Socket head (ISO 4762)"], ["ISO 7380-1", "Button head (ISO 7380-1)"], ["ISO 10642", "Countersunk head (ISO 10642)"]], value: "", free: true, again: true, when: v => v.made_for === "screw" }, { key: "thread_depth", label: "Thread this deep (empty: all)", value: "", free: true, half: true, when: v => v.made_for === "thread" },
+    { key: "shape", label: "Shape", options: [["simple", "Plain"], ["drilled", "With a drill point"], ["counterbore", "Counterbored"], ["countersink", "Countersunk"]], value: "simple", again: true, when: noHead }, { key: "diameter", label: "Diameter", value: "5 mm", when: v => v.made_for !== "screw" && v.made_for !== "thread" }, { key: "depth", label: "Depth (empty: through)", value: "10 mm" }, { key: "tip_angle", label: "Point angle", value: "118 deg", when: v => noHead(v) && v.shape === "drilled" },
+    { key: "cb_diameter", label: "Bore diameter", value: "9 mm", half: true, when: v => noHead(v) && v.shape === "counterbore" }, { key: "cb_depth", label: "Bore depth", value: "3 mm", half: true, when: v => noHead(v) && v.shape === "counterbore" }, { key: "cs_diameter", label: "Head diameter", value: "10 mm", half: true, when: v => noHead(v) && v.shape === "countersink" }, { key: "cs_angle", label: "Head angle", value: "90 deg", half: true, when: v => noHead(v) && v.shape === "countersink" }] },
   thread: { title: "Thread", tip: "A screw thread on a shaft or in a hole", pick: "face", ask: "Click the round wall of a shaft or a hole.", fields: [{ key: "designation", label: "Size, such as M8 or 1/2-13 UNC (empty: what fits)", value: "", free: true }, { key: "groove", label: "Make", options: [["cut", "The groove itself"], ["noted", "Only a note of it"]], value: "cut" }, { key: "hand", label: "Turns", options: [["right", "Right"], ["left", "Left"]], value: "right", half: true }, { key: "tip", label: "Chamfered", options: [["none", "No end"], ["start", "The start"], ["end", "The far end"], ["both", "Both ends"]], value: "none", half: true }] },
   fillet: { title: "Fillet", tip: "Round edges", pick: "edges", ask: "Click the edges to round.", fields: [{ key: "radius", label: "Radius", value: "2 mm", unit: "same" }] },
   chamfer: { title: "Chamfer", tip: "Cut edges off at an angle", pick: "edges", ask: "Click the edges to cut off.", fields: [{ key: "distance", label: "Distance", value: "1 mm" }] },
@@ -461,11 +482,21 @@ const TOOLS = {
     { key: "family", label: "Kind", options: Object.entries(FAMILIES), value: "SHS", again: true, when: v => v.section === "size" }, { key: "size", label: "Size", options: sizesOf, value: "", when: v => v.section === "size" },
     ...Object.entries(SECTIONS).flatMap(([k, [, all]]) => Object.entries(all).map(([d, [label, first]]) => ({ key: k + " " + d, as: "s_" + d, label, value: first ? first + " mm" : "", half: true, free: !first, when: v => v.section === k }))),
     { key: "corner", label: "Where members meet", options: [["none", "Square ends"], ["mitre", "Mitred"], ["butt", "One runs through"], ["auto", "As fits each corner"]], value: "none", again: true }, { key: "flip", label: "The other one runs through", options: NO_YES, value: "no", when: v => v.corner === "butt" }, { key: "coped", label: "Cut to the shape of the other", options: NO_YES, value: "no", when: v => v.corner !== "none", half: true }, { key: "fit_ends", label: "Fit to earlier frames", options: NO_YES, value: "yes", when: v => v.corner !== "none", half: true }, { key: "gap", label: "Gap for the weld (or empty)", value: "", free: true, when: v => v.corner !== "none" },
-    { key: "anchor", label: "The line runs through", options: [["origin", "The section's own origin"], ["center", "Its middle"], ["centroid", "Its centre of gravity"], ["top_left", "Top left"], ["top", "Top"], ["top_right", "Top right"], ["left", "Left"], ["right", "Right"], ["bottom_left", "Bottom left"], ["bottom", "Bottom"], ["bottom_right", "Bottom right"]], value: "origin" }, { key: "angle", label: "Turned by", value: "0 deg", half: true }, { key: "mirror", label: "Mirrored", options: NO_YES, value: "no", half: true }, { key: "up", label: "Its top looks to", options: ["Z", "Y", "X", "-Z", "-Y", "-X"].map(a => [a, a]), value: "Z", half: true }, { key: "body_name", label: "Name (or empty)", value: "", free: true, half: true }] },
-  frame_end_cap: { title: "End Cap", name: "EndCap", tip: "Plates that close the open ends of frame members", pick: "refs", fields: [{ key: "cap_ends", label: "Ends to close", ref: ["face"], many: true }, { key: "thickness", label: "Thickness", value: "3 mm", half: true }, { key: "offset", label: "In from the outside (or empty)", value: "", half: true, free: true }, { key: "chamfer", label: "Corners cut by (or empty)", value: "", half: true, free: true }, { key: "direction", label: "It goes", options: [["outward", "On the end"], ["inward", "Into it, cut back"]], value: "outward", half: true }] },
+    { key: "anchor", label: "The line runs through", options: ANCHORS, value: "origin" }, { key: "angle", label: "Turned by", value: "0 deg", half: true }, { key: "mirror", label: "Mirrored", options: NO_YES, value: "no", half: true }, { key: "up", label: "Its top looks to", options: ["Z", "Y", "X", "-Z", "-Y", "-X"].map(a => [a, a]), value: "Z", half: true }, { key: "body_name", label: "Name (or empty)", value: "", free: true, half: true }] },
+  frame_end_cap: { title: "End Cap", name: "EndCap", tip: "Plates that close the open ends of frame members", pick: "refs", fields: [{ key: "cap_ends", ends: true, label: "Ends to close", ref: ["face"], many: true }, { key: "thickness", label: "Thickness", value: "3 mm", half: true }, { key: "offset", label: "In from the outside (or empty)", value: "", half: true, free: true }, { key: "chamfer", label: "Corners cut by (or empty)", value: "", half: true, free: true }, { key: "direction", label: "It goes", options: [["outward", "On the end"], ["inward", "Into it, cut back"]], value: "outward", half: true }] },
   frame_plate: { title: "Mounting Plate", name: "MountingPlate", tip: "A plate with bolt holes on a flat face of a frame member or a body", pick: "refs", fields: [{ key: "support", label: "The face it lies on", ref: ["face"] }, { key: "outline", label: "Shape", options: [["rectangle", "Rectangle"], ["round", "Round"]], value: "rectangle", again: true }, { key: "width", label: "Width", value: "100 mm", half: true, when: v => v.outline !== "round" }, { key: "height", label: "Height", value: "100 mm", half: true, when: v => v.outline !== "round" }, { key: "diameter", label: "Diameter", value: "100 mm", half: true, when: v => v.outline === "round" }, { key: "thickness", label: "Thickness", value: "8 mm", half: true }, { key: "offset", label: "Off the face by", value: "0 mm", half: true }, { key: "x_offset", label: "Moved along X", value: "0 mm", half: true }, { key: "y_offset", label: "Moved along Y", value: "0 mm", half: true }, { key: "angle", label: "Turned by", value: "0 deg", half: true }, { key: "holes", label: "Bolt holes", options: [["none", "None"], ["rectangle", "Four in a rectangle"], ["circle", "Round a circle"]], value: "none", again: true },
     { key: "bolt", label: "Hole diameter", value: "10 mm", half: true, when: v => v.holes !== "none" }, { key: "pitch_x", label: "Apart along X", value: "70 mm", half: true, when: v => v.holes === "rectangle" }, { key: "pitch_y", label: "Apart along Y", value: "70 mm", half: true, when: v => v.holes === "rectangle" }, { key: "bolt_circle", label: "Diameter of the circle", value: "70 mm", half: true, when: v => v.holes === "circle" }, { key: "bolts", label: "How many", value: "4", half: true, unit: "stored", when: v => v.holes === "circle" }, { key: "bolt_angle", label: "First hole at", value: "0 deg", half: true, when: v => v.holes === "circle" }] },
+  frame_end_plate: { title: "Endplate Connector", name: "EndPlate", tip: "The same bolted plate on the ends of many frame members", pick: "refs", fields: [{ key: "plate_ends", ends: true, label: "Ends that get a plate", ref: ["face"], many: true },
+    { key: "size", label: "Size", options: [["auto", "The section, and more all round"], ["typed", "Typed, from the member's middle"]], value: "auto", again: true }, { key: "beyond", label: "More all round", value: "20 mm", half: true, when: v => v.size !== "typed" },
+    { key: "x0", label: "From X", value: "-50 mm", half: true, when: v => v.size === "typed" }, { key: "x1", label: "To X", value: "50 mm", half: true, when: v => v.size === "typed" }, { key: "y0", label: "From Y", value: "-50 mm", half: true, when: v => v.size === "typed" }, { key: "y1", label: "To Y", value: "50 mm", half: true, when: v => v.size === "typed" },
+    { key: "thickness", label: "Thickness", value: "10 mm", half: true }, { key: "corner_cut", label: "Corners cut by (or empty)", value: "", half: true, free: true }, { key: "direction", label: "It goes", options: [["inward", "Into the member, cut back"], ["outward", "On the end"]], value: "inward", half: true },
+    { key: "holes", label: "Bolt holes", options: [["none", "None"], ["rectangle", "Four in a rectangle"], ["typed", "Typed places"]], value: "none", again: true }, { key: "pitch_x", label: "Apart along X", value: "", half: true, when: v => v.holes === "rectangle" }, { key: "pitch_y", label: "Apart along Y", value: "", half: true, when: v => v.holes === "rectangle" }, { key: "spots", label: "Places: x, y; x, y; …", value: "", free: true, when: v => v.holes === "typed" },
+    { key: "bolt", label: "Bolt", value: "16 mm", half: true }, { key: "hole", label: "Hole diameter (or empty: to suit the bolt)", value: "", half: true, free: true, when: v => v.holes !== "none" }, { key: "slot", label: "Slots as long as (or empty)", value: "", half: true, free: true, when: v => v.holes !== "none" }, { key: "slots_run", label: "They run along", options: [["x", "X"], ["y", "Y"]], value: "x", half: true, when: v => v.holes !== "none" && v.slot },
+    { key: "mark", label: "Its mark (or empty: the next EP-)", value: "", free: true, half: true }, { key: "was", label: "", value: "", free: true, silent: true }] },
+  frame_gusset: { title: "Gusset", tip: "A plate that braces the corner between two faces", pick: "refs", fields: [{ key: "support1", label: "First face", ref: ["face"] }, { key: "support2", label: "Second face", ref: ["face"] }, { key: "leg1", label: "Along the first", value: "75 mm", half: true }, { key: "leg2", label: "Along the second", value: "75 mm", half: true }, { key: "thickness", label: "Thickness", value: "6 mm", half: true }, { key: "clip", label: "Tips cut off by (0 mm: none)", value: "0 mm", half: true }, { key: "relief", label: "Room for the weld in the corner", value: "0 mm", half: true }, { key: "offset", label: "Moved along the corner", value: "0 mm", half: true }, { key: "placement", label: "Its thickness lies", options: [["center", "On both sides"], ["positive", "On one side"], ["negative", "On the other side"]], value: "center" }] },
   frame_member_turn: { title: "Rotate Member", name: "Rotate", tip: "Turn a frame member about its own line", pick: "refs", fields: [{ key: "turned", label: "The member", ref: ["face"] }, { key: "angle", label: "Turned to", value: "90 deg" }] },
+  frame_corner: { title: "Finish a Corner", name: "Corner", tip: "One corner or crossing of a frame, finished its own way", pick: "refs", fields: [{ key: "met", label: "Its members; the first runs through", ref: ["face"], many: true }, { key: "finish", label: "They meet", options: [["butt", "The first runs through"], ["mitre", "Mitred"], ["auto", "As fits the corner"], ["none", "Square ends"], ["frame", "As the frame has it"]], value: "butt", again: true }, { key: "gap", label: "Gap for the weld (or empty)", value: "", half: true, free: true, when: v => v.finish !== "frame" }, { key: "cut_to", label: "Cut to its shape", options: [["", "As the frame has it"], ["yes", "Yes"], ["no", "No"]], value: "", half: true, when: v => v.finish === "butt" || v.finish === "auto" }] },
+  frame_remove: { title: "Take Out Members", name: "Remove", tip: "Take members out of a frame; their lines stay in the sketch", pick: "refs", fields: [{ key: "taken", label: "The members", ref: ["face"], many: true }] },
   frame_cope: { title: "Cope Tube", name: "Cope", tip: "Cut the end of a round tube to fit the tubes it meets", pick: "refs", fields: [{ key: "coped", label: "The tube, near the end to cut", ref: ["face"] }, { key: "mates", label: "The tubes it meets", ref: ["face"], many: true }, { key: "end", label: "End", options: [["near", "The one clicked"], ["start", "Where its line starts"], ["end", "Where its line ends"]], value: "near" }] },
   frame_trim: { title: "Trim Member", name: "MemberTrim", tip: "Shorten or lengthen frame members up to another one, a plane or a body", pick: "refs", fields: [{ key: "members", label: "Members to change", ref: ["face"], many: true }, { key: "by", label: "Up to", options: [["member", "Another member"], ["plane", "A plane or a flat face"], ["body", "A body, cut to its shape"]], value: "member", again: true }, { key: "others", label: "The member to go to", ref: ["face"], many: true, when: v => v.by === "member" }, { key: "cut_at", label: "Plane or face", ref: FLAT, when: v => v.by === "plane" }, { key: "until", label: "The body", ref: ["face"], when: v => v.by === "body" }, { key: "end", label: "End that moves", options: [["auto", "The nearer one"], ["start", "Where its line starts"], ["end", "Where its line ends"]], value: "auto", half: true }, { key: "gap", label: "Gap (or empty)", value: "", free: true, half: true, when: v => v.by !== "body" }] },
   measure: { title: "Measure", tip: "Lengths, areas, radii, and how far two faces or edges are apart", pick: "either", fields: [] },
@@ -508,6 +539,8 @@ const TOOLS = {
   surface_boundary: { title: "Boundary Surface", name: "SurfaceBoundary", tip: "A smooth skin between the two to four lines of a sketch", regions: true, lines: true, fields: [{ key: "sketch", label: "Lines of", sketch: true }] },
   surface_extend: { title: "Extend Surface", name: "SurfaceExtend", tip: "Let a surface go on past its open edges", pick: "refs", fields: [{ key: "on_edges", label: "Open edges", ref: ["edge"], many: true }, { key: "distance", label: "Distance", value: "10 mm" }, { key: "mode", label: "It goes on", options: [["natural", "As its own shape does"], ["tangent", "Straight on"], ["curvature", "With the same bend"]], value: "natural" }] },
   surface_trim: { title: "Trim Surface", name: "SurfaceTrim", tip: "Cut a surface and keep the part you click", pick: "refs", fields: [{ key: "keep", label: "The part to keep", ref: ["face"] }, { key: "by", label: "Cut by", options: [["one", "A plane or a face"], ["lines", "The lines of a sketch"], ["sheet", "Another surface, as far as it goes"], ["other", "Another surface, and that by this one"]], value: "one", again: true }, { key: "tool", label: "Plane or face", ref: FLAT, when: v => v.by === "one" }, { key: "sketch", label: "Sketch", sketch: true, when: v => v.by === "lines" }, { key: "cutter", label: "The surface to cut with", ref: ["face"], when: v => v.by === "sheet" }, { key: "keep_with", label: "The part of the other to keep", ref: ["face"], when: v => v.by === "other" }, { key: "join", label: "Join the two", options: [["no", "No"], ["yes", "Yes, into one"]], value: "no", when: v => v.by === "other" }] },
+  surface_ruled: { title: "Ruled Surface", name: "RuledSurface", tip: "A strip that stands on edges of a body", pick: "refs", fields: [{ key: "on_edges", label: "Edges, one chain", ref: ["edge"], many: true }, { key: "distance", label: "Width", value: "10 mm" }, { key: "mode", label: "It stands", options: [["normal", "Square to the face"], ["tangent", "Straight on from the face"], ["angle", "At an angle to the face"], ["direction", "Along a direction"]], value: "normal", again: true }, { key: "angle", label: "Angle", value: "5 deg", when: v => v.mode === "angle" }, { key: "along", label: "Direction", ref: LINE, when: v => v.mode === "direction" }, { key: "beside", label: "The face it goes by (or none)", ref: ["face"], free: true }, { key: "side", label: "Towards", options: [["one", "One side"], ["other", "The other side"]], value: "one", half: true }, { key: "corners", label: "Corners", options: [["mitre", "Sharp"], ["round", "Round"]], value: "mitre", half: true }] },
+  surface_untrim: { title: "Untrim", tip: "Fill the holes of a face, or give it back its outline", pick: "refs", fields: [{ key: "face", label: "Face", ref: ["face"] }, { key: "holes", label: "Holes", options: [["all", "Fill them all"], ["some", "Fill those picked"], ["none", "Leave them"]], value: "all", again: true }, { key: "on_edges", label: "An edge of each hole", ref: ["edge"], many: true, when: v => v.holes === "some" }, { key: "outer", label: "Outline", options: [["kept", "As it is"], ["span", "A full rectangle"], ["full", "All the way round"]], value: "kept" }, { key: "in_place", label: "Make it", options: [["no", "A new surface"], ["yes", "In the surface itself"]], value: "no" }] },
   surface_blend: { title: "Blend Surface", name: "SurfaceBlend", tip: "A smooth bridge between edges of two surfaces", pick: "refs", fields: [{ key: "from", label: "Edges of the first", ref: ["edge"], many: true }, { key: "to", label: "Edges of the other", ref: ["edge"], many: true }, { key: "start", label: "At the first", options: [["g0", "Only meets"], ["g1", "Tangent"], ["g2", "Curvature"]], value: "g1", half: true }, { key: "end", label: "At the other", options: [["g0", "Only meets"], ["g1", "Tangent"], ["g2", "Curvature"]], value: "g1", half: true }] },
   surface_fillet: { title: "Surface Fillet", name: "SurfaceFillet", tip: "A round between two surfaces that cross", pick: "refs", fields: [{ key: "a", label: "First surface, on the side that stays", ref: ["face"] }, { key: "b", label: "Other surface, on the side that stays", ref: ["face"] }, { key: "radius", label: "Radius", value: "5 mm" }, { key: "trim", label: "Cut back and join", options: [["both", "Both surfaces"], ["first", "Only the first"], ["none", "Neither: just the round"]], value: "both" }] },
   surface_chamfer: { title: "Surface Chamfer", name: "SurfaceChamfer", tip: "A flat strip between two surfaces that cross", pick: "refs", fields: [{ key: "a", label: "First surface, on the side that stays", ref: ["face"] }, { key: "b", label: "Other surface, on the side that stays", ref: ["face"] }, { key: "distance", label: "Distance", value: "5 mm", half: true }, { key: "distance2", label: "On the other (or empty)", value: "", half: true, free: true }, { key: "trim", label: "Cut back and join", options: [["both", "Both surfaces"], ["first", "Only the first"], ["none", "Neither: just the strip"]], value: "both" }] },
@@ -576,12 +609,13 @@ function startTool(kind, own) {
   if (tool?.own && !own) { tool.own.then(kind); return endTool(); }
   if (!own && state.marker < state.features.length && kind !== "measure") return note("Roll the history to its end first: new features go there.");
   stop(); page.close();
+  if (!own) lastTool = kind;
   const t = TOOLS[kind];
   tool = { kind, values: Object.fromEntries(t.fields.map(f => [f.key, f.ref ? (f.many ? [] : null) : startsWith(f)])), edges: [], bodies: [], spots: [], face: null, items: [], found: null, error: "", chooses: t.fields.includes(CHOSEN) };
   if (t.regions) { const all = state.features.filter(f => f.type === "sketch"); tool.values.sketch = String(all.at(-1)?.id ?? ""); if (kind === "sweep") tool.values.path_sketch = String(all.at(-2)?.id ?? ""); }
   const drawn = state.features.filter(f => f.type === "sketch").map(f => String(f.id));
   if (kind === "mirror" || kind === "pattern") tool.values.steps = stepsToCopy().slice(-1);
-  if (kind === "frame_member" && !standard) askPart({ as: "question", call: "frame_sections", args: [] }).then(all => { standard = all; if (tool?.kind === kind) renderPane(); }, () => {});
+  if (kind === "frame_member") askSizes(() => { if (tool?.kind === kind) renderPane(); });
   if (kind === "split_face") tool.values.sketch = drawn.at(-1) ?? "";
   if (["pipe", "rib", "web", "frame_member", "pattern", "hole", "split", "sheet_bead", "sheet_path", "sheet_fold"].includes(kind)) tool.values.path_sketch = drawn.at(-1) ?? "";
   if (kind.startsWith("surface_") || kind === "patch") for (const f of t.fields) if (f.sketch) tool.values[f.key] = drawn.at(f.key === "path_sketch" ? -2 : -1) ?? "";
@@ -698,11 +732,20 @@ const given = v => (Array.isArray(v) ? v.length > 0 : !!v); // whether a place h
 const refFields = () => (tool ? TOOLS[tool.kind].fields.filter(f => f.ref && (!f.when || f.when(tool.values))) : []);
 /** The place a click goes to: the one chosen, or the first that is empty. */
 const refAt = () => { const all = refFields(); return all.find(f => f.key === tool.slot) || all.find(f => !given(tool.values[f.key])) || all.at(-1); };
+/** Whether two clicks on a long body mean the same end of it: the one nearer to them. */
+function sameEnd(a, b) {
+  const m = meshes.get(a.body);
+  if (!m?.edges.length || !a.point || !b.point) return a.face === b.face;
+  // Its axis runs about between the two points of it that are farthest apart.
+  const farthest = from => { let best = from, most = -1; for (let i = 0; i < m.edges.length; i += 3) { const p = placed(m, [m.edges[i], m.edges[i + 1], m.edges[i + 2]]), d = V.sub(p, from), l = V.dot(d, d); if (l > most) { most = l; best = p; } } return best; };
+  const p = farthest(a.point), q = farthest(p), middle = V.mul(V.add(p, q), 0.5), along = V.sub(q, p), beyond = x => V.dot(V.sub(x.point, middle), along) > 0;
+  return beyond(a) === beyond(b);
+}
 function giveRef(ref, f = refAt()) {
   if (!f) return;
   if (f.many) {
     // One more, or one less; the next clicks go here too, until another place is touched.
-    const all = tool.values[f.key], i = all.findIndex(o => o.body === ref.body && o.edge === ref.edge && o.face === ref.face);
+    const all = tool.values[f.key], i = all.findIndex(o => o.body === ref.body && (f.ends ? sameEnd(o, ref) : o.edge === ref.edge && o.face === ref.face));
     tool.values[f.key] = i >= 0 ? all.toSpliced(i, 1) : [...all, ref];
     tool.slot = f.key;
     return;
@@ -901,7 +944,7 @@ function tried(data) {
     if (data.chosen && tool?.chooses) { tool.held = tool.values.operation = data.chosen; const x = $("#f-operation"); if (x) x.value = data.chosen; }
     const made = new Map(), m = new Map();
     for (const [key, mesh] of data.meshes) made.set(key, mesh.of ? another(made.get(mesh.of) || meshes.get(mesh.of), mesh.turn) : mesh);
-    data.bodies.forEach((b, i) => { const x = made.get(b.key) || meshes.get(b.key); if (x) m.set(i, x); });
+    data.bodies.forEach((b, i) => { const x = made.get(b.key) || meshes.get(b.key); if (x && !b.undrawn) m.set(i, x); });
     view.setTrial(m, data.bodies.map(b => ({ color: b.color, opacity: b.opacity, shown: shown(b), picked: false })));
     if (!state.bodies.length && !trialFitted) { trialFitted = true; view.fit(null, 300); }
   }
@@ -955,8 +998,8 @@ function paneSketch() {
   if (k.tool === "drawing") out.push(...drawingFile());
   for (const [key, label, choices, when] of t.ask || []) {
     if (when && !when(k.sizes)) continue;
-    const as = typeof choices === "function" ? choices() : choices, says = typeof label === "function" ? label(k.sizes) : label;
-    const id = "k-" + key, v = k.sizes[key], yes = typeof v === "boolean", set = () => { k.sizes[key] = yes ? x.checked : x.value.trim(); if (["way", "given", "as", "fit"].includes(key)) { k.placed = []; k.redraw(); k.changed(); } k.preview(); };
+    const as = typeof choices === "function" ? choices(k.sizes) : choices, says = typeof label === "function" ? label(k.sizes) : label;
+    const id = "k-" + key, v = k.sizes[key], yes = typeof v === "boolean", set = () => { k.sizes[key] = yes ? x.checked : x.value.trim(); if (key === "family") keepSize(k.sizes); if (["way", "given", "as", "fit", "section", "family"].includes(key)) { k.placed = []; k.redraw(); k.changed(); } k.preview(); };
     const x = Array.isArray(as) ? el("select", { id, onchange: set }, ...as.map(([value, text]) => el("option", { value, textContent: text, selected: value === v }))) : as === "lines" || as === "long" ? el("textarea", { id, rows: as === "long" ? 6 : 2, maxLength: as === "long" ? 5e5 : 1000, value: v, oninput: set }) : el("input", { type: yes ? "checkbox" : "text", id, spellcheck: false, ...(yes ? { checked: v } : { value: v }), oninput: set });
     x.addEventListener("keydown", e => { if (e.key === "Enter" && (!["lines", "long"].includes(as) || e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#ink").focus({ preventScroll: true }); k.enter(); } if (e.key === "Escape") $("#ink").focus({ preventScroll: true }); });
     out.push(yes ? el("label", { className: "tick", htmlFor: id }, x, says) : el("div", { className: "field" }, el("label", { htmlFor: id, textContent: says }), x));
@@ -1009,6 +1052,8 @@ function paneSketch() {
   if (bent === "control") spline("Control polygon", "hull");
   if (bent) spline("Other direction", "reverse");
   if (does.length) out.push(el("div", { className: "keyrow" }, ...does.map(([text, act]) => el("button", { className: "second", textContent: text, onclick: act }))));
+  const others = k.tool === "select" && !picked && !k.marks.size ? state.features.filter(f => f.type === "sketch" && f.status === "ok" && String(f.id) !== k.editing) : [];
+  if (others.length) out.push(el("div", { className: "field" }, el("label", { htmlFor: "k-from", textContent: "Replace all of it with a copy of" }), el("select", { id: "k-from", onchange: e => e.target.value && k.do({ do: "replace", sketch: e.target.value }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } }) }, el("option", { value: "", textContent: "Another sketch…" }), ...others.map(f => el("option", { value: String(f.id), textContent: f.name })))));
   out.push(el("div", { className: "end" }, el("button", { className: "second", textContent: "Cancel", onclick: () => endSketch(false) }), el("button", { className: "primary", textContent: "Finish", disabled: !drawn, onclick: () => endSketch(true) })));
   return out;
 }
@@ -1065,7 +1110,7 @@ function paneTool() {
   else if (state.bodies.length && t.fields.some(f => f.point)) out.push(el("p", { className: "dim", textContent: "Click a body to take a point from it." }));
   const form = el("form", { onsubmit: e => { e.preventDefault(); applyTool(); } });
   for (const f of t.fields) {
-    if (f.when && !f.when(tool.values)) continue;
+    if (f.silent || (f.when && !f.when(tool.values))) continue;
     const id = "f-" + f.key, box = el("div", { className: "field" }, el("label", { htmlFor: f.point || f.three ? id + "0" : id, textContent: f.label }));
     if (f.steps) {
       // The steps before this one that make or change something; the last is ticked to begin with.
@@ -1135,7 +1180,7 @@ function renderTree() {
   const under = (id, seen = new Set()) => { if (seen.has(id)) return []; seen.add(id); return [...(byComp.get(id) || []), ...(kids.get(id) || []).flatMap(c => under(c.id, seen))]; };
   const eye = (list, label) => { const on = list.some(shown); return el("button", { title: (on ? "Hide " : "Show ") + label, onclick: e => { e.stopPropagation(); isolate = null; for (const b of list) hidden.set(b.key, !on); relook(); } }, ico(on ? "eye" : "eyeoff")); };
   const bodyRow = (b, depth) => {
-    const r = el("div", { className: "row" + (shown(b) ? "" : " off") + ((wantsBodies() ? tool.bodies.includes(b.key) : selected?.body === b.key) ? " on" : ""), title: b.name, onclick: () => { if (!wantsBodies()) return select(b.key); takeBody(b.key); showPicks(); renderPane(); }, ondblclick: () => view?.fit(new Set([indexOf(b.key)])) });
+    const r = el("div", { className: "row" + (shown(b) ? "" : " off") + ((wantsBodies() ? tool.bodies.includes(b.key) : selected?.body === b.key) ? " on" : ""), title: b.name, onclick: () => { if (part?.bodies?.()) return part.click({ body: indexOf(b.key), name: b.name }); if (!wantsBodies()) return select(b.key); takeBody(b.key); showPicks(); renderPane(); }, ondblclick: () => view?.fit(new Set([indexOf(b.key)])) });
     r.setAttribute("role", "treeitem");
     r.style.paddingLeft = 8 + depth * 14 + "px";
     const sw = el("span", { className: "sw" });
@@ -1166,7 +1211,25 @@ function renderTree() {
       frag.append(compRow(key, name, depth, list));
       if (!open.has(key)) return;
       for (const c of kids.get(id) || []) walk(c.id, c.name, depth + 1, seen);
-      for (const b of byComp.get(id) || []) frag.append(bodyRow(b, depth + 1));
+      const tops = state.folders?.tops[id];
+      if (!tops) { for (const b of byComp.get(id) || []) frag.append(bodyRow(b, depth + 1)); return; }
+      // In the groups and the order the design keeps; what those don't name comes after.
+      const left = new Map((byComp.get(id) || []).map(b => [b.key, b])), named = key => [...left.values()].filter(b => b.key === key || (b.path && b.key === `${key}@${b.path.join("/")}`));
+      const take = entries => entries.flatMap(e => {
+        if (typeof e !== "number") return named(e).map(b => (left.delete(b.key), b));
+        const g = state.folders.groups.find(g => g.id === e);
+        return g ? [{ group: g, rows: take(g.entries) }] : [];
+      });
+      const rows = [...take(tops)], inIt = r => (r.group ? r.rows.flatMap(inIt) : [r]);
+      const put = (r, depth) => {
+        if (!r.group) return frag.append(bodyRow(r, depth));
+        const row = compRow("group" + r.group.id, r.group.name, depth, inIt(r));
+        row.querySelector("svg:not(.twist svg)")?.replaceWith(ico("folder"));
+        row.lastChild.before(el("button", { title: "Change the group " + r.group.name, onclick: e => { e.stopPropagation(); page.part("folders").show(r.group.id); } }, ico("rename")));
+        frag.append(row);
+        if (open.has("group" + r.group.id)) for (const x of r.rows) put(x, depth + 1);
+      };
+      for (const r of [...rows, ...left.values()]) put(r, depth + 1);
     };
     walk(0, state.name || "Design", 0, new Set());
     const all = constructed();
@@ -1245,6 +1308,7 @@ $("#strip").addEventListener("scroll", () => requestAnimationFrame(drawChips), {
 $("#strip").addEventListener("wheel", e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $("#strip").scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 
 // ---------------------------------------------------------------- side panel
+let paneOf = "";
 function renderPane() {
   const side = $("#side"), focus = document.activeElement?.id;
   side.hidden = !state || !(tab || tool || sketcher?.on || (part && part.render));
@@ -1257,6 +1321,9 @@ function renderPane() {
   }));
   $("#tabs").style.display = tool || part || sketcher?.on ? "none" : "";
   $("#pane").replaceChildren(...(sketcher?.on ? { [tab]: paneSketch } : part?.render ? { [tab]: part.render } : tool ? { [tab]: paneTool } : { params: paneParams, about: paneAbout, check: paneCheck })[tab]());
+  // What is asked for next stands at the top.
+  const about = [sketcher?.on && "sketch", part?.name, part?.mode?.(), tool?.kind, tab].join("|");
+  if (about !== paneOf) { paneOf = about; $("#pane").scrollTop = 0; }
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
@@ -1357,11 +1424,15 @@ function paneAbout() {
   }
   const comp = state.components.find(c => c.id === b.component), size = b.max && V.sub(b.max, b.min);
   if (b.measured && b.area != null && !b.max && !b.sizing) { b.sizing = true; ask({ type: "measure", body: indexOf(b.key), revision: state.serial }); }
-  const out = [el("h3", { textContent: b.name })];
+  const called = b.called ?? b.name;
+  const title = el("input", { type: "text", className: "title", id: "body-name", value: called, spellcheck: false, ariaLabel: "Name of this body", title: "Click to rename", onkeydown: e => { if (e.key === "Enter") title.blur(); if (e.key === "Escape") { title.value = called; title.blur(); } }, onblur: () => { const name = title.value.trim(); if (!name) title.value = called; else if (name !== called) renameBody(b, name).then(() => { unnamed = null; }, e => { unnamed = { body: b.key, name, why: e.message }; renderPane(); }); } });
+  const told = unnamed?.body === b.key && unnamed; unnamed = null;
+  if (told) title.value = told.name;
+  const out = [title, ...(told ? [el("p", { className: "bad", role: "alert", textContent: told.why.replace(/`([^`]*)`/g, "“$1”") })] : []), ...(called !== b.name ? [el("p", { className: "dim", textContent: `Listed as ${b.name}. The name is for all its places.` })] : [])];
   if (b.note) out.push(el("p", { className: "warn", textContent: b.note }));
   else if (b.nameNote) out.push(el("p", { className: "warn", textContent: b.nameNote }));
   out.push(facts([["Component", comp?.name], ["Volume", b.volume != null ? unit3(b.volume) : b.area != null && "none: an open sheet"], ["Area", b.area != null && wide(b.area)], ["Size", size && size.map(x => inUnit(x)).join(" × ") + " " + units()], ["Faces, edges, corners", b.faces != null && `${b.faces}, ${b.edges}, ${b.vertices}`]]));
-  out.push(paintRow(b));
+  out.push(paintRow(b), ...(selected.face != null ? [paintRow(b, selected.face)] : []));
   if (selected.face != null) {
     const f = b.faceInfo?.[selected.face];
     if (!b.faceInfo) { b.faceInfo = []; ask({ type: "faces", body: indexOf(b.key), revision: state.serial }); }
@@ -1373,21 +1444,37 @@ function paneAbout() {
     for (const i of by) list.append(el("li", {}, el("button", { className: "link", textContent: state.features[i].name, onclick: () => { pickFeature(i); $("#strip").scrollLeft = i * STEP - 200; } })));
     out.push(el("h4", { textContent: "Made by" }), list);
   }
-  const act = el("div", { className: "end", style: "display:flex;gap:8px;margin-top:12px" }, el("button", { className: "second", textContent: isolate ? "Show all" : "Show alone", onclick: () => { isolate = isolate ? null : new Set([b.key]); relook(); view?.fit(); renderPane(); } }), el("button", { className: "second", textContent: "Zoom to it", onclick: () => view?.fit(new Set([indexOf(b.key)])) }));
+  const act = el("div", { className: "end", style: "display:flex;gap:8px;margin-top:12px" }, el("button", { className: "second", textContent: isolate ? "Show all" : "Show alone", onclick: () => { isolate = isolate ? null : new Set([b.key]); relook(); view?.fit(); renderPane(); } }), el("button", { className: "second", textContent: "Zoom to it", onclick: () => view?.fit(new Set([indexOf(b.key)])) }), ...(selected.face != null && view?.flat(indexOf(b.key), selected.face) ? [el("button", { className: "second", textContent: "Look straight at it", title: "N", onclick: straight })] : []));
   out.push(act);
   return out;
 }
+/** Another name for a body. What is hidden, shown alone or chosen here goes by names, and follows. */
+let unnamed = null; // the name that was refused last, { body, name, why }
+async function renameBody(b, name) {
+  const before = state.bodies.map(b => b.key), chosen = selected;
+  await page.change("Renaming", "rename_body", indexOf(b.key), name);
+  if (state.bodies.length !== before.length) return;
+  const now = new Map(before.map((key, i) => [key, state.bodies[i].key])), seen = [...hidden];
+  hidden.clear();
+  for (const [key, on] of seen) hidden.set(now.get(key) ?? key, on);
+  if (isolate) isolate = new Set([...isolate].map(key => now.get(key) ?? key));
+  if (chosen) selected = { body: now.get(chosen.body), face: null, point: null };
+  relook(); renderTree(); renderPane();
+}
 /** A body's colour and how clear it is; saved in the design. */
-function paintRow(b) {
-  const hex = "#" + b.color.map(v => v.toString(16).padStart(2, "0")).join("");
-  const color = el("input", { type: "color", value: hex, title: "Colour" }), clear = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: b.opacity, title: "Opacity" });
-  color.setAttribute("aria-label", "Colour"); clear.setAttribute("aria-label", "Opacity");
+/** The colour of a body, or of the face of it that is chosen. */
+function paintRow(b, face = null) {
+  const own = face != null && b.faceLooks?.findLast(f => f[0] === face), has = own ? { color: own[1], opacity: own[2] } : b;
+  const hex = "#" + has.color.map(v => v.toString(16).padStart(2, "0")).join("");
+  const color = el("input", { type: "color", value: hex, title: "Colour" }), clear = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: has.opacity, title: "Opacity" });
+  color.setAttribute("aria-label", face == null ? "Colour" : "Colour of this face"); clear.setAttribute("aria-label", face == null ? "Opacity" : "Opacity of this face");
   const now = () => ({ color: [1, 3, 5].map(i => parseInt(color.value.slice(i, i + 2), 16)), opacity: +clear.value });
   // While it is chosen the view shows it; the design takes the last one.
-  const look = () => view?.setLooks(looks().map((l, i) => (state.bodies[i].name === b.name ? { ...l, ...now(), picked: false } : l)));
-  const keep = () => ask({ type: "paint", body: b.name, ...now() }, "Colouring");
+  const look = () => view?.setLooks(looks().map((l, i) => (state.bodies[i].name !== b.name ? l : face == null ? { ...l, ...now(), picked: false } : { ...l, faces: [...(l.faces || []), [face, now().color, now().opacity]], picked: false })));
+  const give = held => (face == null ? ask({ type: "paint", body: b.name, ...held }, "Colouring") : page.change("Colouring the face", "paint_face", JSON.stringify({ body: indexOf(b.key), face, point: selected.point, ...held })).catch(e => note(e.message)));
+  const keep = () => give(now());
   color.oninput = clear.oninput = look; color.onchange = clear.onchange = keep;
-  return el("div", { className: "paint" }, el("span", { className: "dim", textContent: "Colour" }), color, el("span", { className: "dim", textContent: "Opacity" }), clear, el("button", { className: "second", textContent: "Reset", title: "Give the body its first colour again", onclick: () => ask({ type: "paint", body: b.name }, "Colouring") }));
+  return el("div", { className: "paint" }, el("span", { className: "dim", textContent: face == null ? "Colour" : "This face" }), color, el("span", { className: "dim", textContent: "Opacity" }), clear, el("button", { className: "second", textContent: "Reset", title: face == null ? "Give the body its first colour again" : "The face looks as its body again", onclick: () => give({}) }), ...(face != null ? [] : [el("button", { className: "second", textContent: "Copy look", title: "Take this colour for another body (Ctrl+Alt+C)", onclick: copyLook }), el("button", { className: "second", textContent: "Material…", title: "What the body is made of: its weight, and its colour while it has none of its own", onclick: () => page.part("materials").show([b.name]) }), ...(heldLook ? [el("button", { className: "second", textContent: "Paste look", title: "Give this body the colour taken before (Ctrl+Alt+V)", onclick: pasteLook })] : [])]));
 }
 function aboutFeature(i) {
   const f = state.features[i];
@@ -1502,19 +1589,22 @@ function renderNav() {
   const b = (id, name, title, act, on) => { const x = el("button", { className: "quiet", id: "n-" + id, title, onclick: act }, ico(name)); if (on != null) x.setAttribute("aria-pressed", on); return x; };
   const flip = k => () => { view.style[k] = !view.style[k]; view.redraw(); renderNav(); };
   $("#navbar").replaceChildren(
-    b("fit", "fit", "Fit (F)", () => view.fit()), b("home", "home", "Home view (H)", () => view.look("home")), el("i"),
+    b("fit", "fit", "Fit (F)", () => view.fit()), b("home", "home", "Home view (H)", goHome), el("i"),
     b("persp", "persp", "Perspective (P)", () => { view.cam.setFov(view.cam.fov ? 0 : 0.7); view.redraw(true); renderNav(); }, view.cam.fov > 0),
     b("wire", "wire", "Wireframe (W)", () => { view.style.faces = !view.style.faces; if (!view.style.faces) view.style.edges = true; view.redraw(); renderNav(); }, !view.style.faces),
     b("edges", "edges", "Edges (E)", flip("edges"), view.style.edges), b("grid", "grid", "Grid (G)", flip("grid"), view.style.grid),
     b("ao", "shade", "Soft shading and ground shadow", () => { view.style.ao = view.style.shadow = !view.style.ao; view.redraw(); renderNav(); }, view.style.ao), el("i"),
-    b("cut", "section", "Section: look inside (X)", () => setCut(cut ? null : { axis: 1, flip: view.cam.back()[1] > 0 }), !!cut));
+    b("cut", "section", "Section: look inside (X)", () => { setCut(cut || planes ? null : { axis: 1, flip: view.cam.back()[1] > 0 }); if (part) renderPane(); }, !!(cut || planes)));
   renderCut();
 }
 /** The section: what is past a plane square to an axis is left out of the picture. The design stays as it is. */
 let cut = null;
+/** The planes of the section that a part has made, in place of the one square to an axis: { normal, at, stripes }. */
+let planes = null;
 const cutRange = () => { const b = view.bounds(); return b ? [b.min[cut.axis], b.max[cut.axis]] : [-50, 50]; };
 function setCut(to) {
   cut = to;
+  planes = null;
   if (cut) { const [lo, hi] = cutRange(); if (!(cut.at >= lo && cut.at <= hi)) cut.at = (lo + hi) / 2; }
   showCut();
   renderNav();
@@ -1522,7 +1612,7 @@ function setCut(to) {
 function showCut() {
   const n = [0, 0, 0];
   if (cut) n[cut.axis] = cut.flip ? 1 : -1;
-  view.setCut(cut && { normal: n, at: cut.flip ? cut.at : -cut.at });
+  view.setCut(planes || (cut && { normal: n, at: cut.flip ? cut.at : -cut.at }));
 }
 function renderCut() {
   const box = $("#cut");
@@ -1537,6 +1627,13 @@ function renderCut() {
   const way = ["X", "Y", "Z"].map((t, axis) => { const x = el("button", { className: "quiet", textContent: t, title: "Cut square to " + t, onclick: () => setCut({ axis, flip: view.cam.back()[axis] > 0 }) }); x.setAttribute("aria-pressed", axis === cut.axis); return x; });
   box.replaceChildren(...way, el("button", { className: "quiet wide", textContent: "Flip", title: "Show the other side", onclick: () => setCut({ ...cut, flip: !cut.flip }) }), slide, typed);
 }
+/** Home: the design's own, else all of it from a corner. */
+const goHome = () => { if (!parts.some(p => p.home?.())) view.look("home"); };
+/** Turn the view square to the flat face that is selected. */
+function straight() {
+  const n = selected?.face != null && view.flat(indexOf(selected.body), selected.face);
+  if (n) view.square(n, selected.point); else note("Click a flat face first, then press N.");
+}
 const AXES = [["right", [1, 0, 0], "X", "#dc3c3c"], ["back", [0, 1, 0], "Y", "#3caa3c"], ["top", [0, 0, 1], "Z", "#3c64e6"], ["left", [-1, 0, 0], "", "#dc3c3c"], ["front", [0, -1, 0], "", "#3caa3c"], ["bottom", [0, 0, -1], "", "#3c64e6"]];
 function drawAxes(cam) {
   const [r, u, b] = cam.basis(), list = AXES.map(([name, d, text, c]) => ({ name, text, c, x: V.dot(d, r) * 34, y: -V.dot(d, u) * 34, z: V.dot(d, b) })).sort((p, q) => p.z - q.z);
@@ -1549,6 +1646,7 @@ if (view) {
   let zoom = 0;
   view.onCamera = cam => {
     drawAxes(cam);
+    for (const p of parts) p.camera?.(cam);
     sketcher.redraw();
     // The marks of a size keep their size on screen: they are laid out again after a zoom.
     if (sketcher.on && Math.abs(cam.halfHeight() / zoom - 1) > 0.02) { zoom = cam.halfHeight(); callSketch({ call: "look" }, s => sketcher.take(s)); }
@@ -1651,30 +1749,41 @@ if (view) {
 // ---------------------------------------------------------------- parts with a file of their own
 // What parts.js says of them.
 let part = null;
+let bare = false; // on a phone, no panel was open before a part was: none is after it either
 const page = {
   get state() { return state; }, view, el, icon: ico, say: note, fail,
-  length: x => long(x),
+  /** Draw every body in a colour of its own kind, b => [r, g, b]; null: as they are. */
+  colour(to) { coloured = to; relook(); },
+  length: x => long(x), area: x => wide(x), volume: x => unit3(x),
   button: (textContent, onclick, main) => el("button", { className: main ? "primary" : "second", textContent, onclick }),
   field: (text, value, given, dim) => {
     const id = "p-" + text.toLowerCase().replace(/\W+/g, "-"), x = el("input", { type: "text", id, value, spellcheck: false, oninput: () => given(x.value.trim()) });
     return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: text }), x, ...(dim ? [el("p", { className: "dim", textContent: dim })] : []));
   },
   call: (call, ...args) => askPart({ as: "question", call, args }),
+  numbers: (call, ...args) => askPart({ as: "numbers", call, args }),
   change(text, call, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, args }); },
   bytes: (call, files, ...more) => askPart({ as: "bytes", call, files, more }),
+  /** The design as it was after the last change, { name, bytes }, or null. */
+  kept: () => worker.kept(),
+  openBytes(bytes, name, from) { reference = null; sample = null; openBytes(bytes, name, from); },
   /** A text of the engine as a file. */
-  save: (text, name) => download(new TextEncoder().encode(text), name),
+  save: (text, name) => download(typeof text === "string" ? new TextEncoder().encode(text) : text, name),
+  /** The bytes of a file that the export puts in the memory. */
+  taken: (call, ...args) => askPart({ as: "taken", call, args }),
   get picked() { return selected; }, get step() { return selectedFeature; },
   file(text, ending, call, ...args) { asked++; busy(text); return askPart({ as: "file", ending, call, args }).catch(e => { asked = Math.max(0, asked - 1); busy(); throw e; }); },
   helper,
   preview: (call, ...args) => new Promise(done => { if (call) return trial({ call, args }, (text, made) => done(made ? "" : text)); endTrial(); done(""); }),
-  open(p) { if (tool) endTool(); if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
-  close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab ||= "about"; renderTools(); renderPane(); },
+  open(p) { if (tool) endTool(); if (!part) bare = !tab && innerWidth < 560; if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
+  close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab = bare ? null : tab || "about"; renderTools(); renderPane(); },
   redraw() { renderTools(); if (parts.some(p => p.tree)) renderTree(); if (part) renderPane(); },
   tool: startTool, roll: goTo, part: name => parts.find(p => p.name === name),
   pick(i = selectedFeature) { if (i != null) pickFeature(i); drawChips(); },
   cover(node) { $("#cover").replaceChildren(...(node ? [node] : [])); $("#cover").hidden = !node; },
-  mark({ edges = [], spots = [] }) { view?.mark(edges); if (sketcher) { sketcher.spots = spots; sketcher.redraw(); } },
+  get section() { return planes || (cut ? view.cuts : []); },
+  set section(to) { cut = null; planes = to?.length ? to : null; showCut(); renderNav(); },
+  mark({ edges = [], spots = [], lines = [], tints = [] }) { view?.mark(edges); if (lines.length || tints.length || view?.drawn) view.draw({ lines, tints }); if (sketcher) { sketcher.spots = spots; sketcher.redraw(); } },
 };
 let partCalls = 0;
 function askPart(message) {
@@ -1708,6 +1817,7 @@ const parts = PARTS.map(make => { const p = make(page); addIcons(p.icons || {});
 let lettered = null;
 /** The font for text, loaded when it is first wanted. */
 if (sketcher) sketcher.needs = kind => {
+  if (kind === "profile") return askSizes(() => { keepSize(sketcher.sizes); renderPane(); }), keepSize(sketcher.sizes);
   if (kind !== "text" && kind !== "drawing" || lettered) return;
   lettered = fetch("fonts/liberation-sans/LiberationSans-Regular.ttf").then(r => { if (!r.ok) throw new Error(`the server answered ${r.status}`); return r.arrayBuffer(); })
     .then(file => page.bytes("sketch_font", [new Uint8Array(file)])).then(() => { sketcher.want = ""; sketcher.preview(); })
@@ -1722,8 +1832,61 @@ function hitAt(x, y) {
   return body == null ? { x, y } : { x, y, body, name: state.bodies[body].name, face: p?.face, edge: e && e.body === body ? e.edge : undefined, point: view.hit(x, y, body) };
 }
 
+// ---------------------------------------------------------------- finding a command by its name
+/** All that can be done now, as [icon, name, what it does, doing it]. */
+function commands() {
+  const tools = ["sketch", "extrude", "revolve", ...ALONG[2], "measure", ...MENUS.flatMap(m => m[2])].map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]);
+  const seen = [["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
+  const file = [["open", "Open", "A design or a STEP file of this computer (Ctrl+O)", () => $("#file").click()], ["samples", "Designs", "Designs from the SolidCraft project", samples]];
+  if (!state) return file;
+  const out = [["export", "STEP", "The exact shapes, for other CAD programs", () => exportAs("step")], ["export", "STL", "Triangles only, for 3D printing", () => exportAs("stl")], ["export", "3MF", "For 3D printing, with names and colours", () => exportAs("3mf")], ["export", "OBJ", "Triangles with the names of the bodies", () => exportAs("obj")], ...parts.flatMap(p => p.exports?.() || [])].map(([i, name, tip, act]) => [i, "Export " + name, tip, act]);
+  return [...tools, ...parts.flatMap(p => p.menu?.items() || []), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];
+}
+/** A window to type a part of a command's name in. */
+function palette() {
+  const d = $("#dialog"), all = commands(), list = el("ul", { id: "found", role: "listbox", style: "list-style:none;margin:8px 0 0;padding:0;max-height:50vh;overflow:auto" });
+  let now = [], on = 0;
+  const run = i => { const c = now[i]; if (c) { d.close(); c[3](); } };
+  const show = () => {
+    const words = x.value.toLowerCase().split(/\s+/).filter(Boolean), rank = ([, name, tip]) => { const n = name.toLowerCase(); return !words.length ? 1 : words.every(w => n.split(/\s+/).some(m => m.startsWith(w))) ? 3 : words.every(w => n.includes(w)) ? 2 : words.every(w => (n + " " + tip.toLowerCase()).includes(w)) ? 1 : 0; };
+    now = all.map(c => [c, rank(c)]).filter(([, r]) => r).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    list.replaceChildren(...now.map(([, name, tip], i) => { const r = el("li", { role: "option", id: "found-" + i, onclick: () => run(i) }, el("b", { textContent: name }), el("span", { className: "dim", textContent: "  " + tip })); r.style.cssText = `padding:5px 8px;border-radius:5px;cursor:pointer;${i === on ? "background:var(--accent);color:#fff" : ""}`; if (i === on) r.lastChild.style.color = "inherit"; r.setAttribute("aria-selected", i === on); return r; }), ...(now.length ? [] : [el("li", { className: "dim", textContent: "No command is called that." })]));
+    x.setAttribute("aria-activedescendant", now.length ? "found-" + on : "");
+    list.children[on]?.scrollIntoView({ block: "nearest" });
+  };
+  const x = el("input", { type: "search", id: "palette", placeholder: "What to do", autocomplete: "off", spellcheck: false, oninput: () => { on = 0; show(); }, onkeydown: e => { const go = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (go && now.length) { e.preventDefault(); on = (on + go + now.length) % now.length; show(); } if (e.key === "Enter") { e.preventDefault(); run(on); } } });
+  x.setAttribute("aria-label", "Search commands"); x.setAttribute("role", "combobox"); x.setAttribute("aria-controls", "found"); x.setAttribute("aria-expanded", "true"); x.style.width = "min(520px, 80vw)";
+  d.replaceChildren(el("h2", { textContent: "Search commands" }), x, list);
+  show();
+  if (!d.open) d.showModal();
+  x.focus();
+}
+/** Show or hide the body that is selected. */
+function toggleSelected() {
+  const b = selected && state.bodies[indexOf(selected.body)];
+  if (!b) return note("Click a body first, then press V to hide or show it.");
+  isolate = null; hidden.set(b.key, !shown(b)); relook(); renderPane();
+}
+// A colour and how clear it is, taken from one body for others.
+let heldLook = null;
+function copyLook() {
+  const b = selected && state.bodies[indexOf(selected.body)];
+  if (!b) return note("Click a body first, to take its colour.");
+  heldLook = { color: [...b.color], opacity: b.opacity };
+  note(`The colour of ${b.name} is held for others.`);
+  renderPane();
+}
+function pasteLook() {
+  const b = selected && state.bodies[indexOf(selected.body)];
+  if (!heldLook || !b) return note(heldLook ? "Click a body first, to give it the colour." : "Take the colour of a body first.");
+  ask({ type: "paint", body: b.name, ...heldLook }, "Colouring");
+}
+
 // ---------------------------------------------------------------- the rest
-matchMedia("(min-width: 1720px)").addEventListener("change", renderTools);
+// The toolbar is laid out anew when another number of its menus finds room.
+const room = () => [1280, 1240 + 80 * new Set(parts.filter(p => p.menu).map(p => p.menu.title)).size, 1720].filter(w => innerWidth >= w).length;
+let roomy = 0;
+addEventListener("resize", () => { if (roomy !== room()) { roomy = room(); renderTools(); } });
 $("#menu").addEventListener("keydown", e => {
   const go = { ArrowDown: "nextSibling", ArrowUp: "previousSibling" }[e.key];
   if (go) { document.activeElement[go]?.focus(); e.preventDefault(); }
@@ -1733,16 +1896,19 @@ addEventListener("keydown", e => {
   if (e.target.matches("input,textarea,select") || $("#dialog").open) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (sketcher?.on) {
-    const does = mod ? (k === "z" ? () => sketcher.step(!e.shiftKey) : k === "s" ? () => {} : null) : k === "escape" ? () => sketcher.escape() : k === "delete" || k === "backspace" ? () => sketcher.remove() : k === "x" ? () => sketcher.construction() : k === "f" ? () => sketcher.face() : k === "enter" ? () => sketcher.enter() : e.altKey ? null : /^[\d.]$/.test(k) ? (x => x && (() => { x.value = k; x.dispatchEvent(new Event("input")); x.focus(); }))(document.querySelector("#pane .field input[id^=k-]")) : ((t => t && (() => sketcher.use(t[0])))(Object.entries(SKETCH_TOOLS).find(([, t]) => t.key === k)));
+    const does = mod ? (k === "z" ? () => sketcher.step(!e.shiftKey) : k === "s" ? () => {} : k === "c" && !getSelection().toString() ? () => sketcher.copy() : k === "x" ? () => sketcher.cut() : k === "v" ? () => sketcher.paste(true) : null) : k === "escape" ? () => sketcher.escape() : k === "delete" || k === "backspace" ? () => sketcher.remove() : k === "x" ? () => sketcher.construction() : k === "f" ? () => sketcher.face() : k === "enter" ? () => sketcher.enter() : e.altKey ? null : /^[\d.]$/.test(k) ? (x => x && (() => { x.value = k; x.dispatchEvent(new Event("input")); x.focus(); }))(document.querySelector("#pane .field input[id^=k-]")) : ((t => t && (() => sketcher.use(t[0])))(Object.entries(SKETCH_TOOLS).find(([, t]) => t.key === k)));
     if (does && !(k === "enter" && e.target.matches("button"))) { e.preventDefault(); does(); }
     return;
   }
   if (mod && k === "z") { e.preventDefault(); return step(e.shiftKey ? "redo" : "undo"); }
   if (mod && k === "o") { e.preventDefault(); return $("#file").click(); }
   if (mod && k === "s") { e.preventDefault(); return state && save(); }
+  if (mod && e.altKey && state && !tool && (e.code === "KeyC" || e.code === "KeyV")) { e.preventDefault(); return e.code === "KeyC" ? copyLook() : pasteLook(); }
+  if (!mod && !e.altKey && k === "s") { e.preventDefault(); return palette(); }
+  if (!mod && !e.altKey && e.shiftKey && k === "r") { e.preventDefault(); return state && (lastTool ? startTool(lastTool) : note("There is no command to repeat yet.")); }
   if (mod || e.altKey || !view) return;
   if ((k === "delete" || k === "backspace") && !tool && selectedFeature != null && state?.features[selectedFeature]) { e.preventDefault(); return deleteStep(selectedFeature); }
-  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: () => view.look("home"), escape: () => { if (part) return part.back?.() || page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
+  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: goHome, escape: () => { if (part) return part.back?.() || page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), n: () => view && straight(), v: () => state && toggleSelected(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
   if (act) { e.preventDefault(); act(); }
 });
 $("#file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
@@ -1759,6 +1925,7 @@ $("#about").onclick = () => {
     el("p", {}, "A port of the modelling side of ", link("https://github.com/tangency-labs/solidcraft", "SolidCraft"), ", an open source CAD program in Rust, to MoonBit. It opens SolidCraft's own design files, works out their sketches and parameters, and builds the bodies in this browser. It is a separate project, not made by SolidCraft's authors."),
     el("p", { textContent: "What it cannot build it marks with “!” in the browser and lists under Details, and never draws a guess." }),
     el("p", {}, "The SELENE rover is by 0xlillith; its showcase version is by Mateusz Sych (SychPL). The other samples are by SolidCraft's contributors. All are under the MIT or Apache 2.0 licence."),
+    el("p", { textContent: "Designs never leave this computer. Changes you haven't saved as a file are kept in this browser for 30 days." }),
     el("p", { className: "dim", textContent: "Drag to turn, right-drag or Shift-drag to move, scroll to zoom, click to select, double-click to zoom to a body." }),
     el("div", { className: "end" }, el("button", { className: "primary", textContent: "OK", onclick: () => d.close() })));
   d.showModal();

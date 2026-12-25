@@ -24,6 +24,7 @@ pub struct BodyMass {
   /// g/cm³.
   density : Double
   volume : Double
+  area : Double
   mass : Double
   centre : @values.Vec3
   /// About its centre, along the world's axes; none where it isn't known.
@@ -121,6 +122,7 @@ fn inverse(t : Tensor) -> Tensor? {
 /// What a body measures: its volume, its centre and how it lies about that.
 priv struct Measured {
   volume : Double
+  area : Double
   centre : @values.Vec3
   gyration : Tensor
   place : @build.Placement
@@ -142,6 +144,7 @@ fn Measured::at(self : Measured, place : @build.Placement) -> Measured? {
   let det = column(l, 0).dot(column(l, 1).cross(column(l, 2))).abs()
   Some({
     volume: self.volume * det,
+    area: self.area,
     centre: moved + @values.vec3(to[0], to[1], to[2]),
     gyration: times(times(l, self.gyration), transposed(l)),
     place,
@@ -156,13 +159,32 @@ pub fn masses(
   names~ : Array[String] = [],
 ) -> Masses raise Refused {
   let shown = model.bodies()
+  let found = weigh(model, shown, chosen(shown, names))
+  if found.bodies.is_empty() {
+    raise Refused(
+      match found.skipped {
+        [(title, why), ..] => "There is no body to weigh: \"\{title}\": \{why}."
+        [] => "There are no bodies."
+      },
+    )
+  }
+  found
+}
+
+///|
+/// What the bodies at these places of `shown` weigh.
+fn weigh(
+  model : @build.Model,
+  shown : Array[@build.Shown],
+  which : Array[Int32],
+) -> Masses raise Refused {
   let materials = Materials::of(model)
   let bodies : Array[BodyMass] = []
   let skipped : Array[(String, String)] = []
   let no_inertia : Array[(String, String)] = []
   // A body placed several times is measured once.
   let known : Map[Int32, Measured] = Map([])
-  for i in chosen(shown, names) {
+  for i in which {
     let b = shown[i]
     let skip = (why : String) => skipped.push((b.title, why))
     guard b.brep is Some(brep) else {
@@ -192,6 +214,7 @@ pub fn masses(
         }
         {
           volume: found.volume,
+          area: found.area,
           centre: found.centre,
           gyration: gyration(inertia, found.volume),
           place: b.place,
@@ -212,6 +235,7 @@ pub fn masses(
           material,
           density,
           volume: m.volume,
+          area: m.area,
           mass: mass(m.volume),
           centre: m.centre,
           inertia: Some(from_gyration(m.gyration, mass(m.volume))),
@@ -232,6 +256,7 @@ pub fn masses(
           material,
           density,
           volume,
+          area: m.area + holes.area,
           mass: mass(volume),
           centre: m.centre +
           (m.centre - holes.centre).scale(holes.volume / volume),
@@ -245,14 +270,6 @@ pub fn masses(
       continue
     }
     bodies.push(part)
-  }
-  if bodies.is_empty() {
-    raise Refused(
-      match skipped {
-        [(title, why), ..] => "There is no body to weigh: \"\{title}\": \{why}."
-        [] => "There are no bodies."
-      },
-    )
   }
   together(bodies, skipped, no_inertia)
 }
