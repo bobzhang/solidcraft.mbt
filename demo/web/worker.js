@@ -309,7 +309,7 @@ async function handle(data) {
       const value = new Float32Array(get(engine[data.call](...data.args)).buffer);
       return postMessage({ type: "part", id: data.id, value }, [value.buffer]);
     }
-    const text = String(engine[data.call](...data.args)), error = data.as === "question" ? "" : refusal(text);
+    const text = String(data.files ? give(data.call, data.files, data.args) : engine[data.call](...data.args)), error = data.as === "question" ? "" : refusal(text);
     if (error) throw new Error(error);
     if (data.as === "taken") {
       const value = get(engine.exported());
@@ -332,7 +332,7 @@ async function handle(data) {
     const size = engine.save();
     if (size < 0) throw new Error("The design could not be saved.");
     const bytes = get(size);
-    postMessage({ type: "file", bytes, name: last.name + ".solidcraft", note, design: true }, [bytes.buffer]);
+    postMessage({ type: "file", bytes, name: last.name + (bytes[0] === 0x50 && bytes[1] === 0x4b ? ".sc" : ".solidcraft"), note, design: true }, [bytes.buffer]);
   }
 }
 
