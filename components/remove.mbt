@@ -100,99 +100,6 @@ fn Tree::going_with(self : Tree, root : UInt64) -> (Set[UInt64], Set[UInt64]) {
 }
 
 ///|
-/// Whether a side of a joint, or a joint origin, names one of the occurrences.
-fn names_one(value : Json, gone : Set[UInt64]) -> Bool {
-  match value {
-    Object(fields) =>
-      fields
-      .iter()
-      .any(entry => {
-        match (entry.0, entry.1) {
-          ("occurrence" | "inner", Number(_) as id) =>
-            whole(Some(id)) is Some(id) && gone.contains(id)
-          ("inside" | "through" | "path", Array(ids)) =>
-            ids.any(id => whole(Some(id)) is Some(id) && gone.contains(id))
-          (_, inner) => names_one(inner, gone)
-        }
-      })
-    Array(items) => items.any(item => names_one(item, gone))
-    _ => false
-  }
-}
-
-///|
-/// Take the placements out with every record of the assembly that refers to them. The joints that
-/// went are answered.
-fn Tree::remove_occurrences(self : Tree, gone : Set[UInt64]) -> Array[UInt64] {
-  if gone.is_empty() {
-    return []
-  }
-  let one = (value : Json) => {
-    whole(Some(value)) is Some(id) && gone.contains(id)
-  }
-  let joints = []
-  if self.root.get("assembly") is Some(Object(assembly)) {
-    for j in objects(assembly, "joints") {
-      if names_one(j.get("a").unwrap_or(null), gone) ||
-        names_one(j.get("b").unwrap_or(null), gone) {
-        joints.push(id_at(j, "id"))
-      }
-    }
-    let of_gone = (item : Json, name : String) => {
-      item is Object(item) &&
-      whole(item.get(name)) is Some(id) &&
-      joints.contains(id)
-    }
-    keep_items(assembly, "joints", j => !of_gone(j, "id"))
-    keep_items(assembly, "links", l => !of_gone(l, "a") && !of_gone(l, "b"))
-    keep_items(assembly, "origins", o => !names_one(o, gone))
-    keep_items(assembly, "poses", p => !names_one(p, gone))
-    for set in objects(assembly, "contact_sets") {
-      keep_items(set, "occurrences", o => !one(o))
-    }
-    for study in objects(assembly, "studies") {
-      keep_items(study, "keys", k => !of_gone(k, "joint"))
-    }
-    for view in objects(assembly, "exploded") {
-      keep_items(view, "moves", m => !(m is Array([id, ..]) && one(id)))
-    }
-    for group in objects(assembly, "rigid_groups") {
-      keep_items(group, "members", o => !one(o))
-    }
-    if assembly.is_empty() {
-      self.root.remove("assembly")
-    }
-  }
-  for _, link in fields_of(self.root, "links") {
-    guard link is Object({ "tree": Object(tree), .. }) else { continue }
-    if tree.get("flexible") is Some(Object(flexible)) {
-      flexible.retain((id, _) => !(number(id) is Some(id) && gone.contains(id)))
-      if flexible.is_empty() {
-        tree.remove("flexible")
-      }
-    }
-    keep_items(tree, "nested", o => !one(o))
-  }
-  let a_joint = (id : Json) => {
-    whole(Some(id)) is Some(id) && joints.contains(id)
-  }
-  for group in objects(self.root, "timeline_groups") {
-    keep_items(group, "joints", id => !a_joint(id))
-  }
-  if self.root.get("configs") is Some(Object(configs)) {
-    keep_items(configs, "suppressed_occurrences", id => !one(id))
-  }
-  self.forget_columns(c => {
-    (whole(c.get("suppress_occurrence")) is Some(id) && gone.contains(id)) ||
-    (whole(c.get("suppress_joint")) is Some(id) && joints.contains(id))
-  })
-  keep_items(self.root, "occurrences", o => {
-    !(o is Object(o) && gone.contains(id_at(o, "id")))
-  })
-  joints
-}
-
-///|
 /// Take the components out, with their placements and what the design has on record for them.
 /// Their features are gone already.
 fn Tree::remove_components(
@@ -200,7 +107,7 @@ fn Tree::remove_components(
   roots : Set[UInt64],
   gone : Set[UInt64],
 ) -> Unit {
-  self.remove_occurrences(self.placements_of(gone)) |> ignore
+  @design.remove_occurrences(self.root, self.placements_of(gone)) |> ignore
   let by_name = (name : String) => {
     if self.root.get(name) is Some(Object(map)) {
       map.retain((id, _) => !(number(id) is Some(id) && gone.contains(id)))
@@ -318,8 +225,13 @@ fn Tree::held_folders(self : Tree) -> Set[UInt64] {
 }
 
 ///|
-/// What went with a component.
+/// What was deleted.
 pub struct Deleted {
+  /// The placements, with the names they had.
+  occurrences : Array[(UInt64, String)]
+  joints : Array[UInt64]
+  /// The joint origins, by name.
+  origins : Array[String]
   components : Array[UInt64]
   features : Array[UInt64]
   /// The features that worked before and fail now.
@@ -397,6 +309,67 @@ fn Tree::leave_out_bodies(
 }
 
 ///|
+/// Take a component with those in it out of the design, with their placements and features; the
+/// features that went are added to `features`. `model` is not built again.
+fn delete_tree(
+  model : @build.Model,
+  id : UInt64,
+  features : Array[UInt64],
+) -> Set[UInt64] raise {
+  if id == 0 {
+    refuse("the design itself can't be deleted")
+  }
+  let tree = { root: model.design.root(), }
+  tree.need_component(id)
+  tree.free_component(id)
+  let (roots, gone) = tree.going_with(id)
+  let occurrences = tree.placements_of(gone)
+  let held = tree.held_folders()
+  let doomed = []
+  for f in tree.features() {
+    let kind = text_at(f, "type")
+    if gone.contains(id_at(f, "component")) {
+      doomed.push(id_at(f, "id"))
+      continue
+    }
+    if kind == "body_transfer" &&
+      (gone.contains(id_at(f, "from")) || gone.contains(id_at(f, "to"))) {
+      refuse(
+        "component supplies a recorded body transfer outside this subtree; remove that transfer history before deleting its source",
+      )
+    }
+    // A pattern of components with nothing left to place goes too.
+    let placed = ids(f.get("components"))
+    if kind == "pattern" &&
+      !placed.is_empty() &&
+      placed.iter().all(c => gone.contains(c)) {
+      doomed.push(id_at(f, "id"))
+    }
+  }
+  let materials = tree.linked_materials()
+  if tree.root.contains("body_components") {
+    tree.leave_out_bodies(gone, doomed)
+    model.design.take_root(tree.root)
+  }
+  model.delete_steps(doomed, features)
+  let tree = { root: model.design.root(), }
+  // One that places other components too keeps placing those.
+  for f in tree.features() {
+    if text_at(f, "type") == "pattern" &&
+      ids(f.get("components")).iter().any(c => gone.contains(c)) {
+      thin(f, "components", gone)
+      thin(f, "occurrences", occurrences)
+      thin(f, "seeds", occurrences)
+    }
+  }
+  tree.remove_components(roots, gone)
+  tree.drop_materials(materials)
+  tree.remove_emptied_folders(held)
+  model.design.take_root(tree.root)
+  gone
+}
+
+///|
 /// Delete a component with those in it, their placements and features, and the joints and other
 /// records on them. A part that a component outside it still places stays; a linked design goes
 /// with its last placement.
@@ -404,75 +377,5 @@ pub fn delete(
   model : @build.Model,
   id : UInt64,
 ) -> Deleted raise @timeline.Refused {
-  @timeline.changing(model, () => {
-    if id == 0 {
-      refuse("the design itself can't be deleted")
-    }
-    let tree = { root: model.design.root(), }
-    tree.need_component(id)
-    tree.free_component(id)
-    let (roots, gone) = tree.going_with(id)
-    let occurrences = tree.placements_of(gone)
-    let held = tree.held_folders()
-    let doomed = []
-    for f in tree.features() {
-      let kind = text_at(f, "type")
-      if gone.contains(id_at(f, "component")) {
-        doomed.push(id_at(f, "id"))
-        continue
-      }
-      if kind == "body_transfer" &&
-        (gone.contains(id_at(f, "from")) || gone.contains(id_at(f, "to"))) {
-        refuse(
-          "component supplies a recorded body transfer outside this subtree; remove that transfer history before deleting its source",
-        )
-      }
-      let placed = ids(f.get("components"))
-      if placed.iter().any(c => gone.contains(c)) {
-        // A pattern of components with nothing left to place goes too.
-        if kind == "pattern" && placed.iter().all(c => gone.contains(c)) {
-          doomed.push(id_at(f, "id"))
-        } else {
-          refuse(
-            "\{text_at(f, "name")} places copies of this component: it can't be deleted here yet",
-          )
-        }
-      }
-    }
-    for f in tree.features() {
-      if doomed.contains(id_at(f, "id")) &&
-        ids(f.get("occurrences")).iter().any(o => !occurrences.contains(o)) {
-        refuse(
-          "\{text_at(f, "name")} places copies of other components: it can't be deleted here yet",
-        )
-      }
-    }
-    let (worked, left_out) = @timeline.standing(model)
-    @timeline.keep_names(model)
-    let tree = { root: model.design.root(), }
-    let materials = tree.linked_materials()
-    if tree.root.contains("body_components") {
-      tree.leave_out_bodies(gone, doomed)
-      model.design.take_root(tree.root)
-    }
-    let features = []
-    for feature in doomed {
-      if !features.contains(feature) {
-        features.append(
-          model.design.delete_feature(feature, with_component=true),
-        )
-      }
-    }
-    let tree = { root: model.design.root(), }
-    tree.remove_components(roots, gone)
-    tree.drop_materials(materials)
-    tree.remove_emptied_folders(held)
-    model.design.take_root(tree.root)
-    model.update()
-    let (failing, unknown) = @timeline.newly_broken(worked, left_out, model)
-    if unknown.get(0) is Some(why) {
-      refuse(why)
-    }
-    { components: gone.to_array(), features, failing, }
-  })
+  delete_placed(model, [], components=[id])
 }

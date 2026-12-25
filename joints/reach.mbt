@@ -480,11 +480,12 @@ fn Setting::chase(
   r : Aim,
   carry : Carry?,
 ) -> Pose raise JointError {
-  self.check_origins(assembly)
-  let held_contents = self.rigid_group_joints(assembly)
-  let expanded = self.expand(assembly)
+  let (setting, assembly) = self.active(assembly)
+  setting.check_origins(assembly)
+  let held_contents = setting.rigid_group_joints(assembly)
+  let expanded = setting.expand(assembly)
   let asked = r.occurrence
-  let (occurrence, carried) = self.stand_in(expanded, asked, r.path)
+  let (occurrence, carried) = setting.stand_in(expanded, asked, r.path)
   let r = if occurrence == asked {
     r
   } else {
@@ -499,13 +500,13 @@ fn Setting::chase(
     Some(x) => (x.assembly, x.start)
     None => (assembly, no_start)
   }
-  let finder : Finder = { setting: self, found: Map([]), }
+  let finder : Finder = { setting, found: Map([]), }
   let joined = match collapse(finder, assembly, nothing_held(), held_contents) {
     Some(c) => c.assembly
     None => assembly
   }
   let vals = joined.joint_values()
-  let built = build(self, joined, held_contents, vals, finder, [], start)
+  let built = build(setting, joined, held_contents, vals, finder, [], start)
   let tree = built.tree
   if tree.fixed.contains(r.occurrence) {
     raise Invalid(
@@ -531,7 +532,7 @@ fn Setting::chase(
   }
   let up = tree.path(r.occurrence).1
   let parent_of = (o : UInt64) => {
-    match self.parts.iter().find_first(p => p.id == o) {
+    match setting.parts.iter().find_first(p => p.id == o) {
       Some(p) => Some(p.parent)
       None => None
     }
@@ -547,7 +548,7 @@ fn Setting::chase(
         }
       None => o.part()
     }
-    parent_of(part) is Some(parent) && self.inside_component(parent, within)
+    parent_of(part) is Some(parent) && setting.inside_component(parent, within)
   }
   let inside = (id : UInt64) => {
     within == 0 || (joined.joint(id) is Some(j) && sits_in(j.a) && sits_in(j.b))
@@ -934,9 +935,7 @@ pub fn Setting::reach(
   guard self.parts.iter().any(p => p.id == occurrence) else {
     raise Unknown("occurrence \{occurrence}")
   }
-  if self.images.contains(occurrence) {
-    raise NotCovered("moving a part that a mirror places")
-  }
+  self.not_an_image(occurrence)
   let world = self.shown_at(occurrence, target.path)
   guard world.inverse() is Some(inverse) else {
     raise Invalid("occurrence transform")

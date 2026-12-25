@@ -53,6 +53,8 @@ priv struct Trim {
   unsupported : String?
   /// Index for the two-leg parity path q -> (r.u, q.v) -> r.
   index : Index?
+  /// The boundary and its index with the chart's axes swapped, made when first asked for.
+  across : Ref[(Runs, Index)?]
   /// `chords`, then `arcs`, on a grid, for boundaries with many of them.
   grid : ChordGrid?
 }
@@ -796,6 +798,7 @@ fn Trim::new(
     hi,
     unsupported,
     index,
+    across: Ref(None),
     grid: ChordGrid::new(boxes, lo, hi),
   }
 }
@@ -874,22 +877,48 @@ fn Trim::contains(self : Trim, uv : Pair) -> Bool? {
     return Some(true)
   }
   let q = (lift(uv.0, r.0, self.period.0), lift(uv.1, r.1, self.period.1))
+  // On the line of a boundary segment that crosses the vertical leg, within rounding, the segment may
+  // count on both legs or on neither: the other way round then, by (q.u, r.v). (Not in the original.)
+  let near = 1.0e-12 * (q.1.abs() + (q.1 - r.1).abs())
+  if partition_point(ix.vcross, v => v < q.1 - near) <
+    partition_point(ix.vcross, v => v <= q.1 + near) {
+    let swap = (p : Pair) => (p.1, p.0)
+    let (uv, ix) = match self.across.val {
+      Some(made) => made
+      None => {
+        let uv : Runs = {
+          points: self.uv.points.map(swap),
+          ends: self.uv.ends,
+        }
+        let ix = Index::new(uv, (self.period.1, self.period.0), swap(r))
+        self.across.val = Some((uv, ix))
+        (uv, ix)
+      }
+    }
+    return Some(ix.crossings(uv, swap(q), swap(r)) % 2 == 0)
+  }
+  Some(ix.crossings(self.uv, q, r) % 2 == 0)
+}
+
+///|
+/// How often the boundary crosses the path q -> (r.u, q.v) -> r, `r` being the index's own point.
+fn Index::crossings(self : Index, uv : Runs, q : Pair, r : Pair) -> Int32 {
   let mut crossings = 0
   // Horizontal leg at v = q.v between q.u and r.u. Outside [v0, v1) no non-horizontal segment can span q.v.
-  let n = ix.buckets.length()
-  if n > 0 && q.1 >= ix.v0 && q.1 < ix.v1 {
+  let n = self.buckets.length()
+  if n > 0 && q.1 >= self.v0 && q.1 < self.v1 {
     let ulo = q.0.fmin(r.0)
     let uhi = q.0.fmax(r.0)
-    let k = ((q.1 - ix.v0) / ix.dv)
+    let k = ((q.1 - self.v0) / self.dv)
       .floor()
       .fmax(0.0)
       .fmin((n - 1).to_double())
       .to_int()
-    for e in ix.buckets[k] {
+    for e in self.buckets[k] {
       let (j, s) = e
-      let (dx, dy) = ix.shifts[s]
-      let a = self.uv.points[j]
-      let b = self.uv.points[j + 1]
+      let (dx, dy) = self.shifts[s]
+      let a = uv.points[j]
+      let b = uv.points[j + 1]
       let a1 = a.1 + dy
       let b1 = b.1 + dy
       if spans(q.1, a1, b1) {
@@ -902,48 +931,9 @@ fn Trim::contains(self : Trim, uv : Pair) -> Bool? {
     }
   }
   // Vertical leg at u = r.u between q.v and r.v.
-  let vlo = q.1.fmin(r.1)
-  let vhi = q.1.fmax(r.1)
-  let first = partition_point(ix.vcross, v => v <= vlo)
-  let last = partition_point(ix.vcross, v => v <= vhi)
-  // On the line of a boundary segment that crosses the vertical leg, within rounding, the segment may
-  // count on both legs or on neither: the other way round then. (Not in the original.)
-  let near = 1.0e-12 * (q.1.abs() + (q.1 - r.1).abs())
-  if partition_point(ix.vcross, v => v < q.1 - near) <
-    partition_point(ix.vcross, v => v <= q.1 + near) {
-    return Some(self.crossings_past_corner(ix, q, r) % 2 == 0)
-  }
-  crossings += (last - first).max(0)
-  Some(crossings % 2 == 0)
-}
-
-///|
-/// How often the boundary crosses the path q -> (q.u, r.v) -> r.
-fn Trim::crossings_past_corner(
-  self : Trim,
-  ix : Index,
-  q : Pair,
-  r : Pair,
-) -> Int32 {
-  let mut crossings = 0
-  for d in ix.shifts {
-    self.uv.each((_, a, b) => {
-      let (a0, a1, b0, b1) = (a.0 + d.0, a.1 + d.1, b.0 + d.0, b.1 + d.1)
-      if spans(q.0, a0, b0) {
-        let v = a1 + (b1 - a1) * (q.0 - a0) / (b0 - a0)
-        if v > q.1.fmin(r.1) && v <= q.1.fmax(r.1) {
-          crossings += 1
-        }
-      }
-      if spans(r.1, a1, b1) {
-        let u = a0 + (b0 - a0) * (r.1 - a1) / (b1 - a1)
-        if u > q.0.fmin(r.0) && u <= q.0.fmax(r.0) {
-          crossings += 1
-        }
-      }
-    })
-  }
-  crossings
+  let first = partition_point(self.vcross, v => v <= q.1.fmin(r.1))
+  let last = partition_point(self.vcross, v => v <= q.1.fmax(r.1))
+  crossings + (last - first).max(0)
 }
 
 ///|
