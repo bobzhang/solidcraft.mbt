@@ -20,14 +20,10 @@ fn Run::follow(
   guard solved.trouble is None && f.fields.get("sketch") is Some(Object(saved)) else {
     return None
   }
-  let plane = if at.stored {
-    guard self.plane_now(f, solved.plane) is Some(plane) else { return None }
-    plane
-  } else {
-    solved.plane
-  }
-  if plane == solved.plane &&
-    self.without_lost_curves(f, saved, solved) is Some(next) {
+  // `Run::plane` has it on its face as that is now, or doesn't know where it is.
+  guard !at.stored else { return None }
+  let plane = solved.plane
+  if self.without_lost_curves(f, saved, solved) is Some(next) {
     return Some(next)
   }
   let from = solved.sketch
@@ -191,16 +187,16 @@ fn Run::as_saved(self : Run, f : Feature, sketch : @sketch.Sketch) -> Bool {
 }
 
 ///|
-/// The plane of a sketch on a face, as the face is now.
+/// The saved plane of a pick on a face, as the face is now: measured in the frame the pick was
+/// measured in, that of what made the face, which may shift within the face's plane as well.
+/// None where that frame isn't known.
 fn Run::plane_now(
   self : Run,
   f : Feature,
+  fields : Map[String, Json],
   saved : @values.Plane,
 ) -> @values.Plane? {
-  guard f.fields.get("plane") is Some(Object(fields)) &&
-    text_in(fields, "type") is Some("face") &&
-    !is_on(fields, "centred") &&
-    fields.get("anchor") is Some(Object(anchor)) &&
+  guard fields.get("anchor") is Some(Object(anchor)) &&
     anchor.get("target") is Some(Object(target)) else {
     return None
   }
@@ -210,15 +206,17 @@ fn Run::plane_now(
   }
   let lineage = kind is Some("lineage")
   let found = self.held_faces(f, fields, saved)
-  guard found is [first, ..] && flat_side(first.face.surface) is Some((at, out)) else {
+  guard found is [first, ..] && flat_face(first.face.surface) is Some((at, out)) else {
     return None
   }
   let n = saved.normal()
   for hit in found {
     guard hit.body.name == first.body.name &&
-      flat_side(hit.face.surface) is Some((p, m)) &&
+      flat_face(hit.face.surface) is Some((p, m)) &&
       m.cross(out).len() <= 1.0e-9 &&
-      (p - at).dot(out).abs() <= SAME_POINT else {
+      (p - at).dot(out).abs() <= SAME_POINT &&
+      looks_out(hit.brep, hit.face) is Some(forward) &&
+      (if forward { m } else { -m }).dot(n) > 0.0 else {
       return None
     }
   }
@@ -228,10 +226,39 @@ fn Run::plane_now(
     anchor.get("x_axis") is Some(Array([Number(a, ..), Number(b, ..)])) else {
     return None
   }
+  let centred = is_on(fields, "centred")
+  // The middle of the face as it is now, on the face's plane.
+  let seated = (plane : @values.Plane) => {
+    if !centred {
+      return Some(plane)
+    }
+    let mut area = 0.0
+    let mut centre = @values.vec3_zero
+    for hit in found {
+      guard hit.brep.faces.search_by(g => physical_equal(g, hit.face))
+        is Some(i) else {
+        return None
+      }
+      let (size, c) = @tess.face_centre(hit.brep, i) catch { _ => return None }
+      area += size
+      centre = centre + c.scale(size)
+    }
+    guard area.is_finite() && area > 1.0e-10 else { return None }
+    let centre = centre.scale(1.0 / area)
+    let origin = centre - n.scale((centre - plane.origin).dot(n))
+    if (origin - saved.origin).len() <= OUTLINE_FIT {
+      Some(saved)
+    } else {
+      Some({ ..plane, origin, })
+    }
+  }
   let measured = (o : @values.Vec3, x : @values.Vec3, y : @values.Vec3) => {
     (o + (x.scale(u) + y.scale(v)), x.scale(a) + y.scale(b))
   }
-  if first.body.shape.metal is Some(metal) && lineage {
+  let plain = !is_on(anchor, "old_kernel_frame") &&
+    field(anchor, "placement") is None
+  let metal = first.body.shape.metal
+  if metal is Some(metal) && lineage {
     // A sheet's panel is measured as its flat pattern is, which moves within the panel too.
     guard metal.lost is None &&
       metal.altered is None &&
@@ -241,49 +268,86 @@ fn Run::plane_now(
       return None
     }
     let (origin, x) = measured(frame.origin, frame.x, frame.y)
-    return Some({ origin, x, y: n.cross(x), })
+    return seated({ origin, x, y: n.cross(x), })
   }
-  if off.abs() <= OUTLINE_FIT {
-    return Some(saved)
+  if lineage || kind is Some("imported") {
+    // The frame is from the plane alone, or the surface's own: it can only go along the normal,
+    // but where the body's own moves are in it.
+    guard (lineage && !is_on(anchor, "moved_frame")) || self.stands(f, target) else {
+      return None
+    }
+    if off.abs() <= OUTLINE_FIT {
+      return seated(saved)
+    }
+    guard plain && lineage && lineage_frame(saved.origin, n) is Some(frame) else {
+      return None
+    }
+    // It gives the plane that was saved, where the face was then.
+    let (was, x) = measured(frame.origin, frame.x, frame.y)
+    guard (centred || (was - saved.origin).len() <= OUTLINE_FIT) &&
+      (x - saved.x).len() <= 1.0e-9 else {
+      return None
+    }
+    return seated({ ..saved, origin: saved.origin + n.scale(off), })
   }
-  // It moved along its normal. Its frame has to give the plane that was saved, where the face
-  // was then.
-  guard !is_on(anchor, "moved_frame") &&
-    !is_on(anchor, "old_kernel_frame") &&
-    field(anchor, "placement") is None else {
+  guard plain &&
+    metal is None &&
+    !is_on(anchor, "moved_frame") &&
+    self.source_frame(f, target, at, n) is Some(frame) else {
     return None
   }
-  let frame = if lineage {
-    lineage_frame(saved.origin, n)
+  let (origin, x) = measured(frame.origin, frame.x, frame.y)
+  if (x - saved.x).len() > 1.0e-9 {
+    return seated({ origin, x, y: n.cross(x), })
+  }
+  // As it was saved, but for what it moved by.
+  let by = origin - saved.origin
+  if by.len() <= OUTLINE_FIT {
+    seated(saved)
+  } else if (by - n.scale(off)).len() <= OUTLINE_FIT {
+    seated({ ..saved, origin: saved.origin + n.scale(off), })
   } else {
-    self.source_frame(f, target, saved.origin, n)
+    seated({ ..saved, origin, })
   }
-  guard frame is Some(frame) else { return None }
-  let (was, x) = measured(frame.origin, frame.x, frame.y)
-  guard (was - saved.origin).len() <= OUTLINE_FIT &&
-    (x - saved.x).len() <= 1.0e-9 else {
-    return None
-  }
-  Some({ ..saved, origin: saved.origin + n.scale(off), })
 }
 
 ///|
-/// The frame of a face through `on` held by what made it, facing along `n`: a box's face, or an
-/// extrude's cap or flat side (`box_face_source`, `extrude_sources` of `kernel-solidcore`). None
-/// for others, and after steps that move bodies or may lose what made a face.
-fn Run::source_frame(
+/// What has moved the body `target` names between the step that made its face and `f`; None
+/// where that isn't known, or a step may have lost what made the face.
+fn Run::carried(
   self : Run,
   f : Feature,
   target : Map[String, Json],
-  on : @values.Vec3,
-  n : @values.Vec3,
-) -> @values.Plane? {
-  for g in self.document.features {
-    if g.id == f.id {
-      break
+) -> Placement? {
+  let steps = self.document.features
+  let place = (id : UInt64) => steps.search_by(g => g.id == id)
+  guard text_in(target, "body") is Some(name) &&
+    place(f.id) is Some(end) &&
+    whole(target.get("origin_feature")) is Some(maker) &&
+    place(maker) is Some(start) else {
+    return None
+  }
+  let mine = Set([name])
+  let mut any = false
+  let mut all = Placement::identity()
+  for i in end>..(start + 1) {
+    let g = steps[i]
+    let touched = self.feature_bodies.get(g.id).unwrap_or([])
+    if g.suppressed || !(any || touched.any(b => mine.contains(b))) {
+      continue
     }
-    if !g.suppressed &&
-      !(g.kind
+    if g.kind == "move" {
+      guard !any &&
+        mine.length() == 1 &&
+        g.component == f.component &&
+        self.moves.iter().find_first(m => m.0 == i) is Some((_, motion, names)) &&
+        names.contains(name) else {
+        return None
+      }
+      all = all.times(motion)
+      continue
+    }
+    guard g.kind
       is ("sketch"
       | "construction_plane"
       | "construction_axis"
@@ -295,14 +359,90 @@ fn Run::source_frame(
       | "hole"
       | "fillet"
       | "chamfer"
-      | "combine")) {
+      | "shell"
+      | "sweep"
+      | "loft"
+      | "combine"
+      | "sphere"
+      | "cone"
+      | "torus"
+      | "wedge"
+      | "solid_sweep"
+      | "pipe"
+      | "coil"
+      | "rib"
+      | "emboss"
+      | "thread"
+      | "draft"
+      | "split_face"
+      | "offset_face"
+      | "delete_face"
+      | "dome"
+      | "lip"
+      | "tab_slot") else {
       return None
     }
+    // What it took in may have come from anywhere.
+    any = any || g.kind == "combine" || touched.length() > 1
+    for
+      b in touched +
+      list_in(g.fields, "targets").filter_map(b => {
+        if b is String(b) {
+          Some(b)
+        } else {
+          None
+        }
+      }) {
+      mine.insert(b)
+    }
   }
+  Some(all)
+}
+
+///|
+/// Whether nothing has moved the body `target` names since what made its face.
+fn Run::stands(self : Run, f : Feature, target : Map[String, Json]) -> Bool {
+  self.carried(f, target) is Some(by) && by.is_identity()
+}
+
+///|
+/// The frame of a face through `on` held by what made it, facing along `n`: a box's face, a
+/// cylinder's cap, an extrude's cap or flat side, or one of those a shell kept or made inside
+/// (`box_face_source`, `cylinder_plan`, `extrude_sources`, `map_planar_sources` of
+/// `kernel-solidcore`), gone along with the Moves of its body since. None for others, and after
+/// steps that may move the body otherwise or lose what made the face.
+fn Run::source_frame(
+  self : Run,
+  f : Feature,
+  target : Map[String, Json],
+  on : @values.Vec3,
+  n : @values.Vec3,
+) -> @values.Plane? {
   guard target.get("certificate") is Some(Object(certificate)) &&
     text_in(certificate, "kind") is Some(kind) else {
     return None
   }
+  if kind == "shell_planar" {
+    guard certificate.get("source") is Some(source) &&
+      certificate.get("source_producer") is Some(maker) &&
+      certificate.get("inner") is Some(inner) else {
+      return None
+    }
+    let target = target.copy()
+    target["certificate"] = source
+    target["origin_feature"] = maker
+    // Turned round about its x axis inside.
+    let own = if inner is True { -n } else { n }
+    guard !(source is Object({ "kind": String("shell_planar"), .. })) &&
+      self.source_frame(f, target, on, own) is Some(frame) else {
+      return None
+    }
+    return Some({ ..frame, y: n.cross(frame.x), })
+  }
+  guard self.carried(f, target) is Some(by) && by.inverse() is Some(back) else {
+    return None
+  }
+  let (on, n) = (back.point(on), back.vector(n))
   let sketch = () => {
     match certificate.get("sketch") {
       Some(Number(id, ..)) =>
@@ -331,10 +471,31 @@ fn Run::source_frame(
       guard sketch() is Some(plane) else { return None }
       (plane.origin, plane.normal().cross(n))
     }
+    "cylinder_cap" => {
+      guard whole(target.get("origin_feature")) is Some(id) &&
+        self.document.feature(id) is Some({ kind: "cylinder", .. } as made) &&
+        (Some((self.point(made.fields.get("base")), self.axis(made))) catch {
+          _ => None
+        })
+        is Some((base, axis)) &&
+        plane_from_normal(base, axis) is Some(plane) else {
+        return None
+      }
+      (plane.origin, plane.x)
+    }
     _ => return None
   }
   guard x.dot(n).abs() <= 1.0e-9 else { return None }
-  Some({ origin: origin + n.scale((on - origin).dot(n)), x, y: n.cross(x), })
+  let frame : @values.Plane = {
+    origin: origin + n.scale((on - origin).dot(n)),
+    x,
+    y: n.cross(x),
+  }
+  if by.is_identity() {
+    Some(frame)
+  } else {
+    by.plane(frame)
+  }
 }
 
 ///|
@@ -402,18 +563,14 @@ fn cap_frame(
 ) -> @values.Plane? {
   let t = sheet.rule().thickness
   let folded = sheet.charts() catch { _ => return None }
-  // The first panel's chart is the flat pattern's own.
-  let flat = if sheet.is_unfolded() {
-    return None
-  } else {
-    let made = sheet.unfold(feature="F0") catch { _ => return None }
-    made.sheet.charts() catch {
-      _ => return None
-    }
-  }
-  guard flat.length() == folded.length() && flat.get(0) is Some(base) else {
+  if sheet.is_unfolded() {
     return None
   }
+  let made = sheet.unfold(feature="F0") catch { _ => return None }
+  let flat = made.sheet.charts() catch { _ => return None }
+  // The flat pattern's own coordinates: those of the panel it is laid out from.
+  let base = made.sheet.flat_origin() catch { _ => return None }
+  guard flat.length() == folded.length() else { return None }
   let mut found : @values.Plane? = None
   for i, chart in folded {
     let deep = (on - chart.shift).dot(chart.z)
@@ -450,6 +607,9 @@ fn Run::follow_link(
   link : Map[String, Json],
   placed : Map[Int32, @values.Vec2],
 ) -> Unit? {
+  if text_in(link, "kind") is Some("intersect") {
+    return self.follow_cut(f, plane, sketch, link, placed)
+  }
   if link.get("source") is Some(Object(source)) &&
     text_in(source, "type") is Some("vertex") {
     return self.vertex_stays(plane, sketch, link, source, placed)

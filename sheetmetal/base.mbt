@@ -16,6 +16,8 @@ pub(all) struct Made {
   folds : Array[Array[String]]
   /// What the app says about a result it builds with a reservation.
   notes : Array[String]
+  /// Recognized: what is sunk into the panels, which `body` is without.
+  sunk : Array[Recess]
 }
 
 ///|
@@ -188,5 +190,5 @@ fn Sheet::built(
   let (names, known) = sheet.names(feature, flat, pieces, roles)
   let sheet = { ..sheet, known, crossed, }
   let folds = sheet.faces_by_fold(faces)
-  { sheet, body, names, faces, folds, notes: notes + more, }
+  { sheet, body, names, faces, folds, notes: notes + more, sunk: [], }
 }
