@@ -43,7 +43,7 @@ fn Run::face_left(
   let found = self.held_faces(f, fields, plane)
   let n = plane.normal()
   let here = (face : @brep.Face) => {
-    flat_side(face.surface) is Some((at, normal)) &&
+    flat_face(face.surface) is Some((at, normal)) &&
     normal.cross(n).len() <= 1.0e-9 &&
     (at - plane.origin).dot(n).abs() <= OUTLINE_FIT
   }
@@ -111,7 +111,7 @@ fn Run::held_faces(
     let found = self.faces_named(f, name, text_in(target, "body"))
     if !found.is_empty() &&
       found.all(hit => {
-        flat_side(hit.face.surface) is Some((_, normal)) &&
+        flat_face(hit.face.surface) is Some((_, normal)) &&
         looks_out(hit.brep, hit.face) is Some(forward) &&
         ((if forward { normal } else { -normal }) - n).len() <= 1.0e-9
       }) {
@@ -160,7 +160,7 @@ fn Run::face_lost(
     let n = back.vector(plane.normal())
     if (q - o).dot(n).abs() <= OUTLINE_FIT &&
       brep.faces.any(face => {
-        flat_side(face.surface) is Some((p, m)) &&
+        flat_face(face.surface) is Some((p, m)) &&
         m.cross(n).len() <= 1.0e-9 &&
         (p - o).dot(n).abs() <= OUTLINE_FIT
       }) &&

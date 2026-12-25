@@ -210,13 +210,13 @@ fn Run::plane_now(
   }
   let lineage = kind is Some("lineage")
   let found = self.held_faces(f, fields, saved)
-  guard found is [first, ..] && flat_side(first.face.surface) is Some((at, out)) else {
+  guard found is [first, ..] && flat_face(first.face.surface) is Some((at, out)) else {
     return None
   }
   let n = saved.normal()
   for hit in found {
     guard hit.body.name == first.body.name &&
-      flat_side(hit.face.surface) is Some((p, m)) &&
+      flat_face(hit.face.surface) is Some((p, m)) &&
       m.cross(out).len() <= 1.0e-9 &&
       (p - at).dot(out).abs() <= SAME_POINT else {
       return None
