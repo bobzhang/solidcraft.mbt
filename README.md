@@ -326,13 +326,13 @@ Second, small designs, most of them random with two to nine steps and the rest m
 feature each, were built here and in the app: 57,866 of them. 49,625 came out the same. The others:
 
 - 4,071 where this port refuses a step
-- 401 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 398 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
 - 2,203 where both SolidCraft and this port refuse a step
 - 511 differ in the number of edges or corners
 - 683 where the app refuses a step and this port builds it
 - 6 where the bodies are not the same ones
 - 19 where which piece of a cut body has which name is in doubt, and the body says so
-- 216 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 219 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 101 where the released app shows two walls closer than a thousandth of the part as one, by an older rule than its source has
 - 30 where a step fails here and not in the app
 
@@ -449,9 +449,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
   touch in only one point, a counterbored hole that reaches over a whole bend of small radius, and a slightly slanted
   cut in a bend that ends within the thickness of the sheet and went straight through. Open such designs again.
-- A round cut that stands on the line of a bend and runs down along the flange goes through the whole thickness of the
-  flange here, also where it reaches only part of the way, and nothing says so. SolidCraft's body is another one (0.25%
-  of the volume apart in the design we found) and isn't exact there either. Check such cuts.
+- A round cut that stands on the line of a bend and runs down along the flange, but doesn't reach the flange's outer
+  side, should leave a groove with a thin floor. Here it goes right through the flange, up to 1.4% of the volume too much
+  in the designs we worked out, and nothing says so. SolidCraft cuts through there as well, sometimes a little wider.
+  Check such cuts.
 - A surface swept along arcs or splines thickens to the side SolidCraft chooses. Versions up to 17 sometimes took
   the other side: check older parts. A surface swept from a profile that leans on a path with a corner is refused
   where SolidCraft leaves the sheet open at the corner.
