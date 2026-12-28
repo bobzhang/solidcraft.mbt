@@ -11,7 +11,7 @@ const PAPERS = [["a4", "A4"], ["a3", "A3"], ["a2", "A2"], ["a1", "A1"], ["a0", "
 const SIDES = [["left", "Left of it"], ["right", "Right of it"], ["above", "Above it"], ["below", "Below it"]];
 
 // What needs the shapes of the bodies: work for the second engine.
-const LONG = new Set(["base", "standard", "flat", "projected", "detail", "section", "auxiliary", "dimension", "dimension_set", "model_dimensions", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list", "datum", "frame", "break", "mend", "attach", "attach_balloon"]);
+const LONG = new Set(["base", "standard", "flat", "projected", "detail", "section", "auxiliary", "dimension", "dimension_set", "model_dimensions", "move_dimension", "centres", "centre_line", "leave_out_mark", "note", "balloon", "parts_list", "set_parts_list", "datum", "frame", "break", "mend", "attach", "attach_balloon", "point_symbol"]);
 const LEVELS = [["flat", "The parts, all together"], ["top", "What the design is made of at first"], ["all", "Every level, one inside the other"]];
 
 const CHARACTERISTICS = { straightness: "Straightness", flatness: "Flatness", roundness: "Roundness", cylindricity: "Cylindricity", line_profile: "Profile of a line", surface_profile: "Profile of a surface", parallelism: "Parallelism", perpendicularity: "Perpendicularity", angularity: "Angularity", position: "Position", concentricity: "Concentricity", symmetry: "Symmetry", circular_runout: "Circular run-out", total_runout: "Total run-out" };
@@ -713,9 +713,21 @@ export default page => {
         row(page.button("Set the length", () => { if (!(+over >= 0)) { why = "This is a number of millimetres."; return page.redraw(); } act("Changing the mark", { do: "set_centre", ...on, overshoot: +over }); }), page.button("Remove the mark", () => act("Removing the mark", { do: "remove_centre", ...on })))];
     }
     if (x.what === "note") {
-      let text = x.text;
-      return [el("h4", { textContent: "Note" }), words("Text of the note", text, v => { text = v; }), ...(x.fields ? [drag("Its text holds values of the design. Another text takes their place.")] : []),
-        row(page.button("Change the note", () => act("Changing the note", { do: "set_note", ...on, text })), page.button("Remove the note", () => act("Removing the note", { do: "remove_note", ...on }))), drag("Drag it to put it elsewhere.")];
+      let text = x.text, cap = x.cap == null ? "" : String(+(+x.cap).toFixed(4)), wrap = x.wrap == null ? "" : String(+(+x.wrap).toFixed(4)), align = x.align || "left";
+      const was = { cap, wrap, align }, change = () => {
+        // Only what was changed: a text put in again would lose the values of the design in it.
+        const more = { ...(text !== x.text ? { text } : {}), ...(align !== was.align ? { align } : {}) };
+        for (const [key, now, name] of [["cap", cap, "The height of the text"], ["wrap", wrap, "The width of the text"]]) {
+          if (now.trim() === was[key]) continue;
+          const n = +now.trim().replace(",", ".");
+          if (!(n > 0)) { why = `${name} is a number of millimetres above 0.`; return page.redraw(); }
+          more[key] = n;
+        }
+        if (!Object.keys(more).length) { why = "Nothing of the note was changed."; return page.redraw(); }
+        act("Changing the note", { do: "set_note", ...on, ...more });
+      };
+      return [el("h4", { textContent: "Note" }), words("Text of the note", text, v => { text = v; }), page.field("Height of its text, in mm", cap, v => { cap = v; }, x.cap == null ? "Empty: as the sheet's" : ""), page.field("Width of its text, in mm", wrap, v => { wrap = v; }, x.wrap == null ? "Empty: as long as its lines" : ""), aligned(align, v => { align = v; }), ...(x.fields ? [drag("Its text holds values of the design. Another text takes their place.")] : []),
+        row(page.button("Change the note", change), page.button("Remove the note", () => act("Removing the note", { do: "remove_note", ...on }))), drag("Drag it to put it elsewhere.")];
     }
     if (x.what === "tag") {
       let size = String(x.size), text = x.text || "";
@@ -926,7 +938,7 @@ export default page => {
 
   const shapes = makeShapes({ page, act, row, pick, tick, on: () => ({ drawing: at.drawing, sheet: at.sheet }), sheet: () => sheet, say: text => { why = text; page.redraw(); }, redraw: () => page.redraw(), begin: kind => begin_(kind) });
   Object.assign(HANDS, shapes.hands);
-  const sets = makeSets({ page, act, row, pick, on: () => ({ drawing: at.drawing, sheet: at.sheet }), sheet: () => sheet, say: text => { why = text; page.redraw(); }, redraw: () => page.redraw() });
+  const sets = makeSets({ page, act, row, pick, on: () => ({ drawing: at.drawing, sheet: at.sheet }), sheet: () => sheet, say: text => { why = text; page.redraw(); }, reason: () => why, redraw: () => page.redraw() });
   const me = {
     menu: { title: "Drawings", icon: "drawings", items: () => [["drawings", "Technical drawings", "Sheets with views of the design, as SVG, DXF and PDF", start]] },
     icons: { drawings: '<path d="M3 4h18v16H3z"/><path d="M6 14h6v-5H6zM15 9h3v5h-3zM13 17h8"/>' },

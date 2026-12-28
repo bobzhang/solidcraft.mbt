@@ -351,6 +351,11 @@ if (!names.length) {
   step(e); step(e); check("undone, all is as before", of(show(e)) === of(now));
   for (let i = 0; i < 5; i++) step(e);
   check("and the sheet is as it was", J(show(e)) === J(before));
+  // The drawing as a file of its own (.scdwg): opened in the same design without that drawing, it is the same again; a drawing of another design is refused.
+  { const why = e.drawing_file("own", J({ drawing: on.drawing, design: "plate.solidcraft" })), own = Buffer.from(new Uint8Array(e.memory.buffer, 0, e.exported())), bare = await start(fs.readFileSync(new URL("plate.solidcraft", designs)));
+    const take = (design, bytes) => { bare.reserve(bytes.length); new Uint8Array(bare.memory.buffer, 0, bytes.length).set(bytes); return JSON.parse(bare.drawing_give(bytes.length, J({ seed: 60, do: "open_file", design }))); };
+    const other = take("lid.solidcraft", own), kept = JSON.parse(bare.drawings()).drawings.length, back = take("plate.sc", own);
+    check(`a drawing in a file of its own: ${J([why, own.length, other, kept, back])}`, why === "" && /drawing of plate, not of lid/.test(other.error) && !kept && back.drawing === on.drawing && J(show(bare)) === J(before)); }
   e.suppress(JSON.parse(e.state()).features.findIndex(f => f.name === "Hole3"), true); e.state();
   const without = show(e);
   const named = [...without.missing, ...without.left_out];

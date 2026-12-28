@@ -64,6 +64,7 @@ export default page => {
   }
   function set(to) {
     layout = to;
+    view.behind = false;
     // As many views as there are places: the usual sides that no view has yet.
     while (views.length < LAYOUTS[layout][1]) add("", fitted(fresh(free())));
     place(); linked(true); fitAll();
@@ -142,6 +143,7 @@ export default page => {
     view.others = [];
     view.onTurn = () => linked();
     view.together = () => link !== "off";
+    view.onBehind = () => { if (document.querySelector("#views-list")) page.redraw(); };
     view.settled = () => { if (view.tiled) for (const v of views) { const t = called(v); if (v.label.textContent !== t) { v.label.textContent = t; } } };
     const seen = new ResizeObserver(() => { if (view.tiled) place(); });
     for (const id of ["main", "#browser", "#side"]) seen.observe(document.querySelector(id));
@@ -164,7 +166,8 @@ export default page => {
       return [
         el("h3", { textContent: "Views" }),
         pick("Show", LAYOUTS, layout, set),
-        pick("Cameras", LINKS, link, to => { link = to; linked(); view.redraw(); }),
+        pick("Cameras", LINKS, link, to => { link = to; view.behind = false; linked(); view.redraw(); page.redraw(); }),
+        ...(view.behind && link !== "off" && on.length > 1 ? [el("p", { id: "views-behind", className: "warn", role: "status", textContent: "Turning all views at once is too slow here: the others follow when you let go. Choose the cameras again to try once more." })] : []),
         el("ul", { className: "list", id: "views-list" }, ...views.map((v, i) => {
           const name = el("input", { type: "text", value: called(v), maxLength: 64, title: "Its name", onchange: () => { const t = name.value.trim(); if (t !== called(v)) { v.name = t; if (t) { v.name = ""; const others = views.filter(o => o !== v).map(o => called(o)); let n = 2, own = t; while (others.includes(own)) own = `${t} ${n++}`; v.name = own; } place(); } name.value = called(v); } });
           name.setAttribute("aria-label", `Name of view ${i + 1}`);

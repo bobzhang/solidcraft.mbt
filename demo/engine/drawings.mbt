@@ -363,6 +363,21 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
       made["sheet"] = id_text(d.sheets[0].id)
       return
     }
+    if what == "open_file" {
+      guard file is Some(bytes) else { raise Unfit("No file was given.") }
+      let d = drawing_from_file(
+        bytes,
+        asked_text(asked, "design").unwrap_or(""),
+        asked.get("anyway") is Some(True),
+        all,
+        ids,
+      )
+      all.push(d)
+      @drawing.keep_drawings(s.model.design, all)
+      made["drawing"] = id_text(d.id)
+      made["sheet"] = id_text(d.sheets[0].id)
+      return
+    }
     let d = asked_drawing(s, asked)
     if what == "delete" {
       @drawing.keep_drawings(s.model.design, all.filter(o => o.id != d.id))
@@ -897,7 +912,8 @@ pub fn drawing_show(text : String) -> String {
 
 ///|
 /// Put a sheet as a file in the memory, `kind` being "svg", "dxf" or "pdf", which holds every sheet
-/// of the drawing when the request names none, "template", the drawing's formats alone, or "imported",
+/// of the drawing when the request names none, "own", the drawing in a file that names the `design`'s
+/// file, "template", the drawing's formats alone, or "imported",
 /// the template that `drawing_import` read last: what went
 /// wrong, "", or `{without: [{sheet, what: [text]}]}` where the file was made but lacks something;
 /// `exported` then has the length. Refused while this port can't draw something on the sheet.
@@ -913,6 +929,14 @@ pub fn drawing_file(kind : String, text : String) -> String {
         raise Unfit("No sheet format was read.")
       }
       put(template.to_file())
+      return ""
+    }
+    if kind == "own" {
+      guard @json.parse(text)
+        is Object({ "design": String(design), .. } as asked) else {
+        raise Unfit("Nothing was asked.")
+      }
+      put(with_design_file(asked_drawing(s, asked), Some(design)).to_file())
       return ""
     }
     if kind == "template" {

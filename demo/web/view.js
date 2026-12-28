@@ -268,6 +268,8 @@ const rgb = c => c.map(x => x / 255);
 /** The box around two, either of which may be null. */
 const around = (a, b) => (a && b ? { min: a.min.map((x, k) => Math.min(x, b.min[k])), max: a.max.map((x, k) => Math.max(x, b.max[k])) } : a || b);
 const EDGE_WIDTH = 1.3, AO_STILL = 32, AO_MOVING = 8, SHADOW = 256;
+// Milliseconds a picture waits for its turn, over the last ones, from which turning several views together is too slow.
+const LATE = 120;
 const NONE = 0xffffffff;
 const STAY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** From how many places on the copies of a body are drawn from one mesh on the graphics card. */
@@ -690,7 +692,8 @@ export class View {
       this.settle = setTimeout(() => { this.moving = false; this.redraw(); }, 160);
     }
     if (this.queued) return;
-    this.queued = requestAnimationFrame(now => { this.queued = 0; this.#frame(now); });
+    this.queuedAt = performance.now();
+    this.queued = requestAnimationFrame(now => { this.queued = 0; this.waited = performance.now() - this.queuedAt; this.#frame(now); });
   }
 
   /** Draw now, not at the next frame. */
@@ -894,7 +897,9 @@ export class View {
   #others() {
     this.onTurn?.(this.cam);
     if (!this.moving) this.settled?.();
-    if (this.moving && !this.together?.()) return;
+    if (this.moving && (this.behind || !this.together?.())) return;
+    // Turning together goes on while the pictures keep up: a picture that waits long has others before it.
+    if (this.moving) { this.late = (this.late || 0) * 0.75 + (this.waited || 0) * 0.25; if (this.late > LATE) { this.late = 0; this.behind = true; this.onBehind?.(); return; } }
     const { cam } = this, dpr = Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
     for (const o of this.others) {
       const r = o.canvas.getBoundingClientRect(), width = Math.round(r.width * dpr), height = Math.round(r.height * dpr);

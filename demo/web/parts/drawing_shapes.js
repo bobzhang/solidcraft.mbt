@@ -7,6 +7,7 @@ const NAMES = { Line: "Line", Circle: "Circle", Arc: "Arc", Ellipse: "Ellipse", 
 export default ({ page, act, row, pick, tick, on, sheet, say, redraw, begin }) => {
   const { el } = page;
   const fill = { look: "solid", pen: "0.18" }, grid = { step: "1" }, make = { name: "", text: false }, put = { symbol: null, scale: "1", angle: "0", answers: {} }, open = {};
+  let refill = null; // the fill that goes to another outline
   let inches = false, naming = null, edit = null; // the placed symbol whose fields are open: { id, scale, angle, answers }
   const number = text => { const t = String(text).trim().replace(",", "."); return t === "" ? NaN : +t; };
   const dim = textContent => el("p", { className: "dim", textContent });
@@ -43,6 +44,8 @@ export default ({ page, act, row, pick, tick, on, sheet, say, redraw, begin }) =
     circle: shape("circle", "New circle", 2, ["Click its middle.", "Click a point of the circle."]),
     arc: shape("arc", "New arc", 3, ["Click where the arc begins.", "Click a point it goes through.", "Click where it ends."]),
     fill: { title: "Fill an outline", paper: true, free: true, points: 1, ask: () => "Click inside a closed shape on the sheet.", what: "Filling the outline", do: "fill", fields: () => lookFields(fill), more: () => asLook(fill) },
+    move_fill: { title: "Fill another outline instead", paper: true, free: true, points: 1, ask: () => "Click inside the shape on the sheet that is to be filled.", what: "Changing the fill", do: "move_fill", more: () => ({ fill: refill }) },
+    point_symbol: { title: "Put the symbol on a part", picks: 1, place: true, ask: n => (n ? "Click where the symbol goes." : "Click the line or the corner of a view that it belongs to. It moves with it."), what: "Placing the symbol", fields: () => placeFields(put, symbol(put.symbol)?.prompts || []), more: () => ({ symbol: put.symbol, ...asPlace(put) }) },
     place_symbol: { title: "Put the symbol on the sheet", paper: true, points: 1, ask: () => "Click where its middle goes.", what: "Placing the symbol", do: "place_symbol", fields: () => [...placeFields(put, symbol(put.symbol)?.prompts || []), gridField()], more: () => ({ symbol: put.symbol, ...asPlace(put) }) },
   };
 
@@ -97,7 +100,7 @@ export default ({ page, act, row, pick, tick, on, sheet, say, redraw, begin }) =
     ];
     if (x.what === "fill") {
       const f = { look: LOOKS.find(([k]) => k === { LINES_45: "lines", CROSS_HATCH: "cross" }[sheet().patterns?.find(p => p.id === x.look)?.name])?.[0] || x.look, pen: String(x.pen ?? 0.18) }, set = () => { try { act("Changing the fill", { do: "set_fill", ...here, fill: x.id, ...asLook(f) }); } catch (e) { say(e.message); } };
-      return [el("h4", { textContent: "Fill" }), ...lookFields(f, set), row(...(f.look === "solid" ? [] : [page.button("Set the width", set)]), page.button("Remove the fill", () => act("Removing the fill", { do: "remove_fill", ...here, fill: x.id })))];
+      return [el("h4", { textContent: "Fill" }), ...lookFields(f, set), row(...(f.look === "solid" ? [] : [page.button("Set the width", set)]), page.button("Fill another outline instead", () => { refill = x.id; begin("move_fill"); }), page.button("Remove the fill", () => act("Removing the fill", { do: "remove_fill", ...here, fill: x.id })))];
     }
     if (x.what === "placed") {
       const s = symbol(x.symbol);
@@ -132,6 +135,7 @@ export default ({ page, act, row, pick, tick, on, sheet, say, redraw, begin }) =
       fold("symbols", symbols.length ? `Symbols of your own (${symbols.length})` : "Symbols of your own",
         ...(symbols.length ? [el("ul", { className: "list" }, ...symbols.map(s => el("li", {}, el("span", { textContent: s.name }), row(
           page.button("Put it on the sheet", () => { put.symbol = s.id; put.answers = {}; begin("place_symbol"); }),
+          ...(now.views?.length ? [page.button("Put it on a part", () => { put.symbol = s.id; put.answers = {}; begin("point_symbol"); })] : []),
           page.button("Rename", () => { naming = naming?.id === s.id ? null : { id: s.id, name: s.name }; redraw(); }),
           page.button("Remove it everywhere", () => act("Removing the symbol", { do: "remove_symbol", drawing: here.drawing, symbol: s.id, placed: true }))), ...(naming?.id === s.id ? [page.field("Its new name", naming.name, v => { naming.name = v; }), row(page.button("Give it the name", () => { if (!naming.name.trim()) return say("Give the symbol a name."); act("Renaming the symbol", { do: "rename_symbol", drawing: here.drawing, symbol: s.id, name: naming.name }).then(fine => { if (fine) naming = null; redraw(); }); }))] : []))))] : []),
         ...(drawn ? [page.field("Name of a new symbol", make.name, v => { make.name = v; }), tick("With a text that each place has of its own", make.text, v => { make.text = v; }),

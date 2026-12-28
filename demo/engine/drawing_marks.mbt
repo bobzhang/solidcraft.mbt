@@ -443,9 +443,27 @@ fn written_on(
       })
     }),
   )
+  // How each note is written, where it says so itself.
+  let looks = Map([])
+  if d.to_json() is Object({ "notes": Array(notes), .. }) {
+    for note in notes {
+      if note is Object({ "id": String(id), .. } as fields) {
+        looks[id] = fields
+      }
+    }
+  }
+  let own = (id : UInt64, key : String) => {
+    match looks.get(@drawing.encode_id(id)) {
+      Some(fields) => fields.get(key).unwrap_or(Json::null())
+      None => Json::null()
+    }
+  }
   out["notes"] = Json::array(
     picture.notes.map(n => {
       Json::object({
+        "cap": own(n.id, "cap_mm"),
+        "wrap": own(n.id, "wrap_mm"),
+        "align": own(n.id, "align"),
         "id": id_text(n.id),
         "view": match n.view {
           Some(view) => id_text(view)

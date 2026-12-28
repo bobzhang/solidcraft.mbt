@@ -412,6 +412,27 @@ fn drawn_on(
       let (d, look) = asked_look_of_fill(d, asked, ids)
       d.set_fill(asked_id(asked, "fill"), look~, model=s.model)
     }
+    "move_fill" => {
+      let id = asked_id(asked, "fill")
+      let (sketch, outline) = outline_at(
+        d,
+        asked_sheet(d, asked),
+        place(),
+        s.model,
+      )
+      for f in d.fills() {
+        if f.id == id && f.sketch != sketch {
+          raise Unfit("A fill stays with the drawing it was made in.")
+        }
+        if f.id != id &&
+          f.sketch == sketch &&
+          f.outer == outline.outer &&
+          f.holes == outline.holes {
+          raise Unfit("This outline is filled already.")
+        }
+      }
+      d.set_fill(id, outline~, model=s.model)
+    }
     "remove_fill" => d.remove_fill(asked_id(asked, "fill"))
     "patterns" => {
       guard file is Some(bytes) else { raise Unfit("There is no file.") }
@@ -467,6 +488,26 @@ fn drawn_on(
         scale=scale().unwrap_or(1.0),
         angle=angle().unwrap_or(0.0),
         answers=answers(),
+      )
+      made["placed"] = id_text(id)
+      next
+    }
+    "point_symbol" => {
+      let bodies = bodies_to_draw(s)
+      let view = asked_id(asked, "view")
+      guard asked_picks(asked) is [spot] &&
+        d.pick(view, spot, bodies) is Some(pick) else {
+        raise Unfit("There is no line of the view there.")
+      }
+      let (next, id) = d.place_symbol(
+        asked_id(asked, "symbol"),
+        view,
+        place(),
+        ids,
+        scale=scale().unwrap_or(1.0),
+        angle=angle().unwrap_or(0.0),
+        answers=answers(),
+        pick=(pick, bodies),
       )
       made["placed"] = id_text(id)
       next
