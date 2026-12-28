@@ -436,8 +436,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - *Paste look* on the page takes over the colour and the opacity, not the name and the shine as in SolidCraft.
 - SolidCraft refuses some plates at the end of a frame member that was cut to fit ("this end isn't flat"), or when the
   saved name of a face stands for several. Here they are built at the picked place, and nothing says so.
-- SolidCraft refuses a joint plate when one of its packers has a side of about a millionth of a millimetre. Here it is
-  built, and nothing says so.
+- SolidCraft refuses a joint plate when one of its packers has a side shorter than a hundred-thousandth of a millimetre.
+  Here it is built with a damaged edge, and nothing says so until it is saved: STL and 3MF files of it are refused.
 - Sweeps along a spline are still refused where the path has a corner or the closed free-form profile starts inside
   a curve; rounds, chamfers, shells and moved faces beside the walls of such sweeps are refused too.
 - Where edges of a finished body cross, for example at the end of some surface chamfers, the body says so and by how far;
