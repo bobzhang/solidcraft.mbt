@@ -297,7 +297,7 @@ pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
 pub fn Model::source_bodies(Self, String, parts~ : Bool) -> Array[SourceBody] raise LinkError
 pub fn Model::standings(Self) -> Array[(Array[UInt64], Placement)]
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
-pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64]) -> @joints.Drag raise @joints.JointError
+pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64], scope? : @joints.Scope) -> @joints.Drag raise @joints.JointError
 pub fn Model::trial(Self) -> Self raise @design.DesignError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
 pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError

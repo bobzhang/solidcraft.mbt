@@ -436,6 +436,28 @@ fn Slot::path(self : Slot) -> Array[UInt64] {
 }
 
 ///|
+/// The balloons whose edge is gone or found several times, in the order of their ids, each with why:
+/// those `repair_balloon` takes. One on a view that can't be read is left out.
+pub fn Drawing::lost_balloons(
+  self : Drawing,
+  bodies : Bodies,
+) -> Array[(UInt64, String)] raise DrawingError {
+  let out = []
+  for item in self.stored("balloons") {
+    guard stored_id(item) is Some(id) else { continue }
+    let balloon = Balloon::read(item)
+    let view = self.resolve(balloon.view) catch { _ => continue }
+    let bodies = self.source_bodies(view, () => Ok(bodies)) catch {
+      _ => continue
+    }
+    if bodies.lost(OnEdge(balloon.edge), view, None) is Some(why) {
+      out.push((id, why))
+    }
+  }
+  out
+}
+
+///|
 /// The drawing with `picked`, an edge of a part, as what balloon `id` points at, which it no longer
 /// finds or finds several times.
 pub fn Drawing::repair_balloon(

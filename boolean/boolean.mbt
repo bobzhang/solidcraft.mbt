@@ -182,6 +182,10 @@ fn Work::warning(
     Some(
       "two round walls here differ by less than the tolerance of \{self.eps} mm and count as one",
     )
+  } else if self.nearly_touches() {
+    Some(
+      "two faces here are off touching by less than the tolerance of \{self.eps} mm and count as touching",
+    )
   } else {
     None
   }
