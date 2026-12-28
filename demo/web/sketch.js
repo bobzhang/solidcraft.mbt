@@ -185,7 +185,7 @@ export class Sketcher {
     const at = pts.length ? pts : [[-40, -25], [40, 25]], xs = at.map(p => p[0]), ys = at.map(p => p[1]);
     const a = [Math.min(...xs), Math.min(...ys)], b = [Math.max(...xs), Math.max(...ys)];
     c.target = this.world([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-    const r = this.view.canvas.getBoundingClientRect(), cover = { left: 0, right: 0, ...this.view.covered?.(), ...(r.width > 700 && { right: 322 }) }, wide = Math.max(r.width - cover.left - cover.right, 200) / Math.max(r.height, 1);
+    const r = this.view.canvas.getBoundingClientRect(), cover = { left: 0, right: 0, ...this.view.covered?.(), ...(r.width > 700 && !this.view.tiled && { right: 322 }) }, wide = Math.max(r.width - cover.left - cover.right, 200) / Math.max(r.height, 1);
     c.distance = Math.max((b[1] - a[1]) / 2, (b[0] - a[0]) / 2 / wide, 5) * 1.35 / 0.4;
     const [right] = c.basis();
     c.target = V.add(c.target, V.mul(right, ((cover.right - cover.left) / 2 / Math.max(r.height, 1)) * 2 * c.halfHeight()));
