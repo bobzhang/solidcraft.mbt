@@ -1,0 +1,103 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/parts"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn family(String) -> @json.Json raise @timeline.Refused
+
+pub fn fasteners(@build.Model, rare? : Int32, longer? : Double) -> Fasteners raise @timeline.Refused
+
+pub fn hole_size(@build.Model, Map[String, @json.Json]) -> HoleSize raise @timeline.Refused
+
+pub fn insert(@build.Model, @components.Active, Map[String, @json.Json]) -> Inserted raise @timeline.Refused
+
+pub fn length_label(String, Double) -> String?
+
+pub fn library() -> @json.Json
+
+pub fn resize(@build.Model, Map[String, @json.Json]) -> Resized raise @timeline.Refused
+
+pub fn seats(@build.Model, Map[String, @json.Json]) -> Array[BoreSeat] raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+pub struct BoreSeat {
+  pick : Int32
+  body : String
+  occurrence : UInt64
+  path : Array[UInt64]
+  circle : String
+  end : String
+  origin : @joints.Origin
+  point : @values.Vec3
+  normal : @values.Vec3
+  x_dir : @values.Vec3
+  shank_offset : Double
+}
+
+pub struct Fasteners {
+  skus : Array[Sku]
+  folds : Array[Fold]
+}
+
+pub struct Fold {
+  from : String
+  to : String
+  occurrences : Array[UInt64]
+  longer : Double
+  why : String
+  safe : Bool
+}
+
+pub struct HoleSize {
+  diameter : Double
+  size : String?
+  thread : String?
+}
+
+pub struct Inserted {
+  component : UInt64
+  occurrence : UInt64
+  occurrences : Array[UInt64]
+  joints : Array[UInt64]
+  directions : Array[@values.Vec3]
+  family : String
+  size : String
+  name : String
+  cut_thread : Bool?
+  hardness_class : String?
+  property_class : String?
+  grade : String?
+  length : Double?
+  warnings : Array[String]
+}
+
+pub struct Resized {
+  component : UInt64
+  name : String
+  size : String
+  length : Double?
+  cut_thread : Bool?
+  dropped : Array[String]
+}
+
+pub struct Sku {
+  family : String
+  size : String
+  length : Double
+  modeled : Bool
+  occurrences : Array[UInt64]
+}
+
+// Type aliases
+
+// Traits
