@@ -14,6 +14,10 @@ const MAX_KEPT_VIEWS : Int32 = 64
 const LABEL_GAP_MM : Double = 2.0
 
 ///|
+/// The size of a view that shows nothing, each way.
+const PLACEHOLDER_MM : Double = 20.0
+
+///|
 /// A view's lines round the origin of the paper, and the box it takes.
 priv struct ViewPicture {
   items : Array[Item]
@@ -74,6 +78,11 @@ pub struct ShownDimension {
   box : Aabb2
   decimals : Int32
   text : String
+  /// Its extension lines, its dimension lines up to the arrows' tips, and the corners of the boxes
+  /// round its texts.
+  extensions : Array[Array[Vec2]]
+  lines : Array[Array[Vec2]]
+  boxes : Array[Array[Vec2]]
 }
 
 ///|
@@ -94,6 +103,17 @@ pub fn Drawing::picture(
   let missing = []
   let left_out = []
   let to_check = []
+  if self.other_font() is Some(font) {
+    to_check.push(
+      "the drawing's font `\{font}` isn't here: its text is set in \{BUILT_IN_FONT}",
+    )
+  }
+  if given(self.record, "updates") is Some(String("deferred")) &&
+    self.views.iter().any(v => v.sheet == id) {
+    to_check.push(
+      "the drawing is set to change only when it is updated: its views are drawn here from the model as it is now",
+    )
+  }
   let gaps : Omitted = { missing, left_out, unshown: [], loose: [], }
   let groups : Array[(Int32, Group)] = []
   let join = (group : Group) => groups.push((group.kind.band(), group))
@@ -324,14 +344,18 @@ pub fn Drawing::picture(
           "what dimension \{encode_id(d.id)} measures on its flat pattern was found again by its place alone: check it",
         )
       }
-      (d, laid.items.filter_map(item => moved(item, centre)), centre)
+      (d, laid, centre)
     } catch {
       e => {
         gaps.add(e, "a dimension", Dimension, own)
         continue
       }
     }
-    let (d, items, centre) = made
+    let (d, laid, centre) = made
+    let items = laid.items.filter_map(item => moved(item, centre))
+    let placed = (lines : Array[Array[Vec2]]) => {
+      lines.map(line => line.map(p => p + centre))
+    }
     let group = { object: d.id, kind: Dimension, items, }
     let whole = group.bounds()
     shown_dimensions.push({
@@ -340,6 +364,9 @@ pub fn Drawing::picture(
       box: whole,
       decimals: d.decimals,
       text: d.override_text.unwrap_or(""),
+      extensions: placed(laid.extensions),
+      lines: placed(laid.measured),
+      boxes: placed(laid.boxes.map(b => [b.0, b.1, b.2, b.3])),
     })
     let box = shifted(whole, -centre)
     match beside.get(view) {
@@ -365,7 +392,7 @@ pub fn Drawing::picture(
       unset = true
       continue
     }
-    let (items, text, fields) = try {
+    let (items, text, text_box, fields) = try {
       let note = read.unwrap_or_error()
       let text = note.says(values)
       let (items, why, lost) = self.note_items(
@@ -396,6 +423,7 @@ pub fn Drawing::picture(
       (
         items.filter_map(item => moved(item, middle)),
         text,
+        note.text_box(text, lettering).map(box => shifted(box, middle)),
         note.content.iter().any(part => part is Field(_, _)),
       )
     } catch {
@@ -409,7 +437,7 @@ pub fn Drawing::picture(
     }
     let group = { object: own, kind: Note, items, }
     let box = group.bounds()
-    shown_notes.push({ id: own, view, box, text, fields, })
+    shown_notes.push({ id: own, view, box, text_box, text, fields, })
     match view {
       Some(view) => {
         let box = shifted(box, -self.view_centre(view))
@@ -618,7 +646,9 @@ pub fn Drawing::picture(
             }
             view.centre + vec2(x, bottom + set.half.y)
           }
-          (None, None) => view.centre + vec2(0.0, LABEL_GAP_MM + set.half.y)
+          (None, None) =>
+            view.centre +
+            vec2(0.0, PLACEHOLDER_MM / 2.0 + LABEL_GAP_MM + set.half.y)
         }
         let items = set
           .placed(cap, vec2(0.0, 0.0), vec2(1.0, 0.0))

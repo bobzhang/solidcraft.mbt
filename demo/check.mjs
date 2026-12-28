@@ -339,6 +339,29 @@ if (!names.length) {
   check(`a dimension from hole to hole: ${J([based, put, before.missing])}`, before.dimensions.length === 1 && !before.missing.length);
   const again = await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())));
   check("it reads the same once opened again", J(show(again)) === J(before));
+  // What is drawn on the sheet: shapes, a fill, a pattern that SolidCraft 0.70 may refuse, a symbol. It is there once saved and opened again, and one undo takes one step.
+  const draws = (n, what, more) => act({ n, do: what, ...on, ...more }), of = s => J([s.shapes, s.fills, s.symbols, s.placed, s.at_risk]), step = e => (e.undo(), e.state(), show(e));
+  const plate = draws(20, "shape", { shape: "rectangle", points: [[20, 230], [60, 260]] }), round = draws(21, "shape", { shape: "circle", points: [[40, 245], [45, 245]] }), filled = draws(22, "fill", { at: [25, 235], look: "lines" });
+  const own = draws(23, "symbol", { name: "Mark", text: true }), placed = draws(24, "place_symbol", { symbol: own.symbol, at: [100, 245], scale: 0.5, angle: 30, answers: { text: "A" } }), now = show(e), reread = show(await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))));
+  check(`drawn on a sheet: ${J([plate, round, filled, own, placed])}`, now.shapes.length === 5 && now.fills.length === 1 && now.fills[0].box && now.placed.length === 1 && now.placed[0].answers.text === "A" && !now.at_risk.length && !now.left_out.length);
+  check("it is there once opened again", of(reread) === of(now));
+  const bricks = new TextEncoder().encode("*UP,Upright\n90, 0,0, 0,5\n\n"); e.reserve(bricks.length); new Uint8Array(e.memory.buffer, 0, bricks.length).set(bricks);
+  const taken = JSON.parse(e.drawing_give(bricks.length, J({ seed: 40, do: "patterns", drawing: on.drawing }))), risky = act({ n: 25, do: "set_fill", drawing: on.drawing, fill: filled.fill, look: taken.patterns?.[0] });
+  check(`a fill that may be refused is named: ${J([taken, risky])}`, J(show(e).at_risk) === J([filled.fill]));
+  step(e); step(e); check("undone, all is as before", of(show(e)) === of(now));
+  for (let i = 0; i < 5; i++) step(e);
+  check("and the sheet is as it was", J(show(e)) === J(before));
+  // The drawing as a file of its own (.scdwg): opened in the same design without that drawing, it is the same again; a drawing of another design is refused.
+  { const why = e.drawing_file("own", J({ drawing: on.drawing, design: "plate.solidcraft" })), own = Buffer.from(new Uint8Array(e.memory.buffer, 0, e.exported())), bare = await start(fs.readFileSync(new URL("plate.solidcraft", designs)));
+    const take = (design, bytes) => { bare.reserve(bytes.length); new Uint8Array(bare.memory.buffer, 0, bytes.length).set(bytes); return JSON.parse(bare.drawing_give(bytes.length, J({ seed: 60, do: "open_file", design }))); };
+    const other = take("lid.solidcraft", own), kept = JSON.parse(bare.drawings()).drawings.length, back = take("plate.sc", own);
+    check(`a drawing in a file of its own: ${J([why, own.length, other, kept, back])}`, why === "" && /drawing of plate, not of lid/.test(other.error) && !kept && back.drawing === on.drawing && J(show(bare)) === J(before)); }
+  // Settings of the drawing, the sheet and the dimension: on the sheet, the same once opened again, and gone with three undos; a size that is none changes nothing.
+  { const before = show(e), asIs = J(before), id = before.dimensions[0].id, told = () => { const o = JSON.parse(e.drawing_inspect(J({ ...on, id }))); return o.text || o.error; }, was = told(), set = (n, what, to, more = {}) => act({ n, do: "tune_" + what, drawing: on.drawing, ...more, to });
+    const made = [set(70, "drawing", { units: "in", text_height: 5 }), set(71, "sheet", { paper: "a2", portrait: true }, { sheet: on.sheet }), set(72, "dimension", { tolerance: { plus: 0.01, minus: 0.02 }, decimals: 3 }, { dimension: id })], after = show(e), seen = told();
+    const no = set(73, "sheet", { paper: "a99" }, { sheet: on.sheet }), again = show(await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))));
+    check(`settings: ${J([was, seen, made, no, after.size, after.dimensions])}`, !made.some(m => m.error) && J(after.size) === "[420,594]" && seen !== was && /2\.756/.test(seen) && !!no.error && J(show(e)) === J(after) && J(again) === J(after));
+    e.undo(); e.state(); e.undo(); e.state(); e.undo(); e.state(); check("settings undone, all is as before", J(show(e)) === asIs); }
   e.suppress(JSON.parse(e.state()).features.findIndex(f => f.name === "Hole3"), true); e.state();
   const without = show(e);
   const named = [...without.missing, ...without.left_out];
@@ -377,6 +400,55 @@ if (!names.length) {
   const held = await start({ ...captured, assembly: { ...design.assembly, joints: design.assembly.joints.map(j => ({ ...j, starts_at: 60 })) } });
   held.e.set("d3", "15"); check("why the arm stays is said", held.up() === at && held.why() !== ""); held.e.undo(); check("and no longer after undo", held.why() === "");
   console.log(wrong.length ? `joints differ: ${wrong.join("; ")}` : "joints: a part follows what it is joined to, and undo puts it back");
+  if (wrong.length) failed++;
+}
+// A screw of the library goes into both holes of a plate and gets longer there; each is one undo, and what is tried leaves nothing.
+// The plate's triangles are made the same plate again, by both ways, and with fewer of them it is still a mesh.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;
+  const plate = { format: "solidcraft/99", name: "plate", units: "mm", next_id: 9, params: [], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "80", width: "40", height: "12", operation: "new_body", body_names: ["Plate"], param_names: ["d1", "d2", "d3"] },
+    ...[20, 60].map((x, i) => ({ type: "cylinder", id: 2 + i, name: `Cylinder${i + 1}`, suppressed: false, radius: "3.3", height: "30", base: [x, 20, -5], axis: [0, 0, 1], operation: "cut" }))] };
+  const begin = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; if (bytes) { give(e, bytes); check("it opens", e.open(bytes.length, "plate") === ""); e.state(); } return e; };
+  const give = (e, b) => { e.reserve(b.length); new Uint8Array(e.memory.buffer, 0, b.length).set(b); }, file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); };
+  const e = await begin(Buffer.from(J(plate))), was = file(e), key = JSON.parse(e.state()).bodies[0].key, sizes = e => (e.state(), JSON.parse(e.measures())), whole = sizes(e)[0].volume;
+  const walls = JSON.parse(e.faces(0)).flatMap((f, i) => (/cylind/i.test(J(f)) ? [i] : [])), picks = walls.map((face, i) => ({ body: key, face, point: [23.3 + 40 * i, 20, 11] })), screw = J({ family: "socket_head_cap_screw", size: "M6", length: 20, grade: "8.8", picks });
+  check(`two walls: ${J(walls)}`, walls.length === 2);
+  check("the hole tells the size", JSON.parse(e.part_hole(J({ family: "socket_head_cap_screw", picks }))).size === "M6");
+  check("trying a screw", e.standard_part_try(screw) === ""); e.untry(); check("a try leaves nothing", file(e) === was);
+  const made = JSON.parse(e.standard_part(screw)), after = file(e), all = sizes(e); check(`two screws: ${J(made)}`, made.places === 2 && all.length === 3 && near(all[1].volume, 966.1423709569966) && JSON.parse(after).occurrences.map(o => Math.round(o.transform[3][0] * 1e6) / 1e6).join() === "20,60");
+  check("in the file", file(await begin(Buffer.from(after))) === after && JSON.parse(e.standard_parts())[0].size === "M6");
+  const longer = e.standard_part(J({ component: made.component, size: "M6", length: 30, thread: "cosmetic" })); check(`a longer one: ${longer}`, longer.startsWith("{") && near(sizes(e)[1].volume, 1248.8857097800783));
+  e.undo(); check("undo makes it short again", file(e) === after); e.undo(); check("and takes it out", file(e) === was);
+  check("a mesh of it", e.export("stl", "[0]") === ""); const stl = Buffer.from(new Uint8Array(e.memory.buffer, 0, e.exported()));
+  for (const call of ["facet", "rebuild"]) {
+    const m = await begin(); give(m, stl); const got = m[call](stl.length, 1, 0.05, false); if (!got.startsWith("{")) { check(`${call}: ${got}`, false); continue; }
+    const again = await begin(Buffer.from(J({ format: "solidcraft/99", name: "mesh", units: "mm", next_id: 2, params: [], features: [{ type: "import", id: 1, name: "Import1", file: "plate.stl", step: JSON.parse(got).step, suppressed: false }] }))), now = sizes(again);
+    check(`${call} makes the plate: ${J(now)}`, now.length === 1 && now[0].faces === 8 && Math.abs(now[0].volume - whole) < 1);
+  }
+  { const m = await begin(); give(m, stl); const got = m.reduce_mesh(stl.length, 1, 50, true), n = got.startsWith("{") ? JSON.parse(got).triangles : 0, less = Buffer.from(new Uint8Array(m.memory.buffer, 0, m.exported())); check(`fewer triangles: ${got}`, n > 0 && n < stl.readUInt32LE(80) && less.readUInt32LE(80) === n && less.length === 84 + 50 * n); }
+  console.log(wrong.length ? `standard parts and meshes differ: ${wrong.join("; ")}` : "a screw sits in each hole it is given, takes another length there and goes with undo; a mesh becomes the solid it was made from");
+  if (wrong.length) failed++;
+}
+// A weld where two plates meet is in the file and comes back from it, stands with its bead, and each change is one undo;
+// what is only shown leaves nothing, and a kind that can't be laid is refused and changes nothing.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;
+  const slab = (id, name, corner, [l, w, h]) => ({ type: "box", id, name: `Box${id}`, suppressed: false, corner, length: l, width: w, height: h, operation: "new_body", body_names: [name], param_names: [0, 1, 2].map(k => `d${id * 3 + k}`) });
+  const tee = { format: "solidcraft/99", name: "tee", units: "mm", next_id: 9, params: [], features: [slab(1, "Base", [0, 0, 0], ["100", "60", "10"]), slab(2, "Web", [0, 26, 10], ["100", "8", "40"])] };
+  const begin = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "tee") === ""); e.state(); return e; };
+  const file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); }, list = e => JSON.parse(e.weld_list());
+  const e = await begin(Buffer.from(J(tee))), was = file(e), key = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name === "F1:+z");
+  const lay = (weld, more = {}) => J({ act: "lay", weld: { weld_type: "fillet", size: { z: "5" }, size_by_leg: true, face: "flat", process: "135", ...weld }, picks: [{ body: key, face, point: [60, 26, 10] }], ...more });
+  const tried = JSON.parse(e.weld_preview(lay({}))); check(`shown first: ${tried.error}`, tried.places?.length > 0 && file(e) === was);
+  const made = e.weld(lay({})), after = file(e), one = list(e).welds; check(`laid: ${made}`, made.startsWith("{") && one.length === 1 && one[0].status === "built" && one[0].places.length > 0 && JSON.parse(after).welds?.[0].settings.size.z === 5);
+  const again = await begin(Buffer.from(after)); check("in the file", file(again) === after && list(again).welds[0]?.status === "built");
+  const id = one[0]?.id, step = (what, text, good) => { const before = file(e), got = e.weld(J(text)); check(`${what}: ${got}`, (got === "" || got.startsWith("{")) && good(JSON.parse(file(e)))); e.undo(); check(`undo of: ${what}`, file(e) === before); };
+  step("suppress", { act: "suppress", ids: [id], on: true }, () => list(e).welds[0].status === "suppressed");
+  step("data", { act: "edit", ids: [id], set: { wps: "WPS-017" }, clear: ["process"] }, d => d.welds[0].settings.wps === "WPS-017" && !d.welds[0].settings.process);
+  step("class", { act: "class", class: "EXC2" }, d => d.weld_execution_class === "EXC2"); step("order", { act: "order", ids: [id] }, () => list(e).order.length === 1); step("delete", { act: "delete", ids: [id] }, d => !d.welds?.length);
+  const no = e.weld(lay({ weld_type: "butt", size: {} })); check(`a butt weld is refused: ${no}`, no !== "" && !no.startsWith("{") && file(e) === after);
+  check("the list as a file", /"W1"|"1"/.test(JSON.parse(e.weld_file("csv")).text ?? "")); e.undo(); check("undo takes it out", file(e) === was);
+  console.log(wrong.length ? `welds differ: ${wrong.join("; ")}` : "a weld is in the file, stands with its bead when it is opened again, and goes with undo");
   if (wrong.length) failed++;
 }
 // Named views, notes and properties are in the file, come back from it, and one undo takes each out.
@@ -502,7 +574,28 @@ if (!names.length) {
   check("listed apart", one === "KB" && two === "KB (K:2)"); check("painted", e.paint(two, 200, 10, 20, 0.5) === "" && bodies().every(b => b.color.join() === "200,10,20" && b.opacity === 0.5) && Object.keys(file().appearances.bodies).join() === "KB");
   e.undo(); check("undone", !file().appearances?.bodies); check("no such body", e.paint("KB (K:3)", 1, 2, 3, 1) !== "" && !file().appearances?.bodies);
   check("touches as a box", e.robot_say(JSON.stringify({ bodies: [two], shape: "box" })) === "" && JSON.stringify(file().collision_shapes) === '{"KB":"box"}');
+  const gold = { name: "Gold", color: [220, 180, 40], opacity: 1, pbr: { metallic: 1, roughness: 0.3, dielectric_ior: 1.5 } }; check("a whole look", e.give_look(JSON.stringify({ body: two, look: { ...gold, origin: {} } })) === "" && JSON.stringify(file().appearances.bodies) === JSON.stringify({ KB: gold }) && JSON.stringify(JSON.parse(e.look_of(two)).look) === JSON.stringify(gold));
   console.log(wrong.length ? `a further copy of a part: not so: ${wrong.join("; ")}` : "a further copy of a part is painted as the part, and so is what it touches others with");
+  if (wrong.length) failed++;
+}
+// Assemble Mode: what is moved in it is one step for undo once it is finished, is gone when it is cancelled and can be brought back, and what makes shapes waits. Contacts that are meant are in the file.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports, at = x => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [x, 0, 0, 1]];
+  const box = (id, component, body, d) => ({ type: "box", id, name: `Box${id}`, suppressed: false, component, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: [body], param_names: [0, 1, 2].map(i => `d${d + i}`) });
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "loose", units: "mm", next_id: 9, params: [], components: [{ id: 5, name: "K", parent: 0 }, { id: 6, name: "L", parent: 0 }], occurrences: [5, 6].map(id => ({ id: id + 2, component: id, parent: 0, name: `${id === 5 ? "K" : "L"}:1`, transform: at((id - 5) * 30), grounded: false })), features: [box(1, 5, "KB", 1), box(2, 6, "LB", 4)] }));
+  e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "loose") === ""); e.state();
+  const file = () => { e.state(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString(); }, mode = act => JSON.parse(e.assemble(act)), move = (part, by) => e.assemble_drop(JSON.stringify({ path: [part], at: [0, 0, 0], to: by })), was = file();
+  check("begun", mode("begin").on && file() === was);
+  check("a try leaves nothing", e.assemble_try(JSON.stringify({ path: [8], at: [0, 0, 0], to: [0, 9, 0] })) === "" && (e.untry(), file() === was));
+  check("moved twice", move(7, [0, 0, 40]) === "" && move(8, [5, 0, 0]) === "" && mode("state").changes === 2); const moved = file();
+  check("what makes shapes waits", /Finish Assemble first/.test(e.suppress(0, true)) && /Finish Assemble first/.test(e.delete_step(1)) && file() === moved);
+  check("a size may change", e.set("d3", "8") === ""); e.undo(); check("and back", file() === moved && mode("state").changes === 2);
+  check("finished", !mode("finish").on && file() === moved); e.undo(); check("one undo takes it all back", file() === was); e.redo(); check("redo brings it again", file() === moved); e.undo();
+  mode("begin"); move(7, [1, 2, 3]); const other = file(); check("cancelled", other !== was && !mode("cancel").on && file() === was); e.undo(); check("what was cancelled comes back", file() === other); e.undo();
+  mode("begin"); for (let i = 0; i < 105; i++) move(8, [1, 0, 0]); const no = mode("cancel"); check(`too long ago to cancel: ${JSON.stringify(no)}`, !!no.error && mode("state").on && !mode("finish").on); e.open(((e.reserve(text.length), new Uint8Array(e.memory.buffer, 0, text.length).set(text)), text.length), "loose"); check("another design ends the mode", !mode("state").on); const fresh = file();
+  const meant = o => JSON.parse(e.meant(JSON.stringify(o))), one = meant({ act: "add", a: "KB", b: "LB", reason: "Glued" }); check(`meant: ${JSON.stringify(one)}`, one.pairs?.length === 1 && one.pairs[0].reason === "Glued" && file() !== fresh);
+  const kept = Buffer.from(file()); e.reserve(kept.length); new Uint8Array(e.memory.buffer, 0, kept.length).set(kept); e.open(kept.length, "loose"); check("meant once opened again", JSON.stringify(meant({ act: "list" })) === JSON.stringify(one)); check("no longer meant", meant({ act: "remove", a: one.pairs[0].a_side, b: one.pairs[0].b_side }).pairs.length === 0); e.undo(); check("meant again with undo", meant({ act: "list" }).pairs.length === 1);
+  console.log(wrong.length ? `Assemble Mode: not so: ${wrong.join("; ")}` : "Assemble Mode: one undo for all that was done in it, or all put back; shapes wait; contacts that are meant are kept");
   if (wrong.length) failed++;
 }
 if (!names.length) {

@@ -3,7 +3,11 @@
 // other two are its offset's limits, told from its results.
 
 ///|
-/// Tilts the walls `faces` as `@faces.draft_faces` does, refusing what the original refuses.
+const BESIDE_A_POLE : String = "SolidCraft may refuse this draft: it often fails beside a ball's pole or seam."
+
+///|
+/// Tilts the walls `faces` as `@faces.draft_faces` does, refusing what the original refuses. `said` gets a
+/// word where the original's own result fails its check for some bodies and not for others.
 fn drafted_walls(
   brep : @brep.Brep,
   faces : Array[Int32],
@@ -13,6 +17,7 @@ fn drafted_walls(
   apart : Array[Int32],
   doing : String,
   failed : (@faces.FacesError) -> Failure,
+  said : Ref[String],
 ) -> @faces.Edited raise Failure {
   if cone_closes(brep, faces, neutral, pull, angle) {
     raise Kernel("draft: a drafted cone would close within the face")
@@ -31,17 +36,9 @@ fn drafted_walls(
       "\{doing} a bevel or round that runs on smoothly past the edge between two drafted walls",
     )
   }
-  if seam_near_hinge(brep, faces, walls, neutral, pull) {
-    raise NotCovered(
-      "\{doing} a wall about a line near the seam of a ball that stands out of it",
-    )
-  }
-  if kept_poles(brep, faces, edges).any(at => at.on_wall) {
-    raise NotCovered(
-      "\{doing} a pole of a round face on the edge of a drafted wall",
-    )
-  }
-  @faces.draft_faces(
+  let in_doubt = seam_near_hinge(brep, faces, walls, neutral, pull) ||
+    kept_poles(brep, faces, edges).any(at => at.on_wall)
+  let made = @faces.draft_faces(
     brep,
     faces,
     neutral.origin,
@@ -52,6 +49,13 @@ fn drafted_walls(
   ) catch {
     e => raise failed(e)
   }
+  if in_doubt {
+    if @faces.crossed_edges(made.body) is Some(_) {
+      raise NotCovered("\{doing} a wall beside a ball's pole or seam")
+    }
+    said.val = BESIDE_A_POLE
+  }
+  made
 }
 
 ///|
@@ -173,7 +177,7 @@ fn smooth_beside(
 ///|
 /// Whether a ball's seam runs from one point of the drafted walls' edges to another and the
 /// neutral plane passes between the two, or near them: the kernel's checked result mostly fails
-/// there (for rounding, it seems: which of the near ones pass follows no rule), so none is built.
+/// there (for rounding, it seems: which of the near ones pass follows no rule).
 fn seam_near_hinge(
   brep : @brep.Brep,
   faces : Array[Int32],
