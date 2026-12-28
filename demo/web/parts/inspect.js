@@ -18,6 +18,7 @@ const KINDS = {
   parameter_sweep: ["Try other values", "Whether the design still holds as a parameter changes", { pick: "none" }],
   compare: ["Compare bodies", "What is in one body and not in another", { pick: "body", most: 2, auto: true }],
   hole_stacks: ["Hole stacks", "Holes in a line through several bodies, and how far a bolt grips", { pick: "body" }],
+  holes: ["Hole table", "Every hole with its size, depth and thread, and how many are alike", { pick: "body", most: 1 }],
   minimum_radius: ["Minimum radius", "How sharply faces and edges bend at most, for a ball cutter", { pick: "face edge" }],
   continuity: ["Continuity", "How faces run on over their common edges", { pick: "edge" }],
   isocurve: ["Isocurves", "The lines of a face's own directions", { pick: "face", auto: true }],
@@ -41,7 +42,7 @@ export default page => {
   const z = { gap: "0", tolerance: "0.01", count: "8", across: "4", density: "40", scale: "", angle: "45", up: "up", thin: "1", method: "ray",
     machine: "3axis", radius: "", ratio: "", wall: "", cutters: "", socket: "13", reach: "50", flip: false, threads: true, parameter: "", from: "", to: "", steps: "10",
     along: "x", joint: "", start: "0", end: "20", step: "1", room: "0", net: "0.2",
-    slots: true, near: "", aside: "", across_from: "", across_to: "" };
+    boxed: false, slots: true, near: "", aside: "", across_from: "", across_to: "" };
   let slow = ""; // that threads will make it take long
   let second = null; // the engine beside the first that measures walls
   let kind = "mass", bodies = [], picks = [], found = null, why = "", busy = false, waits = 0, on = false, row = -1;
@@ -81,13 +82,14 @@ export default page => {
       Object.assign(q, { machine: z.machine, ...more("radius", "min_internal_radius_mm", "The radius", 0, size()), ...more("ratio", "max_ld_ratio", "The depth", 0, 1), ...more("wall", "min_wall_mm", "The wall", 0, size()), ...(cutters.length ? { tool_diameters_mm: cutters.map(d => d * size()) } : {}) });
     }
     if ((kind === "interference" || kind === "clearance") && z.threads) q.ignore_threads = true;
+    if ((kind === "interference" || kind === "clearance") && z.boxed) q.envelopes = true;
     if (kind === "hole_stacks") {
       const across = z.across_from.trim() || z.across_to.trim() ? [z.across_from.trim() ? number("across_from", "The smallest hole", 0, 1e6) * size() : 0, z.across_to.trim() ? number("across_to", "The largest hole", 0, 1e6) * size() : 1e9] : null;
       if (across && across[0] > across[1]) throw new Error("The smallest hole is larger than the largest.");
       Object.assign(q, { slots: z.slots, ...(z.near.trim() ? { touching: number("near", "The gap between the parts", 0, 10 / size()) * size() } : {}), ...(z.aside.trim() ? { axis_tolerance: number("aside", "The offset of the holes", 0, 10 / size()) * size() } : {}), ...(across ? { diameters: [across] } : {}) });
     }
     if (how().pick === "body") {
-      if (bodies.length) q.bodies = bodies; else if (page.state.bodies.length > 1) q.bodies = page.state.bodies.filter((b, i) => page.view ? page.view.looks[i]?.shown : b.shown).map(b => b.name);
+      if (bodies.length) q.bodies = bodies; else if (page.state.bodies.length > 1) q.bodies = page.state.bodies.filter((b, i) => page.view ? page.view.looks[i]?.shown : b.shown).map(b => b.name), q.unchosen = true;
       if (kind === "clearance") q.clearance = number("gap", "The clearance", 0, 1e6) * size();
       if (q.bodies && !q.bodies.length) throw new Error("No body is shown.");
       return q;
@@ -375,7 +377,7 @@ export default page => {
         ...(kind === "clearance" ? [field("gap", `Closer than, in ${units()}`, "gap", "0 finds only what runs into each other; a small number also finds what touches.")] : []),
         ...(kind === "overhang" ? [select("up", "Built towards", "up", Object.keys(UP).map(k => [k, k[0].toUpperCase() + k.slice(1)])), field("angle", "Steepest allowed, in degrees from upright", "angle")] : []),
         ...(kind === "thickness" ? [field("thin", `Too thin below, in ${units()}`, "thin"), select("method", "Measured", "method", [["ray", "Straight in, to where the material ends"], ["ball", "By the largest ball that fits"]])] : []),
-        ...(kind === "interference" || kind === "clearance" ? [tick("Leave out what is screwed together", "threads")] : []),
+        ...(kind === "interference" || kind === "clearance" ? [tick("Leave out what is screwed together", "threads"), ...(page.state.features.some(f => f.type === "bounding_solid") ? [tick("Take the envelope of a component for its parts", "boxed")] : [])] : []),
         ...(kind === "socket_reach" ? [field("socket", `Diameter of the tool, in ${units()}`, "socket"), field("reach", `Its length, in ${units()}`, "reach"), tick("From the other side", "flip")] : []),
         ...(kind === "machinability" ? [select("machine", "The cutter comes", "machine", MACHINES), field("radius", `Smallest inner radius, in ${units()}`, "radius"), field("ratio", "Deepest, in diameters of the cutter", "ratio"), field("wall", `Thinnest wall, in ${units()}`, "wall"), field("cutters", `The cutters there are, their diameters in ${units()}`, "cutters", "Left empty: the usual values, and any cutter.")] : []),
         ...(kind === "control_net_check" ? [field("net", `The face may move by, in ${units()}`, "net")] : []),

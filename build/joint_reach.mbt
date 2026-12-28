@@ -16,12 +16,13 @@ pub fn Model::reach_point(
 
 ///|
 /// Takes hold of a part at a point of the world, to drag it; `path` for a copy of it, occurrences
-/// from the root down.
+/// from the root down, and `scope` for the joints that move.
 pub fn Model::take_hold(
   self : Model,
   occurrence : UInt64,
   at : @values.Vec3,
   path~ : Array[UInt64] = [],
+  scope~ : @joints.Scope = Chain,
 ) -> @joints.Drag raise @joints.JointError {
   let setting = self.joint_setting()
   let component = setting.component_of(occurrence)
@@ -38,7 +39,7 @@ pub fn Model::take_hold(
       }
     }
   }
-  setting.take_hold(self.joints(), occurrence, at, corners~, path~)
+  setting.take_hold(self.joints(), occurrence, at, corners~, path~, scope~)
 }
 
 ///|
