@@ -263,3 +263,25 @@ fn Work::nearly_one(self : Work, same : Array[(Int32, Int32, Bool)]) -> Bool {
     [lo, hi].iter().any(h => q.off(along(p.o, h, p.z)) + (r - s).abs() > 1.0e-6)
   })
 }
+
+///|
+/// Whether two faces taken to touch along a curve are off that by more than rounding, though
+/// within the tolerance. (The curve runs midway between them.)
+fn Work::nearly_touches(self : Work) -> Bool {
+  self.touches
+  .iter()
+  .any(x => {
+    let (f, g) = (self.faces[x.first], self.faces[x.second])
+    let c = x.along
+    (0)
+    .until(24)
+    .any(k => {
+      let p = c.crv.at(c.t0 + (k.to_double() + 0.5) / 24.0 * (c.t1 - c.t0))
+      f.box.holds(p, self.eps) &&
+      g.box.holds(p, self.eps) &&
+      f.srf.dist(p).abs() + g.srf.dist(p).abs() > 1.0e-6 &&
+      !(self.place(f, p) is Out) &&
+      !(self.place(g, p) is Out)
+    })
+  })
+}

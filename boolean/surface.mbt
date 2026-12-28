@@ -528,14 +528,7 @@ fn read_surface(f : @brep.Face) -> (Srf, FaceMap, Double) {
         None => other
       }
     Blend(..) | PlacedRevolution(..) =>
-      match ring_of(net_of(f)) {
-        Some((a, big, r)) =>
-          match tube(net_of(f), a, big, r) {
-            Some((map, sign)) => (Srf::Torus(a, big~, r~), map, sign)
-            None => netted(f, other)
-          }
-        None => netted(f, other)
-      }
+      ring_net(net_of(f)).unwrap_or_else(() => netted(f, other))
     Spline(..) | RationalSpline(..) =>
       match read_wall(f.parameters()) {
         Some((w, first, v, rise)) =>
@@ -548,10 +541,96 @@ fn read_surface(f : @brep.Face) -> (Srf, FaceMap, Double) {
               -1.0
             },
           )
-        None => netted(f, other)
+        // (a round's mirror image comes as its net only)
+        None => ring_net(net_data(f)).unwrap_or_else(() => netted(f, other))
       }
     // (by the net it comes with, which its definition vouches for)
     Sweep(..) => netted(f, other)
+  }
+}
+
+///|
+/// A net that is a piece of a ring, as the ring.
+fn ring_net(net : NetData?) -> (Srf, FaceMap, Double)? {
+  guard ring_of(net) is Some((a, big, r)) &&
+    tube(net, a, big, r) is Some((map, sign)) else {
+    return None
+  }
+  Some((Srf::Torus(a, big~, r~), map, sign))
+}
+
+///|
+/// The net of a round whose radius is more than that of the turn it makes, as on the rim of a
+/// thin post, with a strip more past each end of its arc: the same formula, run on. Such a
+/// round is a part of a ring that would cut itself, so it is held as a net; but where it goes
+/// over into a flat top, another one as high touches it on that very line and crosses it from
+/// there, which only shows on a surface that has two sides of the line. `None` for any other
+/// net. The parameters are the record's, and run on.
+fn run_on(net : NetData?) -> NetData? {
+  guard ring_of(net) is Some((a, big, r)) &&
+    big > 1.0e-3 * r &&
+    big <= r * 1.000001 &&
+    arcs_both_ways(net, a, big, r) is Some((Ball(first~, lat~, ..), _)) &&
+    net is Some((uk, vk, rows)) else {
+    return None
+  }
+  // only the outer half of the arc, away from the axis
+  let (from, to) = spans_range(lat)
+  let mid = 0.5 * (from + to)
+  let out = near_angle(0.0, mid)
+  if dmax((from - out).abs(), (to - out).abs()) > FRAC_PI_2 + 1.0e-6 {
+    return None
+  }
+  let (tk, count) = if first {
+    (vk, rows[0].length())
+  } else {
+    (uk, rows.length())
+  }
+  if count < 3 || tk.length() != count + 3 {
+    return None
+  }
+  let spans = (count - 1) / 2
+  for k in 1..<spans {
+    if tk[2 * k + 1] != tk[2 * k + 2] {
+      return None
+    }
+  }
+  // how far past the end, in lengths of the span there, with the axis well out of reach
+  let turn = dmin(0.1, 0.5 * big / r)
+  let share = (one : ArcSpan) => {
+    turn / dmax(2.0 * @det.sin(one.al.abs()), 1.0e-6)
+  }
+  let (s, e) = (share(lat[0]), share(lat[lat.length() - 1]))
+  if !(s < 1.0 && e < 1.0) {
+    return None
+  }
+  let mix = (p : @geom.HPoint, q : @geom.HPoint, t : Double) => {
+    let at = (a : Double, b : Double) => a + t * (b - a)
+    (
+      { x: at(p.x, q.x), y: at(p.y, q.y), z: at(p.z, q.z), w: at(p.w, q.w), } :
+      @geom.HPoint)
+  }
+  let longer = (l : Array[@geom.HPoint]) => {
+    let n = l.length()
+    // the arc's form at -s, twice and once
+    let past = (p : @geom.HPoint, q : @geom.HPoint, r : @geom.HPoint, s) => {
+      let (one, two) = (mix(p, q, -s), mix(q, r, -s))
+      (mix(one, two, -s), one)
+    }
+    let (a, b) = past(l[0], l[1], l[2], s)
+    let (d, c) = past(l[n - 1], l[n - 2], l[n - 3], e)
+    [a, b, ..l, c, d]
+  }
+  let (k0, k1) = (tk[0], tk[3])
+  let (m0, m1) = (tk[tk.length() - 4], tk[tk.length() - 1])
+  let (low, high) = (k0 - s * (k1 - k0), m1 + e * (m1 - m0))
+  let inner = tk[1:tk.length() - 1].to_owned()
+  let tk = [low, low, low, ..inner, high, high, high]
+  if first {
+    Some((uk, tk, rows.map(longer)))
+  } else {
+    let lines = Array::makei(rows[0].length(), j => longer(rows.map(r => r[j])))
+    Some((tk, vk, Array::makei(lines[0].length(), i => lines.map(l => l[i]))))
   }
 }
 
@@ -581,9 +660,21 @@ fn netted(
   if (read_cap(data) catch { _ => None }) is Some(found) {
     return found
   }
-  let net = Net::new(uk, vk, rows) catch { _ => None }
+  // (a round thicker than its bend runs on a little past its ends, as a ring does)
+  let more = match run_on(data) {
+    Some((uk, vk, rows)) => Net::new(uk, vk, rows) catch { _ => None }
+    None => None
+  }
+  let net = match more {
+    Some(_) => more
+    None => Net::new(uk, vk, rows) catch { _ => None }
+  }
   match net {
-    Some(n) => (Srf::Net(n), Direct(n), 1.0)
+    Some(n) =>
+      match n.level() {
+        Some(plane) => (plane, Direct(n), 1.0)
+        None => (Srf::Net(n), Direct(n), 1.0)
+      }
     None => other
   }
 }
@@ -617,13 +708,65 @@ fn flat(
 }
 
 ///|
+/// The net of a ball where three rounds meet turns along u by an arc of degree 2 that is
+/// multiplied by its own weight, so of degree 4. Without that factor it is the same surface
+/// with the same parameters.
+fn lowered(
+  uk : Array[Double],
+  vk : Array[Double],
+  rows : Array[Array[@geom.HPoint]],
+) -> NetData {
+  let same = (uk, vk, rows)
+  guard rows is [r0, r1, r2, r3, r4] &&
+    uk.length() == 10 &&
+    uk[0] == uk[4] &&
+    uk[5] == uk[9] &&
+    uk[0] < uk[5] &&
+    rows.all(row => row.length() == r0.length() && !row.is_empty()) &&
+    r0[0].w > 0.0 else {
+    return same
+  }
+  // the factor (1, k, 1) and the arc (a, b, c) of each column: the products' five parts
+  let k = r1[0].w / r0[0].w
+  let mix = (a : @geom.HPoint, x : Double, b : @geom.HPoint, y : Double) => {
+    let h : @geom.HPoint = {
+      x: a.x * x + b.x * y,
+      y: a.y * x + b.y * y,
+      z: a.z * x + b.z * y,
+      w: a.w * x + b.w * y,
+    }
+    h
+  }
+  let close = (a : @geom.HPoint, b : @geom.HPoint) => {
+    let size = 1.0 + a.x.abs() + a.y.abs() + a.z.abs()
+    (a.x - b.x).abs() +
+    (a.y - b.y).abs() +
+    (a.z - b.z).abs() +
+    (a.w - b.w).abs() <=
+    1.0e-12 * size
+  }
+  let middle = []
+  for j, a in r0 {
+    let c = r4[j]
+    let b = mix(r1[j], 2.0, a, -k)
+    let two = mix(mix(a, 1.0 / 6.0, c, 1.0 / 6.0), 1.0, b, 4.0 * k / 6.0)
+    if !close(two, r2[j]) || !close(mix(b, 0.5, c, 0.5 * k), r3[j]) {
+      return same
+    }
+    middle.push(b)
+  }
+  let (lo, hi) = (uk[0], uk[9])
+  ([lo, lo, lo, hi, hi, hi], vk, [r0, middle, r4])
+}
+
+///|
 /// The record's net as homogeneous rows, i along u.
 fn net_of(
   f : @brep.Face,
 ) -> (Array[Double], Array[Double], Array[Array[@geom.HPoint]])? {
   match f.nurbs {
     Some(RationalSpline(u_knots~, v_knots~, homogeneous~)) =>
-      Some((u_knots, v_knots, homogeneous))
+      Some(lowered(u_knots, v_knots, homogeneous))
     Some(Spline(u_knots~, v_knots~, points~)) =>
       Some((u_knots, v_knots, points.map(row => row.map(hom))))
     _ => None
@@ -942,10 +1085,23 @@ fn tube(
   big : Double,
   r : Double,
 ) -> (FaceMap, Double)? {
-  guard net is Some((uk, vk, rows)) &&
-    rows.get(0) is Some(r0) &&
-    r > 1.0e-6 &&
-    big > r * 1.000001 else {
+  if big > r * 1.000001 {
+    arcs_both_ways(net, a, big, r)
+  } else {
+    None
+  }
+}
+
+///|
+/// The map of a net that is an arc of radius `r`, its middle `big` from the axis, turned about
+/// that. (The arc may be thicker than that, and then come near the axis or past it.)
+fn arcs_both_ways(
+  net : NetData?,
+  a : Axis,
+  big : Double,
+  r : Double,
+) -> (FaceMap, Double)? {
+  guard net is Some((uk, vk, rows)) && rows.get(0) is Some(r0) && r > 1.0e-6 else {
     return None
   }
   let (nu, nv) = (rows.length(), r0.length())
