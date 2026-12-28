@@ -454,6 +454,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - In a design made in SolidCraft, a step that picks a corner on a round rim, where a cut lies flush with the rim's face,
   can land in another place without a word: a mirror about a plane through such a corner did so in 147 of 155 designs
   made for this. Check such planes, points and mirrors after opening. The corrected version refuses them.
+- A measuring dimension with a name (a driven dimension in a design made in SolidCraft) loses the name when it is made to
+  drive the sketch: formulas that read the name then fail. Undo brings it back.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
   touch in only one point, a counterbored hole that reaches over a whole bend of small radius, and a slightly slanted
   cut in a bend that ends within the thickness of the sheet and went straight through. Open such designs again.
