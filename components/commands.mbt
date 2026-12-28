@@ -123,13 +123,17 @@ pub fn create(
 }
 
 ///|
-/// Another name for a component, or for the design. Placements still named after it follow.
+/// Another name for a component, or for the design. Placements still named after it follow, and
+/// what names a body in one of them (`Body2 (Bolt:1)`); with `free_numbers` a placement that would
+/// get the name of another takes the next free number.
 pub fn rename(
   model : @build.Model,
   id : UInt64,
   name : String,
+  free_numbers~ : Bool = false,
 ) -> Unit raise @timeline.Refused {
-  edit(model, tree => {
+  @timeline.changing(model, () => {
+    let tree = { root: model.design.root(), }
     tree.need_component(id)
     tree.free_component(id)
     let name = name.trim().to_owned()
@@ -138,9 +142,12 @@ pub fn rename(
     }
     guard tree.component(id) is Some(c) else {
       tree.root["name"] = Json::string(name)
+      model.design.take_root(tree.root)
+      model.update()
       return
     }
     let old = text_at(c, "name")
+    let shown = CopyNames::of(model, "\{old}:")
     c["name"] = Json::string(name)
     for o in tree.occurrences() {
       if id_at(o, "component") == id &&
@@ -150,7 +157,111 @@ pub fn rename(
         o["name"] = Json::string("\{name}:\{k}")
       }
     }
+    if free_numbers {
+      number_freely(tree, id, name)
+    }
+    model.design.take_root(tree.root)
+    model.update()
+    shown.follow(model)
   })
+}
+
+///|
+/// What placed bodies are called before the steps that name one of them, and at the marker.
+priv struct CopyNames {
+  marker : Int32
+  /// How many steps are done, and the bodies then: name, placement and what they are called.
+  looks : Array[(Int32, Array[(String, Array[UInt64], String)])]
+}
+
+///|
+fn placed_bodies(
+  model : @build.Model,
+  after : Int32,
+) -> Array[(String, Array[UInt64], String)] {
+  model.set_marker(after)
+  model
+  .bodies()
+  .filter(b => b.title != b.name)
+  .map(b => (b.name, b.path.copy(), b.title))
+}
+
+///|
+/// `mark` is in the names of the placements whose names will change.
+fn CopyNames::of(model : @build.Model, mark : String) -> CopyNames raise {
+  let marker = model.marker()
+  let looks = []
+  for i, f in model.features() {
+    if f.kind is ("sketch" | "combine" | "split") &&
+      mentions(Json::object(model.design.feature_fields(f.id)), mark) {
+      looks.push((i, placed_bodies(model, i)))
+    }
+  }
+  looks.push((marker, placed_bodies(model, marker)))
+  model.set_marker(marker)
+  { marker, looks, }
+}
+
+///|
+fn mentions(value : Json, text : String) -> Bool {
+  match value {
+    String(s) => s.contains(text)
+    Array(items) => items.any(item => mentions(item, text))
+    Object(fields) => fields.values().any(item => mentions(item, text))
+    _ => false
+  }
+}
+
+///|
+/// Steps that name placed bodies name them as they are called now. A step can only be done again
+/// when those before it are, so this goes from the first to the last.
+fn CopyNames::follow(self : CopyNames, model : @build.Model) -> Unit raise {
+  let done : Map[String, String] = Map([])
+  for look in self.looks {
+    let (after, was) = look
+    let now = placed_bodies(model, after)
+    let names = Map([])
+    for body in was {
+      let (name, path, title) = body
+      if !done.contains(title) &&
+        now.iter().find_first(b => b.0 == name && b.1 == path) is Some(b) &&
+        b.2 != title {
+        names[title] = b.2
+        done[title] = b.2
+      }
+    }
+    if model.design.rename_placed_bodies(names) {
+      model.update()
+    }
+  }
+  model.set_marker(self.marker)
+}
+
+///|
+fn number_freely(tree : Tree, id : UInt64, name : String) -> Unit {
+  let taken = Set([])
+  for o in tree.occurrences() {
+    if id_at(o, "component") != id {
+      taken.insert(text_at(o, "name"))
+    }
+  }
+  for o in tree.occurrences() {
+    let now = text_at(o, "name")
+    guard id_at(o, "component") == id &&
+      now.strip_prefix("\{name}:") is Some(k) &&
+      !k.is_empty() &&
+      k.iter().all(c => c is ('0'..<='9')) else {
+      continue
+    }
+    let mut free = now
+    let mut n = 0
+    while taken.contains(free) {
+      n += 1
+      free = "\{name}:\{n}"
+    }
+    taken.insert(free)
+    o["name"] = Json::string(free)
+  }
 }
 
 ///|
