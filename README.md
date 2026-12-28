@@ -455,6 +455,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   wider. Check such cuts.
 - A slanted cut through a bend of a sheet metal part is read as its shadow on the sheet, as in SolidCraft: its walls end
   up square to the sheet, as a laser cuts them, and it takes more than the slanted tool itself.
+- Recognize Sheet Metal can build a wrong body without a word where a slot reaches only part of the way into a bend from
+  one side: 0.7% of the volume in one design we tried, up to 5% with slots from both sides. Make such a cut after this step.
+  The next version refuses these bodies.
 - A surface swept along arcs or splines thickens to the side SolidCraft chooses. Versions up to 17 sometimes took
   the other side: check older parts. A surface swept from a profile that leans on a path with a corner is refused
   where SolidCraft leaves the sheet open at the corner.
