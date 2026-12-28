@@ -167,7 +167,7 @@ pub fn Design::take_steps(Self, Map[String, @json.Json]) -> Unit raise DesignErr
 pub fn Design::units(Self) -> String raise DesignError
 pub fn Design::wires_wait(Self, Int32) -> Bool raise DesignError
 pub fn Design::words(Self, String) -> String raise DesignError
-pub fn Design::write_joints(Self, @json.Json?, ArrayView[(UInt64, Array[Array[Double]])], deleted? : ArrayView[UInt64]) -> Unit raise DesignError
+pub fn Design::write_joints(Self, @json.Json?, ArrayView[(UInt64, Array[Array[Double]])], deleted? : ArrayView[UInt64], captured? : Bool, bases? : ArrayView[(UInt64, Array[Array[Double]])]) -> Unit raise DesignError
 pub fn Design::write_missing_occurrences(Self) -> Unit raise DesignError
 pub fn Design::write_sketch(Self, Int32, @sketch.Sketch, Map[String, String]) -> Followed raise DesignError
 
