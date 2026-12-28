@@ -1,0 +1,197 @@
+// Joints in a design whose parts were dragged freely: a captured position keeps their move.
+
+///|
+/// Four blocks, the first grounded and the last dragged after it was made.
+let dragged : String =
+  #|{"format":"solidcraft/99","name":"Dragged","units":"mm","params":[],"features":[{"id":3,"name":"Box1","body_names":["Body1"],"component":1,"type":"box","corner":[-22,27,19],"length":"17","width":"20","height":"19","operation":"new_body"},{"id":6,"name":"Box2","body_names":["Body2"],"component":4,"type":"box","corner":[1,-18,14],"length":"25","width":"13","height":"9","operation":"new_body"},{"id":9,"name":"Box3","body_names":["Body3"],"component":7,"type":"box","corner":[-16,0,12],"length":"26","width":"20","height":"28","operation":"new_body"},{"id":12,"name":"Box4","body_names":["Body4"],"component":10,"type":"box","corner":[-17,20,6],"length":"16","width":"8","height":"17","operation":"new_body"},{"id":13,"name":"CapturePosition1","type":"capture_position","moves":[{"occurrence":11,"translate":["-47.5 mm","59.7 mm","-20 mm"]}]}],"next_id":14,"components":[{"id":1,"name":"P0","parent":0},{"id":4,"name":"P1","parent":0},{"id":7,"name":"P2","parent":0},{"id":10,"name":"P3","parent":0}],"occurrences":[{"id":2,"component":1,"parent":0,"name":"P0:1","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"grounded":true},{"id":5,"component":4,"parent":0,"name":"P1:1","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"grounded":false},{"id":8,"component":7,"parent":0,"name":"P2:1","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"grounded":false},{"id":11,"component":10,"parent":0,"name":"P3:1","transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[-47.5,59.7,-20,1]],"base_transform":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"grounded":false}]}
+
+///|
+/// Where the parts stand in the file, and, for the dragged one, before it was dragged.
+fn dragged_places(model : @build.Model) -> Array[Array[Array[Double]]] raise {
+  let columns = (at : Json?) => {
+    guard at is Some(Array(columns)) else { fail("no place") }
+    columns.map(c => {
+      guard c is Array(c) else { fail("no column") }
+      c.map(v => if v is Number(v, ..) { v } else { @double.not_a_number })
+    })
+  }
+  guard @json.parse(@utf8.decode(model.save()))
+    is Object({ "occurrences": Array(list), .. }) else {
+    fail("no parts")
+  }
+  let out = []
+  for o in list {
+    guard o is Object(o) else { fail("no part") }
+    out.push(columns(o.get("transform")))
+    if o.get("base_transform") is Some(base) {
+      out.push(columns(Some(base)))
+    }
+  }
+  out
+}
+
+///|
+/// The design stands so, and so again when it is opened.
+fn dragged_stands(
+  model : @build.Model,
+  wanted : Array[Array[Array[Double]]],
+  by~ : Double = 1.0e-9,
+) -> Unit raise {
+  for model in [model, @build.Model::open(model.save())] {
+    assert_true(model.parts_known())
+    let found = dragged_places(model)
+    assert_eq(found.length(), wanted.length())
+    for i, m in wanted {
+      for c in 0..<4 {
+        for r in 0..<4 {
+          if (found[i][c][r] - m[c][r]).abs() > by {
+            fail("place \{i}: \{found[i][c][r]} is not \{m[c][r]}")
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+/// A joint picked at a point of each part, with the way its axis goes.
+fn at_points(
+  model : @build.Model,
+  kind : @joints.Kind,
+  a : (UInt64, @values.Vec3, @values.Vec3),
+  b : (UInt64, @values.Vec3, @values.Vec3),
+  flip~ : Bool = false,
+) -> UInt64 raise {
+  let side = (s : (UInt64, @values.Vec3, @values.Vec3)) => {
+    model.joint_side(Elsewhere(s.0, AtPoint(point=s.1, z=Some(s.2), x=None)))
+  }
+  model.create_joint({ ..@joints.NewJoint::new(kind, side(a), side(b)), flip, }).joint
+}
+
+///|
+test "joints made, changed and driven after a free drag put the parts where SolidCraft does" {
+  let still : Array[Array[Double]] = [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]
+  let up = (x : Double, y : Double, z : Double) => {
+    [still[0], still[1], still[2], [x, y, z, 1.0]]
+  }
+  let model = @build.Model::open(@utf8.encode(dragged))
+  let ball = model.create_joint_as_built(Ball, 5, 11, name="J0").joint
+  dragged_stands(model, [still, still, still, up(-47.5, 59.7, -20), still])
+  // The part moves, and so does the place it was dragged from.
+  model.edit_joint(ball, { ..@joints.Change::none(), offset: Some("2"), })
+  |> ignore
+  dragged_stands(model, [still, still, still, up(-47.5, 59.7, -18), up(0, 0, 2)])
+  at_points(
+    model,
+    Revolute,
+    (11, @values.vec3(-1, 28, 23), @values.vec3_z),
+    (2, @values.vec3(-5, 47, 38), @values.vec3_x),
+  )
+  |> ignore
+  let turned = (x : Double, y : Double, z : Double) => {
+    [[0.0, -1, 0, 0], [0.0, 0, 1, 0], [-1.0, 0, 0, 0], [x, y, z, 1.0]]
+  }
+  let last = [turned(36, 93.5, 69.7), turned(83.5, 33.8, 89.7)]
+  dragged_stands(model, [still, turned(18, 46, 10), still, ..last])
+  let before = model.save()
+  // A drive moves the part alone.
+  model.drive_joint(ball, Values(["-0.999"])) |> ignore
+  let driven : Array[Array[Double]] = [
+    [0, -0.9998479996060604, 0.017434955800327293, 0],
+    [0, 0.017434955800327293, 0.9998479996060604, 0],
+    [-1, 0, 0, 0],
+    [18, 44.966353157432586, 10.837234824033729, 1],
+  ]
+  dragged_stands(model, [still, driven, still, ..last])
+  at_points(
+    model,
+    Cylindrical,
+    (8, @values.vec3(-16, 0, 40), @values.vec3_y),
+    (11, @values.vec3(-1, 20, 23), @values.vec3_y),
+    flip=true,
+  )
+  |> ignore
+  dragged_stands(
+    model,
+    [
+      still,
+      driven,
+      [[0, 0, 1, 0], [0, 1, 0, 0], [-1, 0, 0, 0], [39, 20, 39, 1]],
+      ..last,
+    ],
+  )
+  assert_true(model.save() != before)
+}
+
+///|
+test "a part is dragged along its joint after a free drag" {
+  let model = @build.Model::open(@utf8.encode(dragged))
+  let y = @values.vec3_y
+  at_points(
+    model,
+    Slider,
+    (2, @values.vec3(-5, 47, 38), y),
+    (11, @values.vec3(-1, 28, 23), y),
+    flip=true,
+  )
+  |> ignore
+  let start = dragged_places(model)
+  let from = @values.vec3(
+    start[3][3][0] - 1.0,
+    start[3][3][1] + 28.0,
+    start[3][3][2] + 23.0,
+  )
+  let hold = model.take_hold(11, from)
+  let kept = model.design.copy()
+  model.drag_frame(hold, from + y.scale(6.0)) |> ignore
+  model.design.restore(kept)
+  model.update()
+  let end = model.let_go(hold)
+  assert_true(end.moved)
+  let wanted = start.copy()
+  wanted[3] = [
+    start[3][0],
+    start[3][1],
+    start[3][2],
+    [start[3][3][0], start[3][3][1] + 6.0, start[3][3][2], 1.0],
+  ]
+  dragged_stands(model, wanted, by=1.0e-7)
+}
+
+///|
+test "a change after which the captured position would put a part elsewhere is refused" {
+  let model = @build.Model::open(@utf8.encode(dragged))
+  let refused = (act : () -> Unit raise) => {
+    let before = model.save()
+    let why = try {
+      act()
+      "done"
+    } catch {
+      @joints.NotCovered(why) => why
+      e => fail("other words: \{e}")
+    }
+    assert_eq(model.save(), before)
+    why
+  }
+  let ball = model.create_joint_as_built(Ball, 5, 11).joint
+  model.drive_joint(ball, Values(["10"])) |> ignore
+  // Nothing in the timeline has the drive, so the part would go back without the joint.
+  let elsewhere = "a change of joints after which the captured positions put P3:1 elsewhere"
+  inspect(
+    refused(() => model.delete_joints([ball]) |> ignore),
+    content=elsewhere,
+  )
+  model.drive_joint(ball, Values(["0"])) |> ignore
+  model.delete_joints([ball]) |> ignore
+  // Before the captured position, joints aren't changed.
+  model.set_marker(4)
+  inspect(
+    refused(() => model.create_joint_as_built(Ball, 5, 11) |> ignore),
+    content="a change of joints where a position is captured later in the timeline",
+  )
+}

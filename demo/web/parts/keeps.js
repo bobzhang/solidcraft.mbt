@@ -11,7 +11,7 @@ export default page => {
   // ---- the notes over the picture
 
   const layer = el("div", { id: "keeps-notes" });
-  layer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none";
+  layer.style.cssText = "position:absolute;left:var(--vl,0);top:var(--vt,0);width:var(--vw,100%);height:var(--vh,100%);overflow:hidden;pointer-events:none";
   view?.canvas.after(layer);
   function lay() {
     if (!layer.childElementCount || !view) return;

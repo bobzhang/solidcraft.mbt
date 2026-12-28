@@ -5,12 +5,25 @@
 /// Writes the design's joints and where its occurrences stand, the four columns of each, with
 /// `next_id` past the ids the joints took. An occurrence that isn't in the file is refused:
 /// `write_missing_occurrences` comes first.
+///
+/// With `captured`, a design with captured positions is written too, and `bases` has where
+/// occurrences that have a place earlier in the timeline stood there. The caller then replays the
+/// history, and puts the design back if a part would stand elsewhere than written.
 pub fn Design::write_joints(
   self : Design,
   assembly : Json?,
   placements : ArrayView[(UInt64, Array[Array[Double]])],
   deleted~ : ArrayView[UInt64] = [],
+  captured~ : Bool = false,
+  bases~ : ArrayView[(UInt64, Array[Array[Double]])] = [],
 ) -> Unit raise DesignError {
+  if !captured && !bases.is_empty() {
+    raise Invalid(
+      "places earlier in the timeline are only written with captured positions",
+    )
+  }
+  check_matrices(placements)
+  check_matrices(bases)
   self.settle()
   self.check_open(self.table())
   self.check_places()
@@ -18,7 +31,8 @@ pub fn Design::write_joints(
     raise Invalid("not a SolidCraft design (expected a JSON object)")
   }
   // What else tells where parts stand and what joints are at.
-  if list_at(root, "features").any(f => {
+  if !captured &&
+    list_at(root, "features").any(f => {
       f is Object({ "type": String("capture_position"), .. })
     }) {
     raise Invalid(
@@ -75,14 +89,13 @@ pub fn Design::write_joints(
   if next > whole(root.get("next_id")).unwrap_or(1) {
     set("next_id", Json::number(next.to_double()))
   }
-  if !placements.is_empty() {
+  if !placements.is_empty() || !bases.is_empty() {
     let mut list = None
     if edits.places.field(place, "occurrences") is Some(at) {
       list = Some(edits.places.items(at.start))
     }
     let occurrences = list_at(root, "occurrences")
-    for placement in placements {
-      let (id, columns) = placement
+    let at = (id : UInt64) => {
       guard list is Some(items) &&
         occurrences.search_by(o => {
           o is Object(o) && whole(o.get("id")) == Some(id)
@@ -90,20 +103,36 @@ pub fn Design::write_joints(
         is Some(i) else {
         raise Invalid("occurrence \{id} is not in the design's file")
       }
-      if occurrences[i] is Object(o) &&
+      let based = occurrences[i] is Object(o) &&
         o.get("base_transform") is Some(base) &&
-        base != null {
+        base != null
+      (items[i], based)
+    }
+    let matrix = (columns : Array[Array[Double]]) => {
+      Json::array(columns.map(c => Json::array(c.map(v => Json::number(v)))))
+    }
+    for placement in placements {
+      let (id, columns) = placement
+      let (item, based) = at(id)
+      if based && !captured {
         raise Invalid(
           "a part the joints move has another place earlier in the timeline: it can't be moved here yet",
         )
       }
-      let value = Json::array(
-        columns.map(c => Json::array(c.map(v => Json::number(v)))),
-      )
-      match edits.places.field(items[i], "transform") {
-        Some(at) => edits.put(at, value)
-        None => edits.add_fields(items[i], [("transform", value)])
+      match edits.places.field(item, "transform") {
+        Some(at) => edits.put(at, matrix(columns))
+        None => edits.add_fields(item, [("transform", matrix(columns))])
       }
+    }
+    for base in bases {
+      let (id, columns) = base
+      let (item, based) = at(id)
+      guard based && edits.places.field(item, "base_transform") is Some(at) else {
+        raise Invalid(
+          "occurrence \{id} has no other place earlier in the timeline",
+        )
+      }
+      edits.put(at, matrix(columns))
     }
   }
   // Groups of the timeline list joints too.
@@ -132,6 +161,27 @@ pub fn Design::write_joints(
     next.forget_columns(c => c is SuppressJoint(id) && deleted.contains(id))
   }
   self.become(next)
+}
+
+///|
+/// Refuses an occurrence that is there twice and places that are not four columns of four finite
+/// numbers.
+fn check_matrices(
+  places : ArrayView[(UInt64, Array[Array[Double]])],
+) -> Unit raise DesignError {
+  let seen = Set([])
+  for place in places {
+    let (id, columns) = place
+    if !seen.insert_and_check(id) {
+      raise Invalid("occurrence \{id} is given twice")
+    }
+    if columns.length() != 4 ||
+      columns.any(c => c.length() != 4 || c.any(v => v.is_nan() || v.is_inf())) {
+      raise Invalid(
+        "the place of occurrence \{id} is not four columns of four finite numbers",
+      )
+    }
+  }
 }
 
 ///|

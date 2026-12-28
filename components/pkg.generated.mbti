@@ -80,7 +80,7 @@ pub fn propagate(Map[String, Bytes], String, dry_run? : Bool, max_depth? : Int32
 
 pub fn relink(@build.Model, UInt64, String, Bytes) -> LinkUpdate raise @timeline.Refused
 
-pub fn rename(@build.Model, UInt64, String) -> Unit raise @timeline.Refused
+pub fn rename(@build.Model, UInt64, String, free_numbers? : Bool) -> Unit raise @timeline.Refused
 
 pub fn reparent(@build.Model, Active, UInt64, UInt64, path? : Array[UInt64], parent_path? : Array[UInt64]) -> Array[UInt64] raise @timeline.Refused
 
