@@ -26,6 +26,8 @@ const view = (() => {
 })();
 /** How much of the 3D view the panels cover, so a design is framed in what is left. */
 if (view) view.covered = () => {
+  // Views beside each other stand between the panels: only the toolbar is over the lower ones.
+  if (view.tiled) { const a = $("#view").getBoundingClientRect(), b = $("main").getBoundingClientRect(); return { left: 0, right: 0, bottom: b.bottom - a.bottom < 4 ? 60 : 0 }; }
   const all = $("#view").getBoundingClientRect(), of = id => { const e = $(id), r = e.getBoundingClientRect(); return e.hidden || !r.width || r.height < all.height * 0.3 ? null : r; };
   const l = of("#browser"), r = of("#side"), wide = all.width > 700;
   return { left: wide && l ? l.right - all.left : 0, right: wide && r ? all.right - r.left : 0, bottom: wide ? 60 : r ? all.bottom - r.top : 0 };
@@ -1861,7 +1863,7 @@ if (view) {
     drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, pan, button: e.button, pivot: pan ? null : pivotAt(e.clientX, e.clientY) };
     // A part of the page may take hold of what is under the pointer: then it moves, not the camera.
     if (touches.size > 1) letGo(false);
-    else if (part?.grab && e.button === 0 && !pan) { const hit = hitAt(e.clientX, e.clientY); drag.held = hit.point ? part.grab(hit) : null; drag.at = hit.point; }
+    else if (part?.grab && e.button === 0 && !pan && !view.dragging) { const hit = hitAt(e.clientX, e.clientY); drag.held = hit.point ? part.grab(hit) : null; drag.at = hit.point; }
     if (touches.size === 2) drag.pinch = pinch();
     $("#tip").hidden = true;
   });
@@ -1884,7 +1886,8 @@ if (view) {
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
     drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
     if (drag.held) { drag.held.move(across(e.clientX, e.clientY, drag.at)); return view.setHover(null); }
-    drag.pan ? view.cam.pan(dx, dy, h) : view.cam.orbitAbout(dx, dy, drag.pivot);
+    const does = drag.pan || drag.button !== 0 ? "" : view.dragging;
+    drag.pan || does === "pan" ? view.cam.pan(dx, dy, h) : does === "zoom" ? view.cam.zoomAt(Math.exp(dy * 0.006), drag.pivot || view.cam.target) : view.cam.orbitAbout(dx, dy, drag.pivot);
     view.setHover(null);
     view.redraw(true);
   });
@@ -1893,6 +1896,7 @@ if (view) {
     letGo(e.type === "pointerup");
     if (drag && !drag.moved && drag.button === 0 && state && e.type === "pointerup") {
       const p = view.pick(e.clientX, e.clientY), b = p && state.bodies[p.body];
+      if (part?.through && p) page.close();
       if (part) part.click?.(hitAt(e.clientX, e.clientY));
       else if (tool) pickForTool(e.clientX, e.clientY);
       else b ? select(b.key, p.face, view.hit(e.clientX, e.clientY, p.body), true) : select(null);
@@ -1940,6 +1944,8 @@ if (view) {
 let part = null;
 let bare = false; // on a phone, no panel was open before a part was: none is after it either
 const page = {
+  /** Small choices that this browser keeps: get(name), set(name, text). */
+  store,
   get state() { return state; }, view, el, icon: ico, say: note, fail,
   /** Draw every body in a colour of its own kind, b => [r, g, b]; null: as they are. */
   colour(to) { coloured = to; relook(); },
@@ -2058,19 +2064,22 @@ function toggleSelected() {
   if (!b) return note("Click a body first, then press V to hide or show it.");
   isolate = null; hidden.set(b.key, !shown(b)); relook(); renderPane();
 }
-// A colour and how clear it is, taken from one body for others.
+// The look of one body, taken for others: its name, colour, opacity and shine.
 let heldLook = null;
 function copyLook() {
   const b = selected && state.bodies[indexOf(selected.body)];
   if (!b) return note("Click a body first, to take its colour.");
-  heldLook = { color: [...b.color], opacity: b.opacity };
-  note(`The colour of ${b.name} is held for others.`);
-  renderPane();
+  page.call("look_of", b.name).then(got => {
+    if (got.error) return note(got.error);
+    heldLook = got.look;
+    note(`The look of ${b.name} is held for others.`);
+    renderPane();
+  }, e => note(e.message));
 }
 function pasteLook() {
   const b = selected && state.bodies[indexOf(selected.body)];
   if (!heldLook || !b) return note(heldLook ? "Click a body first, to give it the colour." : "Take the colour of a body first.");
-  ask({ type: "paint", body: b.name, ...heldLook }, "Colouring");
+  page.change("Colouring", "give_look", JSON.stringify({ body: b.name, look: heldLook })).catch(e => note(e.message));
 }
 
 // ---------------------------------------------------------------- the rest
@@ -2099,7 +2108,7 @@ addEventListener("keydown", e => {
   if (!mod && !e.altKey && e.shiftKey && k === "r") { e.preventDefault(); return state && (lastTool ? startTool(lastTool) : note("There is no command to repeat yet.")); }
   if (mod || e.altKey || !view) return;
   if ((k === "delete" || k === "backspace") && !tool && selectedFeature != null && state?.features[selectedFeature]) { e.preventDefault(); return deleteStep(selectedFeature); }
-  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: goHome, escape: () => { if (part) return part.back?.() || page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), n: () => view && straight(), v: () => state && toggleSelected(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
+  const act = { f: () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined), h: goHome, escape: () => { if (view.dragging) return page.part("shown")?.free(); if (part) return part.back?.() || page.close(); if (tool) return endTool(); isolate = null; select(null); relook(); }, p: () => $("#n-persp").click(), w: () => $("#n-wire").click(), e: () => $("#n-edges").click(), g: () => $("#n-grid").click(), x: () => $("#n-cut").click(), n: () => view && straight(), v: () => state && toggleSelected(), m: () => state && (tool?.kind === "measure" ? endTool() : startTool("measure")), " ": () => state && (playing ? stop(true) : play()) }[k];
   if (act) { e.preventDefault(); act(); }
 });
 $("#file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };

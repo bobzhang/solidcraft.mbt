@@ -440,10 +440,13 @@ fn fitted(
 }
 
 ///|
-/// A smooth round's section takes more pieces to fit.
+/// A smooth round's section takes more pieces to fit, and so does an arc that becomes much smaller
+/// on its flat face, where it meets the wall ever more aslant.
 fn Strip::level_pieces(self : Strip) -> Int32 {
   if self.smooth is Some(_) {
     4 * LEVEL_PIECES
+  } else if self.arc is Some(arc) && arc.radius > 5.0 * arc.flat_radius {
+    2 * LEVEL_PIECES
   } else {
     LEVEL_PIECES
   }

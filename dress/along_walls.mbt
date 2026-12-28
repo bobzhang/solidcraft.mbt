@@ -417,8 +417,16 @@ fn with_lines_drawn(
   let edges = body.edges.copy()
   for c in cuts {
     let e = at(edges, c.1)
-    guard e.nurbs is None && e.curve is Spline(knots~, points~) else {
-      continue
+    guard e.nurbs is None else { continue }
+    let (knots, points) = match e.curve {
+      Spline(knots~, points~) => (knots, points)
+      // (of equal weights, as beside an arc in a swept outline)
+      RationalSpline(knots~, homogeneous~) => {
+        let w = at(homogeneous, 0).w
+        guard w > 0.0 && homogeneous.iter().all(h => h.w == w) else { continue }
+        (knots, homogeneous.map(h => v3(h.x / w, h.y / w, h.z / w)))
+      }
+      _ => continue
     }
     let degree = knots.length() - points.length() - 1
     guard degree >= 1 && points.length() >= 2 else { continue }
