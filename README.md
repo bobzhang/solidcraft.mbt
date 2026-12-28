@@ -326,13 +326,13 @@ Second, small designs, most of them random with two to nine steps and the rest m
 feature each, were built here and in the app: 57,866 of them. 49,625 came out the same. The others:
 
 - 4,071 where this port refuses a step
-- 398 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 395 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
 - 2,203 where both SolidCraft and this port refuse a step
 - 511 differ in the number of edges or corners
-- 683 where the app refuses a step and this port builds it
+- 685 where the app refuses a step and this port builds it
 - 6 where the bodies are not the same ones
 - 19 where which piece of a cut body has which name is in doubt, and the body says so
-- 219 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 220 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 101 where the released app shows two walls closer than a thousandth of the part as one, by an older rule than its source has
 - 30 where a step fails here and not in the app
 
@@ -451,8 +451,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   cut in a bend that ends within the thickness of the sheet and went straight through. Open such designs again.
 - A round cut that stands on the line of a bend and runs down along the flange, but doesn't reach the flange's outer
   side, should leave a groove with a thin floor. Here it goes right through the flange, up to 1.4% of the volume too much
-  in the designs we worked out, and nothing says so. SolidCraft cuts through there as well, sometimes a little wider.
-  Check such cuts.
+  in the designs we worked out, and nothing says so. SolidCraft mostly cuts through there as well, sometimes a little
+  wider, or refuses. Check such cuts.
+- A slanted cut through a bend of a sheet metal part is read as its shadow on the sheet, as in SolidCraft: its walls end
+  up square to the sheet, as a laser cuts them, and it takes more than the slanted tool itself.
 - A surface swept along arcs or splines thickens to the side SolidCraft chooses. Versions up to 17 sometimes took
   the other side: check older parts. A surface swept from a profile that leans on a path with a corner is refused
   where SolidCraft leaves the sheet open at the corner.
