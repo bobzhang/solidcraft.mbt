@@ -179,30 +179,42 @@ fn Drawing::list_of(
 }
 
 ///|
+/// What balloon `b` reads of its parts list: its row's item, or why it has none, in a word and in a
+/// sentence.
+fn Drawing::balloon_row(
+  self : Drawing,
+  b : Balloon,
+  subject : () -> Result[Subject, DrawingError],
+) -> Result[String, (String, String)] raise DrawingError {
+  let unread = "its parts list can't be read for its part"
+  let table = match self.list_of(b) {
+    Ok(table) => table
+    Err(why) => return Err(("no_list", why))
+  }
+  guard table.kind is PartsList(list) else {
+    return Err(("no_list", "it has no parts list"))
+  }
+  let (listed, tree) = self.listed(list, false, subject) catch {
+    Invalid(_) => return Err(("unread", unread))
+    e => raise e
+  }
+  match listed.item_of(tree, b.edge.path) {
+    Ok(item) => Ok(item)
+    Err(NotFound) => Err(("not_found", unread))
+    Err(Reference) =>
+      Err(("reference", "it points at a reference, which no parts list counts"))
+    Err(NoRow) => Err(("no_row", "its parts list has no row for its part"))
+  }
+}
+
+///|
 /// What balloon `b` shows: its row's item in the list it reads, or why it has none.
 fn Drawing::balloon_item(
   self : Drawing,
   b : Balloon,
   subject : () -> Result[Subject, DrawingError],
 ) -> Result[String, String] raise DrawingError {
-  let table = match self.list_of(b) {
-    Ok(table) => table
-    Err(why) => return Err(why)
-  }
-  guard table.kind is PartsList(list) else {
-    return Err("it has no parts list")
-  }
-  let (listed, tree) = self.listed(list, false, subject) catch {
-    Invalid(_) => return Err("its parts list can't be read for its part")
-    e => raise e
-  }
-  match listed.item_of(tree, b.edge.path) {
-    Ok(item) => Ok(item)
-    Err(NotFound) => Err("its parts list can't be read for its part")
-    Err(Reference) =>
-      Err("it points at a reference, which no parts list counts")
-    Err(NoRow) => Err("its parts list has no row for its part")
-  }
+  self.balloon_row(b, subject).map_err(why => why.1)
 }
 
 ///|

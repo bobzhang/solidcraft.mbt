@@ -448,22 +448,9 @@ pub fn Drawing::add_base(
 }
 
 ///|
-/// The drawing with a view made from view `parent`, on a side of it or a diagonal, and the new
-/// view's id. With no place it goes 20 mm past its parent.
-pub fn Drawing::add_projected(
-  self : Drawing,
-  parent : UInt64,
-  beside : Beside,
-  position : Vec2?,
-  bodies : Bodies,
-  ids : IdSource,
-) -> (Drawing, UInt64) raise DrawingError {
-  guard self.view(parent) is Some(from) else {
-    raise Invalid("no view \{encode_id(parent)}")
-  }
-  let id = self.new_id(ids)
-  let parent_centre = self.view_centre(parent)
-  let kind : Json = match beside {
+/// The stored kind of a view beside view `parent`.
+fn Beside::kind_json(self : Beside, parent : UInt64) -> Json {
+  match self {
     Side(side) =>
       {
         "projected": {
@@ -479,6 +466,25 @@ pub fn Drawing::add_projected(
       }
     }
   }
+}
+
+///|
+/// The drawing with a view made from view `parent`, on a side of it or a diagonal, and the new
+/// view's id. With no place it goes 20 mm past its parent.
+pub fn Drawing::add_projected(
+  self : Drawing,
+  parent : UInt64,
+  beside : Beside,
+  position : Vec2?,
+  bodies : Bodies,
+  ids : IdSource,
+) -> (Drawing, UInt64) raise DrawingError {
+  guard self.view(parent) is Some(from) else {
+    raise Invalid("no view \{encode_id(parent)}")
+  }
+  let id = self.new_id(ids)
+  let parent_centre = self.view_centre(parent)
+  let kind = beside.kind_json(parent)
   let make = (at : Vec2) => {
     let place : ViewPlace = match beside {
       Side(side) => Aligned(side.along(at))

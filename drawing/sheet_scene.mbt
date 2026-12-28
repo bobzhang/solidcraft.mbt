@@ -78,6 +78,11 @@ pub struct ShownDimension {
   box : Aabb2
   decimals : Int32
   text : String
+  /// Its extension lines, its dimension lines up to the arrows' tips, and the corners of the boxes
+  /// round its texts.
+  extensions : Array[Array[Vec2]]
+  lines : Array[Array[Vec2]]
+  boxes : Array[Array[Vec2]]
 }
 
 ///|
@@ -339,14 +344,18 @@ pub fn Drawing::picture(
           "what dimension \{encode_id(d.id)} measures on its flat pattern was found again by its place alone: check it",
         )
       }
-      (d, laid.items.filter_map(item => moved(item, centre)), centre)
+      (d, laid, centre)
     } catch {
       e => {
         gaps.add(e, "a dimension", Dimension, own)
         continue
       }
     }
-    let (d, items, centre) = made
+    let (d, laid, centre) = made
+    let items = laid.items.filter_map(item => moved(item, centre))
+    let placed = (lines : Array[Array[Vec2]]) => {
+      lines.map(line => line.map(p => p + centre))
+    }
     let group = { object: d.id, kind: Dimension, items, }
     let whole = group.bounds()
     shown_dimensions.push({
@@ -355,6 +364,9 @@ pub fn Drawing::picture(
       box: whole,
       decimals: d.decimals,
       text: d.override_text.unwrap_or(""),
+      extensions: placed(laid.extensions),
+      lines: placed(laid.measured),
+      boxes: placed(laid.boxes.map(b => [b.0, b.1, b.2, b.3])),
     })
     let box = shifted(whole, -centre)
     match beside.get(view) {

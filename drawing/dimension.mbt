@@ -636,6 +636,26 @@ fn Drawing::view_ends(
 }
 
 ///|
+/// How dimension `d` writes its numbers, on a design in `unit`.
+fn Drawing::number_style(
+  self : Drawing,
+  d : Dimension,
+  unit : String,
+) -> NumberStyle raise DrawingError {
+  let (_, mm) = self.length_unit(unit)
+  {
+    mm,
+    decimals: d.decimals,
+    fraction: match (d.fraction, given(self.record, "length_format")) {
+      (Some(fraction), _) => fraction
+      (None, Some(json)) => read_fraction(json)
+      (None, None) => 0
+    },
+    format: self.number_format(mm),
+  }
+}
+
+///|
 /// The dimension `d` as its view, whose lines are `items`, shows it, from the view's middle.
 fn Drawing::dimension_items(
   self : Drawing,
@@ -648,17 +668,7 @@ fn Drawing::dimension_items(
   neighbours : Array[Aabb2],
 ) -> Laid raise DrawingError {
   let found = bodies.measured(d, view)
-  let (_, mm) = self.length_unit(bodies.unit)
-  let style : NumberStyle = {
-    mm,
-    decimals: d.decimals,
-    fraction: match (d.fraction, given(self.record, "length_format")) {
-      (Some(fraction), _) => fraction
-      (None, Some(json)) => read_fraction(json)
-      (None, None) => 0
-    },
-    format: self.number_format(mm),
-  }
+  let style = self.number_style(d, bodies.unit)
   let cap = match (d.text_height, given(self.record, "text_height")) {
     (Some(cap), _) => cap
     (None, Some(json)) => as_number(json, "the drawing's text height")
