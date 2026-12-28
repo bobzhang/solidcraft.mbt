@@ -1164,7 +1164,7 @@ fn Cap::touch(self : Cap, s : Srf) -> (Node, Double)? raise BooleanError {
   if s is Cap(w) {
     thin = dmin(thin, 0.05 * w.least)
   }
-  Some(({ p, ways, }, dmin(thin, 0.05 / dmax(most, 1.0e-3))))
+  Some(({ p, ways, stub: None, }, dmin(thin, 0.05 / dmax(most, 1.0e-3))))
 }
 
 ///|

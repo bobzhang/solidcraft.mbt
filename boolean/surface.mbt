@@ -528,14 +528,7 @@ fn read_surface(f : @brep.Face) -> (Srf, FaceMap, Double) {
         None => other
       }
     Blend(..) | PlacedRevolution(..) =>
-      match ring_of(net_of(f)) {
-        Some((a, big, r)) =>
-          match tube(net_of(f), a, big, r) {
-            Some((map, sign)) => (Srf::Torus(a, big~, r~), map, sign)
-            None => netted(f, other)
-          }
-        None => netted(f, other)
-      }
+      ring_net(net_of(f)).unwrap_or_else(() => netted(f, other))
     Spline(..) | RationalSpline(..) =>
       match read_wall(f.parameters()) {
         Some((w, first, v, rise)) =>
@@ -548,11 +541,22 @@ fn read_surface(f : @brep.Face) -> (Srf, FaceMap, Double) {
               -1.0
             },
           )
-        None => netted(f, other)
+        // (a round's mirror image comes as its net only)
+        None => ring_net(net_data(f)).unwrap_or_else(() => netted(f, other))
       }
     // (by the net it comes with, which its definition vouches for)
     Sweep(..) => netted(f, other)
   }
+}
+
+///|
+/// A net that is a piece of a ring, as the ring.
+fn ring_net(net : NetData?) -> (Srf, FaceMap, Double)? {
+  guard ring_of(net) is Some((a, big, r)) &&
+    tube(net, a, big, r) is Some((map, sign)) else {
+    return None
+  }
+  Some((Srf::Torus(a, big~, r~), map, sign))
 }
 
 ///|
@@ -583,7 +587,11 @@ fn netted(
   }
   let net = Net::new(uk, vk, rows) catch { _ => None }
   match net {
-    Some(n) => (Srf::Net(n), Direct(n), 1.0)
+    Some(n) =>
+      match n.level() {
+        Some(plane) => (plane, Direct(n), 1.0)
+        None => (Srf::Net(n), Direct(n), 1.0)
+      }
     None => other
   }
 }

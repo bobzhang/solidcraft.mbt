@@ -1413,3 +1413,108 @@ test "a pin that leans in a hole of its width" {
     assert_true(agree(rest))
   }
 }
+
+///|
+/// The axes crossing a little above or below the hole's rim, where the walls are still nearer
+/// than the tolerance: the rim is where the bodies part, and not also the walls' crossing beside
+/// it. (The numbers are the app's; slices give the same volumes.)
+test "a pin whose axis crosses the hole's by its rim" {
+  let plate = (h : Double, r : Double) => {
+    as_body(
+      run(
+        block(at(-20.0, -20.0, 0.0), at(40.0, 40.0, h)),
+        rod(at(0.0, 0.0, -1.0), still.z, r, h + 2.0),
+        Difference,
+      ),
+    )
+  }
+  let holed = plate(9.1, 4.7)
+  let pin = rod(
+    at(-0.009029847299255106, 0.0, -1.999996327110102),
+    at(0.0008134997566896492, 0.0, 0.9999996691090182),
+    4.7,
+    13.1,
+  )
+  let rest = run(holed, pin, Difference)
+  assert_near(@boolean.measure(rest).0, 13928.163462, 1.0e-4)
+  let n = @counts.merged(rest)
+  assert_eq((n.faces, n.edges, n.vertices), (8, 18, 12))
+  assert_true(agree(rest))
+  let holed = plate(11.7, 3.5)
+  let pin = rod(
+    at(-0.0012726749412272018, -0.0010778596000058107, -1.9999993046291733),
+    at(0.0006363374706136009, 0.0005389298000029053, 0.9999996523145867),
+    3.5,
+    13.7,
+  )
+  let rest = run(pin, holed, Difference)
+  assert_near(@boolean.measure(rest).0, 526.838336608, 1.0e-4)
+  let n = @counts.merged(rest)
+  assert_eq((n.faces, n.edges, n.vertices), (4, 6, 4))
+  assert_true(agree(rest))
+}
+
+///|
+/// The tool that cuts a gap between the teeth of a shaft, straight and then up in a bend: the
+/// round corner of the one and the cone of the other's side touch in a corner of both, and
+/// nothing else of them meets, as the plane both end on lies between them.
+test "a straight cutter that runs on in a bend is one body" {
+  let v = (x : Double, y : Double) => ({ x, y, } : @values.Vec2)
+  let tilt = PI / 8.0
+  let (r, half) = (0.6505, 1.8)
+  let (c, s) = (@det.cos(tilt), @det.sin(tilt))
+  let inner = (way : Double) => v(r - r * s, way * (half + r * c))
+  let outer = (way : Double) => {
+    v(r - r * s + 2.3 * c, way * (half + r * c + 2.3 * s))
+  }
+  let region : @values.Region2 = {
+    outer: {
+      segs: [
+        Line(a=v(0.0, half), b=v(0.0, -half)),
+        Arc(center=v(r, -half), radius=r, start=PI, sweep=0.5 * PI - tilt),
+        Line(a=inner(-1.0), b=outer(-1.0)),
+        Line(a=outer(-1.0), b=outer(1.0)),
+        Line(a=outer(1.0), b=inner(1.0)),
+        Arc(
+          center=v(r, half),
+          radius=r,
+          start=0.5 * PI + tilt,
+          sweep=0.5 * PI - tilt,
+        ),
+      ],
+    },
+    holes: [],
+  }
+  // (whether rounding let them meet in that corner was chance: turned a few ways)
+  for turn in [0.0, 0.375, 1.0, 2.3] {
+    let plane : @values.Plane = {
+      origin: at(5.0, 1.0, 22.17),
+      x: at(@det.cos(turn), @det.sin(turn), 0.0),
+      y: at(-@det.sin(turn), @det.cos(turn), 0.0),
+    }
+    let straight = @extrude.extrude_region(plane, region, -20.0, 0.0).brep
+    let bend = way => {
+      @primitives.revolve_region(plane, region, v(18.3, 0.0), v(0.0, 1.0), way).brep
+    }
+    let up = bend(1.2)
+    let up = if up.vertices.iter().any(p => p.point.z < 21.0) {
+      bend(-1.2)
+    } else {
+      up
+    }
+    let (v0, a0) = @boolean.measure(straight)
+    let (v1, a1) = @boolean.measure(up)
+    for pair in [(straight, up), (up, straight)] {
+      guard @boolean.boolean(pair.0, pair.1, Union).body is Some(b) else {
+        fail("nothing left")
+      }
+      let (w, a) = @boolean.measure(b)
+      assert_near(w, v0 + v1, 1.0e-9)
+      // (the end between them is gone from both)
+      assert_near(a, a0 + a1 - 2.0 * v0 / 20.0, 1.0e-9)
+      // of 8 faces each one end is gone
+      inspect(counts(b), content="14 30 18 1 1")
+    }
+    assert_true(@boolean.boolean(straight, up, Intersection).body is None)
+  }
+}

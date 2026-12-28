@@ -416,3 +416,141 @@ test "a ring laid on another, where their circles touch" {
     1.0e-8,
   )
 }
+
+///|
+/// The top or bottom circle of a ring touches another round body as high as it in a point, and
+/// there the two cross in two curves with one direction. Round sizes do this often.
+test "a ring as high as another ring or a rod, as the app has them" {
+  // (a traced curve lies on both surfaces to 5e-7 mm, which `measure` sees as a gap that wide
+  // along all of it: more than `app` allows a lens as thin as these)
+  let app = (
+    a : Body,
+    b : Body,
+    op : @boolean.Op,
+    volume : Double,
+    area : Double,
+  ) => {
+    let r = run(a, b, op)
+    let (v, s) = @boolean.measure(r)
+    assert_near(v, volume, 1.0e-6)
+    assert_near(s, area, 1.0e-5)
+    "\{r.faces.length()} \{r.edges.length()} \{r.vertices.length()}"
+  }
+  let a = ring(at(10.0, 10.0, 6.0), 5.0, 1.0)
+  let b = ring(at(20.0, 10.0, 7.0), 5.0, 2.0)
+  inspect(app(a, b, Union, 474.228709716, 546.451322828), content="3 11 6")
+  inspect(app(b, a, Union, 474.228709716, 546.451322828), content="3 11 6")
+  inspect(app(a, b, Difference, 79.4445336721, 173.445324299), content="3 7 5")
+  inspect(app(b, a, Difference, 375.532665705, 418.730938751), content="6 14 7")
+  inspect(
+    app(a, b, Intersection, 19.2515103388, 45.7249412372),
+    content="6 10 6",
+  )
+  let c = ring(at(10.0, 20.0, 8.0), 5.0, 1.0)
+  let d = bar(at(-5.0, 15.0, 11.0), still.x, 4.0, 30.0)
+  inspect(app(c, d, Union, 1573.97660426, 976.295998814), content="5 10 6")
+  inspect(app(c, d, Difference, 66.0121305358, 151.39409187), content="4 7 4")
+  inspect(app(d, c, Difference, 1475.28056025, 900.511197928), content="5 8 5")
+  inspect(
+    app(c, d, Intersection, 32.6839134751, 75.6092909845),
+    content="4 5 3",
+  )
+}
+
+///|
+/// A ball as thick as a ring's tube and in the middle of it touches it along a circle: half a
+/// ring with a round end.
+test "a ball in a ring of its own thickness" {
+  let whole = ring(at(0.0, 0.0, 0.0), 10.0, 3.0)
+  let ball = ball(at(10.0, 0.0, 0.0), 3.0)
+  assert_near(
+    @boolean.measure(run(whole, ball, Union)).0,
+    180.0 * PI * PI,
+    1.0e-9,
+  )
+  assert_near(
+    @boolean.measure(run(whole, ball, Intersection)).0,
+    36.0 * PI,
+    1.0e-9,
+  )
+  assert_true(@boolean.boolean(ball.brep, whole.brep, Difference).body is None)
+  let half = as_body(
+    run(whole, block(at(-14.0, 0.0, -4.0), at(28.0, 14.0, 8.0)), Intersection),
+  )
+  let (v, s) = @boolean.measure(run(half, ball, Union))
+  assert_near(v, 90.0 * PI * PI + 18.0 * PI, 1.0e-9)
+  // half the tube's side, half the ball, and the other end
+  assert_near(s, 60.0 * PI * PI + 18.0 * PI + 9.0 * PI, 1.0e-9)
+  let (v, _) = @boolean.measure(run(half, ball, Difference))
+  assert_near(v, 90.0 * PI * PI - 18.0 * PI, 1.0e-9)
+}
+
+///|
+/// The rod's rim crosses the ring's highest circle a hair before an arc of the rim ends, both
+/// within the tolerance of the ring: one touch, and where the two are nearest.
+test "a rim that touches a ring beside the end of one of its arcs" {
+  let a = bar(at(15.0, 0.0, 5.0), still.z, 4.0, 30.0)
+  let b = ring(at(10.0, 0.0, 2.0), 8.0, 3.0)
+  inspect(
+    app(
+      a,
+      b,
+      Union,
+      1507.96447372 + 1421.22303376,
+      854.513201776 + 947.482022505,
+    ),
+    content="5 12 9",
+  )
+}
+
+///|
+/// The mirror image of a body in a plane through the origin, square to x or to y.
+fn image(a : Body, across_x~ : Bool) -> Body raise {
+  let (x, y) = if across_x { (-1.0, 1.0) } else { (1.0, -1.0) }
+  // (whose faces they are doesn't matter here)
+  let origin = @primitives.make_sphere(at(0.0, 0.0, 0.0), 1.0).origins[0]
+  let solid : @primitives.Solid = {
+    brep: a.brep,
+    origins: a.brep.faces.map(_ => origin),
+  }
+  let mirror = @geom.Matrix::of_axes(
+    at(x, 0.0, 0.0),
+    at(0.0, y, 0.0),
+    at(0.0, 0.0, 1.0),
+    at(0.0, 0.0, 0.0),
+  )
+  as_body(@primitives.transform(solid, mirror).brep)
+}
+
+///|
+/// Mirror a turned part and join the two, as one does to make a part symmetric: of the image's
+/// rounding the record has only the net, which is a piece of the same ring all the same. The
+/// numbers are the app's; it leaves both seams on the rounding, and on a ball.
+test "a rounded rod and a ball joined with their mirror images" {
+  let rod = bar(at(0.0, 0.0, 0.0), still.z, 10.0, 8.0)
+  let round = as_body(
+    @dress.fillet(rod.brep, @dress.EdgePicks::at([at(10.0, 0.0, 8.0)]), 1.5).body,
+  )
+  for across_x in [true, false] {
+    let other = image(round, across_x~)
+    inspect(
+      app(round, other, Union, 2483.95200422, 1089.5210026),
+      content="5 8 5",
+    )
+    assert_true(
+      @boolean.boolean(round.brep, other.brep, Difference).body is None,
+    )
+  }
+  let whole = ball(at(0.0, 0.0, 0.0), 8.0)
+  inspect(
+    app(whole, image(whole, across_x=true), Union, 2144.66058485, 804.247719319),
+    content="2 2 2",
+  )
+  let cap = as_body(
+    run(whole, block(at(-20.0, -20.0, 3.0), at(40.0, 40.0, 30.0)), Difference),
+  )
+  inspect(
+    app(cap, image(cap, across_x=true), Union, 1647.24174803, 725.707902979),
+    content="3 4 3",
+  )
+}
