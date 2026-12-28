@@ -443,9 +443,27 @@ fn written_on(
       })
     }),
   )
+  // How each note is written, where it says so itself.
+  let looks = Map([])
+  if d.to_json() is Object({ "notes": Array(notes), .. }) {
+    for note in notes {
+      if note is Object({ "id": String(id), .. } as fields) {
+        looks[id] = fields
+      }
+    }
+  }
+  let own = (id : UInt64, key : String) => {
+    match looks.get(@drawing.encode_id(id)) {
+      Some(fields) => fields.get(key).unwrap_or(Json::null())
+      None => Json::null()
+    }
+  }
   out["notes"] = Json::array(
     picture.notes.map(n => {
       Json::object({
+        "cap": own(n.id, "cap_mm"),
+        "wrap": own(n.id, "wrap_mm"),
+        "align": own(n.id, "align"),
         "id": id_text(n.id),
         "view": match n.view {
           Some(view) => id_text(view)
@@ -497,6 +515,7 @@ fn written_on(
       })
     }),
   )
+  let issued = d.issued_revisions().map(r => r.id)
   out["revisions"] = Json::array(
     d
     .revision_rows()
@@ -504,6 +523,7 @@ fn written_on(
       let one : Map[String, Json] = Map([
         ("id", id_text(row.id)),
         ("hidden", Json::boolean(row.hidden)),
+        ("issued", Json::boolean(issued.contains(row.id))),
       ])
       for key, text in row.texts {
         one[if key == "revision" { "number" } else { key }] = Json::string(text)
@@ -549,6 +569,7 @@ fn revision_tags(d : @drawing.Drawing, sheet : UInt64) -> Array[Json] {
           Some(String(_) as text) => text
           _ => Json::null()
         },
+        "size": number(Some(size)),
       }),
     )
   })

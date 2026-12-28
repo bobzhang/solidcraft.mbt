@@ -649,6 +649,7 @@ fn Run::parting_draft_step(self : Run, f : Feature) -> Unit raise Failure {
             "drafting walls from a plane beside a ball's pole",
           )
         }
+        let said = Ref("")
         let made = drafted_walls(
           brep,
           walls,
@@ -664,7 +665,13 @@ fn Run::parting_draft_step(self : Run, f : Feature) -> Unit raise Failure {
                 Failure::NotCovered("drafting walls from a plane: \{why}")
             }
           },
+          said,
         )
+        if said.val != "" {
+          raise Failure::NotCovered(
+            "drafting walls from a plane beside a ball's seam",
+          )
+        }
         let names = edited_names(
           cut,
           made.body,

@@ -60,8 +60,7 @@ fn distance_of(
 ) -> Result[Double?, String] {
   let inside = (!a.sheet && a.solid().holds(b.solid())) ||
     (!b.sheet && b.solid().holds(a.solid()))
-  let crossing = a.solid().mesh_gap(b.solid(), a.solid().slack(b.solid()))
-    is Some(_)
+  let crossing = a.solid().mesh_gap(b.solid(), a.solid().slack(b.solid())) is Some(_)
   let near = () => {
     a
     .nearest(b, within)
