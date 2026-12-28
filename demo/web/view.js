@@ -268,6 +268,8 @@ const rgb = c => c.map(x => x / 255);
 /** The box around two, either of which may be null. */
 const around = (a, b) => (a && b ? { min: a.min.map((x, k) => Math.min(x, b.min[k])), max: a.max.map((x, k) => Math.max(x, b.max[k])) } : a || b);
 const EDGE_WIDTH = 1.3, AO_STILL = 32, AO_MOVING = 8, SHADOW = 256;
+// Milliseconds a picture waits for its turn, over the last ones, from which turning several views together is too slow.
+const LATE = 120;
 const NONE = 0xffffffff;
 const STAY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** From how many places on the copies of a body are drawn from one mesh on the graphics card. */
@@ -690,20 +692,27 @@ export class View {
       this.settle = setTimeout(() => { this.moving = false; this.redraw(); }, 160);
     }
     if (this.queued) return;
-    this.queued = requestAnimationFrame(now => { this.queued = 0; this.#frame(now); });
+    this.queuedAt = performance.now();
+    this.queued = requestAnimationFrame(now => { this.queued = 0; this.waited = performance.now() - this.queuedAt; this.#frame(now); });
   }
 
-  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn. */
-  picture(width, height, cam) {
+  /** Draw now, not at the next frame. */
+  now() { cancelAnimationFrame(this.queued); this.queued = 0; this.#frame(performance.now()); }
+  /** How wide and high a picture may be. */
+  most() { const gl = this.gl; return Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS)); }
+  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn.
+      `dpr`: how many pixels a line one wide takes; `clean`: without what is selected. */
+  picture(width, height, cam, { dpr = 1, clean = false } = {}) {
     if (this.lost) return null;
-    const { cam: was, anim, moving, hover } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
+    const { cam: was, anim, moving, hover, picked, marked } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
     this.setHover(null);
-    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height } });
+    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height, dpr } }, clean && { picked: [NONE, NONE], marked: null });
     try {
       this.#frame(performance.now());
+      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return null;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, up);
-    } finally { Object.assign(this, { cam: was, anim, moving, exact: null }); this.setHover(hover); this.redraw(); }
+    } finally { Object.assign(this, { cam: was, anim, moving, exact: null, picked, marked }); this.setHover(hover); this.redraw(); }
     for (let y = 0; y < height; y++) px.set(up.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
     return px;
   }
@@ -744,14 +753,15 @@ export class View {
 
   #frame(now) {
     if (this.lost) return;
-    if (this.anim) {
+    if (this.anim && !this.exact) {
       const t = Math.min((now - this.anim.start) / this.anim.time, 1);
       this.cam = between(this.anim.from, this.anim.to, t);
       if (t >= 1) { this.cam = this.anim.to; this.anim = null; }
       this.redraw(true);
     }
-    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? 1 : Math.min(devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(css.width * dpr)), h = Math.max(1, Math.round(css.height * dpr));
+    if (this.others?.length && !this.exact) this.#others();
+    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? this.exact.dpr : Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
+    const w = Math.max(1, Math.round(this.exact ? css.width : css.width * dpr)), h = Math.max(1, Math.round(this.exact ? css.height : css.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     this.#targets(w, h);
     if (this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
@@ -879,8 +889,26 @@ export class View {
     }
     gl.depthMask(true);
     gl.bindVertexArray(null);
+    if (this.exact) return;
     this.onCamera(this.cam);
     this.onFrame?.();
+  }
+  /** The scene again in the other views, `{ canvas, cam }`: when the picture rests, or as they turn with this one. */
+  #others() {
+    this.onTurn?.(this.cam);
+    if (!this.moving) this.settled?.();
+    if (this.moving && (this.behind || !this.together?.())) return;
+    // Turning together goes on while the pictures keep up: a picture that waits long has others before it.
+    if (this.moving) { this.late = (this.late || 0) * 0.75 + (this.waited || 0) * 0.25; if (this.late > LATE) { this.late = 0; this.behind = true; this.onBehind?.(); return; } }
+    const { cam } = this, dpr = Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
+    for (const o of this.others) {
+      const r = o.canvas.getBoundingClientRect(), width = Math.round(r.width * dpr), height = Math.round(r.height * dpr);
+      if (!width || !height) continue;
+      Object.assign(this, { cam: o.cam, exact: { width, height, dpr } });
+      try { this.#frame(performance.now()); } finally { Object.assign(this, { cam, exact: null }); }
+      if (o.canvas.width !== width || o.canvas.height !== height) Object.assign(o.canvas, { width, height });
+      o.canvas.getContext("2d").drawImage(this.canvas, 0, 0);
+    }
   }
 
   #lineBuffer(data) {

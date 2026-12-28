@@ -1,0 +1,13 @@
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/faces",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/weld",
+  "moonbitlang/core/double",
+}

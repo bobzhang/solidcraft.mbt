@@ -1,5 +1,6 @@
 import {
   "bobzhang/solidcraft/animation",
+  "bobzhang/solidcraft/assembly",
   "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/sheetfile",
   "bobzhang/solidcraft/inspect",
@@ -18,6 +19,7 @@ import {
   "bobzhang/solidcraft/expr",
   "bobzhang/solidcraft/fonts",
   "bobzhang/solidcraft/frame",
+  "bobzhang/solidcraft/gears",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/limits",
@@ -28,6 +30,7 @@ import {
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/network",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/timeline",
   "bobzhang/solidcraft/components",

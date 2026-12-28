@@ -169,6 +169,7 @@ fn Drawing::default_offset(
   bodies : Bodies,
   lettering? : Lettering,
   clear_ends~ : Bool = true,
+  overall~ : Bool = false,
 ) -> Double raise DrawingError {
   let spacing = self.dimension_spacing()
   let offset = match kind {
@@ -195,8 +196,11 @@ fn Drawing::default_offset(
     }
   }
   let usual = stored(offset)
-  guard kind
-    is (Linear(_, _, _, ..) | Radial(_, ..) | Chain(_, _) | Baseline(_, _, _)) &&
+  guard (
+      overall ||
+      kind
+      is (Linear(_, _, _, ..) | Radial(_, ..) | Chain(_, _) | Baseline(_, _, _))
+    ) &&
     lettering is Some(lettering) &&
     decode_id_of(record, "view") is Some(id) &&
     self.view(id) is Some(on) &&

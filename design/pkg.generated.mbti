@@ -158,6 +158,7 @@ pub fn Design::sheet_rule(Self, String, String) -> String raise DesignError
 pub fn Design::sheet_rule_sizes(Self, String) -> (String, String)? raise DesignError
 pub fn Design::sketch(Self, Int32) -> @sketch.Opened raise DesignError
 pub fn Design::solved(Self, Int32, places? : @sketch.WirePlaces) -> @sketch.Sketch raise DesignError
+pub fn Design::stand_in(Self, Self, Array[UInt64], Array[UInt64]) -> Unit raise DesignError
 pub fn Design::suppress_feature(Self, UInt64, Bool) -> Unit raise DesignError
 pub fn Design::take_history(Self, History) -> Unit raise DesignError
 pub fn Design::take_into_row(Self, key? : RowKey) -> (Array[String], Array[String]) raise DesignError

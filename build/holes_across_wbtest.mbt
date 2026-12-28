@@ -44,12 +44,8 @@ test "outlines with holes across decide as the solids do" {
       @geom.Aabb3::from_iter(b.vertices.iter().map(v => v.point)),
     )
   })
-  debug_inspect(
-    read.map(r => r.length()),
-    content=(
-      #|[2, 3, 1, 3, 1]
-    ),
-  )
+  debug_inspect(read.map(r => r.length()), content=(#|[2, 3, 1, 3, 1]
+  ))
   let mut seed = 20260102UL
   let next = () => {
     seed = seed * 6364136223846793005UL + 1442695040888963407UL
@@ -99,10 +95,7 @@ test "outlines with holes across decide as the solids do" {
       }
     }
   }
-  debug_inspect(
-    seen,
-    content=(
-      #|[24, 24, 0]
-    ),
-  )
+  debug_inspect(seen, content=(
+    #|[24, 24, 0]
+  ))
 }
