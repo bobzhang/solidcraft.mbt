@@ -83,13 +83,15 @@ priv struct Writer {
   shared : @hashmap.HashMap[String, Int32]
   /// How many numbers that are not finite were written (each as `0.`).
   mut non_finite : Int32
+  /// Whether edges between planes go without their curves in the planes' own coordinates.
+  brief : Bool
 }
 
 ///|
-fn Writer::after(head : String) -> Writer {
+fn Writer::after(head : String, brief~ : Bool = false) -> Writer {
   let text = StringBuilder()
   text.write_string(head)
-  { text, count: 0, shared: @hashmap.HashMap([]), non_finite: 0, }
+  { text, count: 0, shared: @hashmap.HashMap([]), non_finite: 0, brief, }
 }
 
 ///|

@@ -1,0 +1,64 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/trimesh"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_FILE : Int32 = 268435456
+
+pub const MAX_TRIANGLES : Int32 = 1_000_000
+
+pub fn read(BytesView, String, unit? : String, crease? : Double) -> Read raise Refused
+
+pub fn stem(String) -> String
+
+pub let units : ReadOnlyArray[(String, Double)]
+
+pub fn unpack(BytesView, String, diagonals? : Array[(Int32, Int32)], color? : (Float, Float, Float)) -> Source raise Refused
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub struct Body {
+  points : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  shades : Array[(@values.Vec3, @values.Vec3, @values.Vec3)]
+  diagonals : Array[(Int32, Int32)]
+  closed : Bool
+}
+pub fn Body::area(Self) -> Double
+pub fn Body::bounds(Self) -> (@values.Vec3, @values.Vec3)
+pub fn Body::volume(Self) -> Double?
+
+pub struct Read {
+  file : String
+  name : String
+  meshes : Array[Source]
+  said : Array[String]
+}
+
+pub struct Source {
+  name : String
+  points : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  shades : Array[(@values.Vec3, @values.Vec3, @values.Vec3)]
+  diagonals : Array[(Int32, Int32)]
+  color : (Float, Float, Float)?
+}
+pub fn Source::body(Self) -> Body raise Refused
+pub fn Source::new(String, Array[@values.Vec3], Array[(Int32, Int32, Int32)], shades? : Array[(@values.Vec3, @values.Vec3, @values.Vec3)], diagonals? : Array[(Int32, Int32)], color? : (Float, Float, Float)) -> Self
+pub fn Source::pack(Self) -> Bytes
+
+// Type aliases
+pub type Shade = (@values.Vec3, @values.Vec3, @values.Vec3)
+
+pub type Tri = (Int32, Int32, Int32)
+
+// Traits

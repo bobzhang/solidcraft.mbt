@@ -16,7 +16,9 @@ export default page => {
     const step = [5, 2, 1].map(m => m * 10 ** ten).find(v => v <= room), text = `${step.toFixed(Math.max(0, -ten))} ${page.state.units}${cam.fov > 0 ? " at the centre" : ""}`;
     bar.replaceChildren(el("span", { textContent: text }), el("i", { style: `width:${step / point}px` }));
     bar.setAttribute("aria-label", `Scale: ${text}`);
-    bar.style.left = (view.covered?.().left || 0) + 16 + "px";
+    const at = view.canvas.getBoundingClientRect(), all = view.canvas.parentElement.getBoundingClientRect();
+    bar.style.left = at.left - all.left + (view.covered?.().left || 0) + 16 + "px";
+    bar.style.bottom = all.bottom - at.bottom + 14 + "px";
   }
   function stop() { cancelAnimationFrame(turning); turning = 0; }
   function turn(now) {

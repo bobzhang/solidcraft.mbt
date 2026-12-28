@@ -503,6 +503,7 @@ pub(all) struct Setting {
   size : (UInt64) -> Double
   round_end : (UInt64, @values.Vec3) -> Snap? raise JointError
 }
+pub fn Setting::apart(Self, Assembly, Solution) -> Array[UInt64]
 pub fn Setting::as_built(Self, Assembly, UInt64, Kind, UInt64, UInt64, at? : Origin, name? : String, limits? : Array[(String, String)?]) -> Edited raise JointError
 pub fn Setting::as_it_is(Self, Assembly) -> Placed raise JointError
 pub fn Setting::both_held(Self, Joint) -> String?
@@ -550,7 +551,8 @@ pub fn Setting::rigid_group_joints(Self, Assembly) -> Array[Joint]
 pub fn Setting::set_limits(Self, Assembly, UInt64, Int32, (String, String)?) -> Edited raise JointError
 pub fn Setting::sides_inside(Self, Assembly, Array[Origin]) -> Array[Inside]
 pub fn Setting::solve(Self, Assembly, held? : @sorted_map.SortedMap[(UInt64, Int32), Double], count? : Bool) -> Solution raise JointError
-pub fn Setting::take_hold(Self, Assembly, UInt64, @values.Vec3, corners? : Array[@values.Vec3], path? : Array[UInt64]) -> Drag raise JointError
+pub fn Setting::take_hold(Self, Assembly, UInt64, @values.Vec3, corners? : Array[@values.Vec3], path? : Array[UInt64], scope? : Scope) -> Drag raise JointError
+pub fn Setting::tied(Self, Assembly) -> @sorted_set.SortedSet[UInt64]
 pub fn Setting::unmoved(Self, Assembly, Solution, Array[(UInt64, Int32)]) -> Array[(UInt64, String)]
 pub fn Setting::values_holding_poses(Self, Joint) -> Array[Double]?
 pub fn Setting::without_link(Self, Assembly, Int32) -> Assembly raise JointError
@@ -596,6 +598,7 @@ pub(all) struct Solution {
   placed : Array[PlacedCopy]
 }
 pub fn Solution::grounded_placements(Self) -> Self
+pub fn Solution::holding(Self, (UInt64) -> Bool) -> Self
 pub fn Solution::reaches(Self, UInt64) -> Bool
 pub fn Solution::reaches_ground(Self, UInt64) -> Bool
 

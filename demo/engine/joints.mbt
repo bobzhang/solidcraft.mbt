@@ -1085,7 +1085,8 @@ let dragging : Ref[Dragging?] = Ref(None)
 
 ///|
 /// One frame: `drag`, a number of its own for each drag, `body`, the point `at` it was taken as
-/// the design stands and `to` where the pointer is.
+/// the design stands and `to` where the pointer is; `path` when it isn't the body's own part that
+/// is held, and `scope` as `assemble_grip` takes it.
 fn drag_frame(s : Session, text : String) -> Unit raise {
   guard @json.parse(text) is Object(asked) &&
     asked.get("drag") is Some(Number(number, ..)) &&
@@ -1097,11 +1098,11 @@ fn drag_frame(s : Session, text : String) -> Unit raise {
     Some(d) if d.number == number => d
     _ => {
       let (body, _) = body_of(s, Some(Json::object(asked)))
-      let path = body.path
+      let path = places_in(asked.get("path")).unwrap_or(body.path)
       guard path.last() is Some(part) else {
         raise Unfit("\{body.name} is in no component, so no joint moves it.")
       }
-      let held = s.model.take_hold(part, at, path~) catch {
+      let held = s.model.take_hold(part, at, path~, scope=scope_in(asked)) catch {
         e => raise unjointed(e)
       }
       let d = { number, held, last: None, }
