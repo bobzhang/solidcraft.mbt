@@ -426,7 +426,7 @@ pub fn travel(model : @build.Model, trip : Trip) -> Trek raise Refused {
     guard at.get(b.title) is Some(i) else { continue }
     if b.brep is None {
       known[i] = false
-      unread.push((b.title, "its shape isn't known here"))
+      unread.push((b.title, no_shape(b)))
     } else if b.holes is Some(_) {
       known[i] = false
       unread.push((b.title, PERFORATED))

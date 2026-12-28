@@ -160,7 +160,7 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   let mut start = p
   let mut dir = dir
   if free {
-    for i in self.targets(f, participants) {
+    for i in self.drilled(f, participants) {
       if on_skin(self.met_by_hole(f, i), p, dir) {
         raise Invalid(
           "the hole's position is already on a face. Omit from_position",
@@ -170,7 +170,7 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     start = self.surface_start(f, p, dir, participants)
     if turned {
-      let own = self.targets(f, participants).map(i => self.met_by_hole(f, i))
+      let own = self.drilled(f, participants).map(i => self.met_by_hole(f, i))
       let way = into_face(own, start, dir)
       dir = if way == dir && !participants.is_empty() {
         into_face(self.bodies.filter_map(b => b.shape.brep), start, dir)
@@ -259,7 +259,7 @@ fn Run::cut_holes(
 ) -> Unit raise Failure {
   self.hole_starts[f.id] = (starts, dir)
   let participants = f.names("participants")
-  let cut = self.targets(f, participants)
+  let cut = self.drilled(f, participants)
   let tools = []
   for one in starts {
     let (start, role) = one
@@ -299,6 +299,9 @@ fn Run::cut_holes(
     self.notes.push("the hole removes no material")
   } else if missed > 0 && took.length() == starts.length() {
     self.notes.push("\{missed} of \{starts.length()} holes remove no material")
+  }
+  if missed == took.length() {
+    self.note_mesh(f, [], tools)
   }
   let gone = gone.filter(name => self.find(name) is None)
   if !gone.is_empty() {
@@ -408,6 +411,9 @@ fn Run::depth_to(
 ) -> Double raise Failure {
   let mut d = (t - start).dot(dir)
   for i, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("a hole beside a body not rebuilt")
     }

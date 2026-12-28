@@ -493,7 +493,7 @@ pub fn stacks_among(
       continue
     }
     guard b.brep is Some(brep) else {
-      unchecked.push((b.title, "its shape isn't known here"))
+      unchecked.push((b.title, no_shape(b)))
       continue
     }
     if b.holes is Some(_) {

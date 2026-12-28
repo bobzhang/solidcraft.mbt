@@ -174,6 +174,26 @@ pub fn masses(
 }
 
 ///|
+/// Why there is nothing exact to look at of a body.
+fn no_shape(b : @build.Shown) -> String {
+  if b.mesh is Some(_) {
+    "it is a mesh: use Convert Mesh to make it a solid first"
+  } else {
+    "its shape isn't known here"
+  }
+}
+
+///|
+/// The same as a sentence.
+fn without_shape(b : @build.Shown) -> String {
+  if b.mesh is Some(_) {
+    "\{b.title} is a mesh: use Convert Mesh to make it a solid first."
+  } else {
+    "The shape of \{b.title} isn't known here."
+  }
+}
+
+///|
 const OPEN_SURFACE : String = "it encloses no volume"
 
 ///|
@@ -201,11 +221,11 @@ fn weigh(
   for i in which {
     let b = shown[i]
     let skip = (why : String) => skipped.push((b.title, why))
-    guard b.brep is Some(brep) else {
-      skip("its shape isn't known here")
+    if b.brep is None && b.mesh is None {
+      skip(no_shape(b))
       continue
     }
-    if b.sheet {
+    if b.sheet || (b.mesh is Some(mesh) && !mesh.body().closed) {
       skip(OPEN_SURFACE)
       continue
     }
@@ -213,13 +233,29 @@ fn weigh(
       skip("it is left out of the mass")
       continue
     }
-    let again = match known.get(b.own_revision) {
-      Some(m) => m.at(b.place)
-      None => None
+    let again = match (b.mesh, known.get(b.own_revision)) {
+      (Some(mesh), _) =>
+        match mesh.body().moments() {
+          Some((volume, centre, gyration)) =>
+            Some({
+              volume,
+              area: mesh.body().area(),
+              centre,
+              gyration,
+              place: b.place,
+            })
+          None => None
+        }
+      (None, Some(m)) => m.at(b.place)
+      (None, None) => None
     }
     let m = match again {
       Some(m) => m
       None => {
+        guard b.brep is Some(brep) else {
+          skip("its volume can't be worked out")
+          continue
+        }
         let (found, inertia) = @tess.measure_inertia(brep) catch {
           e => {
             skip(e.message())

@@ -219,21 +219,34 @@ fn Making::parts(
       if b.not_final is Some(why) {
         warn("the body `\{b.title}` isn't built as the design says: \{why}")
       }
-      guard own.get(b.name) is Some({ shape: { brep: Some(brep), .. }, .. }) else {
+      guard own.get(b.name) is Some({ shape, .. }) &&
+        (shape.brep is Some(_) || shape.mesh is Some(_)) else {
         raise Refused("the body \"\{b.title}\" could not be built")
       }
+      // A body of triangles may be open, as a sheet is.
+      let open = b.sheet || (shape.mesh is Some(mesh) && !mesh.body().closed)
       let to = if b.place.columns == place.frame.columns {
         Mat::identity()
       } else {
         back.times(mat_of(b.place))
       }
-      let mesh = @tess.tessellate(brep, self.spec) catch {
-        e =>
-          raise Refused(
-            "the body \"\{b.title}\" could not be meshed: \{e.message()}",
-          )
+      let (positions, facets) = match (shape.mesh, shape.brep) {
+        (Some(mesh), _) => {
+          let body = mesh.body()
+          (body.points, body.triangles)
+        }
+        (None, Some(brep)) => {
+          let mesh = @tess.tessellate(brep, self.spec) catch {
+            e =>
+              raise Refused(
+                "the body \"\{b.title}\" could not be meshed: \{e.message()}",
+              )
+          }
+          (mesh.positions, mesh.triangles)
+        }
+        (None, None) => ([], [])
       }
-      triangles += mesh.triangles.length()
+      triangles += facets.length()
       if triangles > MOST_TRIANGLES {
         raise Refused(
           "that makes more than \{MOST_TRIANGLES} triangles: export coarser meshes",
@@ -247,10 +260,10 @@ fn Making::parts(
       }
       let corner = (i : Int32) => i.reinterpret_as_uint()
       let written = @meshio.weld_closed(
-          mesh.positions.map(p => to.point(p).scale(1.0e-3)),
-          mesh.triangles.map(t => (corner(t.0), corner(t.1), corner(t.2))),
+          positions.map(p => to.point(p).scale(1.0e-3)),
+          facets.map(t => (corner(t.0), corner(t.1), corner(t.2))),
           0.0,
-          require_closed=!b.sheet,
+          require_closed=!open,
           as_f32=true,
         ).mesh
       let any = @meshio.has_surviving_facets(
@@ -258,7 +271,7 @@ fn Making::parts(
         written.triangles,
         as_f32=true,
       )
-      let closed = !b.sheet &&
+      let closed = !open &&
         any &&
         @meshio.mesh_topology_note(
           written.positions,
@@ -283,7 +296,7 @@ fn Making::parts(
             "body `\{b.title}`: its inertia isn't known here, so it adds no mass",
           )
         None =>
-          if !b.sheet &&
+          if !open &&
             masses.skipped.iter().find_first(s => s.0 == b.title)
             is Some((_, why)) {
             warn("body `\{b.title}` adds no mass: \{why}")
@@ -298,7 +311,7 @@ fn Making::parts(
         warn(
           "body `\{b.title}` has no triangles at 32-bit float precision: left out of the meshes",
         )
-      } else if b.sheet {
+      } else if open {
         let adds = if word == "mesh" {
           "no mass or collision"
         } else {
@@ -318,9 +331,9 @@ fn Making::parts(
         "none" => ()
         _ => {
           // In the box of its mesh, which its flat and round faces reach but for the chord.
-          let mut lo = to.point(mesh.positions.get(0).unwrap_or(vec3_zero))
+          let mut lo = to.point(positions.get(0).unwrap_or(vec3_zero))
           let mut hi = lo
-          for p in mesh.positions {
+          for p in positions {
             let p = to.point(p)
             lo = vec3(
               Double::min(lo.x, p.x),

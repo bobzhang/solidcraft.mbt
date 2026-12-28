@@ -613,6 +613,9 @@ fn Run::apply_ready(
     Some(took) =>
       if took.all(t => !t) {
         self.note_unchanged(f, if operation == "cut" { Cut } else { Join })
+        if operation == "cut" && f.kind == "extrude" {
+          self.note_mesh(f, named, operands)
+        }
       }
     None => ()
   }
@@ -674,6 +677,7 @@ fn Run::apply_operands(
     return None
   }
   guard kind is Some(kind) else { return None }
+  targets = self.without_meshes(targets, kind, named)
   targets = self.without_surfaces(f, targets, operands, kind, named)
   let frame = self.document.component_transform(f.component)
   let into = targets.map(i => {
@@ -1015,7 +1019,7 @@ fn Run::join(
   }
   let mut had = 0
   for one in live {
-    if one.1.brep is None {
+    if one.1.brep is None && one.1.mesh is None {
       raise NotCovered("`\{one.0}`, which this step works on,")
     }
   }
@@ -1056,6 +1060,10 @@ fn Run::join(
     }
     let keep = met.get(0).unwrap_or(0)
     let (name, shape) = live[keep]
+    // A mesh takes in nothing, and is passed over where the tool meets a solid.
+    if shape.mesh is Some(_) {
+      raise Failure::Invalid("invalid input: a boolean \{NEEDS_SOLID}")
+    }
     let mut joined = match made.get(0) {
       Some(union) => union
       None => self.after_boolean(f, name, shape, tool, Join)

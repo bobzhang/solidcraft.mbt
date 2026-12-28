@@ -530,7 +530,9 @@ priv struct Moving {
 /// The moves of all bodies: `play` shows the copy at every sample, with its number and its step.
 fn moving(
   model : @build.Model,
-  play : ((@build.Model, Int32, Double) -> Unit raise @joints.JointError) -> Stopped raise @joints.JointError,
+  play : (
+    (@build.Model, Int32, Double) -> Unit raise @joints.JointError,
+  ) -> Stopped raise @joints.JointError,
 ) -> Moving raise @joints.JointError {
   let setting = model.joint_setting()
   let at = (setting : @joints.Setting, path : Array[UInt64]) => {
@@ -562,7 +564,12 @@ fn moving(
       bodies.push(i)
     }
   }
-  { step, moves: all.map(moves => bodies.map(i => moves[i])), bodies, stopped, }
+  {
+    step,
+    moves: all.map(moves => bodies.map(i => moves[i])),
+    bodies,
+    stopped,
+  }
 }
 
 ///|
@@ -696,7 +703,9 @@ fn Line::sampled(
     let moved = drive_to(
       copy,
       (_, assembly) => {
-        let values = assembly.joint(self.joint).map_or([], j => j.values.copy())
+        let values = assembly
+          .joint(self.joint)
+          .map_or([], j => j.values.copy())
         while values.length() < self.count {
           values.push(0.0)
         }

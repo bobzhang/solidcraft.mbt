@@ -18,6 +18,7 @@ import {
   "bobzhang/solidcraft/inspect",
   "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/numerics",
+  "bobzhang/solidcraft/nurbs",
   "bobzhang/solidcraft/pixels",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/regions",
