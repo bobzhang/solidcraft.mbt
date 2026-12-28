@@ -160,7 +160,14 @@ pub fn Model::part_image(
     let doubtful = !opposite &&
       along is None &&
       seats.has_doubtful_symmetry(o.component, inactive)
-    { axis, middle, own: own.columns, place: place.columns, bodies, doubtful, }
+    {
+      axis,
+      middle,
+      own: own.columns,
+      place: place.columns,
+      bodies,
+      doubtful,
+    }
   } catch {
     e => raise e.for_joint()
   }
@@ -186,9 +193,7 @@ fn Seats::has_doubtful_symmetry(
   document.features
   .iter()
   .any(f => {
-    f.kind == "mirror" &&
-    is_on(f.fields, "combine") &&
-    shown.contains(f.component)
+    f.kind == "mirror" && is_on(f.fields, "combine") && shown.contains(f.component)
   })
 }
 

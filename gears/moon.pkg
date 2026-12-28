@@ -1,0 +1,22 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/sketchedit",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/int",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/timeline",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+} for "test"
