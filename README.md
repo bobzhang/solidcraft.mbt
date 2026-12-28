@@ -451,6 +451,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   in another order: on thickened sheets, and on ordinary solids with slanted holes or countersinks, for example. In 19 of
   206 designs with thickened sheets at least one name leads to a wrong edge or face. Look over the rounds and chamfers of
   such designs after opening them. A corrected version is being tested.
+- In a design made in SolidCraft, a step that picks a corner on a round rim, where a cut lies flush with the rim's face,
+  can land in another place without a word: a mirror about a plane through such a corner did so in 147 of 155 designs
+  made for this. Check such planes, points and mirrors after opening. The corrected version refuses them.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
   touch in only one point, a counterbored hole that reaches over a whole bend of small radius, and a slightly slanted
   cut in a bend that ends within the thickness of the sheet and went straight through. Open such designs again.
