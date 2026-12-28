@@ -401,7 +401,7 @@ function renderTools() {
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft", "solid_sweep"]];
-const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "wedge", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_joint_plate", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "parting_draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_midsurface", "surface_fillet", "surface_chamfer", "surface_match", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_jog", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
+const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "wedge", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_joint_plate", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "parting_draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_midsurface", "surface_fillet", "surface_chamfer", "surface_match", "surface_fair", "surface_rebuild", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_jog", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
 /** The menus of the parts, in their order: [title, [{ part, icon, items }]]. */
 const PART_MENUS = ["Assembly", "Drawings", "Variants", "Details", "Inspect", "View"];
 const partMenus = () => [...Map.groupBy(parts.flatMap(p => [p.menu || []].flat().map(m => ({ part: p, ...m }))), m => m.title)].sort((a, b) => PART_MENUS.indexOf(a[0]) - PART_MENUS.indexOf(b[0]));
@@ -570,6 +570,8 @@ const TOOLS = {
   surface_chamfer: { title: "Surface Chamfer", name: "SurfaceChamfer", tip: "A flat strip between two surfaces that cross", pick: "refs", fields: [{ key: "a", label: "First surface, on the side that stays", ref: ["face"] }, { key: "b", label: "Other surface, on the side that stays", ref: ["face"] }, { key: "distance", label: "Distance", value: "5 mm", half: true }, { key: "distance2", label: "On the other (or empty)", value: "", half: true, free: true }, { key: "trim", label: "Cut back and join", options: [["both", "Both surfaces"], ["first", "Only the first"], ["none", "Neither: just the strip"]], value: "both" }] },
   surface_match: { title: "Match Surface", name: "SurfaceMatch", tip: "Bend a surface so that it meets another smoothly", pick: "refs", fields: [{ key: "surface", label: "Surface to bend", ref: ["face"] }, { key: "on_edges", label: "Edges of the other it should meet", ref: ["edge"], many: true }, { key: "order", label: "Meets it", options: [["g0", "At the edge only"], ["g1", "Smoothly (tangent)"], ["g2", "Smoothly, curvature too"]], value: "g2" }] },
   unstitch: { title: "Unstitch", tip: "Take faces of a surface apart, to be surfaces of their own", pick: "refs", fields: [{ key: "on_faces", label: "Faces", ref: ["face"], many: true }, { key: "take", label: "Take apart", options: [["faces", "The faces picked"], ["all", "All faces of the body"]], value: "faces" }] },
+  surface_fair: { title: "Fair", name: "Fair", tip: "Smooth a freeform surface while its edges stay", pick: "refs", fields: [{ key: "on_faces", label: "Faces", ref: ["face"], many: true }, { key: "take", label: "Smooth", options: [["faces", "The faces picked"], ["all", "All faces of the body"]], value: "faces" }, { key: "strength", label: "Strength, above 0 to 1", value: "1" }, { key: "iterations", label: "Steps", value: "1" }, { key: "edges", label: "Its edges", options: [["keep", "Stay, and so does the way it meets others"], ["move", "May move"]], value: "keep" }, { key: "tolerance", label: "Moves by no more than (or empty)", value: "", free: true }] },
+  surface_rebuild: { title: "Rebuild", name: "Rebuild", tip: "Give a freeform surface other degrees and spans, within a tolerance", pick: "refs", fields: [{ key: "on_faces", label: "Faces", ref: ["face"], many: true }, { key: "degree_u", label: "Degree along U", value: "3" }, { key: "degree_v", label: "Degree along V", value: "3" }, { key: "spans_u", label: "Spans along U", value: "4" }, { key: "spans_v", label: "Spans along V", value: "4" }, { key: "tolerance", label: "Off by no more than", value: "0.05" }, { key: "continuity", label: "Where it met others smoothly", options: [["keep", "It still does"], ["g0", "Only the edge stays"]], value: "keep" }] },
   reverse_normal: { title: "Reverse Normal", name: "ReverseNormal", tip: "Turn a surface inside out", pick: "refs", fields: [{ key: "on_faces", label: "Faces", ref: ["face"], many: true }, { key: "take", label: "Turn over", options: [["faces", "The faces picked"], ["all", "All faces of the body"]], value: "all" }] },
   surface_offset: { title: "Offset Surface", name: "OffsetSurface", tip: "A skin at a distance from a face", pick: "face", ask: "Click the face to follow.", fields: [{ key: "distance", label: "Distance", value: "2 mm" }] },
   thicken: { title: "Thicken", tip: "Make a solid of a surface", pick: "bodies", ask: "Click the surfaces to thicken.", fields: [{ key: "thickness", label: "Thickness", value: "2 mm", half: true }, { key: "sides", label: "To", options: [["one", "One side"], ["both", "Both sides, half each"]], value: "one", half: true }] },
@@ -1863,11 +1865,12 @@ if (view) {
     drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, pan, button: e.button, pivot: pan ? null : pivotAt(e.clientX, e.clientY) };
     // A part of the page may take hold of what is under the pointer: then it moves, not the camera.
     if (touches.size > 1) letGo(false);
-    else if (part?.grab && e.button === 0 && !pan && !view.dragging) { const hit = hitAt(e.clientX, e.clientY); drag.held = hit.point ? part.grab(hit) : null; drag.at = hit.point; }
+    else if (e.button === 0 && !pan && (drag.held = part?.hold?.(e) || null)) { drag.at = drag.held.at; drag.own = true; }
+    else if (part?.grab && e.button === 0 && !pan && !view.dragging) { const hit = hitAt(e.clientX, e.clientY); drag.held = hit.point ? part.grab(hit, e) : null; drag.at = hit.point; }
     if (touches.size === 2) drag.pinch = pinch();
     $("#tip").hidden = true;
   });
-  const letGo = made => { const held = drag?.held; if (!held) return; drag.held = null; made && drag.moved ? held.drop() : held.leave(); };
+  const letGo = made => { const held = drag?.held; if (!held) return; drag.held = null; made && drag.moved ? held.drop() : held.leave(made); };
   // The pointer's place on the plane through what is held, square to the look.
   const across = (x, y, at) => { const r = c.getBoundingClientRect(), [o, d] = view.cam.ray(x - r.left, y - r.top, r.width, r.height), b = view.cam.back(); return V.add(o, V.mul(d, V.dot(V.sub(at, o), b) / V.dot(d, b))); };
   const pinch = () => { const [a, b] = [...touches.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; };
@@ -1885,7 +1888,7 @@ if (view) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
     drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
-    if (drag.held) { drag.held.move(across(e.clientX, e.clientY, drag.at)); return view.setHover(null); }
+    if (drag.held) { drag.held.move(across(e.clientX, e.clientY, drag.at), e); return view.setHover(null); }
     const does = drag.pan || drag.button !== 0 ? "" : view.dragging;
     drag.pan || does === "pan" ? view.cam.pan(dx, dy, h) : does === "zoom" ? view.cam.zoomAt(Math.exp(dy * 0.006), drag.pivot || view.cam.target) : view.cam.orbitAbout(dx, dy, drag.pivot);
     view.setHover(null);
@@ -1894,7 +1897,7 @@ if (view) {
   const up = e => {
     touches.delete(e.pointerId);
     letGo(e.type === "pointerup");
-    if (drag && !drag.moved && drag.button === 0 && state && e.type === "pointerup") {
+    if (drag && !drag.moved && !drag.own && drag.button === 0 && state && e.type === "pointerup") {
       const p = view.pick(e.clientX, e.clientY), b = p && state.bodies[p.body];
       if (part?.through && p) page.close();
       if (part) part.click?.(hitAt(e.clientX, e.clientY));

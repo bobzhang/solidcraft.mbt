@@ -593,7 +593,17 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
                         match mended(s, d, what, asked) {
                           Some(next) => next
                           None =>
-                            raise Unfit("There is no such change of a drawing.")
+                            match set_up(s, d, what, asked, made) {
+                              Some(next) => next
+                              None =>
+                                match moved_by(s, d, what, asked, made) {
+                                  Some(next) => next
+                                  None =>
+                                    raise Unfit(
+                                      "There is no such change of a drawing.",
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -770,7 +780,12 @@ fn asked_picture(
 ///|
 /// The name of the side a view looks from, or "" when it is none of the usual ones.
 fn seen_from(basis : @values.Plane) -> String {
-  let toward = basis.x.cross(basis.y)
+  side_towards(basis.x.cross(basis.y))
+}
+
+///|
+/// The name of the usual view that looks from `toward`, or "".
+fn side_towards(toward : @values.Vec3) -> String {
   for
     name in [
       "front", "back", "top", "bottom", "left", "right", "iso_front_right", "iso_front_left",

@@ -807,12 +807,13 @@ export class Sketcher {
     }
     return best;
   }
-  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. */
+  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. With `full` false only a ring. */
   #spots(g, w, h) {
     const color = document.documentElement.dataset.theme === "light" ? "#b25c00" : "#ffb45c";
-    for (const { at, text } of this.spots) {
+    for (const { at, text, full } of this.spots) {
       const [x, y] = this.view.cam.toScreen(at, w, h);
-      g.fillStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : 3.5, 0, 7); g.fill();
+      g.fillStyle = g.strokeStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : full == null ? 3.5 : full ? 6 : 4, 0, 7);
+      if (full === false) { g.lineWidth = 1.6; g.stroke(); } else g.fill();
       if (text?.length > 2) {
         g.font = "600 12px system-ui"; g.textAlign = "left"; g.textBaseline = "middle";
         const wide = g.measureText(text).width; g.beginPath(); g.roundRect(x + 8, y - 10, wide + 12, 20, 5); g.fill(); g.fillStyle = "#1b1f27"; g.fillText(text, x + 14, y + 0.5);

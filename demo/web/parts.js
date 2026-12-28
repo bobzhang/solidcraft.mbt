@@ -14,7 +14,8 @@
 //   through: true   it takes no clicks: one on a body closes it and selects as ever
 //   bodies:  () => true         whole bodies are what `click` takes: a click on one in the browser is
 //            the same, with { body, name } alone
-//   grab:    hit => ({ move: point => {}, drop: () => {}, leave: () => {} }) or null
+//   hold:    event => the same as grab gives, with `at`, its place, for a handle that needs no body under the pointer
+//   grab:    (hit, event) => ({ move: (point, event) => {}, drop: () => {}, leave: () => {} }) or null
 //            the pointer went down on a body: takes hold of it instead of turning the view. `move`
 //            gets the pointer's place in the plane of the screen through the grabbed point; `drop`
 //            comes after a move, `leave` when there was none or a second finger came
@@ -74,6 +75,7 @@
 //
 // Files a part needs (a font, a table) are fetched when they are first needed, not before.
 // Names of elements begin with the part's name. A part never touches another one's.
+import assemble from "./parts/assemble.js";
 import bom from "./parts/bom.js";
 import canvases from "./parts/canvases.js";
 import components from "./parts/components.js";
@@ -83,8 +85,10 @@ import frames from "./parts/frames.js";
 import profiles from "./parts/profiles.js";
 import folders from "./parts/folders.js";
 import seeing from "./parts/seeing.js";
+import edit_face from "./parts/edit_face.js";
 import explode from "./parts/explode.js";
 import files from "./parts/files.js";
+import gears from "./parts/gears.js";
 import history from "./parts/history.js";
 import inspect from "./parts/inspect.js";
 import joints from "./parts/joints.js";
@@ -101,6 +105,7 @@ import shading from "./parts/shading.js";
 import stack from "./parts/stack.js";
 import variants from "./parts/variants.js";
 import outline from "./parts/outline.js";
+import stands from "./parts/stands.js";
 import studies from "./parts/studies.js";
 import timeline from "./parts/timeline.js";
 import viewfile from "./parts/viewfile.js";
@@ -109,4 +114,4 @@ import views from "./parts/views.js";
 import picture from "./parts/picture.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, joints, studies, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];
+export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, gears, studies, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];

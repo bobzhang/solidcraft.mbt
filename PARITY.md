@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 612 can be done in it and 87 partly; designs made with 5 more open and rebuild. 425 are not there.
+Of 1129 commands that make sense in a web page, 640 can be done in it and 89 partly; designs made with 2 more open and rebuild. 398 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -17,7 +17,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Sketch | 170 | 126 | 8 | 1 | 35 | 0 |
 | Solid modelling | 50 | 39 | 8 | 0 | 3 | 0 |
-| Surfaces | 33 | 20 | 0 | 4 | 9 | 0 |
+| Surfaces | 33 | 23 | 0 | 1 | 9 | 0 |
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
 | Sheet metal | 22 | 14 | 4 | 0 | 4 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
@@ -25,19 +25,19 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Assembly joints | 21 | 21 | 0 | 0 | 0 | 0 |
 | Configurations | 10 | 10 | 0 | 0 | 0 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
-| Inspect | 44 | 43 | 0 | 0 | 1 | 0 |
+| Inspect | 44 | 44 | 0 | 0 | 0 | 0 |
 | Files | 37 | 10 | 8 | 0 | 11 | 8 |
 | Documents | 5 | 4 | 0 | 0 | 1 | 0 |
 | Edit | 5 | 5 | 0 | 0 | 0 | 0 |
 | appearance | 10 | 3 | 1 | 0 | 6 | 0 |
-| assembly | 12 | 7 | 0 | 0 | 5 | 0 |
+| assembly | 12 | 12 | 0 | 0 | 0 | 0 |
 | body | 9 | 3 | 1 | 0 | 5 | 0 |
 | browser | 19 | 9 | 4 | 0 | 6 | 0 |
 | canvas | 8 | 6 | 0 | 0 | 2 | 0 |
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 85 | 19 | 0 | 21 | 0 |
+| drawing | 125 | 101 | 18 | 0 | 6 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -57,7 +57,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | parts | 6 | 0 | 0 | 0 | 6 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
 | pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
-| pulley | 1 | 0 | 0 | 0 | 1 | 0 |
+| pulley | 1 | 1 | 0 | 0 | 0 | 0 |
 | render | 65 | 2 | 4 | 0 | 59 | 0 |
 | scan | 1 | 0 | 0 | 0 | 1 | 0 |
 | select | 12 | 5 | 3 | 0 | 4 | 0 |
@@ -71,14 +71,14 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | weld | 16 | 0 | 0 | 0 | 16 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
-| assemble | 3 | 0 | 0 | 0 | 3 | 0 |
+| assemble | 3 | 2 | 1 | 0 | 0 | 0 |
 | bend_note | 3 | 0 | 0 | 0 | 3 | 0 |
-| gear | 2 | 0 | 0 | 0 | 2 | 0 |
+| gear | 2 | 0 | 2 | 0 | 0 | 0 |
 | generator | 6 | 0 | 0 | 0 | 6 | 0 |
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 612 | 87 | 5 | 425 | 53 |
+| **All** | 1182 | 640 | 89 | 2 | 398 | 53 |
 
 ## Sketch
 
@@ -285,7 +285,7 @@ Not there: `solid.convert_blend`, `solid.loft.handles`, `solid.cam`.
 | Surface Chamfer | `surface.chamfer` | page |  |
 | Extend | `surface.extend` | page | By a distance; not up to something. |
 | Surface Extrude | `surface.extrude` | page |  |
-| Fair Surface | `surface.fair` | engine |  |
+| Fair Surface | `surface.fair` | page |  |
 | Surface Fillet | `surface.fillet` | page |  |
 | Surface Loft | `surface.loft` | page | Through the lines of sketches; no rails, centre line or edges. |
 | Match Surface | `surface.match` | page |  |
@@ -301,9 +301,9 @@ Not there: `solid.convert_blend`, `solid.loft.handles`, `solid.cam`.
 | Trim | `surface.trim` | page | By a plane, a face, a whole surface, the lines of a sketch, or two by each other; not yet lines at an angle, some lines only, or several parts kept. |
 | Unstitch | `surface.unstitch` | page |  |
 | Untrim | `surface.untrim` | page |  |
-| Edit Face | `surface.edit_face` | engine |  |
+| Edit Face | `surface.edit_face` | page |  |
 | Surface from Net | `surface.from_net` | engine |  |
-| Rebuild Surface | `surface.rebuild` | engine |  |
+| Rebuild Surface | `surface.rebuild` | page |  |
 
 Not there: `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`, `surface.loft.handles`, `surface.tspline`, `surface.tspline.move_points`, `surface.tspline.split`, `surface.tspline.merge`, `surface.tspline.net`.
 
@@ -495,6 +495,7 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 | Clearance | `inspect.clearance` | page |  |
 | Component Colors | `inspect.colored_components` | page |  |
 | Compare Bodies | `inspect.compare` | page |  |
+| Compare Picture | `inspect.compare_picture` | page |  |
 | Continuity Analysis | `inspect.continuity` | page |  |
 | Curvature Comb Analysis | `inspect.curvature_comb` | page |  |
 | Curvature Map Analysis | `inspect.curvature_map` | page |  |
@@ -531,8 +532,6 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 | Sweep Clearance | `inspect.sweep_clearance` | page |  |
 | Tolerance Stackup | `inspect.tolerance_stack` | page |  |
 | Where Used | `inspect.where_used` | page |  |
-
-Not there: `inspect.compare_picture`.
 
 ## Files
 
@@ -603,9 +602,12 @@ Not there: `appearance.chain`, `appearance.favorite`, `appearance.library`, `app
 | Constrain | `assembly.constraint.create` | page |  |
 | Edit Constraint | `assembly.constraint.edit` | page |  |
 | Mass Properties | `assembly.mass_properties` | page |  |
+| Stability | `assembly.stability` | page |  |
+| Drag Scope | `assembly.drag_scope` | page |  |
+| Mark Contact Intended | `assembly.intended_contact.add` | page |  |
+| Remove Intended Contact | `assembly.intended_contact.remove` | page |  |
+| List Intended Contacts | `assembly.intended_contact.list` | page |  |
 | Propagate Changes | `assembly.propagate` | page |  |
-
-Not there: `assembly.stability`, `assembly.drag_scope`, `assembly.intended_contact.add`, `assembly.intended_contact.remove`, `assembly.intended_contact.list`.
 
 ## body
 
@@ -688,22 +690,27 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Set Automatic Center Marks | `drawing.auto_center_mark.set` | page |  |
 | Add Balloon | `drawing.balloon.add` | page |  |
 | Delete Balloon | `drawing.balloon.delete` | page |  |
-| Edit Balloon | `drawing.balloon.edit` | partly | Its place. |
+| Edit Balloon | `drawing.balloon.edit` | page |  |
+| Inspect Balloon | `drawing.balloon.inspect` | page |  |
 | Repair Balloon | `drawing.balloon.repair` | page |  |
+| Preview View Breaks | `drawing.break.preview` | partly | By how much the picture gets shorter; not what is left of its lines. |
 | Add Center Line | `drawing.center_line.add` | page |  |
 | Edit Center Line | `drawing.center_line.edit` | page |  |
+| Inspect Center Line | `drawing.center_line.inspect` | page |  |
 | Remove Center Line | `drawing.center_line.remove` | page |  |
 | Add Center Mark | `drawing.center_mark.add` | page |  |
 | Edit Center Mark | `drawing.center_mark.edit` | page |  |
+| Inspect Center Mark | `drawing.center_mark.inspect` | page |  |
 | Remove Center Mark | `drawing.center_mark.remove` | page |  |
 | Check Drawing | `drawing.check` | page |  |
 | Close Drawing | `drawing.close` | page |  |
 | Create Drawing | `drawing.create` | page |  |
 | Delete Drawing | `drawing.delete` | page |  |
 | Add Drawing Dimension | `drawing.dimension.add` | partly | Lengths, distances, angles, diameters and radii; rows of them from one to the next or from the first; no tolerances. |
-| Edit Drawing Dimension | `drawing.dimension.edit` | partly | Its place, text and decimals. |
+| Edit Drawing Dimension | `drawing.dimension.edit` | partly | Place, text, decimals, tolerance, ends, kind, direction, side and reading; not which points a row of dimensions has. |
 | Model Dimensions | `drawing.dimension.from_model` | page |  |
-| Repair Drawing Dimension | `drawing.dimension.repair` | partly | A lost corner, line or axis is shown again by a click; for a lost face a new dimension is needed. |
+| Inspect Drawing Dimension | `drawing.dimension.inspect` | page |  |
+| Repair Drawing Dimension | `drawing.dimension.repair` | partly | A lost corner, line, axis or flat face is shown again by a click, a face by the line that shows it from its side; not a round face, and there is no list of faces. |
 | Export Sheet | `drawing.export` | page |  |
 | Delete Sheet Fill | `drawing.fill.delete` | page |  |
 | Edit Sheet Fill | `drawing.fill.edit` | page |  |
@@ -715,6 +722,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Add Note | `drawing.note.add` | page |  |
 | Delete Note | `drawing.note.delete` | page |  |
 | Edit Note | `drawing.note.edit` | page |  |
+| Inspect Note | `drawing.note.inspect` | page |  |
 | Open Drawing | `drawing.open` | page |  |
 | Renumber | `drawing.parts_list.renumber` | page |  |
 | Delete Fill Pattern | `drawing.pattern.delete` | page |  |
@@ -734,20 +742,24 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Edit Revision Tag | `drawing.revision.tag.edit` | partly | Its place, size and text; not its sheet. |
 | Revision Table | `drawing.revision_table` | page |  |
 | Draw Sheet | `drawing.scene` | page |  |
+| What Is Under a Point | `drawing.scene.hit` | page |  |
+| Drawing Settings | `drawing.set` | page |  |
 | Add Sheet | `drawing.sheet.add` | page |  |
 | Delete Sheet | `drawing.sheet.delete` | page |  |
 | Reorder Sheets | `drawing.sheet.reorder` | page |  |
-| Sheet Settings | `drawing.sheet.set` | partly | Its name. |
+| Sheet Settings | `drawing.sheet.set` | page |  |
 | Create Sheet Sketch | `drawing.sketch.create` | partly | Lines, rectangles, circles and arcs on the sheet; not on a view, and without constraints and sizes. |
 | Edit Sheet Sketch | `drawing.sketch.edit` | partly | Shapes are added, moved and removed; no constraints and sizes. |
 | Fill Sheet Sketch | `drawing.sketch.fill` | page |  |
 | Inspect Sheet Sketch | `drawing.sketch.inspect` | partly | How many shapes there are, and which kind one is; not its measures. |
+| Drawing Status | `drawing.status` | page |  |
 | Define Symbol | `drawing.symbol.define` | partly | From what is drawn on the sheet, with one text; not on a view, and without painted parts. |
 | Delete Symbol | `drawing.symbol.delete` | page |  |
 | Edit Symbol | `drawing.symbol.edit` | partly | Its name; not its lines. |
 | Add Table | `drawing.table.add` | page |  |
 | Delete Table | `drawing.table.delete` | page |  |
-| Edit Table | `drawing.table.edit` | partly | The text of its cells, its place, and the levels of a parts list. |
+| Edit Table | `drawing.table.edit` | partly | Place, sheet, heading, sizes, columns, which rows, and the text of cells; no filter by a text. |
+| Inspect Table | `drawing.table.inspect` | page |  |
 | Apply Drawing Template | `drawing.template.apply` | page |  |
 | List Drawing Templates | `drawing.template.list` | page |  |
 | Save as Drawing Template | `drawing.template.save` | page |  |
@@ -757,38 +769,43 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Break View | `drawing.view.break` | page |  |
 | Copy View to Sheet | `drawing.view.copy_to_sheet` | page |  |
 | Detail View | `drawing.view.detail` | page |  |
-| Edit Drawing View | `drawing.view.edit` | page |  |
+| Edit Drawing View | `drawing.view.edit` | partly | Scale, look, direction, turn, name and label; not a detail's region or a section's line afterwards, nor how reference parts look. |
 | Flat Pattern View | `drawing.view.flat` | page |  |
 | Inspect Drawing View | `drawing.view.inspect` | page |  |
 | Move View | `drawing.view.move` | page |  |
 | Move View to Sheet | `drawing.view.move_to_sheet` | page |  |
 | Projected View | `drawing.view.projected` | page |  |
+| Projected View at Point | `drawing.view.projection_for` | page |  |
 | Section View | `drawing.view.section` | page |  |
 | Standard Views | `drawing.view.standard` | page |  |
 | Add Center Circle | `drawing.center_circle.add` | page |  |
 | Edit Center Circle | `drawing.center_circle.edit` | page |  |
+| Inspect Center Circle | `drawing.center_circle.inspect` | page |  |
 | Remove Center Circle | `drawing.center_circle.remove` | page |  |
 | Add Center Marks from Holes | `drawing.center_marks.from_holes` | page |  |
-| Attach Drawing Dimension | `drawing.dimension.attach` | partly | Corners, lines and axes; not the face of a dimension of a round face. |
+| Attach Drawing Dimension | `drawing.dimension.attach` | partly | Corners, lines, axes and flat faces seen from their side; not the face of a dimension of a round face. |
 | Set Dimension Spacing | `drawing.dimension_spacing.set` | page |  |
+| Drawing Dimension Snaps | `drawing.dimension.snaps` | page |  |
 | Open Drawing File | `drawing.open_file` | partly | It becomes a drawing of the design that is open; that it is the right one is told by the name of the file. |
 | Save Drawing to File | `drawing.save_file` | partly | The drawing stays in the design as well, and a later save doesn't write to that file. |
 | Add Feature Control Frame | `drawing.gdt.frame.add` | page |  |
 | Edit Feature Control Frame | `drawing.gdt.frame.edit` | page |  |
+| Inspect Feature Control Frame | `drawing.gdt.frame.inspect` | page |  |
 | Remove Feature Control Frame | `drawing.gdt.frame.remove` | page |  |
 | Add Datum Feature | `drawing.gdt.datum.add` | page |  |
 | Edit Datum Feature | `drawing.gdt.datum.edit` | page |  |
+| Inspect Datum Feature | `drawing.gdt.datum.inspect` | page |  |
 | Remove Datum Feature | `drawing.gdt.datum.remove` | page |  |
 | Set GD&T Standard | `drawing.gdt.standard` | page |  |
 | GD&T Choices | `drawing.gdt.choices` | page |  |
-| Move on Sheet | `drawing.object.move` | partly | One thing at a time, dragged on the sheet. |
+| Move on Sheet | `drawing.object.move` | page |  |
 | Place Symbol | `drawing.symbol.place` | page |  |
 | Edit Placed Symbol | `drawing.symbol.placed.edit` | page |  |
 | Delete Placed Symbol | `drawing.symbol.placed.delete` | page |  |
 | Inspect Placed Symbol | `drawing.symbol.placed.inspect` | page |  |
 | Import Drawing Template | `drawing.template.import` | page |  |
 
-Not there: `drawing.auto_center_mark.inspect`, `drawing.balloon.inspect`, `drawing.break.preview`, `drawing.center_line.inspect`, `drawing.center_mark.inspect`, `drawing.dimension.inspect`, `drawing.inspect`, `drawing.note.inspect`, `drawing.scene.hit`, `drawing.scene.line`, `drawing.set`, `drawing.status`, `drawing.table.inspect`, `drawing.update`, `drawing.view.projection_for`, `drawing.view.snapshot`, `drawing.center_circle.inspect`, `drawing.dimension.snaps`, `drawing.gdt.frame.inspect`, `drawing.gdt.datum.inspect`, `drawing.hardware_callout.add`.
+Not there: `drawing.auto_center_mark.inspect`, `drawing.inspect`, `drawing.scene.line`, `drawing.update`, `drawing.view.snapshot`, `drawing.hardware_callout.add`.
 
 Only planned in SolidCraft: `drawing.annotations.align`, `drawing.annotations.space`, `drawing.balloon`, `drawing.balloon.auto`, `drawing.centre_mark`, `drawing.check.planned`, `drawing.datum`, `drawing.dimension`, `drawing.dimension.chain`, `drawing.dimension.from_model.planned`, `drawing.dimension.suggest`, `drawing.dimension.tidy`, `drawing.gdt`, `drawing.hatch`, `drawing.hole_callout.planned`, `drawing.image`, `drawing.leader`, `drawing.line`, `drawing.note`, `drawing.note.chamfer`, `drawing.parts_list`, `drawing.replace_model`, `drawing.resources`, `drawing.revise.planned`, `drawing.revision.tag.add.planned`, `drawing.sheet_sketch`, `drawing.surface_texture`, `drawing.table.edit.planned`, `drawing.update.planned`, `drawing.view.auxiliary.planned`, `drawing.view.base.planned`, `drawing.view.copy_to_sheet.planned`, `drawing.view.detail.planned`, `drawing.view.draft`, `drawing.view.flat_pattern`, `drawing.view.move_to_sheet.planned`, `drawing.view.pictorial`, `drawing.view.projected.planned`, `drawing.view.section.planned`, `drawing.views.align`, `drawing.weld`, `drawing.centre_line`.
 
@@ -964,7 +981,9 @@ Not there: `pointcloud.delete`, `pointcloud.deviation`, `pointcloud.edit`, `poin
 
 ## pulley
 
-Not there: `pulley.insert`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Insert Pulley | `pulley.insert` | page |  |
 
 ## render
 
@@ -1112,7 +1131,11 @@ Not there: `annotation.plane.add`, `annotation.plane.edit`, `annotation.plane.de
 
 ## assemble
 
-Not there: `assemble.begin`, `assemble.finish`, `assemble.cancel`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Assemble Mode | `assemble.begin` | partly | joints can't be changed any more after a loose part was dragged freely |
+| Finish Assemble | `assemble.finish` | page |  |
+| Cancel Assemble | `assemble.cancel` | page |  |
 
 ## bend_note
 
@@ -1120,7 +1143,10 @@ Not there: `bend_note.place`, `bend_note.delete`, `bend_note.list`.
 
 ## gear
 
-Not there: `gear.edit`, `gear.insert`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Edit Gear | `gear.edit` | partly | spur gears only: slanted teeth are refused |
+| Insert Gear | `gear.insert` | partly | spur gears only: slanted teeth are refused |
 
 ## generator
 

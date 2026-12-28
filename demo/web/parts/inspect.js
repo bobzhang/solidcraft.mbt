@@ -214,7 +214,7 @@ export default page => {
   function rows() {
     if (!found) return [];
     const hole = (h, more) => ({ text: `Ø ${mm(h.d_mm)}${h.slot ? `, a slot ${mm(h.slot.length_mm)} long` : ""}`, ...more });
-    if (kind === "interference") return found.overlaps.map(o => ({ text: `${o.a} and ${o.b}`, dim: `${page.volume(o.volume)}${o.intended ? ` · meant so: ${o.intended}` : ""}`, of: o, at: o.center }));
+    if (kind === "interference") return found.overlaps.map(o => ({ text: `${o.a} and ${o.b}`, dim: `${page.volume(o.volume)}${o.intended ? ` · meant so: ${o.intended.replace(/^declared \((.*)\)$/s, "$1")}` : ""}`, of: o, at: o.center }));
     if (kind === "clearance") return [...found.overlaps.map(o => ({ text: `${o.a} and ${o.b}`, dim: `run into each other: ${page.volume(o.volume)}`, of: o, at: o.center })), ...found.near.map(n => ({ text: `${n.a} and ${n.b}`, dim: `${n.exact ? "" : "about "}${mm(n.distance)} apart`, of: n, at: n.from }))];
     if (kind === "machinability") return [...found.issues].sort((a, b) => (b.severity === "error") - (a.severity === "error")).map(x => ({ text: FAULTS[x.kind] || x.kind, dim: `${x.body} · ${x.message}`, of: x, at: x.location }));
     if (kind === "socket_reach") return found.blocked.map(b => ({ text: b.body, dim: `in the way ${mm(b.from)} from the edge on`, of: b, at: b.min.map((x, a) => (x + b.max[a]) / 2) }));
@@ -271,8 +271,8 @@ export default page => {
     }
     if (kind === "hole_stacks") out.push(p(f.stacks.length ? `${plural(f.stacks.length, "line")} of holes through more than one body.` : "No holes in a line through more than one body.", ""), ...(f.lone.length ? [p(`${plural(f.lone.length, "hole")} in one body only.`)] : []), ...left(f.unchecked, n => `${plural(n, "body", "bodies")} could not be looked at`));
     if (kind === "hole_stacks" && f.broken?.length) out.push(p(`Open to the side, not counted: ${f.broken.slice(0, 12).map(h => `${h.name} on ${h.body}, ${mm(h.d_mm)}`).join("; ")}${f.broken.length > 12 ? ` and ${f.broken.length - 12} more` : ""}.`, "warn"));
-    if (kind === "interference") out.push(p(f.overlaps.length ? `${plural(f.overlaps.length, "place", "places")} where bodies run into each other.` : f.unchecked.length ? "No overlap found where it could be looked at." : "No bodies run into each other.", ""), p(`${plural(f.bodies, "body", "bodies")} looked at.${f.below ? ` ${plural(f.below, "overlap")} too small to count.` : ""}${f.left_out ? ` ${plural(f.left_out, "pair")} left out.` : ""}`));
-    if (kind === "clearance") out.push(p(f.overlaps.length || f.near.length ? `${plural(f.overlaps.length + f.near.length, "pair")} too close.` : f.unchecked.length ? "None is too close where it could be looked at." : "None is too close.", ""), p(`${plural(f.bodies, "body", "bodies")} looked at.${f.intended.length ? ` ${plural(f.intended.length, "pair")} touch as they are meant to.` : ""}`));
+    if (kind === "interference") out.push(p(f.overlaps.length ? `${plural(f.overlaps.length, "place", "places")} where bodies run into each other${f.overlaps.some(o => o.intended) ? `, ${f.overlaps.every(o => o.intended) ? "all" : f.overlaps.filter(o => o.intended).length} meant so` : ""}.` : f.unchecked.length ? "No overlap found where it could be looked at." : "No bodies run into each other.", ""), p(`${plural(f.bodies, "body", "bodies")} looked at.${f.below ? ` ${plural(f.below, "overlap")} too small to count.` : ""}${f.left_out ? ` ${plural(f.left_out, "pair")} left out.` : ""}`));
+    if (kind === "clearance") out.push(p(f.overlaps.length || f.near.length ? `${plural(f.overlaps.length + f.near.length, "pair")} too close.` : f.unchecked.length ? "None is too close where it could be looked at." : "None is too close.", ""), p(`${plural(f.bodies, "body", "bodies")} looked at.${f.intended.length ? ` ${plural(f.intended.length, "pair")} ${f.intended.length === 1 ? "touches as it is" : "touch as they are"} meant to.` : ""}`));
     if (kind === "interference" || kind === "clearance") out.push(...left(f.unchecked, n => `${plural(n, "pair")} could not be looked at`));
     if (kind === "overhang") out.push(p(f.faces.length ? `${page.area(f.area)} on ${plural(f.faces.length, "face")} ${f.faces.length === 1 ? "leans" : "lean"} out further than that.` : f.unchecked.length ? "Nothing leans out further where it could be looked at." : "Nothing leans out further.", ""), ...(f.plate != null ? [p("What lies on the plate, at the lowest point, is left out.")] : []), ...left(f.unchecked, n => `${plural(n, "face or body", "faces or bodies")} could not be looked at`));
     if (kind === "thickness") {
@@ -327,6 +327,18 @@ export default page => {
     if (!all.length) return [];
     return [el("ul", { className: "list" }, ...all.slice(0, ROWS).map((r, i) => { const b = el("button", { className: "link", textContent: r.text, title: "Show it", onclick: () => { row = row === i ? -1 : i; show(); if (row >= 0 && r.at) aim(r.at); page.redraw(); } }); b.setAttribute("aria-pressed", row === i); return el("li", {}, b, el("div", { className: "dim", textContent: r.dim })); })), ...(all.length > ROWS ? [p(`And ${all.length - ROWS} more.`)] : [])];
   }
+  // ---- pairs that touch or overlap by design, kept in the design with the reason
+  let meant = null, because = ""; // [{ a, b, a_side, b_side, gone, reason }]
+  const PAIRS = kind => kind === "interference" || kind === "clearance";
+  const learnMeant = () => page.call("meant", JSON.stringify({ act: "list" })).then(got => { meant = got.pairs || []; if (on) page.redraw(); }, () => {});
+  const setMeant = (what, ask) => page.change(what, "meant", JSON.stringify(ask)).then(got => { meant = got.pairs; because = ""; }, e => { why = e.message; page.redraw(); });
+  function meantSo() {
+    if (!PAIRS(kind)) return [];
+    const now = rows()[row]?.of, out = [];
+    if (now?.a && !now.intended) out.push(el("h4", { textContent: `${now.a} and ${now.b}` }), el("div", { className: "field" }, el("label", { htmlFor: "inspect-because", textContent: "They are meant to, because" }), el("input", { type: "text", id: "inspect-because", value: because, maxLength: 500, oninput: e => { because = e.target.value; } })), el("div", { className: "acts" }, page.button("They are meant to", () => { if (!because.trim()) { why = "Say why they are meant to."; return page.redraw(); } setMeant("Marking the pair", { act: "add", a: now.a, b: now.b, reason: because.trim() }); })));
+    if (meant?.length) out.push(el("h4", { textContent: "Meant so" }), ...meant.slice(0, ROWS).map(m => el("div", { className: "row" + (m.gone ? " off" : ""), title: m.reason }, el("span", { className: "name", textContent: `${m.a} and ${m.b}` }), Object.assign(page.button("Not any more", () => setMeant("Unmarking the pair", { act: "remove", a: m.a_side, b: m.b_side })), { title: `${m.reason}. Look at ${m.a} and ${m.b} again` }))), ...(meant.some(m => m.gone) ? [p("What is grey is no longer in the design.")] : []));
+    return out;
+  }
   /** Turn to a place without coming closer. */
   function aim(point) { if (!page.view) return; const c = page.view.cam.copy(); c.target = [...point]; page.view.moveTo(c); }
   const field = (id, label, key, dim) => el("div", { className: "field" }, el("label", { htmlFor: "inspect-" + id, textContent: label }), el("input", { type: "text", id: "inspect-" + id, value: z[key], spellcheck: false, onchange: e => { z[key] = e.target.value; ask(); } }), ...(dim ? [p(dim)] : []));
@@ -348,7 +360,7 @@ export default page => {
       // The numbers of faces and edges may be others now.
       picks = [];
       bodies = opened ? [] : bodies.filter(n => index(n) >= 0);
-      if (on) { page.mark({}); again(); }
+      if (on) { page.mark({}); if (PAIRS(kind)) learnMeant(); again(); }
     },
     closed: () => { on = false; second?.end(); second = null; waits++; found = null; bodies = []; picks = []; },
     bodies: () => how().pick === "body",
@@ -386,7 +398,7 @@ export default page => {
         ...(kind === "compare" ? [field("tolerance", `Overlook differences up to, in ${units()}`, "tolerance")] : []),
         ...(kind === "isocurve" ? [field("count", "Curves each way", "count")] : []),
         ...(kind === "curvature_comb" ? [field("across", "Curves each way on a face", "across"), field("density", "Teeth to a curve", "density"), field("scale", "Length of the teeth", "scale", "Left empty: as fits the design.")] : []),
-        ...(busy ? [el("p", { role: "status", textContent: "Looking…" }), ...(slow ? [p(slow, "warn")] : []), ...(LONG.has(kind) ? [page.button("Stop", halt)] : [])] : []), ...said(), ...list(),
+        ...(busy ? [el("p", { role: "status", textContent: "Looking…" }), ...(slow ? [p(slow, "warn")] : []), ...(LONG.has(kind) ? [page.button("Stop", halt)] : [])] : []), ...said(), ...list(), ...meantSo(),
         el("p", { className: "bad", id: "inspect-why", role: "alert", textContent: plain(why) }),
         el("div", { className: "end" }, page.button("Close", () => page.close()), ...(!found && !busy && !how().auto ? [page.button("Look", ask, true)] : [])),
       ];
@@ -394,6 +406,6 @@ export default page => {
   };
   let joints = []; // those a part can move by
   const learn = async () => { try { const { joints: all = [] } = await page.call("joint_list"); joints = all.filter(j => j.values.length && !j.suppressed).map(j => ({ id: j.id, name: j.name, turns: j.values[0].turn })); } catch { joints = []; } if (!joints.some(j => String(j.id) === z.joint)) z.joint = ""; if (on) page.redraw(); };
-  function open(k) { kind = k; if (k === "sweep_clearance") learn(); found = null; bodies = []; picks = []; on = true; page.open(me); on = true; again(); }
+  function open(k) { kind = k; because = ""; if (k === "sweep_clearance") learn(); if (PAIRS(k)) learnMeant(); found = null; bodies = []; picks = []; on = true; page.open(me); on = true; again(); }
   return me;
 };
