@@ -17,7 +17,7 @@ pub const MAX_TRIANGLES : Int32 = 2_000_000
 ///|
 /// How many pairs of triangles are compared at most. A corner with thousands of triangles about it
 /// has them all compared for each that goes.
-const MOST_PAIRS : Int32 = 100_000_000
+const MOST_PAIRS : Int32 = 150_000_000
 
 ///|
 /// 64 roundings of 1.
@@ -238,7 +238,7 @@ fn Mesh::moved(
       was.dot(is_) > LEAST_DOT else {
       return None
     }
-    changes.push({ tri: { ids, at, }, box: box_of(at), })
+    changes.push({ tri: { ids, at, seen: -1, }, box: box_of(at), })
   }
   Some(changes)
 }
@@ -446,7 +446,7 @@ pub fn reduce(
       quadrics[v] = sum
       about[v].push(id)
     }
-    faces[id] = Some({ ids: [t.0, t.1, t.2], at, })
+    faces[id] = Some({ ids: [t.0, t.1, t.2], at, seen: -1, })
   }
   let mesh : Mesh = {
     points,

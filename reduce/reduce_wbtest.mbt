@@ -642,7 +642,7 @@ test "the signs are exact" {
 
 ///|
 fn tri(ids : FixedArray[Int32], at : FixedArray[Vec3]) -> Tri {
-  { ids, at, }
+  { ids, at, seen: -1, }
 }
 
 ///|

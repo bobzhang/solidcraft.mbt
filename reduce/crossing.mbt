@@ -13,6 +13,14 @@ fn seen_along(at : FixedArray[Vec3]) -> Int32 raise Unsure {
 }
 
 ///|
+fn Tri::axis(self : Tri) -> Int32 raise Unsure {
+  if self.seen < 0 {
+    self.seen = seen_along(self.at)
+  }
+  self.seen
+}
+
+///|
 /// Whether there aren't both signs.
 fn one_side(a : Int32, b : Int32, c : Int32) -> Bool {
   !((a == 1 || b == 1 || c == 1) && (a == -1 || b == -1 || c == -1))
@@ -122,6 +130,29 @@ fn edge_meets(
 }
 
 ///|
+/// Whether one of the two edges at the one corner they share clearly has `t` on one side and
+/// `other` on the other, seen along the axis: then they meet in that corner only.
+fn split_at_corner(t : Tri, other : Tri, axis : Int32) -> Bool {
+  let i = if other.has(t.ids[0]) {
+    0
+  } else if other.has(t.ids[1]) {
+    1
+  } else {
+    2
+  }
+  let j = other.corner(t.ids[i])
+  let from = t.at[i]
+  let (q, r) = (t.at[(i + 1) % 3], t.at[(i + 2) % 3])
+  let (u, v) = (other.at[(j + 1) % 3], other.at[(j + 2) % 3])
+  let own = clear_turn(from, q, r, axis)
+  if own == 0 {
+    return false
+  }
+  (clear_turn(from, q, u, axis) == -own && clear_turn(from, q, v, axis) == -own) ||
+  (clear_turn(from, r, u, axis) == own && clear_turn(from, r, v, axis) == own)
+}
+
+///|
 /// Whether an edge of either has the other triangle on its far side. If they only touch it there,
 /// it must be with a corner that is the edge's own.
 fn split_by_edge(a : Tri, b : Tri, axis : Int32) -> Bool raise Unsure {
@@ -179,8 +210,8 @@ fn meet(a : Tri, b : Tri) -> Bool raise Unsure {
       raise Unsure
     }
   }
-  let axis_a = seen_along(a.at)
-  let axis_b = seen_along(b.at)
+  let axis_a = a.axis()
+  let axis_b = b.axis()
   if shared == 3 {
     return true
   }
@@ -206,6 +237,10 @@ fn meet(a : Tri, b : Tri) -> Bool raise Unsure {
       raise Unsure
     }
     return s == t
+  }
+  if shared == 1 &&
+    (split_at_corner(a, b, axis_a) || split_at_corner(b, a, axis_b)) {
+    return false
   }
   // A corner they share is in both planes. With all others strictly on one side they meet in no
   // more than it.
@@ -238,8 +273,8 @@ fn meet(a : Tri, b : Tri) -> Bool raise Unsure {
   let flat = (s : FixedArray[Int32]) => s[0] == 0 && s[1] == 0 && s[2] == 0
   if flat(sides_a) &&
     flat(sides_b) &&
-    tame(a.at) &&
-    tame(b.at) &&
+    a.at.all(tame) &&
+    b.at.all(tame) &&
     split_by_edge(a, b, axis_a) {
     return false
   }

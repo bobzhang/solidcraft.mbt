@@ -54,6 +54,8 @@ fn others(axis : Int32) -> (Int32, Int32) {
 priv struct Tri {
   ids : FixedArray[Int32]
   at : FixedArray[Vec3]
+  /// The axis along which it isn't seen as a line, once that is known; before, -1.
+  mut seen : Int32
 }
 
 ///|

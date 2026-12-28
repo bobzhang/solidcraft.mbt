@@ -91,17 +91,14 @@ fn sign(sum : Sum) -> Int32 {
 }
 
 ///|
-/// Whether products of three differences of these can neither overflow nor vanish.
-fn tame(points : FixedArray[Vec3]) -> Bool {
-  let fine = (x : Double) => {
-    x == 0.0 || (x.abs() >= 1.0e-40 && x.abs() <= 1.0e40)
-  }
-  for p in points {
-    if !(fine(p.x) && fine(p.y) && fine(p.z)) {
-      return false
-    }
-  }
-  true
+fn fine(x : Double) -> Bool {
+  x == 0.0 || (x.abs() >= 1.0e-40 && x.abs() <= 1.0e40)
+}
+
+///|
+/// Whether products of three differences of such points can neither overflow nor vanish.
+fn tame(p : Vec3) -> Bool {
+  fine(p.x) && fine(p.y) && fine(p.z)
 }
 
 ///|
@@ -122,6 +119,23 @@ fn filtered(det : Double, sum : Double, error : Double) -> Int32 {
 }
 
 ///|
+/// As `turn`, but 0 also if rounding leaves it open.
+fn clear_turn(a : Vec3, b : Vec3, c : Vec3, axis : Int32) -> Int32 {
+  if !(tame(a) && tame(b) && tame(c)) {
+    return 0
+  }
+  let (x, y) = others(axis)
+  let p = (along(b, x) - along(a, x)) * (along(c, y) - along(a, y))
+  let q = (along(b, y) - along(a, y)) * (along(c, x) - along(a, x))
+  let s = filtered(p - q, p.abs() + q.abs(), 1.0e-14)
+  if s == 2 {
+    0
+  } else {
+    s
+  }
+}
+
+///|
 /// The sign of the turn from `a` over `b` to `c`, seen along an axis.
 fn turn(a : Vec3, b : Vec3, c : Vec3, axis : Int32) -> Int32 raise Unsure {
   if (a == b || b == c || c == a) &&
@@ -130,7 +144,7 @@ fn turn(a : Vec3, b : Vec3, c : Vec3, axis : Int32) -> Int32 raise Unsure {
     c.is_finite() {
     return 0
   }
-  if tame([a, b, c]) {
+  if tame(a) && tame(b) && tame(c) {
     let (x, y) = others(axis)
     let p = (along(b, x) - along(a, x)) * (along(c, y) - along(a, y))
     let q = (along(b, y) - along(a, y)) * (along(c, x) - along(a, x))
@@ -173,7 +187,7 @@ fn side(a : Vec3, b : Vec3, c : Vec3, d : Vec3) -> Int32 raise Unsure {
     d.is_finite() {
     return 0
   }
-  if tame([a, b, c, d]) {
+  if tame(a) && tame(b) && tame(c) && tame(d) {
     let u = b - a
     let v = c - a
     let w = d - a
