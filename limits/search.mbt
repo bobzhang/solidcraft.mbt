@@ -51,6 +51,9 @@ pub(all) struct Limits {
   /// The parts that touch where the search starts. They stop it only once they go into each
   /// other.
   touching : Array[(String, String)]
+  /// The parts already in each other where the search starts, and how deep, in mm. They stop it
+  /// only once they go deeper.
+  overlapping : Array[(String, String, Double)]
   /// The pairs of bodies declared to meet, with why. They are not checked.
   intended : Array[(String, String, String)]
 }
@@ -346,6 +349,10 @@ pub fn Scene::find_limits(
       Some(s) => s.touching
       None => []
     },
+    overlapping: match first {
+      Some(s) => s.overlapping
+      None => []
+    },
     intended,
   }
 }
@@ -510,6 +517,7 @@ priv struct Swept {
   /// The last value clear, and what stopped it there.
   stop : (Double, Stop)?
   touching : Array[(String, String)]
+  overlapping : Array[(String, String, Double)]
   samples : Array[Sample]
   nearest : Map[String, Nearest]
   turning : Array[(String, String)]
@@ -584,9 +592,9 @@ fn Way::drive(
 ///|
 /// Drives a value from `from` toward `to` until something stops it (`run`).
 ///
-/// Parts that touch at the start stop it once they share volume. The original first encloses how
+/// Parts that touch at the start stop it once they share volume: the original first encloses how
 /// deep they go into each other, and goes by the volume where that leaves it open; the stop is
-/// the same within `refine`.
+/// the same within `refine`. Parts that start in each other stop it once they go deeper.
 fn Geometry::sweep(
   self : Geometry,
   way : Way,
@@ -640,6 +648,7 @@ fn Geometry::sweep(
     return {
       stop: Some((way.from, Budget)),
       touching: [],
+      overlapping: [],
       samples,
       nearest,
       turning: [],
@@ -651,6 +660,24 @@ fn Geometry::sweep(
   let apart = self.pairs.filter(p => !keys.contains(p.key()))
   let resting = self.pairs.filter(p => keys.contains(p.key()))
   let kept : Array[Resting?] = Array::make(resting.length(), None)
+  // A pair already in each other goes by its depth, which bodies with curved faces have to a
+  // little more than their meshes are off.
+  let margin = (pair : Pair) => fmax(touch, 2.0 * self.pair_chord(pair))
+  let overlapping : Array[(String, String, Double)] = []
+  // How deep, and whether that is sure.
+  let inside : Array[(Double, Bool)?] = resting.map(pair => {
+    let least = margin(pair)
+    let (deep, sure) = self.deep(pair, start, touch, least)
+    if deep <= least {
+      return None
+    }
+    let (a, b) = (pair.ma.name, pair.mb.name)
+    match overlapping.search_by(o => o.0 == a && o.1 == b) {
+      Some(k) => overlapping[k] = (a, b, fmax(overlapping[k].2, deep))
+      None => overlapping.push((a, b, deep))
+    }
+    Some((deep, sure))
+  })
   let mut volumes = 0
   let volume = (pair : Pair, frames : Array[@joints.Mat]) => {
     volumes += 1
@@ -664,6 +691,25 @@ fn Geometry::sweep(
   }
   // Whether each resting pair only turned in place wherever it was looked at.
   let in_place : Array[Bool?] = Array::make(resting.length(), None)
+  // What a pair shares more than where it started counts from a layer a touch deep.
+  let resting_of = (i : Int32) => {
+    match kept[i] {
+      Some(r) => r
+      None => {
+        let pair = resting[i]
+        let size = self.pair_size(pair)
+        let v = volume(pair, start)
+        let most = if self.pair_chord(pair) > 0.0 || v > 0.0 {
+          v + 1.0e-6 * size * size * size
+        } else {
+          0.0
+        }
+        let r : Resting = { pair, most, }
+        kept[i] = Some(r)
+        r
+      }
+    }
+  }
   // Which of the resting pairs has gone into the other.
   let gone_in = (frames : Array[@joints.Mat]) => {
     let turned = resting.map(p => self.turned_in_place(p, start, frames, touch))
@@ -674,27 +720,17 @@ fn Geometry::sweep(
       if turned[i] || !moved(pair, start, frames) {
         continue
       }
-      let r = match kept[i] {
-        Some(r) => r
-        None => {
-          let size = self.pair_size(pair)
-          let layer = 1.0e-6 * size * size * size
-          let v = volume(pair, start)
-          if v > layer {
-            raise @joints.JointError::NotCovered(
-              "the limits of parts that are already in each other: \{pair.ma.name} and \{pair.mb.name}",
-            )
-          }
-          let most = if self.pair_chord(pair) > 0.0 || v > 0.0 {
-            v + layer
-          } else {
-            0.0
-          }
-          let r : Resting = { pair, most, }
-          kept[i] = Some(r)
-          r
+      if inside[i] is Some((deep, known)) {
+        let most = deep + margin(pair)
+        let (now, sure) = self.deep(pair, frames, touch, most)
+        if now > most && known {
+          return Some(pair)
+        }
+        if now <= most && sure {
+          continue
         }
       }
+      let r = resting_of(i)
       if volume(r.pair, frames) > r.most {
         return Some(pair)
       }
@@ -765,6 +801,7 @@ fn Geometry::sweep(
   let ended = (stop : (Double, Stop)?, end : Pose, ran_out : String?) => Swept::{
     stop,
     touching,
+    overlapping,
     samples,
     nearest,
     turning: turning(),
@@ -775,84 +812,178 @@ fn Geometry::sweep(
   let mut lo = pose
   let mut lo_at = start
   let mut lo_v = way.from
-  try {
-    record(way.from, start)
-    for target in targets {
-      let (next, by_loop) = way.drive(lo, target)
-      let v = way.reached(next)
-      let frames = self.frames(next)
-      if contact(frames) is Some(found) {
-        let mut hit = found
-        let mut hi_at = frames
-        let mut hi_v = v
-        // A place where the work runs out leaves the contact found, less refined.
-        let mut ran_out : String? = Some("bisections")
-        for _ in 0..<MOST_HALVINGS {
-          let only = if hit.2 && self.pair_chord(hit.0) > 0.0 {
-            Some(hit.0)
-          } else {
-            None
-          }
-          if self.travel(only, lo_at, hi_at) <= way.refine {
-            ran_out = None
-            break
-          }
-          let mid = (lo_v + hi_v) / 2.0
-          let (tried, _) = way.drive(lo, mid)
-          let frames = self.frames(tried)
-          let found = contact(frames) catch {
-            WorkRanOut(why) => {
-              ran_out = Some(why)
+  // The clear places, for bodies with curved faces that start in each other.
+  let round_inside = inside
+    .mapi((i, d) => d is Some(_) && self.pair_chord(resting[i]) > 0.0)
+    .contains(true)
+  let steps : Array[(Pose, Array[@joints.Mat], Double)] = [
+    (pose, start, way.from),
+  ]
+  let run : () -> Swept raise @joints.JointError = () => {
+    try {
+      record(way.from, start)
+      for target in targets {
+        let (next, by_loop) = way.drive(lo, target)
+        let v = way.reached(next)
+        let frames = self.frames(next)
+        if contact(frames) is Some(found) {
+          let mut hit = found
+          let mut hi_at = frames
+          let mut hi_v = v
+          // A place where the work runs out leaves the contact found, less refined.
+          let mut ran_out : String? = Some("bisections")
+          for _ in 0..<MOST_HALVINGS {
+            let only = if hit.2 && self.pair_chord(hit.0) > 0.0 {
+              Some(hit.0)
+            } else {
+              None
+            }
+            if self.travel(only, lo_at, hi_at) <= way.refine {
+              ran_out = None
               break
             }
-            e => raise e
+            let mid = (lo_v + hi_v) / 2.0
+            let (tried, _) = way.drive(lo, mid)
+            let frames = self.frames(tried)
+            let found = contact(frames) catch {
+              WorkRanOut(why) => {
+                ran_out = Some(why)
+                break
+              }
+              e => raise e
+            }
+            match found {
+              Some(found) => {
+                hit = found
+                hi_at = frames
+                hi_v = mid
+              }
+              None => {
+                lo = tried
+                lo_at = frames
+                lo_v = mid
+              }
+            }
           }
-          match found {
-            Some(found) => {
-              hit = found
-              hi_at = frames
-              hi_v = mid
-            }
-            None => {
-              lo = tried
-              lo_at = frames
-              lo_v = mid
-            }
+          return ended(
+            Some((lo_v, Contact(a=hit.0.ma.name, b=hit.0.mb.name, at=hit.1))),
+            lo,
+            ran_out,
+          )
+        }
+        if (v - lo_v).abs() > 1.0e-12 {
+          record(v, frames) catch {
+            WorkRanOut(why) => return ended(Some((v, Budget)), next, Some(why))
           }
         }
-        return ended(
-          Some((lo_v, Contact(a=hit.0.ma.name, b=hit.0.mb.name, at=hit.1))),
-          lo,
-          ran_out,
-        )
-      }
-      if (v - lo_v).abs() > 1.0e-12 {
-        record(v, frames) catch {
-          WorkRanOut(why) => return ended(Some((v, Budget)), next, Some(why))
+        if by_loop {
+          return ended(Some((v, Loop)), next, None)
+        }
+        if (v - target).abs() > 1.0e-9 {
+          return ended(Some((v, Limit)), next, None)
+        }
+        lo = next
+        lo_at = frames
+        lo_v = v
+        if round_inside {
+          steps.push((next, frames, v))
         }
       }
-      if by_loop {
-        return ended(Some((v, Loop)), next, None)
+      if cut {
+        ended(Some((lo_v, Budget)), lo, Some(cut_by))
+      } else {
+        ended(None, lo, None)
       }
-      if (v - target).abs() > 1.0e-9 {
-        return ended(Some((v, Limit)), next, None)
-      }
-      lo = next
-      lo_at = frames
-      lo_v = v
+    } catch {
+      WorkRanOut(why) => ended(Some((lo_v, Budget)), lo, Some(why))
+      @joints.JointError::Invalid(why) => raise Invalid(why)
+      @joints.JointError::Unknown(why) => raise Unknown(why)
+      @joints.JointError::Expression(why) => raise Expression(why)
+      @joints.JointError::NotCovered(why) => raise NotCovered(why)
+      _ => raise Invalid("the search failed")
     }
-    if cut {
-      ended(Some((lo_v, Budget)), lo, Some(cut_by))
+  }
+  let swept = run()
+  guard round_inside &&
+    swept.stop is (None | Some((_, Contact(..) | Limit | Loop))) else {
+    return swept
+  }
+  let end = way.reached(swept.end)
+  if end == way.from {
+    return swept
+  }
+  steps.push((swept.end, self.frames(swept.end), end))
+  // Their meshes stop them later than the solids do: where one has gone deeper, it stops where
+  // what it shares first grew (`exact_onset`). The first of those counts.
+  let mut first : (Pose, Array[@joints.Mat], Double, Int32)? = None
+  let sign = if way.to < way.from { -1.0 } else { 1.0 }
+  for i, deep in inside {
+    guard deep is Some((deep, _)) else { continue }
+    let pair = resting[i]
+    let last = steps[steps.length() - 1]
+    if self.pair_chord(pair) <= 0.0 ||
+      !moved(pair, start, last.1) ||
+      self.turned_in_place(pair, start, last.1, touch) {
+      continue
+    }
+    if !(swept.stop is Some((_, Contact(..)))) {
+      let most = deep + touch
+      let (now, sure) = self.deep(pair, last.1, touch, most)
+      if now <= most && sure {
+        continue
+      }
+    }
+    let most = resting_of(i).most
+    if volume(pair, last.1) <= most {
+      continue
+    }
+    let mut below = 0
+    let mut above = steps.length() - 1
+    while above - below > 1 {
+      let mid = (below + above) / 2
+      if volume(pair, steps[mid].1) > most {
+        above = mid
+      } else {
+        below = mid
+      }
+    }
+    let mut lo = steps[below]
+    let mut hi = steps[above]
+    for _ in 0..<MOST_HALVINGS {
+      if self.travel(Some(pair), lo.1, hi.1) <= way.refine {
+        break
+      }
+      let mid = (lo.2 + hi.2) / 2.0
+      let (tried, _) = way.drive(lo.0, mid)
+      let frames = self.frames(tried)
+      if volume(pair, frames) > most {
+        hi = (tried, frames, mid)
+      } else {
+        lo = (tried, frames, mid)
+      }
+    }
+    if !(first is Some(f) && (f.2 - lo.2) * sign <= 0.0) {
+      first = Some((lo.0, lo.1, lo.2, i))
+    }
+  }
+  guard first is Some((pose, frames, v, i)) else { return swept }
+  let pair = resting[i]
+  let at = match self.gaps([pair], frames, @double.infinity) {
+    [g, ..] => (g.at.0 + g.at.1).scale(0.5)
+    [] => @values.vec3(0.0, 0.0, 0.0)
+  }
+  let last = way.shown(self.scene.assembly, v)
+  {
+    ..swept,
+    stop: Some((v, Contact(a=pair.ma.name, b=pair.mb.name, at~))),
+    // Clear by the meshes only.
+    samples: swept.samples.filter(x => (x.value - last) * sign <= 1.0e-9),
+    ran_out: if swept.ran_out == Some("bisections") {
+      None
     } else {
-      ended(None, lo, None)
-    }
-  } catch {
-    WorkRanOut(why) => ended(Some((lo_v, Budget)), lo, Some(why))
-    @joints.JointError::Invalid(why) => raise Invalid(why)
-    @joints.JointError::Unknown(why) => raise Unknown(why)
-    @joints.JointError::Expression(why) => raise Expression(why)
-    @joints.JointError::NotCovered(why) => raise NotCovered(why)
-    _ => raise Invalid("the search failed")
+      swept.ran_out
+    },
+    end: pose,
   }
 }
 

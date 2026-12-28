@@ -76,8 +76,12 @@ fn put_path(out : StringBuilder, path : GridPath, height : Int64) -> Unit {
 }
 
 ///|
-/// The scene as an SVG document.
-pub fn Scene::to_svg(self : Scene) -> String raise DrawingError {
+/// The scene as an SVG document. For a screen, `dpi` takes its pictures at fewer dots per inch than
+/// a file has, 25 at least.
+pub fn Scene::to_svg(
+  self : Scene,
+  dpi~ : Double = @double.infinity,
+) -> String raise DrawingError {
   self.validate()
   let walk : GridWalk = { per_mm: SVG_STEPS, placed: 0, }
   let (width, height) = walk.point(self.size)
@@ -87,6 +91,7 @@ pub fn Scene::to_svg(self : Scene) -> String raise DrawingError {
     text.to_string()
   }
   let (w, h) = (size(width), size(height))
+  let mut clips = 0
   let out = StringBuilder()
   out.write_string("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
   out.write_string(
@@ -98,6 +103,58 @@ pub fn Scene::to_svg(self : Scene) -> String raise DrawingError {
     )
     for item in group.items {
       match item {
+        Picture(picture) => {
+          guard { ..picture, dpi: fmin(picture.dpi, dpi), }.on_page(self.size)
+            is Some({ covers, width, height: rows_down, pitch, rows, }) else {
+            continue
+          }
+          let low = walk.point(covers.min)
+          let high = walk.point(covers.max)
+          let clip = picture.cut_by()
+          if clip is Some(clip) {
+            clips += 1
+            out.write_string("<clipPath id=\"clip\{clips}\">")
+            match clip {
+              Rectangle(min~, max~) => {
+                let (low, high) = (walk.point(min), walk.point(max))
+                out.write_string("<rect x=\"")
+                put_number(out, low.0)
+                out.write_string("\" y=\"")
+                put_number(out, height - high.1)
+                out.write_string("\" width=\"")
+                put_number(out, high.0 - low.0)
+                out.write_string("\" height=\"")
+                put_number(out, high.1 - low.1)
+              }
+              Circle(centre~, radius~) => {
+                let at = walk.point(centre)
+                out.write_string("<circle cx=\"")
+                put_number(out, at.0)
+                out.write_string("\" cy=\"")
+                put_number(out, height - at.1)
+                out.write_string("\" r=\"")
+                put_number(out, steps(SVG_STEPS, radius))
+              }
+            }
+            out.write_string("\"/></clipPath>\n")
+          }
+          out.write_string("<image x=\"")
+          put_number(out, low.0)
+          out.write_string("\" y=\"")
+          put_number(out, height - high.1)
+          out.write_string("\" width=\"")
+          put_number(out, high.0 - low.0)
+          out.write_string("\" height=\"")
+          put_number(out, high.1 - low.1)
+          out.write_string("\" preserveAspectRatio=\"none\"")
+          if clip is Some(_) {
+            out.write_string(" clip-path=\"url(#clip\{clips})\"")
+          }
+          out.write_string(" href=\"data:image/png;base64,")
+          out.write_string(
+            @base64.encode(@pixels.to_png(width, rows_down, rows, pitch)),
+          )
+        }
         Stroke(path~, closed~, width~, pattern~) => {
           guard walk.path(path, closed) is Some(path) else { continue }
           out.write_string("<path stroke-width=\"")

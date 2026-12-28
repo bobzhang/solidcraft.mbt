@@ -23,6 +23,10 @@ const HATCH_OUTLINE_MM : Double = 0.01
 const CUTS_NOTHING : String = "the cutting line doesn't cross any part of the parent view: draw it across the view"
 
 ///|
+/// Said of a saved section view that shows nothing any more.
+const KEEPS_NOTHING : String = "its cutting line keeps none of the parts"
+
+///|
 /// The most cuts whose bodies are kept.
 const MAX_KEPT_CUTS : Int32 = 8
 
@@ -81,7 +85,18 @@ fn Bodies::cut_part(self : Bodies, i : Int32, cut : Cut) -> CutPart {
 }
 
 ///|
-/// The bodies as the cut leaves them, worked out once. What dimensions and notes look up stays the
+/// Whether the cut goes through a body, or can't be told to.
+fn Bodies::crossed_by(self : Bodies, cut : Cut) -> Bool {
+  for i in 0..<self.bodies.length() {
+    if self.cut_part(i, cut) is (Part(_, _) | Refused(_)) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// The bodies as the cut leaves them, worked out once. Those it doesn't go through are whole. What dimensions and notes look up stays the
 /// whole design's, with what the cut takes away.
 fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
   let key = cut.key()
@@ -90,11 +105,8 @@ fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
   }
   let bodies = []
   let caps = []
-  let mut crossed = false
   for i, b in self.bodies {
-    let part = self.cut_part(i, cut)
-    crossed = crossed || part is Part(_, _)
-    let (shape, faces) = match part {
+    let (shape, faces) = match self.cut_part(i, cut) {
       Gone => continue
       Refused(why) => raise why
       Whole => (b.shape, [])
@@ -103,12 +115,13 @@ fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
     bodies.push({ ..b, shape, })
     caps.push(faces)
   }
-  if !crossed {
-    raise Invalid(CUTS_NOTHING)
+  if !self.bodies.all(b => b.reference) && bodies.all(b => b.reference) {
+    raise Invalid(KEEPS_NOTHING)
   }
   let made = {
     ..self,
     stepped: !(cut.line.kind is Full),
+    meshes: Ref(None),
     bodies,
     caps,
     drawn: Map([]),
@@ -779,7 +792,9 @@ pub fn Drawing::add_section_along(
     ])
   }
   let staged = make(parent_centre)
-  // Cutting the bodies tells whether the line crosses one.
+  if staged.resolve(id).cut is Some(cut) && !own.crossed_by(cut) {
+    raise Invalid(CUTS_NOTHING)
+  }
   let ours = staged.boundary(id, bodies)
   let at = match position {
     Some(at) => at

@@ -51,6 +51,7 @@ fn names_made(step : @design.NewFeature) -> Int32? {
     is ("extrude"
     | "revolve"
     | "sweep"
+    | "solid_sweep"
     | "loft"
     | "pipe"
     | "cell_grid"
@@ -171,7 +172,9 @@ fn add_step(
     _ => ()
   }
   let feature = step_for(s, text, names~)
-  step_in_active(s, text, feature.fields)
+  if feature.fields.get("contents") != Some(true) {
+    step_in_active(s, text, feature.fields)
+  }
   settle_side(s, feature)
   put_step(s, feature)
   feature
@@ -234,7 +237,11 @@ fn put_step(s : Session, feature : @design.NewFeature) -> Unit raise {
   }
   match feature.kind {
     "frame_member" => name_members(s, id, feature)
-    "frame_end_cap" | "frame_plate" | "frame_gusset" => name_caps(s, id)
+    "frame_end_cap"
+    | "frame_plate"
+    | "frame_gusset"
+    | "frame_joint_plate"
+    | "parting_draft" => name_caps(s, id)
     _ => ()
   }
 }
@@ -859,6 +866,14 @@ fn new_feature(
       }
     }
     "bounding_solid" => {
+      let component = match given.get("component") {
+        Some(String("")) => None
+        Some(String(id)) => Some(@string.parse_uint64(id)) catch { _ => None }
+        other => id_of(other)
+      }
+      if component is Some(component) {
+        make_envelope(s, component, fields)
+      }
       fields["bodies"] = Json::array(
         match asked.get("bodies") {
           Some(Array([_, ..])) =>
@@ -975,6 +990,16 @@ fn new_feature(
       let picked = picked_bodies(s, asked)
       inputs = body_step(s, kind, given, picked, picked_shown(s, asked), fields)
     }
+    "wedge"
+    | "parting_draft"
+    | "solid_sweep"
+    | "surface_midsurface"
+    | "sheet_jog"
+    | "frame_joint_plate" =>
+      if shaping_fields(s, kind, given, asked, fields) is Some((asked, made)) {
+        inputs = asked
+        bodies = made
+      }
     _ =>
       match surface_fields(s, kind, given, fields) {
         Some((asked, made)) => {
@@ -1071,8 +1096,22 @@ fn path_in(s : Session, along : @design.SavedSketch) -> Json raise Unfit {
     .iter()
     .filter(curve => !curve.construction)
     .map(curve => Json::string(curve.id))
-    .to_array(),
+    .to_array() +
+    space_paths(drawn),
   )
+}
+
+///|
+/// The curves of the sketch that leave its plane, without lone points.
+fn space_paths(drawn : @sketch.Sketch) -> Array[Json] raise Unfit {
+  let all = drawn.drawn_wires() catch { e => raise Unfit(reason(e)) }
+  all.filter_map(w => {
+    if w.2.length() > 1 {
+      Some(Json::string(w.0))
+    } else {
+      None
+    }
+  })
 }
 
 ///|

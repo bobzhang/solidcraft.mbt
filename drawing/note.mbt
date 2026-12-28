@@ -34,6 +34,8 @@ priv struct Note {
   on : NoteOn
   /// Where its leaders end: first that of what it is on, then its branches.
   ends : Array[NoteEnd]
+  /// How many of the ends are branches.
+  branches : Int32
   /// From the sheet's lower left corner, or from its view's middle.
   at : Vec2
   content : Array[CellPart]
@@ -187,7 +189,16 @@ fn Note::read(json : Json) -> Note raise DrawingError {
   if given(f, "hardware") is Some(_) {
     raise NotYet("a note that reads a press-in hardware hole")
   }
-  { on, ends, at: vec2(at[0], at[1]), content, cap, wrap, align, }
+  {
+    on,
+    ends,
+    branches: branches.length(),
+    at: vec2(at[0], at[1]),
+    content,
+    cap,
+    wrap,
+    align,
+  }
 }
 
 ///|
@@ -399,7 +410,8 @@ fn Drawing::sheet_ends(
 }
 
 ///|
-/// The note on its view or sheet: its items from there, and why a leader is left out.
+/// The note on its view or sheet: its items from there, why a leader is left out, and which of its
+/// ends aren't found, by their places in `note.ends`, and why.
 fn Drawing::note_items(
   self : Drawing,
   note : Note,
@@ -407,18 +419,18 @@ fn Drawing::note_items(
   on : (ResolvedView, Bodies)?,
   sheet : Sheet,
   lettering : Lettering,
-) -> (Array[Item], String?) raise DrawingError {
+) -> (Array[Item], String?, Array[(Int32, String)]) raise DrawingError {
   let tips = []
-  let mut lost = None
+  let lost = []
   let group = match on {
     Some((view, bodies)) => {
       if !note.ends.is_empty() {
         let frame = bodies.view_frame(view, vec2(0.0, 0.0))
-        for end in note.ends {
+        for i, end in note.ends {
           let p = bodies.settled(() => bodies.note_end(end), near_points) catch {
             // What it pointed at is gone: the text stays.
             Invalid(why) => {
-              lost = Some(why)
+              lost.push((i, why))
               continue
             }
             e => raise e
@@ -432,7 +444,11 @@ fn Drawing::note_items(
   }
   let ends = self.sheet_ends(sheet.id)
   let (items, why) = note.items(text, tips, group.narrow(), ends, lettering)
-  (items, if lost is None { why } else { lost })
+  let why = match lost.last() {
+    Some((_, gone)) => Some(gone)
+    None => why
+  }
+  (items, why, lost)
 }
 
 ///|
@@ -443,7 +459,7 @@ fn Note::says(self : Note, values : FieldValues) -> String raise DrawingError {
     cap: TEXT_MM,
     align: Left,
     wrap: false,
-    logo: false,
+    image: None,
     mass_unit: "",
   })
 }

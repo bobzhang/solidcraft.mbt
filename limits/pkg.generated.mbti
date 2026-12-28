@@ -32,6 +32,7 @@ pub struct Checks {
   // private fields
 }
 pub fn Checks::clashes(Self, @joints.Setting, @joints.Assembly) -> (Array[Clash], Array[String]) raise @joints.JointError
+pub fn Checks::depth(Self, Clash, @joints.Setting, @joints.Assembly, over~ : Double) -> Double raise @joints.JointError
 pub fn Checks::pairs(Self) -> Int32
 
 pub(all) struct Clash {
@@ -39,6 +40,7 @@ pub(all) struct Clash {
   b : String
   key : String
   volume : Double
+  // private fields
 }
 
 #derive(Eq)
@@ -67,6 +69,7 @@ pub(all) struct Limits {
   tolerance : Double
   pairs : Int32
   touching : Array[(String, String)]
+  overlapping : Array[(String, String, Double)]
   intended : Array[(String, String, String)]
 }
 
@@ -89,6 +92,7 @@ pub(all) struct Scene {
   solids : Array[Solid]
   shared : (Int32, @joints.Mat, Int32, @joints.Mat) -> Double raise @joints.JointError
   apart : (Int32, @joints.Mat, Int32, @joints.Mat) -> (Double, Double) raise @joints.JointError
+  deep : (Int32, @joints.Mat, Int32, @joints.Mat, Double, Double) -> (Double, Bool) raise @joints.JointError
   outlines : (Int32) -> Array[@flats.Outline]
   called : (Int32, Array[UInt64]) -> String
 }

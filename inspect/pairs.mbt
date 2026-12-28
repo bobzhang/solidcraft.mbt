@@ -63,7 +63,7 @@ priv struct Part {
   title : String
   path : Array[UInt64]
   brep : @brep.Brep
-  solid : @between.Solid
+  own : Own
   /// Around it for sure.
   lo : @values.Vec3
   hi : @values.Vec3
@@ -91,7 +91,7 @@ fn Part::of(
     title,
     path,
     brep,
-    solid,
+    own: Kept(solid),
     lo: lo - by,
     hi: hi + by,
     size: @tess.body_size(brep),
@@ -108,6 +108,7 @@ priv struct Scene {
   /// Whether each part is of the bodies asked for, and whether of those to compare them with.
   roles : Array[(Bool, Bool)]
   asked : Among
+  envelopes : Envelopes
   intended : Array[Json]
   unchecked : Array[Unchecked]
 }
@@ -121,21 +122,44 @@ fn written(model : @build.Model) -> Map[String, Json] raise Refused {
 }
 
 ///|
-fn Scene::of(model : @build.Model, asked : Among) -> Scene raise Refused {
+fn Scene::of(
+  model : @build.Model,
+  asked : Among,
+  standing~ : Bool = false,
+) -> Scene raise Refused {
   let shown = model.bodies()
+  let envelopes = Envelopes::of(model, shown)
   for list in [asked.bodies, asked.against.unwrap_or([])] {
     chosen(shown, list) |> ignore
   }
+  let asked = if standing {
+    {
+      ..asked,
+      bodies: envelopes.standing_in(asked.bodies),
+      against: asked.against.map(list => envelopes.standing_in(list)),
+    }
+  } else {
+    asked
+  }
+  let readings = Readings::new()
   let parts : Array[Part] = []
   let roles = []
   let unchecked = []
-  for b in shown {
+  let taken = (b : @build.Shown) => {
     let against = asked.against is Some(list) && list.contains(b.title)
     let subject = if asked.bodies.is_empty() {
-      !against
+      !against && envelopes.usual(b.title, standing)
     } else {
       asked.bodies.contains(b.title)
     }
+    (subject, against)
+  }
+  let count = shown
+    .iter()
+    .filter(b => taken(b) is ((true, _) | (_, true)))
+    .count()
+  for b in shown {
+    let (subject, against) = taken(b)
     if !subject && !against {
       continue
     }
@@ -146,13 +170,7 @@ fn Scene::of(model : @build.Model, asked : Among) -> Scene raise Refused {
       skip("its shape isn't known here")
       continue
     }
-    let part = Part::of(
-      b.title,
-      b.path,
-      brep,
-      sheet=b.sheet,
-      perforated=b.holes is Some(_),
-    ) catch {
+    let part = readings.part(b, brep) catch {
       MeasureError(why) => {
         skip(why)
         continue
@@ -160,12 +178,15 @@ fn Scene::of(model : @build.Model, asked : Among) -> Scene raise Refused {
     }
     parts.push(part)
     roles.push((subject, against))
+    if readings.full(parts.length(), count) is Some(why) {
+      raise Refused(why)
+    }
   }
   let intended = match written(model).get("assembly") {
     Some(Object({ "intended_contacts": Array(list), .. })) => list
     _ => []
   }
-  { parts, roles, asked, intended, unchecked, }
+  { parts, roles, asked, envelopes, intended, unchecked, }
 }
 
 ///|
@@ -173,6 +194,9 @@ fn Scene::of(model : @build.Model, asked : Among) -> Scene raise Refused {
 fn Scene::takes(self : Scene, i : Int32, j : Int32) -> Bool {
   let (a, b) = (self.roles[i], self.roles[j])
   if self.asked.against is Some(_) && !((a.0 && b.1) || (b.0 && a.1)) {
+    return false
+  }
+  if self.envelopes.encloses(self.parts[i].title, self.parts[j].title) {
     return false
   }
   let (p, q) = (self.parts[i].path, self.parts[j].path)
@@ -255,9 +279,9 @@ fn Scene::meant(self : Scene, a : Part, b : Part) -> String? {
 /// Whether the two can overlap: their surfaces come within what the meshes may be off, or one
 /// holds the other.
 fn may_overlap(a : Part, b : Part) -> Bool {
-  a.solid.mesh_gap(b.solid, a.solid.slack(b.solid)) is Some(_) ||
-  (!a.sheet && a.solid.holds(b.solid)) ||
-  (!b.sheet && b.solid.holds(a.solid))
+  a.solid().mesh_gap(b.solid(), a.solid().slack(b.solid())) is Some(_) ||
+  (!a.sheet && a.solid().holds(b.solid())) ||
+  (!b.sheet && b.solid().holds(a.solid()))
 }
 
 ///|
@@ -275,9 +299,12 @@ fn Part::own_volume(self : Part) -> Double? {
 const POINTS : Int32 = 512
 
 ///|
-/// Whether the two can share this volume, from points spread over where their boxes overlap: a
-/// boolean that took a wrong piece is far off.
-fn likely(a : Part, b : Part, volume : Double) -> Bool {
+/// `count` points spread over where the boxes of the two overlap, and the sides of that.
+fn common_points(
+  a : Part,
+  b : Part,
+  count : Int32,
+) -> (Array[@values.Vec3], @values.Vec3) {
   let lo = @values.vec3(
     a.lo.x.fmax(b.lo.x),
     a.lo.y.fmax(b.lo.y),
@@ -289,7 +316,6 @@ fn likely(a : Part, b : Part, volume : Double) -> Bool {
     -(-a.hi.z).fmax(-b.hi.z),
   )
   let side = hi - lo
-  let whole = side.x * side.y * side.z
   // The digits of `k` to a base, behind the point (Halton's points).
   let spread = (k : Int32, base : Int32) => {
     let mut k = k
@@ -302,14 +328,26 @@ fn likely(a : Part, b : Part, volume : Double) -> Bool {
     }
     out
   }
-  let mut both = 0
-  for k in 1..<=POINTS {
-    let p = @values.vec3(
+  let points = Array::makei(count, i => {
+    let k = i + 1
+    @values.vec3(
       lo.x + side.x * spread(k, 2),
       lo.y + side.y * spread(k, 3),
       lo.z + side.z * spread(k, 5),
     )
-    if a.solid.has(p) && b.solid.has(p) {
+  })
+  (points, side)
+}
+
+///|
+/// Whether the two can share this volume, from points spread over where their boxes overlap: a
+/// boolean that took a wrong piece is far off.
+fn likely(a : Part, b : Part, volume : Double) -> Bool {
+  let (points, side) = common_points(a, b, POINTS)
+  let whole = side.x * side.y * side.z
+  let mut both = 0
+  for p in points {
+    if a.solid().has(p) && b.solid().has(p) {
       both += 1
     }
   }
@@ -318,7 +356,7 @@ fn likely(a : Part, b : Part, volume : Double) -> Bool {
   let got = both.to_double()
   // Six times what chance leaves, and the points between the meshes and the bodies.
   let chance = 6.0 * want.fmax(got).fmax(1.0).sqrt()
-  let slack = a.solid.slack(b.solid)
+  let slack = a.solid().slack(b.solid())
   let near = (slack / side.x + slack / side.y + slack / side.z) * n
   (want - got).abs() <= chance + near
 }

@@ -99,6 +99,18 @@ fn touching(a : Sup, b : Sup) -> (Sup, Sup)? {
       } else {
         None
       }
+    // along a line both were swept from: it lies in one plane with both axes
+    (Cone(o, z, _), Cone(p, y, _)) =>
+      level_with(o, z, p, y).map(n => (a, Plane(p, n)))
+    (Ring(o, z, major, minor), Ring(p, y, other, small)) =>
+      if lined(o, z, p, y) {
+        touching_rings(o, z, (major, minor), ((p - o).dot(z), other, small)).map(x => {
+            (a, x)
+          },
+        )
+      } else {
+        level_with(o, z, p, y).map(n => (a, Plane(p, n)))
+      }
     (Cyl(_, z, _), Ball(c, _)) => Some((a, Plane(c, z)))
     (Ring(p, z, _, _), Ball(c, _)) =>
       Some((a, Plane(c, unit_or(z.cross(c - p)))))
@@ -107,6 +119,58 @@ fn touching(a : Sup, b : Sup) -> (Sup, Sup)? {
     | (Ball(_, _), Cyl(_, _, _))
     | (Ball(_, _), Ring(_, _, _, _)) => touching(b, a)
     _ => None
+  }
+}
+
+///|
+/// The normal of the plane two different axes lie in; `None` where they lie in none.
+fn level_with(
+  o : @values.Vec3,
+  z : @values.Vec3,
+  p : @values.Vec3,
+  y : @values.Vec3,
+) -> @values.Vec3? {
+  let off = across(p - o, z)
+  let n = if z.cross(y).len() > 1.0e-7 {
+    unit_or(z.cross(y))
+  } else if off.len() > 1.0e-9 {
+    unit_or(z.cross(off))
+  } else {
+    return None
+  }
+  if (p - o).dot(n).abs() <= 1.0e-6 && y.dot(n).abs() <= 1.0e-7 {
+    Some(n)
+  } else {
+    None
+  }
+}
+
+///|
+/// Two tori about one axis `z` through `o`, given by their major and minor radii and the second
+/// by its height over `o` before them: what crosses them where they touch.
+fn touching_rings(
+  o : @values.Vec3,
+  z : @values.Vec3,
+  a : (Double, Double),
+  b : (Double, Double, Double),
+) -> Sup? {
+  let (up, out) = (b.0, b.1 - a.0)
+  let far = @det.hypot(up, out)
+  guard far > 1.0e-9 else { return None }
+  let way = if (far - a.1 - b.2).abs() <= 1.0e-6 ||
+    (far - a.1 + b.2).abs() <= 1.0e-6 {
+    1.0
+  } else if (far + a.1 - b.2).abs() <= 1.0e-6 {
+    -1.0
+  } else {
+    return None
+  }
+  let (rise, wide) = (way * a.1 * up / far, a.0 + way * a.1 * out / far)
+  // the surface that crosses them more squarely
+  if out.abs() >= up.abs() {
+    Some(Plane(o + z.scale(rise), z))
+  } else {
+    Some(Cyl(o, z, wide.abs()))
   }
 }
 

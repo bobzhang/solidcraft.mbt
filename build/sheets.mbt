@@ -56,6 +56,7 @@ fn history_names(
                 synonyms: [],
                 aliases: [],
                 verified: n.verified,
+                level: false,
               })
             None => None
           }
@@ -67,6 +68,7 @@ fn history_names(
                 synonyms: [],
                 aliases: [],
                 verified: true,
+                level: false,
               })
             None => None
           }

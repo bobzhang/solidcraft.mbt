@@ -3,7 +3,9 @@ import {
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
   "bobzhang/solidcraft/counts",
+  "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/joints",
@@ -11,6 +13,7 @@ import {
   "bobzhang/solidcraft/primitives",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/threads",
+  "bobzhang/solidcraft/timeline",
   "bobzhang/solidcraft/union_find",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
@@ -18,7 +21,6 @@ import {
 }
 
 import {
-  "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/dress",
   "bobzhang/solidcraft/extrude",
   "moonbitlang/core/encoding/utf8",

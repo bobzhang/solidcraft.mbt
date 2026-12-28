@@ -272,3 +272,49 @@ test "sweeps refused or not covered" {
     assert_eq(s, want[i])
   }
 }
+
+///|
+/// The app finds the smooth edge too and says there is nothing to round; it never goes on to the
+/// next sharp edge.
+test "a pick on a smooth edge takes no other edge" {
+  let boss = cylinder(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), 12.0, 30.0)
+  let plate = plate_with(10.0, boss)
+  let edged = fillet(plate, at_points([(-25.0, 30.0, 10.0)]), 2.0).body
+  for at in [(-25.0, 28.0, 10.0), (-25.0, 27.0, 10.0)] {
+    let said = try fillet(edged, at_points([at]), 1.0) |> ignore catch {
+      NotCovered(why) => why
+      e => fail("\{e}")
+    } noraise {
+      _ => "built"
+    }
+    assert_eq(said, "a pick that falls on a smooth edge")
+  }
+}
+
+///|
+/// f417094 and the app's answers to us-hole-030, -045 and -210: the seam of the hole's wall is
+/// as near as its rim and is not counted; at 210 degrees an edge of the box is nearer than the rim.
+test "a pick re-found on a rim, past the seam at it" {
+  let box = @primitives.make_box(v3(0.0, 0.0, 0.0), v3(40.0, 36.0, 16.0)).brep
+  let pin = @primitives.make_cylinder(
+      v3(14.0, 17.0, -1.0),
+      v3(0.0, 0.0, 1.0),
+      1.62109,
+      40.0,
+    ).brep
+  let body = less(box, pin)
+  for
+    case in [
+      (30.13, 22907.3215798, 5456.38330947),
+      (45.13, 22907.3215798, 5456.38330947),
+      (210.13, 22905.974274, 5450.6249862),
+    ] {
+    let (degrees, volume, area) = case
+    let a = degrees * PI / 180.0
+    let r = 8.62109
+    let pick = (14.0 + r * @det.cos(a), 17.0 + r * @det.sin(a), -5.0)
+    let made = fillet(body, at_points([pick]), 0.5)
+    assert_eq(made.warning, "1 edge reference(s) re-found on the nearest edge")
+    measures("rim", made.body, volume, area, 1.0e-9)
+  }
+}

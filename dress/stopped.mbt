@@ -71,6 +71,7 @@ fn Draft::end_face(self : Draft, face : Int32) -> EndFace raise DressError {
       p => around(frame, p, v => radius_at_origin + v * slope)
     }
     Sphere(frame~, radius~) => p => (p - frame.origin).len() - radius
+    Spline(..) | RationalSpline(..) => f.off_free()
     _ => raise NotCovered("a blend that ends at a curved face")
   }
   {
@@ -83,6 +84,39 @@ fn Draft::end_face(self : Draft, face : Int32) -> EndFace raise DressError {
     } else {
       Some(f.wider().wall())
     },
+  }
+}
+
+///|
+/// How far a place near a free surface is off it, by the nearest place on the surface, itself
+/// sought from the nearest of places all over the face.
+fn DFace::off_free(
+  self : DFace,
+) -> ((@values.Vec3) -> Double raise DressError) raise DressError {
+  let wall = self.wider().wall()
+  let ((u0, u1), (v0, v1)) = self.domain
+  let places : Array[(@values.Vec2, @values.Vec3)] = []
+  for i in 0..<=16 {
+    for j in 0..<=16 {
+      let uv = v2(
+        u0 + (u1 - u0) * i.to_double() / 16.0,
+        v0 + (v1 - v0) * j.to_double() / 16.0,
+      )
+      places.push((uv, wall.at(uv).0))
+    }
+  }
+  p => {
+    let mut best = v2(u0, v0)
+    let mut far = @double.infinity
+    for place in places {
+      let d = (place.1 - p).len()
+      if d < far {
+        far = d
+        best = place.0
+      }
+    }
+    let (q, su, sv) = wall.at(wall.foot_near(p, best))
+    (p - q).dot(unit_of(su.cross(sv)))
   }
 }
 
@@ -208,8 +242,9 @@ fn Wall::trace(
     }
   }
   let apart = [0.0]
+  let near = if short { 2.0e-4 } else { 1.0e-6 }
   for b in breaks {
-    if b > at(apart, apart.length() - 1) + 1.0e-6 && b < 1.0 - 1.0e-6 {
+    if b > at(apart, apart.length() - 1) + near && b < 1.0 - near {
       apart.push(b)
     }
   }
@@ -248,6 +283,13 @@ fn Draft::lone_runs(
 /// A curved face's surface carried on some way past its ends, for what is traced there.
 fn DFace::wider(self : DFace) -> DFace raise DressError {
   let ((u0, u1), (v0, v1)) = self.domain
+  if self.nurbs is None && self.surface is (Spline(..) | RationalSpline(..)) {
+    guard surface_beyond(self.surface, 0.25 * (u1 - u0)) is Some(wide) &&
+      surface_beyond(turned_over(wide), 0.25 * (v1 - v0)) is Some(wide) else {
+      raise NotCovered("a curved face that has to grow")
+    }
+    return { ..self, surface: turned_over(wide), }
+  }
   let wall = self.wall()
   let more = (r : (Double, Double), closed : Bool) => {
     let d = if closed { 0.0 } else { 0.25 * (r.1 - r.0) }
@@ -291,7 +333,7 @@ fn DFace::recut_use(
       kinks.push(x)
     }
   }
-  guard self
+  let laid = self
     .wider()
     .wall()
     .trace(
@@ -304,8 +346,13 @@ fn DFace::recut_use(
       kinks~,
       short~,
       turning=short,
-    )
-    is Spline(knots~, points~) else {
+    ) catch {
+      // where the wall's own pieces meet close to an end of the edge
+      NotCovered(why) if !short && why.contains("too short to fit") =>
+        return self.recut_use(old, e, short=true)
+      e => raise e
+    }
+  guard laid is Spline(knots~, points~) else {
     raise Broken("a trace of another kind")
   }
   Spline(

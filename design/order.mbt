@@ -796,8 +796,8 @@ fn used_in(value : Json, out : Set[UInt64], named : Set[String]) -> Unit {
 
 ///|
 /// The features that come before one they use in `after` and did not in the design, each with the
-/// names of those (`ahead_of_what_they_use`). Sketches are left out, and so is what is used by the
-/// name of a body or a face.
+/// names of those (`ahead_of_what_they_use`). What a sketch's own links use is left out, and so is
+/// what is used by the name of a body or a face.
 pub fn Design::ahead_of_used(
   self : Design,
   after : History,
@@ -814,14 +814,16 @@ pub fn Design::ahead_of_used(
   }
   let found = Map([])
   for item in items_at(root, "features") {
-    guard item is Object(fields) &&
-      text_at(fields, "type") != "sketch" &&
-      whole(fields.get("id")) is Some(id) else {
+    guard item is Object(fields) && whole(fields.get("id")) is Some(id) else {
       continue
     }
     let used : Set[UInt64] = Set([])
     let named : Set[String] = Set([])
-    used_in(item, used, named)
+    if text_at(fields, "type") != "sketch" {
+      used_in(item, used, named)
+    } else if fields.get("plane") is Some(plane) {
+      used_in(plane, used, named)
+    }
     for name in named {
       let ids = before.order.filter(id => before.name(id) == name)
       if ids is [one] {

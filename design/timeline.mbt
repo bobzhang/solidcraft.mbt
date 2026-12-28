@@ -114,6 +114,17 @@ fn takes_sketch(value : Json, gone : Array[UInt64]) -> Bool {
 }
 
 ///|
+/// The sketch of a flange's outline.
+fn profile_of(f : Json) -> UInt64? {
+  match f {
+    Object(
+      { "type": String("sheet_flange"), "profile": Number(_) as sketch, .. },
+    ) => whole(Some(sketch))
+    _ => None
+  }
+}
+
+///|
 /// Every name that an expression somewhere in `value` may read.
 fn names_read(value : Json, out : @set.Set[String]) -> Unit {
   match value {
@@ -227,23 +238,40 @@ pub fn Design::delete_feature(
       _ => ""
     }
   }
+  let uses = (f : Json, ids : Array[UInt64]) => {
+    (kind_of(f) != "sketch" && takes_sketch(f, ids)) ||
+    (profile_of(f) is Some(sketch) && ids.contains(sketch))
+  }
+  let id_of = (f : Json) => {
+    match f {
+      Object(fields) => whole(fields.get("id")).unwrap_or(0)
+      _ => 0
+    }
+  }
   let gone = [id]
+  for i, f in features {
+    if i != index && uses(f, [id]) {
+      gone.push(id_of(f))
+    }
+  }
+  // A flange takes the sketch of its outline with it, unless another feature uses it.
+  for f in features {
+    if gone.contains(id_of(f)) &&
+      profile_of(f) is Some(sketch) &&
+      !gone.contains(sketch) &&
+      !features.any(g => !gone.contains(id_of(g)) && uses(g, [sketch])) {
+      gone.push(sketch)
+    }
+  }
   let places = []
   for i, f in features {
-    guard f is Object(fields) else { continue }
-    let own = i == index
-    guard own ||
-      (kind_of(f) != "sketch" && takes_sketch(f, [id])) ||
-      (
-        kind_of(f) == "sheet_flange" &&
-        fields.get("profile") is Some(Number(_) as sketch) &&
-        whole(Some(sketch)) == Some(id)
-      ) else {
+    guard f is Object(fields) && (i == index || gone.contains(id_of(f))) else {
       continue
     }
     match (kind_of(f), fields.get("occurrences")) {
-      ("import" | "mesh_import" | "pattern", _) if with_component && own => ()
-      ("import" | "mesh_import" | "form" | "sheet_flange" as kind, _) =>
+      ("import" | "mesh_import" | "pattern", _) if with_component && i == index =>
+        ()
+      ("import" | "mesh_import" | "form" as kind, _) =>
         raise Invalid(
           "a feature of the type `\{kind}` can't be deleted here yet",
         )
@@ -252,9 +280,6 @@ pub fn Design::delete_feature(
       _ => ()
     }
     places.push(i)
-    if !own {
-      gone.push(whole(fields.get("id")).unwrap_or(0))
-    }
   }
   let captures = places.any(i => kind_of(features[i]) == "capture_position")
   if captures && root.get("assembly") is Some(Object(assembly)) {

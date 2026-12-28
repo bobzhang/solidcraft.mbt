@@ -356,3 +356,46 @@ test "a polynomial that is 0 along one side to the second order, and more so at 
   assert_true(on([1.0e-5, 0.5, 1.0], [1.0e-4, 1.0, 1.0]) is None)
   assert_true(on([0.0, 0.5, 1.0], [0.0, 0.0, 0.0]) is None)
 }
+
+///|
+/// A thread's edge begins with a stretch as short as rounding, whose points are one to the last
+/// bits: which way they lie apart is no direction to leave its end in (22 degrees off, once).
+test "a stretch as short as rounding is left out of an edge" {
+  let spot = (x : Double, y : Double) => hom(@values.vec3(x, y, 0.0))
+  let (e, u) = (2.0e-16, 1.1e-16)
+  let start = [spot(1.0, 0.0), spot(1.0 + u, 0.0), spot(1.0 + 2.0 * u, 0.0)]
+  let rest = [spot(1.0, 1.0), spot(0.0, 1.0)]
+  let there = [0.0, 0.0, 0.0, e, e, 1.0, 1.0, 1.0]
+  let back = [
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    1.0,
+    1.0 + 2.0 * e,
+    1.0 + 2.0 * e,
+    1.0 + 2.0 * e,
+  ]
+  let ways = [
+    (there, [..start, ..rest], 0.0, 1.0),
+    (back, [..rest.rev(), ..start.rev()], 1.0 + 2.0 * e, -1.0),
+  ]
+  for way in ways {
+    let (knots, ctrl, end, sign) = way
+    guard SplineCrv::read(knots, ctrl, false) is Some(c) else {
+      fail("no curve")
+    }
+    assert_eq(c.ctrl.length(), 3)
+    let (p, d, _) = c.at(end)
+    assert_true(p.dist(@values.vec3(1.0, 0.0, 0.0)) < 1.0e-15)
+    // it leaves (or comes in) straight along y
+    assert_true(d.x.abs() < 1.0e-12 && (d.y * sign - 2.0).abs() < 1.0e-12)
+    assert_eq(c.domain(), (knots[0], knots[knots.length() - 1]))
+  }
+  // one that bends, however quickly, stays
+  let quick = [spot(1.0, 0.0), spot(1.0, 0.1), spot(1.1, 0.1), ..rest]
+  guard SplineCrv::read(there, quick, false) is Some(c) else {
+    fail("no curve")
+  }
+  assert_eq(c.ctrl.length(), 5)
+}

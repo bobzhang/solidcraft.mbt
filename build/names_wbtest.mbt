@@ -5,7 +5,7 @@
 ///|
 fn named(names : Array[String]) -> Array[Named] {
   names.map(name => {
-    face: { name, synonyms: [], aliases: [], verified: true, },
+    face: { name, synonyms: [], aliases: [], verified: true, level: false, },
     origins: [],
   })
 }
@@ -122,12 +122,14 @@ test "a face made from several roles keeps them when merged" {
     synonyms: ["F2:side:c2"],
     aliases: [],
     verified: true,
+    level: false,
   }
   let other : FaceName = {
     name: "F9:side:a",
     synonyms: ["F9:side:b"],
     aliases: [],
     verified: true,
+    level: false,
   }
   let m = merged([side, other]).unwrap()
   assert_eq(m.name, "F2:side:c1")

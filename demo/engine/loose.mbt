@@ -9,29 +9,7 @@ fn free_occurrences(
     None | Some(Null) => None
     Some(Array(list)) => {
       let setting = model.joint_setting()
-      Some(
-        list.map(item => {
-          let found = match item {
-            Number(id, ..) =>
-              setting.parts.iter().find_first(p => p.id.to_double() == id)
-            String(name) =>
-              match setting.parts.iter().find_first(p => p.name == name) {
-                Some(p) => Some(p)
-                None =>
-                  setting.parts
-                  .iter()
-                  .find_first(p => {
-                    setting.names.get(p.component) is Some(own) && own == name
-                  })
-              }
-            _ => None
-          }
-          guard found is Some(p) else {
-            raise Unfit("there is no placed component \{item.stringify()}")
-          }
-          p.id
-        }),
-      )
+      Some(list.map(item => placement_meant(setting, item)))
     }
     _ => raise Unfit("`occurrences` must be a list of ids or names")
   }

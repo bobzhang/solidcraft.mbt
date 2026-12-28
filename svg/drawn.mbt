@@ -11,6 +11,12 @@ priv struct Out {
   mut pictures : Int32
   mut other_files : Int32
   mut missing : Int32
+  /// The texts marked as a template's fields: each one's place in `geoms` and its field's name.
+  fields : Array[(Int32, String)]
+  /// Whether such a text is kept with no characters, as a blank to fill in.
+  keep_blanks : Bool
+  /// How many texts have characters after their first ones, which aren't read.
+  mut unread : Int32
 }
 
 ///|
@@ -104,6 +110,7 @@ priv struct Lettering {
   placed : Affine
   at : Vec2
   size : Double
+  field : String?
 }
 
 ///|
@@ -114,7 +121,7 @@ fn Out::text(
   place : Lettering,
 ) -> Unit raise SvgError {
   let text = characters.trim().to_owned()
-  if text.is_empty() {
+  if text.is_empty() && !(self.keep_blanks && place.field is Some(_)) {
     return
   }
   let t = place.placed
@@ -127,6 +134,9 @@ fn Out::text(
   let at = t.apply(place.at)
   let height = place.size * 0.7 * k
   self.push(Text(text~, at~, height~, angle~), [at, vec2(height, angle)])
+  if place.field is Some(field) {
+    self.fields.push((self.geoms.length() - 1, field))
+  }
 }
 
 ///|

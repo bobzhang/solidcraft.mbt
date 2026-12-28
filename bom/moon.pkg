@@ -5,3 +5,7 @@ import {
   "moonbitlang/core/double",
   "moonbitlang/core/string",
 }
+
+import {
+  "bobzhang/solidcraft/values",
+} for "wbtest"

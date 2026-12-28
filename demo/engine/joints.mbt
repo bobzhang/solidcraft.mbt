@@ -1036,7 +1036,8 @@ pub fn joint_try_sweep(id : Double, index : Int32, to : String) -> String {
 
 ///|
 /// How far a value of a joint can go from where it is before parts meet, rounded toward it to a
-/// tenth of a degree or a hundredth of a mm, and what stops each side. The design is only read.
+/// tenth of a degree or a hundredth of a mm, and what stops each side. `inside` are the parts in
+/// each other already; they stop it only once they go deeper. The design is only read.
 #export_name("joint_reach")
 pub fn joint_reach(id : Double, index : Int32) -> String {
   jointed(s => {
@@ -1061,6 +1062,11 @@ pub fn joint_reach(id : Double, index : Int32) -> String {
       "high_by": Json::string(stop_said(v.max_by)),
       "touching": Json::array(
         found.touching.map(t => Json::string("\{t.0} and \{t.1}")),
+      ),
+      "inside": Json::array(
+        found.overlapping.map(t => {
+          Json::string("\{t.0} and \{t.1}, \{in_short(t.2)} mm deep")
+        }),
       ),
     })
   })
