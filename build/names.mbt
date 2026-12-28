@@ -14,6 +14,8 @@ pub struct FaceName {
   aliases : Array[String]
   /// The name follows from what made the face, and not from its place in a list.
   verified : Bool
+  /// Rounding decides which piece of a face its number is: it may be another's in SolidCraft.
+  level : Bool
 }
 
 ///|
@@ -26,7 +28,7 @@ priv struct Named {
 
 ///|
 fn FaceName::unverified(name : String) -> FaceName {
-  { name, synonyms: [], aliases: [], verified: false, }
+  { name, synonyms: [], aliases: [], verified: false, level: false, }
 }
 
 ///|
@@ -44,6 +46,7 @@ fn made_names(
           synonyms: rest.to_owned().map(r => "F\{feature}:\{r}"),
           aliases: [],
           verified: true,
+          level: false,
         }
       [] => FaceName::unverified("")
     }
@@ -92,6 +95,7 @@ fn copied_names(
     synonyms: n.synonyms.map(copied),
     aliases: n.aliases.map(copied),
     verified: n.verified,
+    level: n.level,
   })
 }
 
@@ -134,6 +138,7 @@ fn derived_names(
 fn merged(names : Array[FaceName]) -> FaceName? {
   guard names is [head, ..] else { return None }
   let verified = names.all(n => n.verified)
+  let level = names.any(n => n.level)
   let first = head.name
   let mut common = Some(first)
   while common is Some(c) {
@@ -165,7 +170,7 @@ fn merged(names : Array[FaceName]) -> FaceName? {
       }
     }
   }
-  Some({ name, synonyms, aliases, verified, })
+  Some({ name, synonyms, aliases, verified, level, })
 }
 
 ///|
@@ -224,6 +229,9 @@ fn qualified(
   adjacent : Array[(Int32, Int32)],
   centres : (() -> Array[@values.Vec3])?,
 ) -> Array[FaceName] {
+  let names = named.map(x => x.face.name)
+  let verified = named.map(x => x.face.verified)
+  let level = named.map(x => x.face.level)
   let n = named.length()
   let mut worked_out : Array[@values.Vec3]? = None
   let in_order = (tied : Array[Int32]) => {
@@ -239,7 +247,14 @@ fn qualified(
     if at.length() != n {
       tied
     } else {
-      along_spread(tied.map(i => (i, at[i])))
+      let centres = tied.map(i => (i, at[i]))
+      let order = along_spread(centres)
+      if hangs_on_rounding(centres, order) {
+        for i in order {
+          level[i] = true
+        }
+      }
+      order
     }
   }
   let bounds : Array[Set[String]] = Array::makei(n, _ => Set([]))
@@ -258,8 +273,6 @@ fn qualified(
       bounds[b].insert(sa)
     }
   }
-  let names = named.map(x => x.face.name)
-  let verified = named.map(x => x.face.verified)
   for group in groups_of(names) {
     let (base, members) = group
     guard members is [head, _, ..] else { continue }
@@ -328,7 +341,12 @@ fn qualified(
       }
     }
   }
-  named.mapi((i, x) => { ..x.face, name: names[i], verified: verified[i], })
+  named.mapi((i, x) => {
+    ..x.face,
+    name: names[i],
+    verified: verified[i],
+    level: level[i],
+  })
 }
 
 ///|
@@ -563,4 +581,42 @@ fn along_spread(centres : Array[(Int32, @values.Vec3)]) -> Array[Int32] {
     0
   })
   keyed.map(k => k.0)
+}
+
+///|
+/// How near the centres of two pieces are for rounding to order them: SolidCraft reads them off a
+/// mesh.
+const LEVEL_PIECES : Double = 1.0e-5
+
+///|
+/// Whether rounding decides the order `along_spread` gave `centres`: two that follow each other
+/// lie level along the leading axis, or another axis is as long and orders them otherwise.
+fn hangs_on_rounding(
+  centres : Array[(Int32, @values.Vec3)],
+  order : Array[Int32],
+) -> Bool {
+  let at = Map::from_array(centres)
+  let points = order.filter_map(i => at.get(i))
+  let axes : Array[(@values.Vec3) -> Double] = [p => p.x, p => p.y, p => p.z]
+  let spans = axes.map(along => {
+    let mut lo = @double.infinity
+    let mut hi = @double.neg_infinity
+    for p in points {
+      lo = fmin(lo, along(p))
+      hi = fmax(hi, along(p))
+    }
+    hi - lo
+  })
+  let longest = spans.fold(init=0.0, fmax)
+  for k, along in axes {
+    if spans[k] < longest - LEVEL_PIECES {
+      continue
+    }
+    for i in 1..<points.length() {
+      if !(along(points[i]) - along(points[i - 1]) >= LEVEL_PIECES) {
+        return true
+      }
+    }
+  }
+  false
 }

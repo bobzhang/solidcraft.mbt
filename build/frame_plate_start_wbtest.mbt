@@ -175,3 +175,42 @@ test "an_inward_default_plate_covers_each_ends_section" {
   assert_true((number(x1) - long).abs() < 1.0e-3)
   assert_true(y0 == "-40 mm" && y1 == "40 mm")
 }
+
+///|
+/// Ours: an inward plate cuts its members back, and its own saved ends still fit when it is edited.
+test "an_inward_type_may_take_its_own_ends_again" {
+  let posts = two_posts()
+  let (top, bottom) = post_ends(posts[0])
+  let model = trim_model(
+    [
+      ..posts,
+      connector(
+        9,
+        [numbered_end(top, 1), numbered_end(bottom, 2)],
+        plate_box(40.0, 10.0),
+        profile=frame_square,
+      ),
+    ],
+  )
+  all_made(model)
+  let shown = model.own_bodies().to_owned()
+  let ends = [top, bottom, top].map(start_pick)
+  let fresh = trim_model(posts).end_plate_start(ends)
+  for _ in 0..<2 {
+    let own = model.end_plate_start(ends, except=9)
+    assert_true(own.fitted == [0, 1])
+    assert_true(own.left_out == [(2, "this end is picked twice")])
+    assert_true(own.plate(10.0) == fresh.plate(10.0))
+  }
+  // The model is as it was, and what it keeps still serves it.
+  let kept = model.run.kept.length()
+  assert_true(kept > 0)
+  model.update()
+  all_made(model)
+  let now = model.own_bodies().to_owned()
+  assert_eq(now.length(), shown.length())
+  for i, b in now {
+    assert_true(brep_of(b.shape) == brep_of(shown[i].shape))
+  }
+  assert_eq(model.run.kept.length(), kept)
+}

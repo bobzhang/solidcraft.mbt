@@ -14,6 +14,10 @@ const MAX_KEPT_VIEWS : Int32 = 64
 const LABEL_GAP_MM : Double = 2.0
 
 ///|
+/// The size of a view that shows nothing, each way.
+const PLACEHOLDER_MM : Double = 20.0
+
+///|
 /// A view's lines round the origin of the paper, and the box it takes.
 priv struct ViewPicture {
   items : Array[Item]
@@ -41,7 +45,7 @@ pub struct SheetPicture {
   /// What is on the sheet that this port doesn't draw, in words.
   missing : Array[String]
   /// What the sheet is without by its own design, which doesn't keep it from being written: the
-  /// leader of a note that stands on what it points at.
+  /// leader of a note that stands on what it points at, a dimension whose edge is gone.
   left_out : Array[String]
   /// What is drawn but needs a look, in words: a dimension whose edge was told from others of like
   /// names by its size alone, a tolerance frame its standard refuses.
@@ -55,6 +59,14 @@ pub struct SheetPicture {
   /// The wide line of each view's line group, by its id, and that of the sheet.
   priv wide : Map[UInt64, Double]
   priv sheet_wide : Double
+  /// What isn't drawn, by its record.
+  priv unshown : Array[Unshown]
+  /// What is drawn but doesn't find what it points at.
+  priv loose : Array[Unshown]
+  /// The boxes round the views' labels.
+  priv labels : Map[UInt64, Aabb2]
+  /// The bodies its views draw, by name, and whether as reference parts.
+  priv bodies : Array[(String, Bool)]
 }
 
 ///|
@@ -83,12 +95,30 @@ pub fn Drawing::picture(
     raise Invalid("no sheet \{encode_id(id)}")
   }
   let layout = self.layout(sheet)
-  let missing = self.missing_on(id)
+  let missing = []
   let left_out = []
   let to_check = []
+  if self.other_font() is Some(font) {
+    to_check.push(
+      "the drawing's font `\{font}` isn't here: its text is set in \{BUILT_IN_FONT}",
+    )
+  }
+  if given(self.record, "updates") is Some(String("deferred")) &&
+    self.views.iter().any(v => v.sheet == id) {
+    to_check.push(
+      "the drawing is set to change only when it is updated: its views are drawn here from the model as it is now",
+    )
+  }
+  let gaps : Omitted = { missing, left_out, unshown: [], loose: [], }
   let groups : Array[(Int32, Group)] = []
   let join = (group : Group) => groups.push((group.kind.band(), group))
   let mut unset = false
+  let block = match (layout, sheet.title_block) {
+    (Some(layout), Some(block)) => Some(block.layout(layout))
+    _ => None
+  }
+  let (pictures, logos) = self.pictures_on(sheet, block, missing)
+  pictures.each(join)
   if layout is Some(layout) {
     let border = layout.paper(id)
     // The border's letters belong to its first group.
@@ -101,7 +131,8 @@ pub fn Drawing::picture(
     border.each(join)
     if sheet.title_block is Some(block) {
       let placed = block.layout(layout)
-      let items = block.lines(placed)
+      // Logos lie under the lines.
+      let items = [..logos, ..block.lines(placed)]
       for cell in placed.cells {
         if cell.symbol is Some(h) {
           let width = if sheet.paper.is_iso_a() {
@@ -131,13 +162,11 @@ pub fn Drawing::picture(
           )
         None => unset = true
       }
-      if block.cells.iter().any(c => c.kind is Value({ logo: true, .. })) {
-        missing.push("the logo of the title block")
-      }
       join({ object: id, kind: TitleBlock, items, })
     }
   }
   let shown = []
+  let seen : Array[(String, Bool)] = []
   let wide : Map[UInt64, Double] = Map([])
   let on_views : Map[UInt64, (ResolvedView, ViewPicture)] = Map([])
   let drawn : Array[((Double, Double), Group)] = []
@@ -191,11 +220,30 @@ pub fn Drawing::picture(
         }
         None => []
       }
-      (resolved, picture, notes)
+      let under = drawn.shadings(
+        view.id,
+        resolved,
+        centre,
+        fmin(sheet.dpi, MAX_PICTURE_DPI),
+      )
+      for body in drawn.bodies {
+        if resolved.flat is Some(of) && of.body != body.name {
+          continue
+        }
+        if !seen.contains((body.name, body.reference)) {
+          seen.push((body.name, body.reference))
+        }
+      }
+      (resolved, picture, under, notes)
     } catch {
-      e => shown.push({ ..one, failed: Some(e), })
+      e => {
+        if is_empty_view(e) {
+          left_out.push("the lines of a view (\{e.message()})")
+        }
+        shown.push({ ..one, failed: Some(e), })
+      }
     } noraise {
-      (resolved, picture, notes) => {
+      (resolved, picture, under, notes) => {
         wide[view.id] = resolved.line_group.wide()
         on_views[view.id] = (resolved, picture)
         drawn.push(
@@ -204,9 +252,12 @@ pub fn Drawing::picture(
             {
               object: view.id,
               kind: View,
-              items: [..picture.items, ..notes].filter_map(item => {
-                moved(item, centre)
-              }),
+              items: [
+                ..under,
+                ..[..picture.items, ..notes].filter_map(item => {
+                  moved(item, centre)
+                }),
+              ],
             },
           ),
         )
@@ -239,7 +290,7 @@ pub fn Drawing::picture(
   let shown_dimensions = []
   // The dimensions and notes on views, which are painted by view and id.
   let annotations : Array[(UInt64, UInt64, Group)] = []
-  let marks = self.centre_groups(sheet, on_views, bodies, missing)
+  let marks = self.centre_groups(sheet, on_views, bodies, gaps)
   let strokes : Map[UInt64, Array[(Vec2, Vec2)]] = Map([])
   for mark in marks {
     let (view, group) = mark
@@ -252,7 +303,7 @@ pub fn Drawing::picture(
   let obstacles : GapObstacles = { lines: [], boxes: [], }
   let measured_lines : Map[UInt64, Array[Array[Vec2]]] = Map([])
   for one in self.dimensions_on(id) {
-    let (view, read) = one
+    let (view, read, own) = one
     // One on a view that isn't drawn goes with it.
     guard on_views.get(view) is Some((resolved, picture)) else { continue }
     guard lettering is Some(lettering) else {
@@ -291,7 +342,7 @@ pub fn Drawing::picture(
       (d, laid.items.filter_map(item => moved(item, centre)), centre)
     } catch {
       e => {
-        missing.push("a dimension (\{e.message()})")
+        gaps.add(e, "a dimension", Dimension, own)
         continue
       }
     }
@@ -332,7 +383,7 @@ pub fn Drawing::picture(
     let (items, text, fields) = try {
       let note = read.unwrap_or_error()
       let text = note.says(values)
-      let (items, why) = self.note_items(
+      let (items, why, lost) = self.note_items(
         note,
         text,
         on.map(on => (on.1, self.source_bodies(on.1, bodies))),
@@ -341,6 +392,17 @@ pub fn Drawing::picture(
       )
       if why is Some(why) {
         left_out.push("a leader of a note (\{why})")
+      }
+      // The first may be what the note is on, the others are its branches.
+      let own_end = note.ends.length() - note.branches
+      for one in lost {
+        let (i, gone) = one
+        let why = if i < own_end {
+          gone
+        } else {
+          "branch \{i - own_end + 1}: \{gone}"
+        }
+        gaps.loose.push({ kind: Note, id: own, why: Invalid(why), })
       }
       let middle = match on {
         Some((view, _)) => self.view_centre(view)
@@ -353,7 +415,7 @@ pub fn Drawing::picture(
       )
     } catch {
       e => {
-        missing.push("a note (\{e.message()})")
+        gaps.add(e, "a note", Note, own)
         continue
       }
     }
@@ -384,7 +446,7 @@ pub fn Drawing::picture(
       unset = true
       continue
     }
-    let (items, item, why) = self.balloon_items(
+    let (items, item, why, lost) = self.balloon_items(
       read.unwrap_or_error(),
       resolved,
       self.source_bodies(resolved, bodies),
@@ -393,12 +455,15 @@ pub fn Drawing::picture(
       lettering,
     ) catch {
       e => {
-        missing.push("a balloon (\{e.message()})")
+        gaps.add(e, "a balloon", Balloon, own)
         continue
       }
     }
     if why is Some(why) {
       left_out.push("the number or the leader of a balloon (\{why})")
+    }
+    if lost is Some(gone) {
+      gaps.loose.push({ kind: Balloon, id: own, why: Invalid(gone), })
     }
     let centre = self.view_centre(view)
     let items = items.filter_map(item => moved(item, centre))
@@ -461,7 +526,7 @@ pub fn Drawing::picture(
       }
       (items, shown)
     } catch {
-      e => missing.push("a \{name} (\{e.message()})")
+      e => gaps.add(e, "a \{name}", kind, table.id)
     } noraise {
       (items, shown) => {
         shown_tables.push(shown)
@@ -476,8 +541,7 @@ pub fn Drawing::picture(
     view => self.view_marked(sheet, view, on_views, bodies),
     measured_lines,
     bodies,
-    missing,
-    left_out,
+    gaps,
     to_check,
   )
   framed.sort_by((a, b) => a.group.object.compare(b.group.object))
@@ -518,7 +582,7 @@ pub fn Drawing::picture(
       group.items.filter_map(item => moved(item, centre)),
     ) catch {
       e => {
-        missing.push("a centre mark (\{e.message()})")
+        gaps.add(e, "a centre mark", group.kind, group.object)
         continue
       }
     }
@@ -537,6 +601,7 @@ pub fn Drawing::picture(
     }
   }
   frames_before(None)
+  let labels : Map[UInt64, Aabb2] = Map([])
   for view in shown {
     guard self.label_text(view.id) is Some(text) else { continue }
     guard lettering is Some(lettering) else {
@@ -568,12 +633,16 @@ pub fn Drawing::picture(
             }
             view.centre + vec2(x, bottom + set.half.y)
           }
-          (None, None) => view.centre + vec2(0.0, LABEL_GAP_MM + set.half.y)
+          (None, None) =>
+            view.centre +
+            vec2(0.0, PLACEHOLDER_MM / 2.0 + LABEL_GAP_MM + set.half.y)
         }
         let items = set
           .placed(cap, vec2(0.0, 0.0), vec2(1.0, 0.0))
           .filter_map(item => moved(item, at))
-        join({ object: view.id, kind: ViewLabel, items, })
+        let group = { object: view.id, kind: ObjectKind::ViewLabel, items, }
+        labels[view.id] = group.bounds()
+        join(group)
       }
     }
   }
@@ -644,7 +713,7 @@ pub fn Drawing::picture(
     join(group)
   }
   let (symbols, waits) = self.symbol_groups(
-    sheet, on_views, bodies, values, lettering, missing, to_check,
+    sheet, on_views, bodies, values, lettering, missing, to_check, gaps,
   )
   symbols.each(join)
   unset = unset || waits
@@ -675,6 +744,10 @@ pub fn Drawing::picture(
     gdt: shown_gdt,
     wide,
     sheet_wide: sheet.line_group.unwrap_or(self.line_group).wide(),
+    unshown: gaps.unshown,
+    loose: gaps.loose,
+    labels,
+    bodies: seen,
   }
 }
 
@@ -687,7 +760,8 @@ fn Drawing::source_bodies(
 ) -> Bodies raise DrawingError {
   guard self.sources.iter().find_first(s => s.id == view.source)
     is Some({ path: None, .. }) else {
-    raise NotYet("a view of another design's file")
+    // SolidCraft can't either, and says so.
+    raise Invalid("not supported yet: reading a linked design (#3890)")
   }
   let bodies = bodies().unwrap_or_error()
   if view.flat is Some(_) {
@@ -754,6 +828,8 @@ fn moved(item : Item, by : Vec2) -> Item? {
     }
     Fill(loops) => Some(Fill(loops.map(shift)))
     Text(run) => Some(Text({ ..run, origin: run.origin + by, }))
+    // A view has its pictures where they belong from the start.
+    Picture(_) => Some(item)
   }
 }
 
@@ -853,10 +929,10 @@ fn ResolvedView::key(self : ResolvedView) -> String {
     .map(v => v.to_string())
     .join(","),
     "\{self.scale}",
-    self.hidden.to_string(),
+    self.style.name(),
     self.tangent_edges.to_string(),
     self.line_group.name(),
-    "\{self.reference.hidden} \{self.reference.hides_model} \{self.reference.shown_percent}",
+    "\{self.reference_style.name()} \{self.reference.hides_model} \{self.reference.shown_percent}",
     match self.detail {
       Some((region, border)) => "\{region.to_json().stringify()} \{border}"
       None => ""
@@ -908,6 +984,7 @@ fn Bodies::draw(
     let items = self.flat_lines(view, of).items(frame, view.line_group)
     return { items, boundary: self.boundary(view), }
   }
+  view.unshaded()
   let chord = view.chord()
   let lines = view_lines(
     self.bodies,
@@ -920,6 +997,20 @@ fn Bodies::draw(
       self.shows(view.drawn(), view.reference.shown_percent),
     ),
   )
+  // A body shaded without lines still hides those behind it.
+  let drawn = (body : Int32) => {
+    let style = if self.bodies[body].reference {
+      view.reference_style
+    } else {
+      view.style
+    }
+    style != Shaded
+  }
+  let lines = {
+    ..lines,
+    lines: lines.lines.filter(line => drawn(line.body)),
+    threads: lines.threads.filter(piece => drawn(piece.body)),
+  }
   let all = self.hatching(frame, view.line_group)
   all.append(lines.strokes(view.line_group).map(stroke => stroke.0))
   let items = match view.detail {
@@ -948,10 +1039,48 @@ fn Bodies::draw(
 }
 
 ///|
-/// Refuses a sheet that isn't drawn whole: a file must not lack something without a word.
+/// A record of a sheet that isn't drawn, and why.
+priv struct Unshown {
+  kind : ObjectKind
+  id : UInt64
+  why : DrawingError
+}
+
+///|
+/// What isn't on a sheet, in words and by record.
+priv struct Omitted {
+  missing : Array[String]
+  left_out : Array[String]
+  unshown : Array[Unshown]
+  /// Those drawn that don't find what they point at.
+  loose : Array[Unshown]
+}
+
+///|
+/// Says why `what` isn't on the sheet: SolidCraft leaves it out too and writes the sheet, unless it
+/// is this port that can't draw it.
+fn Omitted::add(
+  self : Omitted,
+  why : DrawingError,
+  what : String,
+  kind : ObjectKind,
+  id : UInt64,
+) -> Unit {
+  let list = if why is NotYet(_) { self.missing } else { self.left_out }
+  list.push("\{what} (\{why.message()})")
+  self.unshown.push({ kind, id, why, })
+}
+
+///|
+/// Refuses a sheet that isn't drawn whole: a file must not lack something without a word. A view of
+/// nothing is told in `left_out`.
 fn SheetPicture::whole(self : SheetPicture) -> Unit raise DrawingError {
   let failed = self.views.filter_map(view => {
-    view.failed.map(why => "\{encode_id(view.id)} (\{why.message()})")
+    match view.failed {
+      Some(why) if !is_empty_view(why) =>
+        Some("\{encode_id(view.id)} (\{why.message()})")
+      _ => None
+    }
   })
   if !failed.is_empty() {
     raise Invalid(

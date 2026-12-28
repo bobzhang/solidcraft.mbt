@@ -11,15 +11,23 @@ import {
 // Values
 pub const JOINED : Double = 1.0e-4
 
+pub fn add_geometry(@sketch.Sketch, ArrayView[@dxf.Geom], (@values.Vec2) -> @values.Vec2, Double, Double) -> (Array[Int32], Array[@dxf.Geom]) raise @sketch.SketchError
+
 pub fn export_dxf(@sketch.Sketch, unit? : @dxf.LengthUnit, layer? : String, layers? : Layers, join? : Bool, curves? : Curves) -> Exported raise Refused
 
 pub fn export_svg(@sketch.Sketch, unit? : String) -> Exported raise Refused
 
 pub fn insert(@sketch.Sketch, Drawing, Placing) -> Inserted raise Refused
 
+pub fn insert_airfoil(@sketch.Sketch, Airfoil, AirfoilPlacing) -> AirfoilMade raise Refused
+
+pub fn read_airfoil(String, layout? : AirfoilLayout) -> Airfoil raise Refused
+
 pub fn read_dxf(String, name? : String) -> Drawing raise Refused
 
 pub fn read_svg(BytesView, name? : String, dpi? : Double) -> Drawing raise Refused
+
+pub fn said(Error) -> String
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -30,6 +38,37 @@ pub fn Refused::message(Self) -> String
 pub impl Show for Refused
 
 // Types and methods
+pub struct Airfoil {
+  name : String
+  layout : AirfoilLayout
+  points : Array[@values.Vec2]
+  leading_edge : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AirfoilLayout {
+  Selig
+  Lednicer
+}
+
+pub struct AirfoilMade {
+  curves : Array[String]
+  merged : Int32
+  closed : Bool
+  gap : Double
+  deviation : Double
+  bulge : Double
+}
+
+pub(all) struct AirfoilPlacing {
+  chord : Double
+  pivot : Double
+  at : @values.Vec2
+  angle : Double
+  flip : Bool
+  tolerance : Double
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Curves {
   Lines

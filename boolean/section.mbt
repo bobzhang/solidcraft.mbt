@@ -847,7 +847,9 @@ fn searched(
   tips_on(a, b, region, eps, tips, still)
   let (pa, pb) = (a.patches(region), b.patches(region))
   let (ra, rb) = (a.roundness(pa), b.roundness(pb))
-  let small = clamp(0.1 * dmin(ra, rb), 1.0e-3, 1.0)
+  let round = dmin(ra, rb)
+  // (a spike's end is thinner than all else)
+  let small = clamp(0.1 * round, if round < 1.0e-2 { eps } else { 1.0e-3 }, 1.0)
   // (the thinner of two tori gives the patches)
   let ringed = (s : Srf) => s is Torus(_, ..)
   let bent = (s : Srf) => s is (Wall(_) | Net(_) | Spun(_) | Cap(_))
@@ -1004,5 +1006,15 @@ fn touch_beside(a : Srf, b : Srf, p : @values.Vec3) -> Bool {
   contact_from(a, b, p, 2.0e-2) is Some(c) &&
   c.p.dist(p) < 2.0e-2 &&
   c.off.abs() <= touch_depth(a, b) &&
+  c.kind() == -1
+}
+
+///|
+/// Whether two surfaces come nearest beside `p` in one point, from which they part every way.
+fn bulges_beside(a : Srf, b : Srf, p : @values.Vec3) -> Bool {
+  bulging(a, b) &&
+  unit_or_z(a.grad(p)).cross(unit_or_z(b.grad(p))).len() < 0.02 &&
+  contact_from(a, b, p, 2.0e-2) is Some(c) &&
+  c.p.dist(p) < 2.0e-2 &&
   c.kind() == -1
 }

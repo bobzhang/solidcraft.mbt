@@ -6,7 +6,6 @@
 ///|
 /// A stretch of an edge in a face's parameters, between two of the edge's.
 priv struct Stretch {
-  edge : Int32
   from : Double
   to : Double
   a : @values.Vec2
@@ -14,49 +13,85 @@ priv struct Stretch {
 }
 
 ///|
-/// Whether two edges of the face cross away from their ends.
-fn edges_cross(f : @brep.Face) -> Bool raise FacesError {
-  let curves : Array[@brep.Curve2] = []
+/// An edge of a face in its parameters: its curve, cut into stretches, and the box round it.
+priv struct Traced {
+  curve : @brep.Curve2
+  stretches : Array[Stretch]
+  lo : @values.Vec2
+  hi : @values.Vec2
+}
+
+///|
+fn Traced::of(curve : @brep.Curve2) -> Traced raise FacesError {
   let stretches : Array[Stretch] = []
+  let (t0, t1) = ends_of(curve)
+  let n = match curve {
+    Spline(points~, ..) if points.length() == 2 => 1
+    _ => 64
+  }
+  let mut from = t0
+  let mut a = pcurve_at(curve, t0).0
+  let mut lo = a
+  let mut hi = a
+  let push = (to : Double, b : @values.Vec2) => {
+    stretches.push({ from, to, a, b, })
+    from = to
+    a = b
+    lo = { x: fmin(lo.x, b.x), y: fmin(lo.y, b.y), }
+    hi = { x: fmax(hi.x, b.x), y: fmax(hi.y, b.y), }
+  }
+  for i in 1..<=n {
+    let to = t0 + (t1 - t0) * i.to_double() / n.to_double()
+    let b = pcurve_at(curve, to).0
+    // where the edge turns back in between, there too
+    for k in [0, 1] {
+      if turning(curve, from, to, k) is Some(t) {
+        push(t, pcurve_at(curve, t).0)
+      }
+    }
+    push(to, b)
+  }
+  { curve, stretches, lo, hi, }
+}
+
+///|
+/// The stretches of the edge that come into the box round another.
+fn Traced::beside(self : Traced, o : Traced) -> Array[Stretch] {
+  self.stretches.filter(p => {
+    fmax(p.a.x, p.b.x) >= o.lo.x &&
+    fmin(p.a.x, p.b.x) <= o.hi.x &&
+    fmax(p.a.y, p.b.y) >= o.lo.y &&
+    fmin(p.a.y, p.b.y) <= o.hi.y
+  })
+}
+
+///|
+/// The edges of a face in its parameters, in the order of its loops.
+fn edges_in(f : @brep.Face) -> Array[Traced] raise FacesError {
+  let out = []
   for l in f.loops {
     guard l is Edges(edges~) else { continue }
     for u in edges {
-      let edge = curves.length()
-      curves.push(u.pcurve)
-      let (t0, t1) = ends_of(u.pcurve)
-      let n = match u.pcurve {
-        Spline(points~, ..) if points.length() == 2 => 1
-        _ => 64
-      }
-      let mut from = t0
-      let mut a = pcurve_at(u.pcurve, t0).0
-      for i in 1..<=n {
-        let to = t0 + (t1 - t0) * i.to_double() / n.to_double()
-        let b = pcurve_at(u.pcurve, to).0
-        // where the edge turns back in between, there too
-        for k in [0, 1] {
-          if turning(u.pcurve, from, to, k) is Some(t) {
-            let c = pcurve_at(u.pcurve, t).0
-            stretches.push({ edge, from, to: t, a, b: c, })
-            from = t
-            a = c
-          }
-        }
-        stretches.push({ edge, from, to, a, b, })
-        from = to
-        a = b
-      }
+      out.push(Traced::of(u.pcurve))
     }
   }
+  out
+}
+
+///|
+/// Whether two edges of the face cross away from their ends.
+fn edges_cross(f : @brep.Face) -> Bool raise FacesError {
+  let edges = edges_in(f)
   let size = (f.domain.0.1 - f.domain.0.0, f.domain.1.1 - f.domain.1.0)
-  for i in 0..<stretches.length() {
-    let p = stretches[i]
-    for j in 0..<i {
-      let q = stretches[j]
-      if p.edge != q.edge &&
-        p.meets(q) &&
-        cross_truly(at(curves, p.edge), at(curves, q.edge), p, q, size) {
-        return true
+  for i, a in edges {
+    for b in edges[:i] {
+      let near = b.beside(a)
+      for p in a.beside(b) {
+        for q in near {
+          if p.meets(q) && crossing_at(a.curve, b.curve, p, q, size) is Some(_) {
+            return true
+          }
+        }
       }
     }
   }
@@ -151,14 +186,14 @@ fn Stretch::meets(self : Stretch, o : Stretch) -> Bool {
 ///|
 /// Whether the curves themselves cross where the chords of two of their stretches do, at an
 /// angle and away from their ends. Two that only touch there, like a round's edge that runs on
-/// smoothly from another, may cross by rounding.
-fn cross_truly(
+/// smoothly from another, may cross by rounding. Gives the places on both.
+fn crossing_at(
   c : @brep.Curve2,
   d : @brep.Curve2,
   p : Stretch,
   q : Stretch,
   size : (Double, Double),
-) -> Bool raise FacesError {
+) -> (Double, Double)? raise FacesError {
   let mut s = 0.5 * (p.from + p.to)
   let mut t = 0.5 * (q.from + q.to)
   let mut sine = 0.0
@@ -173,7 +208,7 @@ fn cross_truly(
     let det = by * ax - bx * ay
     let long = ((ax * ax + ay * ay) * (bx * bx + by * by)).sqrt()
     if !(det.abs() > 1.0e-9 * long) {
-      return false
+      return None
     }
     sine = det.abs() / long
     if fmax(x.abs(), y.abs()) < 1.0e-12 {
@@ -188,5 +223,9 @@ fn cross_truly(
   let away = (t : Double, lo : Double, hi : Double) => {
     fmin(t - lo, hi - t) > 1.0e-6 * (hi - lo)
   }
-  gap < 1.0e-9 && sine > 1.0e-3 && away(s, s0, s1) && away(t, t0, t1)
+  if gap < 1.0e-9 && sine > 1.0e-3 && away(s, s0, s1) && away(t, t0, t1) {
+    Some((s, t))
+  } else {
+    None
+  }
 }

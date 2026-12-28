@@ -10,6 +10,8 @@ pub(all) enum Trace {
   Bow(@values.Vec2, @values.Vec2, @values.Vec2)
   /// From the first place to the third, aimed at the second.
   Parabola(@values.Vec2, @values.Vec2, @values.Vec2)
+  /// A point alone.
+  Spot(@values.Vec2)
 }
 
 ///|
@@ -36,7 +38,41 @@ pub fn project(
   let near = (i : Int32, p : @values.Vec2) => {
     (sk.points[i].pos - p).len() <= ONE_POINT
   }
+  let intersect = link.get("kind") is Some(String("intersect"))
+  // A point alone is there when a link to the same body left it, and not as the end or the middle
+  // of a linked curve: that is another reference's.
+  let on_curves : Set[Int32] = Set([])
+  let same : Array[String] = []
+  if intersect && traces.any(t => t is Spot(_)) {
+    for c in sk.curves {
+      if c.link is Some(_) {
+        for p in c.kind.point_ids() {
+          on_curves.insert(p)
+        }
+      }
+    }
+    let body = body_of(link)
+    if sk.to_json() is { "links": Array(links), .. } {
+      for other in links {
+        if other is Object({ "id": String(id), .. } as fields) &&
+          (body is None || body_of(fields) == body) {
+          same.push(id)
+        }
+      }
+    }
+  }
   let there = (trace : Trace) => {
+    if trace is Spot(p) {
+      for i, q in sk.points {
+        if q.link is Some(id) &&
+          same.contains(id) &&
+          !on_curves.contains(i) &&
+          near(i, p) {
+          return true
+        }
+      }
+      return false
+    }
     sk.curves.any(c => {
       c.link is Some(_) &&
       (match (trace, c.kind) {
@@ -50,13 +86,14 @@ pub fn project(
       })
     })
   }
-  if link.get("kind") is Some(String("project")) && traces.all(there) {
+  if link.get("kind") is Some(String("project" | "intersect")) &&
+    traces.all(there) {
     raise Refused("That is in this sketch already.")
   }
   let link = link.copy()
   if traces.length() == names.length() &&
     names.all(n => n != "") &&
-    Set::from_array(names).length() == names.length() &&
+    (intersect || Set::from_array(names).length() == names.length()) &&
     !(link.get("edge_name") is Some(_)) {
     link["curve_edges"] = Json::array(names.map(n => Json::string(n)))
   }
@@ -94,6 +131,11 @@ pub fn project(
   let mut made = 0
   for trace in traces {
     let kind : @sketch.CurveKind? = match trace {
+      Trace::Spot(p) => {
+        point(p) |> ignore
+        made += 1
+        None
+      }
       Trace::Straight(p, q) => {
         let (a, b) = (point(p), point(q))
         // A line there already stands for this one too.
@@ -131,4 +173,13 @@ pub fn project(
     raise Refused("That leaves nothing on this sketch.")
   }
   id
+}
+
+///|
+/// The body that a link's source names.
+fn body_of(link : Map[String, Json]) -> String? {
+  match link.get("source") {
+    Some({ "body": String(body), .. }) => Some(body)
+    _ => None
+  }
 }

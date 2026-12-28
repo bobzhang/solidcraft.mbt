@@ -7,7 +7,7 @@ fn beside(names : Array[String], adjacent : Array[(Int32, Int32)]) -> EdgeTable 
   let named : Array[Named] = names.map(name => {
     (
       {
-        face: { name, synonyms: [], aliases: [], verified: true, },
+        face: { name, synonyms: [], aliases: [], verified: true, level: false, },
         origins: [],
       } : Named)
   })

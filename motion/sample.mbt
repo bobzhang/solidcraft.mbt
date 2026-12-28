@@ -65,13 +65,14 @@ fn Sampler::settle(
 ///|
 /// Plays `n` samples from the start to the end; `each` sees the copy at every one, with its
 /// number and its step. Gives where a loop stopped it short, or a contact unless it goes `through`
-/// them, and the joints that can move nothing.
+/// them, and the joints that can move nothing. The samples end there unless they go `on`.
 fn Study::sampled(
   self : Study,
   model : @build.Model,
   n : Int32,
   each : (@build.Model, Int32, Double) -> Unit raise @joints.JointError,
   through~ : Bool = false,
+  on~ : Bool = false,
 ) -> Stopped raise @joints.JointError {
   let sampler = Sampler::new(model, self)
   let mut unmoved = []
@@ -95,8 +96,11 @@ fn Study::sampled(
       (played.stopped_by_loop, played.stopped_by_contact)
     }
     each(sampler.model, k, step)
-    if by_loop is Some(_) || by_contact is Some(_) {
-      return { at: Some(k), by_loop, by_contact, unmoved, }
+    if stopped.at is None && (by_loop is Some(_) || by_contact is Some(_)) {
+      stopped = { at: Some(k), by_loop, by_contact, unmoved, }
+      if !on {
+        break
+      }
     }
   }
   stopped
@@ -507,6 +511,30 @@ pub fn frames(
   }
   study.check(model, setting, assembly)
   let n = sample_count(asked, study.steps, 2, 1000)
+  let { step, bodies, moves, stopped, } = moving(model, each => {
+    study.sampled(model, n, each)
+  })
+  { study, step, bodies, moves, stopped, }
+}
+
+///|
+/// What `Frames` has besides the study.
+priv struct Moving {
+  step : Array[Double]
+  bodies : Array[Int32]
+  moves : Array[Array[@joints.Mat]]
+  stopped : Stopped
+}
+
+///|
+/// The moves of all bodies: `play` shows the copy at every sample, with its number and its step.
+fn moving(
+  model : @build.Model,
+  play : (
+    (@build.Model, Int32, Double) -> Unit raise @joints.JointError,
+  ) -> Stopped raise @joints.JointError,
+) -> Moving raise @joints.JointError {
+  let setting = model.joint_setting()
   let at = (setting : @joints.Setting, path : Array[UInt64]) => {
     match path {
       [] => @joints.Mat::identity()
@@ -517,7 +545,7 @@ pub fn frames(
   let back = paths.map(path => at(setting, path).inverse())
   let step = []
   let all = []
-  let stopped = study.sampled(model, n, (copy, _, now) => {
+  let stopped = play((copy, _, now) => {
     let setting = copy.joint_setting()
     step.push(now)
     all.push(
@@ -537,7 +565,6 @@ pub fn frames(
     }
   }
   {
-    study,
     step,
     moves: all.map(moves => bodies.map(i => moves[i])),
     bodies,
@@ -656,6 +683,55 @@ priv struct Line {
 }
 
 ///|
+/// Drives the joint along on a copy, as `Study::sampled` plays a study; the step is the number.
+fn Line::sampled(
+  self : Line,
+  model : @build.Model,
+  n : Int32,
+  each : (@build.Model, Int32, Double) -> Unit raise @joints.JointError,
+  on~ : Bool = false,
+) -> Stopped raise @joints.JointError {
+  let design = model.design.copy() catch { e => raise in_joint_words(e) }
+  let copy = @build.Model::of(design) catch { e => raise in_joint_words(e) }
+  let mut stopped : Stopped = {
+    at: None,
+    by_loop: None,
+    by_contact: None,
+    unmoved: [],
+  }
+  for k in 0..<n {
+    let moved = drive_to(
+      copy,
+      (_, assembly) => {
+        let values = assembly
+          .joint(self.joint)
+          .map_or([], j => j.values.copy())
+        while values.length() < self.count {
+          values.push(0.0)
+        }
+        values[self.index] = self.from +
+          (self.to - self.from) * k.to_double() / (n - 1).to_double()
+        [(self.joint, values)]
+      },
+      [(self.joint, self.index)],
+      sample=true,
+    )
+    if k == 0 {
+      stopped = { ..stopped, unmoved: moved.unmoved, }
+    }
+    each(copy, k, k.to_double())
+    let { stopped_by_loop: by_loop, stopped_by_contact: by_contact, .. } = moved.run
+    if stopped.at is None && (by_loop is Some(_) || by_contact is Some(_)) {
+      stopped = { ..stopped, at: Some(k), by_loop, by_contact, }
+      if !on {
+        break
+      }
+    }
+  }
+  stopped
+}
+
+///|
 pub fn trace(
   model : @build.Model,
   asked : Map[String, Json],
@@ -677,50 +753,7 @@ pub fn trace(
     (None, Some(which)) => {
       let line = line_of(model, assembly, which, asked)
       let n = sample_count(asked, 99, 2, 500)
-      let design = model.design.copy() catch { e => raise in_joint_words(e) }
-      let copy = @build.Model::of(design) catch { e => raise in_joint_words(e) }
-      let mut unmoved = []
-      let mut stopped : Stopped = {
-        at: None,
-        by_loop: None,
-        by_contact: None,
-        unmoved,
-      }
-      for k in 0..<n {
-        let moved = drive_to(
-          copy,
-          (_, assembly) => {
-            let values = assembly
-              .joint(line.joint)
-              .map_or([], j => j.values.copy())
-            while values.length() < line.count {
-              values.push(0.0)
-            }
-            values[line.index] = line.from +
-              (line.to - line.from) * k.to_double() / (n - 1).to_double()
-            [(line.joint, values)]
-          },
-          [(line.joint, line.index)],
-          sample=true,
-        )
-        if k == 0 {
-          unmoved = moved.unmoved
-        }
-        points.push(point.at(copy))
-        if moved.run.stopped_by_loop is Some(_) ||
-          moved.run.stopped_by_contact is Some(_) {
-          stopped = {
-            at: Some(k),
-            by_loop: moved.run.stopped_by_loop,
-            by_contact: moved.run.stopped_by_contact,
-            unmoved,
-          }
-          break
-        }
-      } nobreak {
-        stopped = { ..stopped, unmoved, }
-      }
-      stopped
+      line.sampled(model, n, (copy, _, _) => points.push(point.at(copy)))
     }
   }
   // A point that moves was moved by some joint: nothing is said of the others.

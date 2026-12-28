@@ -1,0 +1,106 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/pixels"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_IMAGE_PIXELS : Int64 = 64000000
+
+pub const MAX_PIXEL_TESTS : Int64 = 250000000
+
+pub const MAX_SIDE_PX : Int32 = 65536
+
+pub const MAX_TRIANGLES : Int32 = 262144
+
+pub fn bounds_of(Array[Solid]) -> (@values.Vec3, @values.Vec3)
+
+pub fn header(BytesView) -> Header?
+
+pub fn shaded(Array[Solid], Array[Role], Eye, Grid, Window) -> Bytes raise PictureError
+
+pub fn to_png(Int32, Int32, Bytes, Double) -> Bytes
+
+// Errors
+pub(all) suberror PictureError {
+  Invalid(String)
+  NotYet(String)
+}
+pub fn PictureError::to_string(Self) -> String
+pub impl Show for PictureError
+
+// Types and methods
+pub(all) struct Eye {
+  origin : @values.Vec3
+  x : @values.Vec3
+  y : @values.Vec3
+  scale : Double
+  shift : @values.Vec2
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Grid {
+  x0 : Double
+  y0 : Double
+  pitch : Double
+  width : Int32
+  height : Int32
+}
+pub fn Grid::column(Self, Int32) -> (Double, Double)
+pub fn Grid::new(Double, Double, Double, Double, Double) -> Self raise PictureError
+pub fn Grid::row(Self, Int32) -> (Double, Double)
+pub fn Grid::window(Self, @geom.Aabb2) -> Window?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Header {
+  format : String
+  width : Int32
+  height : Int32
+  orientation : Int32
+}
+pub fn Header::shown(Self) -> (Int32, Int32)
+
+pub struct Image {
+  width : Int32
+  height : Int32
+  rgba : FixedArray[Byte]
+}
+pub fn Image::decode(BytesView) -> Self raise PictureError
+pub fn Image::rows(Self, @geom.Aabb2, Grid, Window) -> Bytes raise PictureError
+
+pub(all) struct Look {
+  color : (Int32, Int32, Int32)
+  opacity : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  Painted
+  Unlit
+  DepthOnly
+  Absent
+}
+
+pub(all) struct Solid {
+  positions : Array[@values.Vec3]
+  normals : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  faces : Array[Int32]
+  look : Look
+  face_looks : Map[Int32, Look]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Window {
+  x0 : Int32
+  y0 : Int32
+  x1 : Int32
+  y1 : Int32
+}
+
+// Type aliases
+
+// Traits

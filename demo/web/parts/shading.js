@@ -66,7 +66,7 @@ export default page => {
   }
   const me = {
     name: "shading",
-    menu: { title: "Inspect", icon: "measure", items: () => [["shade", "Surface shading", "Draft, zebra stripes, reflections, curvature, reach of a tool", () => { if (!page.view) return page.say("This needs the 3D view."); on = true; page.open(me); page.redraw(); look(); }]] },
+    menu: { title: "View", icon: "eye", items: () => [["shade", "Surface shading", "Draft, zebra stripes, reflections, curvature, reach of a tool", () => { if (!page.view) return page.say("This needs the 3D view."); on = true; page.open(me); page.redraw(); look(); }]] },
     changed: () => { usual = 0; bends = null; if (on) look(); },
     closed: () => { on = false; waits++; bends = null; page.view?.setShading(null); },
     click: hit => {

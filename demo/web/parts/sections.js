@@ -89,7 +89,7 @@ export default page => {
   }
   const me = {
     name: "sections",
-    menu: { title: "Inspect", icon: "measure", items: () => [["section", "Section analysis", "Look inside with several planes, and keep them", () => {
+    menu: { title: "View", icon: "eye", items: () => [["section", "Section analysis", "Look inside with several planes, and keep them", () => {
       why = told = "";
       // The one square to an axis goes on as the first plane.
       const now = page.section;

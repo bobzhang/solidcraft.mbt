@@ -4,7 +4,7 @@ const BLUE = [76, 127, 203];
 
 export default page => {
   const { el } = page;
-  const none = { library: [], own: [], bodies: [] };
+  const none = { library: [], own: [], bodies: [], weightless: [] };
   let now = none, on = false, chosen = [], name = "", why = "", told = "", waits = 0;
   // The material being written: `of` is the one it changes, null a new one.
   let form = null;
@@ -26,6 +26,12 @@ export default page => {
   async function change(what, asked, said) {
     why = told = "";
     try { await page.change(what, "material", JSON.stringify(asked)); told = said; page.redraw(); return true; } catch (e) { why = e.message; page.redraw(); return false; }
+  }
+  /** Whether the chosen bodies count in the weight; one there only to be seen doesn't. */
+  async function count(counted) {
+    why = told = "";
+    const bodies = chosen.map(index).filter(i => i >= 0).map(i => ({ key: page.state.bodies[i].key })), one = bodies.length === 1 ? chosen[0] : `${bodies.length} bodies`;
+    try { await page.change("Changing the weight", "component", JSON.stringify({ act: "count_mass", bodies, counted })); told = `${one} ${counted ? (bodies.length === 1 ? "counts" : "count") + " in the weight" : (bodies.length === 1 ? "is" : "are") + " left out of the weight"} now.`; page.redraw(); } catch (e) { why = e.message; page.redraw(); }
   }
   async function assign(material, bodies = chosen) {
     const places = bodies.map(index).filter(i => i >= 0);
@@ -73,7 +79,7 @@ export default page => {
   }
   const me = {
     name: "materials",
-    menu: { title: "Inspect", icon: "measure", items: () => [["shade", "Materials", "What bodies are made of: their weight and their colour", () => me.show()]] },
+    menu: { title: "Details", icon: "params", items: () => [["shade", "Materials", "What bodies are made of: their weight and their colour", () => me.show()]] },
     /** Open it, with these bodies chosen. */
     show(bodies = []) { chosen = [...bodies]; why = told = ""; form = null; on = true; page.open(me); read(); },
     changed: opened => { if (opened) { chosen = []; form = null; name = why = told = ""; } else chosen = chosen.filter(n => index(n) >= 0); if (on) read(); },
@@ -87,6 +93,8 @@ export default page => {
         el("h3", { textContent: "Materials" }),
         p(chosen.length ? `${chosen.length === 1 ? chosen[0] : chosen.length + " bodies"} chosen.` : "Click the bodies to give a material to."),
         field, el("div", { className: "acts" }, page.button("Give it to them", () => assign(x.value)), ...(chosen.length ? [page.button("Choose others", () => { chosen = []; show(); page.redraw(); })] : [page.button("Choose all bodies", () => { chosen = page.state.bodies.map(b => b.name); show(); page.redraw(); })])),
+        ...(chosen.length ? [el("div", { className: "acts" }, ...(chosen.some(n => !now.weightless.includes(n)) ? [Object.assign(page.button("Leave out of the weight", () => count(false)), { title: "They are only there to be seen" })] : []), ...(chosen.some(n => now.weightless.includes(n)) ? [page.button("Count in the weight", () => count(true))] : []))] : []),
+        ...(now.weightless.length ? [p(`Not in the weight: ${now.weightless.slice(0, 8).join(", ")}${now.weightless.length > 8 ? ` and ${now.weightless.length - 8} more` : ""}.`)] : []),
         ...(now.bodies.length ? [el("h4", { textContent: "In this design" }), el("ul", { className: "list" }, ...used())] : []),
         el("h4", { textContent: "The design's own" }), ...(now.own.length ? [el("ul", { className: "list" }, ...own())] : [p("None yet.")]),
         ...(form ? written() : [el("div", { className: "acts" }, page.button("New material", () => { form = { of: null, name: "", density: "", color: "", colored: false }; why = told = ""; page.redraw(); }))]),

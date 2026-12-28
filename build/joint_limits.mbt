@@ -129,6 +129,10 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
     apart: (a, at, b, bt) => {
       bodies_apart(measure(a), breps[a].0, at, measure(b), breps[b].0, bt)
     },
+    deep: (a, at, b, bt, tolerance, over) => {
+      let second = seen_from(at, measure(b), breps[b].0, bt)
+      measure(a).depth(second, tolerance, over~)
+    },
     outlines: i => {
       match read.get(i) {
         Some(found) => found
@@ -137,13 +141,7 @@ fn Model::limits_scene(self : Model) -> @limits.Scene raise Failure {
           let found = if surface {
             []
           } else {
-            @flats.outlines(brep, solids[i].size, solids[i].box, flat_side, (
-              edge,
-              part,
-            ) => {
-              let (from, to) = edge.interval
-              Some(curve_point(edge, from * (1.0 - part) + to * part))
-            })
+            flat_outlines(brep, solids[i].size, solids[i].box)
           }
           read[i] = found
           found
@@ -169,6 +167,24 @@ pub fn Model::clash_checks(
 }
 
 ///|
+/// A body as it stands to the one that the frame `at` places.
+fn seen_from(
+  at : @joints.Mat,
+  body : @between.Solid,
+  brep : @brep.Brep,
+  bt : @joints.Mat,
+) -> @between.Solid raise @joints.JointError {
+  guard at.inverse() is Some(back) else {
+    raise Invalid("occurrence transform")
+  }
+  let to = back.times(bt)
+  let moved = moved_brep(brep, { columns: to.columns(), }) catch {
+    e => raise e.for_joint()
+  }
+  body.moved(moved, p => to.point(p))
+}
+
+///|
 /// How far apart two bodies are where the frames put them, and how far off that may be: the second
 /// is measured where it stands to the first.
 fn bodies_apart(
@@ -179,14 +195,7 @@ fn bodies_apart(
   second : @brep.Brep,
   bt : @joints.Mat,
 ) -> (Double, Double) raise @joints.JointError {
-  guard at.inverse() is Some(back) else {
-    raise Invalid("occurrence transform")
-  }
-  let to = back.times(bt)
-  let moved = moved_brep(second, { columns: to.columns(), }) catch {
-    e => raise e.for_joint()
-  }
-  let b = b.moved(moved, p => to.point(p))
+  let b = seen_from(at, b, second, bt)
   guard a.nearest(b, @double.infinity) is Some((mm, _, _, exact)) else {
     raise NotCovered("the distance of two bodies")
   }
@@ -194,6 +203,19 @@ fn bodies_apart(
     fmax(@tess.body_size(brep) * 1.0e-3, 1.0e-3)
   }
   (mm, if exact { 0.0 } else { chord(first) + chord(second) })
+}
+
+///|
+/// The ways a body is a flat part (`@flats.outlines`).
+fn flat_outlines(
+  brep : @brep.Brep,
+  size : Double,
+  box : @geom.Aabb3,
+) -> Array[@flats.Outline] {
+  @flats.outlines(brep, size, box, flat_side, (edge, part) => {
+    let (from, to) = edge.interval
+    Some(curve_point(edge, from * (1.0 - part) + to * part))
+  })
 }
 
 ///|

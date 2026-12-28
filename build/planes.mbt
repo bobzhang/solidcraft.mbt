@@ -143,7 +143,8 @@ fn Run::plane_of(
         return { plane, stored: false, left: false, loose: false, }
       }
       let left = self.face_left(f, fields, plane) ||
-        self.face_lost(f, fields, plane)
+        self.face_lost(f, fields, plane) ||
+        self.may_have_shifted(f, fields, plane)
       { plane, stored: true, left, loose: false, }
     }
     "placed" => {

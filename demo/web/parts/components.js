@@ -8,6 +8,8 @@ export default page => {
   let steps = null; // the ids of steps to take into the chosen one
   let texts = null; // what is typed for the part list: { key: text }
   let line = null; // { occurrence, name, spots: [two clicked places], same } a part brought to another
+  let mirror = null; // { bodies: [keys], plane, face: { body, face }, opposite, along, follow }
+  let gone = null; // what the last delete took with it
   let move = null; // { act: "move" | "place", occurrence, by: [3 texts], axis, angle }
   const KEYS = [["part_number", "Part number"], ["description", "Description"], ["revision", "Revision"], ["material", "Material"], ["finish", "Finish"], ["bom_quantity", "Quantity"]];
   const COUNTS = [["normal", "A part of its own"], ["phantom", "Only what is in it"], ["reference", "Not at all"], ["purchased", "A bought part"], ["inseparable", "One welded part"]];
@@ -34,7 +36,7 @@ export default page => {
     await read();
     page.say(why || (all.active.component ? `New steps and sketches go into ${name(id)}.` : "New steps and sketches go into the design itself."));
   }
-  const show = (to, id = chosen) => { mode = to; chosen = id; why = ""; fill = move = steps = texts = line = null; page.preview(); page.mark({}); page.open(me); page.redraw(); };
+  const show = (to, id = chosen) => { mode = to; chosen = id; why = ""; fill = move = steps = texts = line = mirror = gone = null; page.preview(); page.mark({}); page.open(me); page.redraw(); };
 
   const begin = act => { show("fill"); fill = { act, component: act === "from_bodies" ? 0 : chosen, bodies: [] }; page.redraw(); };
   // A step of the timeline keeps the texts, which may name parameters.
@@ -63,7 +65,7 @@ export default page => {
     const row = (id, text, depth, note) => el("li", { style: `padding-left:${depth * 14}px` }, el("button", { className: "link", textContent: text, title: note, onclick: () => (id ? show("one", id) : work(0)) }), ...(on === id ? [el("span", { className: "dim", textContent: " · worked on" })] : []));
     return [el("h3", { textContent: "Components" }),
       p("Parts with bodies of their own, which can be placed more than once. New steps go into the one that is worked on."),
-      el("ul", { className: "list" }, row(0, page.state.name || "Design", 0, "Work on the design itself"), ...order().slice(0, 400).map(([c, depth]) => row(c.id, places(c.id).length > 1 ? `${c.name} (${places(c.id).length} places)` : c.name, depth + 1, "Its name, places and bodies"))),
+      el("ul", { className: "list" }, row(0, page.state.name || "Design", 0, "Work on the design itself"), ...order().slice(0, 400).map(([c, depth]) => row(c.id, places(c.id).length > 1 ? `${c.name} (${places(c.id).length} places)` : c.name, depth + 1, "Its name, places and bodies"))), ...lost(),
       acts(b("New component", `Empty, in ${name(on)}`, () => create(on)), b("From bodies", "Each body gets a component of its own", () => begin("from_bodies"))), said()];
   }
   async function create(parent) { const made = await change("Making the component", { act: "create", parent }); if (made?.component) show("one", made.component); }
@@ -76,12 +78,13 @@ export default page => {
       page.field("Name", c.name, x => { to = x; }),
       acts(b("Rename", "Its places follow", () => change("Renaming the component", { act: "rename", component: c.id, name: to })), on ? b("Work on the design", "New steps go into the design itself again", () => work(0)) : b("Work on it", "New steps and sketches go into it", () => work(c.id), c.virtual), b("New one in it", "A component inside this one", () => create(c.id))),
       acts(b("Move bodies into it", "They stay where they are", () => begin("move_bodies")), b("Copy bodies into it", "The bodies themselves stay", () => begin("copy_bodies")), b("Take steps into it", "Sketches and steps, with the bodies they make", () => { show("steps"); steps = []; page.redraw(); }), b("For the part list", "Its part number, material and how it counts", () => { show("texts"); texts = {}; page.redraw(); }), color, b("Next colour", "The one after its own", () => change("Colouring the component", { act: "next_color", component: c.id }))),
+      acts(b("Weight and size", "Mass, centre, area and box; or a mass of its own", () => page.part("weights").of(c.id))),
       ...(all.occurrences.some(o => o.parent === c.id) ? [acts(b("Unlock what is in it", "Its parts can move on their own again", () => change("Unlocking it", { act: "unlock", component: c.id })))] : []),
       ...(c.linked !== null ? [p(`Linked to ${c.linked || "a design without a file"}, and as that file was when it was last read.`), acts(b("Its link", "Update it, link another design, or break the link", () => page.part("links").list()))] : []),
       ...(c.linked === null && !c.virtual && !c.kept ? [acts(b("Make it a file…", "A design of its own, linked here in its place", () => page.part("links").extract(c.id)))] : []),
       el("h4", { textContent: own.length === 1 ? "Its place" : `Its ${own.length} places` }),
-      ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed; free it to move it" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Bring to", "Click a place on it and one on another part: they meet", () => { show("align"); line = { occurrence: o.id, name: o.name, spots: [], same: false }; page.redraw(); }, o.grounded), b("Place again", "One more of the same", () => start("place", o)), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded }))), inside(o))),
-      said(), acts(b("Delete", "The component, all its places and the steps in it", async () => { if (await change("Deleting the component", { act: "delete", component: c.id })) show("list", 0); }), b("Back", "To the list of components", () => show("list", 0)))];
+      ...own.slice(0, 100).map(o => el("div", {}, el("div", { className: "name", textContent: o.name + (o.grounded ? " · fixed; free it to move it" : "") + (o.parent ? ` in ${name(o.parent)}` : "") }), acts(b("Move", "Move and turn it", () => start("move", o), o.grounded), b("Bring to", "Click a place on it and one on another part: they meet", () => { show("align"); line = { occurrence: o.id, name: o.name, spots: [], same: false }; page.redraw(); }, o.grounded), b("Place again", "One more of the same", () => start("place", o)), b("Copy as its own", "A new component with everything in it; changing one leaves the other", async () => { const made = await change("Copying the component", { act: "paste_new", occurrence: o.id, in_place: true, parent: o.parent }); if (made?.component) { show("one", made.component); page.say([`${made.name} stands in the same place.`, ...made.notices].join(" ")); } }), b(o.grounded ? "Free it" : "Fix it", "A fixed part does not move, by hand or by joints", () => change(o.grounded ? "Freeing it" : "Fixing it", { act: "ground", occurrence: o.id, on: !o.grounded })), ...(own.length > 1 ? [b("Delete this one", "Only this place; the others stay", () => remove({ occurrences: [o.id] }))] : [])), inside(o))),
+      said(), acts(b("Delete", "The component, all its places and the steps in it", () => remove({ component: c.id })), b("Back", "To the list of components", () => show("list", 0)))];
   }
 
   /** What a placement sits in; it stays where it is when that changes. */
@@ -151,8 +154,57 @@ export default page => {
         b("Pick again", "", () => { page.preview(); line.spots = []; why = ""; page.redraw(); }, !n), back())];
   }
 
+  // ---------------------------------------------------------------- mirrored parts
+  const planes = () => [["XY", "XY"], ["XZ", "XZ"], ["YZ", "YZ"], ...(page.state.constructions || []).filter(c => c.kind === "plane").map(c => ["c:" + c.id, page.state.features.find(f => f.id === c.id)?.name || "Plane"]), ["face", "A flat face, clicked"]];
+  const partOf = key => { const b = page.state.bodies.find(b => b.key === key); return b?.path?.length ? all.occurrences.find(o => o.id === b.path.at(-1)) : null; };
+  const mirrored = () => ({ act: "mirror", bodies: mirror.bodies.map(key => ({ key })), ...(mirror.plane === "face" ? { face: mirror.face } : { plane: mirror.plane }), opposite: mirror.opposite, ...(mirror.along ? { along: mirror.along } : {}), follow: mirror.follow });
+  const whole = () => mirror.bodies.length && (mirror.plane !== "face" || mirror.face);
+  /** The parts to be mirrored in blue, the face they are mirrored across in amber. */
+  const showParts = () => {
+    const tints = [], meshes = page.view?.meshes, ids = new Set(mirror.bodies.map(k => partOf(k)?.id));
+    page.state.bodies.forEach((b, i) => {
+      if (!meshes?.has(i)) return;
+      if (b.path?.some(id => ids.has(id))) tints.push({ body: i, faces: new Set(meshes.get(i).faces), color: [74, 144, 240] });
+      if (mirror.face?.body === b.key) tints.push({ body: i, faces: new Set([mirror.face.face]), color: [240, 170, 60] });
+    });
+    page.mark({ tints });
+  };
+  const tryMirror = () => {
+    showParts();
+    if (!whole()) { page.preview(); why = ""; return page.redraw(); }
+    const mine = mirror;
+    page.preview("try_component", JSON.stringify(mirrored())).then(answer => { if (mine !== mirror) return; why = answer || ""; showParts(); page.redraw(); });
+  };
+  function paneMirror() {
+    const parts = [...new Set(mirror.bodies.map(k => partOf(k)?.name))], tick = el("input", { type: "checkbox", id: "components-follow", checked: mirror.follow, onchange: () => { mirror.follow = tick.checked; tryMirror(); } });
+    const from = mirror.face && page.state.bodies.find(b => b.key === mirror.face.body)?.name;
+    return [el("h3", { textContent: "Mirror Components" }),
+      p(parts.length ? `${parts.slice(0, 6).join(", ")}${parts.length > 6 ? "…" : ""}. Click a part again to leave it out.` : "Click the parts, in the view or in the browser."),
+      pick("Mirror plane", mirror.plane, planes(), v => { mirror.plane = v; mirror.face = null; tryMirror(); }),
+      ...(mirror.plane === "face" ? [p(from ? `A face of ${from}.` : "Now click the flat face.")] : []),
+      ...(mirror.face ? [acts(b("Another face", "", () => { mirror.face = null; tryMirror(); }))] : []),
+      pick("Copy as", mirror.opposite ? "opposite" : "same", [["same", "The same part, turned over"], ["opposite", "A new part of the opposite hand"]], v => { mirror.opposite = v === "opposite"; tryMirror(); }),
+      ...(mirror.opposite ? [] : [pick("Turned over along", mirror.along, [["", "The axis it is symmetric about"], ["X", "Its X axis"], ["Y", "Its Y axis"], ["Z", "Its Z axis"]], v => { mirror.along = v; tryMirror(); })]),
+      el("div", { className: "tick" }, tick, el("label", { htmlFor: tick.id, textContent: "Keep it mirrored when the part or the plane moves" })),
+      said(), acts(Object.assign(b("Mirror", "", async () => {
+        const text = mirrored(); page.preview();
+        const made = await change("Mirroring the parts", text);
+        if (made) { page.say(`${made.mirrored.map(m => m.name).join(", ")} ${made.mirrored.length === 1 ? "is" : "are"} there.`); show("list", 0); }
+      }, !whole()), { className: "primary" }), back())];
+  }
+  /** Take away parts by their placements; the last one of a component takes that along. */
+  async function remove(text) {
+    const made = await change("Deleting", { act: "delete", ...text });
+    if (made) { show("list", 0); gone = made; page.redraw(); }
+    return made;
+  }
+  const lost = () => !gone ? [] : [el("div", { id: "components-gone" }, p(`Deleted: ${gone.occurrences.map(o => o.name).join(", ") || "nothing"}${gone.joints.length ? `, with ${gone.joints.length} ${gone.joints.length === 1 ? "joint" : "joints"}` : ""}. Undo brings it back.`),
+    ...(gone.failing.length ? [el("p", { className: "bad", textContent: "These steps don't work without it:" }), el("ul", {}, ...gone.failing.slice(0, 20).map(f => el("li", { textContent: `${f.name}: ${f.why}` })))] : []))];
+
   const me = {
-    name: "components", places,
+    name: "components", places, remove,
+    /** Which component a list or a panel names. */
+    called: name,
     /** Its details; also right after it was made. */
     one: id => show("one", id),
     icons: { components: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="8.5" y="13.5" width="7" height="7" rx="1"/>' },
@@ -160,13 +212,14 @@ export default page => {
       ["components", "Components", "Their names, places and bodies", () => show("list", 0)],
       ["components", "New component", "Empty, in the one that is worked on", () => create(all.active.component)],
       ["components", "Components from bodies", "Each body gets one of its own", () => { chosen = 0; begin("from_bodies"); }],
+      ["components", "Mirror Components", "Parts placed again on the other side of a plane", () => { show("mirror", 0); mirror = { bodies: [], plane: "YZ", face: null, opposite: false, along: "", follow: true }; page.redraw(); }],
       ["components", "Sketches to their parts", "Those drawn on a part's face go into that part", async () => {
         const done = await change("Moving the sketches", { act: "sketches_to_parts" });
         page.say(done ? `${done.moved.length} ${done.moved.length === 1 ? "sketch" : "sketches"} moved, ${done.stayed.length} stayed.` : why);
       }],
     ] },
-    render: () => (mode === "one" && comp(chosen) ? paneOne() : mode === "fill" && fill ? paneFill() : mode === "steps" && steps ? paneSteps() : mode === "texts" && texts && comp(chosen) ? paneTexts() : mode === "move" && move ? paneMove() : mode === "align" && line ? paneLine() : paneList()),
-    bodies: () => mode === "fill" && !!fill,
+    render: () => (mode === "one" && comp(chosen) ? paneOne() : mode === "fill" && fill ? paneFill() : mode === "steps" && steps ? paneSteps() : mode === "texts" && texts && comp(chosen) ? paneTexts() : mode === "move" && move ? paneMove() : mode === "align" && line ? paneLine() : mode === "mirror" && mirror ? paneMirror() : paneList()),
+    bodies: () => mode === "fill" && !!fill || mode === "mirror" && !!mirror && !(mirror.plane === "face" && !mirror.face && mirror.bodies.length),
     click(hit) {
       if (mode === "align" && line && hit.body != null && line.spots.length < 2) {
         const { key: body, path } = page.state.bodies[hit.body], { point } = hit;
@@ -176,12 +229,20 @@ export default page => {
         if (line.spots.length === 2) tryLine();
         return page.redraw();
       }
+      if (mode === "mirror" && mirror && hit.body != null) {
+        const { key } = page.state.bodies[hit.body], part = partOf(key);
+        if (mirror.plane === "face" && !mirror.face && mirror.bodies.length) { if (hit.face == null) return; mirror.face = { body: key, face: hit.face }; return tryMirror(); }
+        if (!part) { why = `${hit.name} is in no component. Mirror, under Bodies, does it.`; return page.redraw(); }
+        const same = mirror.bodies.filter(k => partOf(k)?.id === part.id);
+        mirror.bodies = same.length ? mirror.bodies.filter(k => !same.includes(k)) : [...mirror.bodies, key];
+        return tryMirror();
+      }
       if (mode !== "fill" || hit.body == null) return;
       const key = page.state.bodies[hit.body].key, at = fill.bodies.indexOf(key);
       at < 0 ? fill.bodies.push(key) : fill.bodies.splice(at, 1);
       page.redraw();
     },
-    closed() { mode = "list"; fill = move = steps = texts = line = null; why = ""; },
+    closed() { if (mirror) page.mark({}); mode = "list"; fill = move = steps = texts = line = mirror = gone = null; why = ""; },
     changed(opened) { if (opened) { chosen = 0; mode = "list"; } if (page.state?.components.length || all.components.length) read(); },
     /** What is worked on, where it is not the design itself. */
     tree: () => (all.active.component ? [el("div", { className: "row on", style: "padding-left:8px", title: "New steps and sketches go into it. Click for its panel.", onclick: () => show("one", all.active.component) }, el("span", { className: "name", textContent: `Working on ${name(all.active.component)}` }), el("button", { title: "Work on the design itself", textContent: "×", onclick: e => { e.stopPropagation(); work(0); } }))] : []),

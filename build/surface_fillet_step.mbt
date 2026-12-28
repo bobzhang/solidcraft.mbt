@@ -28,7 +28,10 @@ priv struct SeamBlend {
 }
 
 ///|
-const BEVEL_END_IN_DOUBT : String = "SolidCraft may end this chamfer along a slightly different curve."
+const BEVEL_END_IN_DOUBT : String = "SolidCraft may refuse this chamfer, or end it along a slightly different curve."
+
+///|
+const BEVEL_END_OVER_SIDE : String = "SolidCraft may refuse this chamfer, or end it along a slightly different curve: its end runs over its own side by a hair."
 
 ///|
 fn Run::surface_fillet_step(self : Run, f : Feature) -> Unit raise Failure {
@@ -81,7 +84,9 @@ fn Run::surface_chamfer_step(self : Run, f : Feature) -> Unit raise Failure {
       both: made.both,
       first: made.first,
       blends: made.bevels,
-      note: if made.rough {
+      note: if made.over {
+        Some(BEVEL_END_OVER_SIDE)
+      } else if made.rough {
         Some(BEVEL_END_IN_DOUBT)
       } else {
         None
