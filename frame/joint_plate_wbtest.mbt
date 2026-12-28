@@ -1634,3 +1634,72 @@ test "regions_come_in_the_original_order" {
   let got = canonical_regions([far, near], 1.0e-7)
   assert_true(got[0].outer == square_loop(0.0, 10.0) && got[1] == far)
 }
+
+///|
+/// Not of the original: `hole_runs` jumps over samples that can only be the same, and must give what every
+/// sample tested on its own gives.
+test "hole runs are those of every sample tested" {
+  let mut runs = 0
+  for ms in [joint_kk(), joint_ll(), joint_xx(), joint_tt(200.0)] {
+    for grown in [0.0, 37.0, 140.0, 900.0] {
+      let ms = ms.map(m => { ..m, reach: m.reach + grown, })
+      for spec in [straight, arced, fit_outline, { ..fit_outline, arc: true, }] {
+        let boundary = joint_outline(ms, spec).boundary catch { _ => continue }
+        let within = tested(boundary)
+        for on, m in ms {
+          let others = []
+          for i, q in ms {
+            if i != on {
+              others.push(q.strip())
+            }
+          }
+          let strip = m.strip()
+          for across in [0.0, 27.5, -61.3] {
+            for limits in [(0.0, 0.0), (30.0, 0.0), (12.5, 20.0), (0.0, 45.0)] {
+              let (edge, clear) = limits
+              let lo = -m.reach - m.width
+              let samples = 4 * (m.reach + m.width).to_int()
+              let want : Array[(Double, Double)] = []
+              let mut cur : (Double, Double)? = None
+              for i in 0..<samples {
+                let along = lo + i.to_double() * HOLE_STEP
+                if hole_point_valid(
+                    strip_point(strip, along, across),
+                    boundary,
+                    within,
+                    edge,
+                    others,
+                    clear,
+                  ) {
+                  cur = Some(
+                    (if cur is Some((a, _)) { a } else { along }, along),
+                  )
+                } else if cur is Some(run) {
+                  want.push(run)
+                  cur = None
+                }
+              }
+              if cur is Some(run) {
+                want.push(run)
+              }
+              let got = hole_runs(
+                strip,
+                across,
+                lo,
+                HOLE_STEP,
+                samples,
+                boundary,
+                edge,
+                others,
+                clear,
+              )
+              assert_true(got == want)
+              runs += want.length()
+            }
+          }
+        }
+      }
+    }
+  }
+  assert_true(runs > 500)
+}

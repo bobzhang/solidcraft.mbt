@@ -32,6 +32,8 @@ pub struct Bodies {
   priv cut_parts : Map[String, CutPart]
   /// Whether they are cut along a line with turns.
   priv stepped : Bool
+  /// Their triangles, once a shaded view asked for them.
+  priv meshes : Ref[Array[@pixels.Solid]?]
 }
 
 ///|
@@ -45,9 +47,6 @@ pub fn Bodies::of(
   require(!shown.is_empty(), "the view's source has no bodies")
   let root = design_root(model.design)
   let references = reference_occurrences(root)
-  if notes_threads(root) {
-    raise NotYet("a view of a design with threads that are noted, not cut")
-  }
   // A shown body's own geometry is already where its part is; the views place it themselves.
   let own : Map[String, @build.Body] = Map([])
   for body in model.own_bodies() {
@@ -71,6 +70,9 @@ pub fn Bodies::of(
       raise NotYet(
         "a view of the body \"\{body.name}\", which has no exact faces (a mesh)",
       )
+    }
+    if shape_of.threads_doubt is Some(why) {
+      raise NotYet("a view of the body \"\{body.name}\": \{why}")
     }
     let kept = shapes.iter().find_first(s => physical_equal(s.0, brep))
     let shape = match kept {
@@ -101,6 +103,7 @@ pub fn Bodies::of(
           rotation,
           translation: body.place.point(vec3_zero),
           reference,
+          threads: shape_of.threads.filter_map(ViewThread::of),
         } : ViewBody),
     )
     parts.push({
@@ -129,6 +132,7 @@ pub fn Bodies::of(
     cuts: Map([]),
     cut_parts: Map([]),
     stepped: false,
+    meshes: Ref(None),
     dressings: dressings_of(root),
     unit: match root.get("units") {
       Some(String(unit)) => unit
@@ -167,21 +171,6 @@ fn Bodies::may_be_turned(self : Bodies, edge : ModelEdge) -> Bool {
     }
   }
   self.dressings.any(id => id > newest)
-}
-
-///|
-/// Whether a feature of the design notes a thread, whose lines a view shows by convention.
-fn notes_threads(root : Map[String, Json]) -> Bool {
-  guard root.get("features") is Some(Array(features)) else { return false }
-  features
-  .iter()
-  .any(feature => {
-    guard feature is Object(fields) && !(fields.get("suppressed") is Some(True)) else {
-      return false
-    }
-    given(fields, "thread") is Some(_) ||
-    (fields.get("type") is Some(String(kind)) && kind.contains("thread"))
-  })
 }
 
 ///|

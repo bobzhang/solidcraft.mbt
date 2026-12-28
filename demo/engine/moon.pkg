@@ -1,4 +1,5 @@
 import {
+  "bobzhang/solidcraft/animation",
   "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/sheetfile",
   "bobzhang/solidcraft/inspect",
@@ -21,8 +22,10 @@ import {
   "bobzhang/solidcraft/inputs",
   "bobzhang/solidcraft/limits",
   "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/pixels",
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/tess",
@@ -34,6 +37,9 @@ import {
   "bobzhang/solidcraft/motion",
   "moonbitlang/core/encoding/utf8",
   "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/viewfile",
+  "bobzhang/solidcraft/robot",
+  "bobzhang/solidcraft/zip",
   "moonbitlang/core/json",
 }
 

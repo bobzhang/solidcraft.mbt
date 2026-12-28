@@ -780,6 +780,7 @@ pub fn Drawing::add_dimension(
   how : NewDimension,
   bodies : Bodies,
   ids : IdSource,
+  lettering? : Lettering,
 ) -> (Drawing, UInt64) raise DrawingError {
   let way = how.way()
   let kind = match measures_of(picks, way) {
@@ -791,7 +792,7 @@ pub fn Drawing::add_dimension(
       Angle(a, b, as_model~, other_side=how.other_side)
     other => other
   }
-  self.add_measures(view, kind, how, bodies, ids)
+  self.add_measures(view, kind, how, bodies, ids, lettering?)
 }
 
 ///|
@@ -805,8 +806,16 @@ pub fn Drawing::add_dimension_set(
   how : NewDimension,
   bodies : Bodies,
   ids : IdSource,
+  lettering? : Lettering,
 ) -> (Drawing, UInt64) raise DrawingError {
-  self.add_measures(view, set_of(kind, picks, how.way()), how, bodies, ids)
+  self.add_measures(
+    view,
+    set_of(kind, picks, how.way()),
+    how,
+    bodies,
+    ids,
+    lettering?,
+  )
 }
 
 ///|
@@ -827,6 +836,8 @@ fn Drawing::add_measures(
   how : NewDimension,
   bodies : Bodies,
   ids : IdSource,
+  lettering? : Lettering,
+  clear_ends~ : Bool = true,
 ) -> (Drawing, UInt64) raise DrawingError {
   require(
     how.decimals >= 0 && how.decimals <= 6,
@@ -851,9 +862,18 @@ fn Drawing::add_measures(
   bodies.check_anchors(id, kind, found, resolved)
   if how.at is Some(at) {
     self.put_line(record, kind, found, resolved, bodies, at)
-  } else if kind is (FlatDistance(body, _, _, way) | FlatLength(body, _, way)) &&
-    self.outside_the_flat(resolved, body, way, found, bodies) is Some(offset) {
-    record["offset_mm"] = number(offset)
+  } else {
+    record["offset_mm"] = number(
+      self.default_offset(
+        record,
+        kind,
+        found,
+        resolved,
+        bodies,
+        lettering?,
+        clear_ends~,
+      ),
+    )
   }
   // Read again as it will be: edges of like names must be told apart by the value just saved.
   ignore(bodies.measured(Dimension::read(Json::object(record)), resolved))

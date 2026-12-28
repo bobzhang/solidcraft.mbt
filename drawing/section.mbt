@@ -109,6 +109,7 @@ fn Bodies::cut(self : Bodies, cut : Cut) -> Bodies raise DrawingError {
   let made = {
     ..self,
     stepped: !(cut.line.kind is Full),
+    meshes: Ref(None),
     bodies,
     caps,
     drawn: Map([]),

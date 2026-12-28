@@ -2,7 +2,8 @@
 // `crates/format/src/container.rs`.
 
 ///|
-/// The bytes of the part of the design's package that a field such as `step_blob` names:
+/// The bytes of the part of the design's package, or of a file given with its drawings, that a
+/// field such as `step_blob` names:
 /// `blobs/`, 64 digits and an extension. `None` when the design is plain JSON, the package has
 /// no such part or the name is no such name. Raises for one that is damaged or has more than
 /// `limit` bytes.
@@ -14,6 +15,9 @@ pub fn Design::blob(
   name : String,
   limit~ : Int32 = MAX_DESIGN,
 ) -> Bytes? raise DesignError {
+  if self.files.get(name) is Some(bytes) {
+    return Some(bytes)
+  }
   guard self.archive is Some(archive) &&
     name.strip_prefix("blobs/") is Some(rest) &&
     rest.length() > 65 &&

@@ -457,6 +457,18 @@ fn[P : Control] Across::at_u(
   u : Double,
 ) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError {
   let fu = basis_into(self.u_knots, net.length(), u, room_nu, room_du)
+  self.at_basis(net, fu, room_nu, room_du)
+}
+
+///|
+/// That, the B-splines along `u` known.
+fn[P : Control] Across::at_basis(
+  self : Across,
+  net : Array[Array[P]],
+  fu : Int32,
+  nu : FixedArray[Double],
+  du : FixedArray[Double],
+) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError {
   let sums = self.sums
   let mut px = 0.0
   let mut py = 0.0
@@ -505,8 +517,8 @@ fn[P : Control] Across::at_u(
       sums[o + 7] = rw
       self.line[fu + i] = self.now
     }
-    let a = room_nu[i]
-    let da = room_du[i]
+    let a = nu[i]
+    let da = du[i]
     px = px + sums[o] * a
     py = py + sums[o + 1] * a
     pz = pz + sums[o + 2] * a
@@ -537,19 +549,128 @@ fn along_u(
   (Double) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError,
 ) {
   match surface {
-    Spline(u_knots~, v_knots~, points~) => {
-      let c = Across::of(u_knots, v_knots, points)
-      (v => c.go(points, v), u => c.at_u(points, u))
-    }
-    RationalSpline(u_knots~, v_knots~, homogeneous~) => {
-      let c = Across::of(u_knots, v_knots, homogeneous)
-      (v => c.go(homogeneous, v), u => c.at_u(homogeneous, u))
-    }
+    Spline(u_knots~, v_knots~, points~) => net_along_u(u_knots, v_knots, points)
+    RationalSpline(u_knots~, v_knots~, homogeneous~) =>
+      net_along_u(u_knots, v_knots, homogeneous)
     _ => {
       let mut line = 0.0
       (v => line = v, u => surface_at(surface, u, line))
     }
   }
+}
+
+///|
+/// `surface_at` for many places that share their `u`, line after line with mostly the same `v` in
+/// the same order: `go(u)`, then the places along it. What the rows come to at each of those `v`
+/// is kept from line to line.
+fn lines_of_v(
+  surface : @brep.Surface,
+) -> (
+  (Double) -> Unit raise DressError,
+  (Double) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError,
+) {
+  match surface {
+    Spline(u_knots~, v_knots~, points~) => net_along_v(u_knots, v_knots, points)
+    RationalSpline(u_knots~, v_knots~, homogeneous~) =>
+      net_along_v(u_knots, v_knots, homogeneous)
+    _ => {
+      let mut line = 0.0
+      (u => line = u, v => surface_at(surface, line, v))
+    }
+  }
+}
+
+///|
+/// Most places of a line whose B-splines are kept.
+const KEPT_PLACES : Int32 = 8192
+
+///|
+/// The lines mostly have the same `u` in the same order: from the second on the B-splines at each
+/// are kept.
+fn[P : Control] net_along_u(
+  u_knots : Array[Double],
+  v_knots : Array[Double],
+  net : Array[Array[P]],
+) -> (
+  (Double) -> Unit raise DressError,
+  (Double) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError,
+) {
+  let c = Across::of(u_knots, v_knots, net)
+  let size = u_knots.length() - net.length()
+  let mut place : Int32 = 0
+  let kept : Array[(Int32, FixedArray[Double], FixedArray[Double])] = []
+  let at_u : Array[Double] = []
+  (
+    v => {
+      c.go(net, v)
+      place = 0
+    },
+    u => {
+      let k = place
+      place += 1
+      guard c.now > 1 && k < KEPT_PLACES && k <= kept.length() && size > 0 else {
+        return c.at_u(net, u)
+      }
+      if k == kept.length() {
+        let nu = FixedArray::make(size, 0.0)
+        let du = FixedArray::make(size, 0.0)
+        kept.push((basis_into(u_knots, net.length(), u, nu, du), nu, du))
+        at_u.push(u)
+      } else if at(at_u, k) != u {
+        let (_, nu, du) = at(kept, k)
+        kept[k] = (basis_into(u_knots, net.length(), u, nu, du), nu, du)
+        at_u[k] = u
+      }
+      let (fu, nu, du) = at(kept, k)
+      c.at_basis(net, fu, nu, du)
+    },
+  )
+}
+
+///|
+/// Most places of a line whose sums are kept.
+const KEPT_LINES : Int32 = 96
+
+///|
+fn[P : Control] net_along_v(
+  u_knots : Array[Double],
+  v_knots : Array[Double],
+  net : Array[Array[P]],
+) -> (
+  (Double) -> Unit raise DressError,
+  (Double) -> (@values.Vec3, @values.Vec3, @values.Vec3) raise DressError,
+) {
+  let nu = FixedArray::make(MOST, 0.0)
+  let du = FixedArray::make(MOST, 0.0)
+  let mut fu : Int32 = 0
+  let mut line = 0.0
+  let mut place : Int32 = 0
+  let kept : Array[Across] = []
+  let at_v : Array[Double] = []
+  (
+    u => {
+      fu = basis_into(u_knots, net.length(), u, nu, du)
+      line = u
+      place = 0
+    },
+    v => {
+      let k = place
+      place += 1
+      if k >= KEPT_LINES {
+        return net_at(u_knots, v_knots, net, line, v)
+      }
+      if k == kept.length() {
+        let c = Across::of(u_knots, v_knots, net)
+        c.go(net, v)
+        kept.push(c)
+        at_v.push(v)
+      } else if at(at_v, k) != v {
+        at(kept, k).go(net, v)
+        at_v[k] = v
+      }
+      at(kept, k).at_basis(net, fu, nu, du)
+    },
+  )
 }
 
 ///|

@@ -147,6 +147,8 @@ pub(all) struct ViewBody {
   translation : Vec3
   /// A reference part: drawn thin round the others, and hiding none of them.
   reference : Bool
+  /// The threads noted on it, in its own place.
+  threads : Array[ViewThread]
 }
 
 ///|
@@ -192,6 +194,8 @@ pub struct ViewLines {
   from_mesh : Array[Fallback?]
   /// Edges of exact bodies that came from the mesh all the same.
   split_edges : Int32
+  /// The lines of the threads noted on the bodies.
+  threads : Array[ThreadPiece]
 }
 
 ///|
@@ -216,6 +220,27 @@ pub fn view_lines(
   hidden~ : Bool,
   tangent_edges~ : Bool,
   chord~ : Double = CHORD_MM,
+  references? : (ReferenceLook, Aabb2),
+) -> ViewLines raise DrawingError {
+  let lines = lines_of_bodies(
+    bodies,
+    frame,
+    hidden~,
+    tangent_edges~,
+    chord~,
+    references?,
+  )
+  { ..lines, threads: threads_in_view(bodies, frame, lines.lines, chord), }
+}
+
+///|
+/// The same without the lines of threads.
+fn lines_of_bodies(
+  bodies : Array[ViewBody],
+  frame : ViewFrame,
+  hidden~ : Bool,
+  tangent_edges~ : Bool,
+  chord~ : Double,
   references? : (ReferenceLook, Aabb2),
 ) -> ViewLines raise DrawingError {
   let all = Array::makei(bodies.length(), i => i)
@@ -275,6 +300,7 @@ pub fn view_lines(
       }
     }),
     split_edges: own.split_edges + theirs.split_edges,
+    threads: [],
   }
 }
 
@@ -307,6 +333,7 @@ fn lines_among(
       uncertain: 0,
       from_mesh: all.map(_ => None),
       split_edges: 0,
+      threads: [],
     }
   }
   let basis = frame.basis
@@ -475,6 +502,7 @@ fn lines_among(
     uncertain,
     from_mesh: why,
     split_edges: split.length(),
+    threads: [],
   }
 }
 
@@ -1017,64 +1045,106 @@ fn DashPhase::advance(
 }
 
 ///|
-/// The lines with their indices, those of reference parts first.
-fn ViewLines::painted(self : ViewLines) -> Array[(Int32, ViewLine)] {
-  let all = self.lines.mapi((at, line) => (at, line))
-  [..all.filter(l => l.1.reference), ..all.filter(l => !l.1.reference)]
+/// The strokes of the threads of reference parts or of the others, hidden or visible: a limit line as
+/// wide as the part's edges, a root line thin.
+fn ViewLines::thread_strokes(
+  self : ViewLines,
+  group : LineGroup,
+  reference~ : Bool,
+  hidden~ : Bool,
+  width~ : Double,
+) -> Array[(Item, Int32?)] {
+  self.threads.filter_map(one => {
+    guard one.reference == reference && one.hidden == hidden else {
+      return None
+    }
+    let width = if one.limit { width } else { fmin(group.narrow(), width) }
+    let pattern = if hidden { Some(group.hidden_dashes()) } else { None }
+    let piece : ViewPiece = { hidden, path: [one.seg], accuracy: Analytic, }
+    guard stroke(piece, width, pattern) is Some((path, closed, width, _)) else {
+      return None
+    }
+    Some(
+      (
+        Stroke(
+          path~,
+          closed~,
+          width~,
+          pattern=pattern.map(lengths => { lengths, phase: 0.0, }),
+        ),
+        None,
+      ),
+    )
+  })
 }
 
 ///|
 /// A view's lines as strokes: the hidden ones dashed and narrow, then the visible ones wide, those
 /// of reference parts narrow.
-/// With each stroke goes the index of the line it draws.
+/// With each stroke goes the index of the line it draws; none for a thread's.
 pub fn ViewLines::strokes(
   self : ViewLines,
   group : LineGroup,
-) -> Array[(Item, Int32)] {
-  let out : Array[(Item, Int32)] = []
+) -> Array[(Item, Int32?)] {
+  let out : Array[(Item, Int32?)] = []
   let pattern = group.hidden_dashes()
-  for one in self.painted() {
-    let (at, line) = one
-    let run : DashPhase = { phase: 0.0, end: None, }
-    for piece in line.pieces {
-      if !piece.hidden {
-        run.phase = 0.0
-        run.end = None
+  let all = self.lines.mapi((at, line) => (at, line))
+  for reference in [true, false] {
+    for one in all {
+      let (at, line) = one
+      if line.reference != reference {
         continue
       }
-      guard stroke(piece, group.narrow(), Some(pattern))
-        is Some((path, closed, width, _)) else {
-        continue
-      }
-      let phase = run.advance(
-        path[0].start(),
-        path[path.length() - 1].end(),
-        closed,
-        sum(path.map(seg => seg.length())),
-        sum(pattern),
-      )
-      out.push(
-        (
-          Stroke(
-            path~,
-            closed~,
-            width~,
-            pattern=Some({ lengths: pattern, phase, }),
+      let run : DashPhase = { phase: 0.0, end: None, }
+      for piece in line.pieces {
+        if !piece.hidden {
+          run.phase = 0.0
+          run.end = None
+          continue
+        }
+        guard stroke(piece, group.narrow(), Some(pattern))
+          is Some((path, closed, width, _)) else {
+          continue
+        }
+        let phase = run.advance(
+          path[0].start(),
+          path[path.length() - 1].end(),
+          closed,
+          sum(path.map(seg => seg.length())),
+          sum(pattern),
+        )
+        out.push(
+          (
+            Stroke(
+              path~,
+              closed~,
+              width~,
+              pattern=Some({ lengths: pattern, phase, }),
+            ),
+            Some(at),
           ),
-          at,
-        ),
-      )
-    }
-  }
-  for one in self.painted() {
-    let (at, line) = one
-    let width = if line.reference { group.narrow() } else { group.wide() }
-    for piece in line.pieces {
-      if !piece.hidden &&
-        stroke(piece, width, None) is Some((path, closed, width, _)) {
-        out.push((Stroke(path~, closed~, width~, pattern=None), at))
+        )
       }
     }
+    out.append(
+      self.thread_strokes(group, reference~, hidden=true, width=group.narrow()),
+    )
+  }
+  for reference in [true, false] {
+    let width = if reference { group.narrow() } else { group.wide() }
+    for one in all {
+      let (at, line) = one
+      if line.reference != reference {
+        continue
+      }
+      for piece in line.pieces {
+        if !piece.hidden &&
+          stroke(piece, width, None) is Some((path, closed, width, _)) {
+          out.push((Stroke(path~, closed~, width~, pattern=None), Some(at)))
+        }
+      }
+    }
+    out.append(self.thread_strokes(group, reference~, hidden=false, width~))
   }
   out
 }

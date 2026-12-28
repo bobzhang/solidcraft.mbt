@@ -45,7 +45,7 @@ worker.onerror = e => unloaded("The modelling engine did not start" + (e.message
 function unloaded(text) {
   const kept = worker.kept();
   fail(text + (kept ? " Save your design before you reload the page." : " The connection may have broken off."), "The modelling engine could not be loaded");
-  $("#dialog .end").replaceChildren(...(kept ? [el("button", { className: "second", textContent: "Save the design", onclick: () => download(kept.bytes, kept.name + ".solidcraft") })] : []), el("button", { className: "primary", textContent: "Reload", onclick: () => location.reload() }));
+  $("#dialog .end").replaceChildren(...(kept ? [el("button", { className: "second", textContent: "Save the design", onclick: () => download(kept.bytes, kept.name + (new Uint8Array(kept.bytes)[0] === 0x50 ? ".sc" : ".solidcraft")) })] : []), el("button", { className: "primary", textContent: "Reload", onclick: () => location.reload() }));
 }
 
 function fail(message, title = "That did not work") {
@@ -84,6 +84,7 @@ worker.onmessage = ({ data }) => {
   if (data.type === "measures") {
     if (state?.bodies.length === data.of.length && state.bodies.every((b, i) => b.revision === data.of[i])) {
       state.bodies.forEach((b, i) => Object.assign(b, data.value[i], { measured: true }));
+      if (state.bodies.some(b => b.faulty)) renderTree();
       renderPane();
     }
     return;
@@ -286,7 +287,8 @@ function exportAs(kind) {
   const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => lacks(b)).map(([b]) => b.name);
   const bodies = all.filter(([b]) => !lacks(b)).map(([, i]) => i);
   if (!bodies.length) return note("No body is shown that could be exported.");
-  ask({ type: "export", kind, bodies, note: out.length ? `Not in the file, because they could not be built or drawn: ${out.slice(0, 5).join(", ")}${out.length > 5 ? ` and ${out.length - 5} more` : ""}.` : "" }, "Exporting");
+  const names = list => list.slice(0, 5).join(", ") + (list.length > 5 ? ` and ${list.length - 5} more` : ""), faulty = bodies.filter(i => state.bodies[i].faulty).map(i => state.bodies[i].name);
+  ask({ type: "export", kind, bodies, note: [out.length && `Not in the file, because they could not be built or drawn: ${names(out)}.`, faulty.length && `Their shape is probably faulty in the file, as their volume can't be worked out: ${names(faulty)}.`].filter(Boolean).join(" ") }, "Exporting");
 }
 /** Undo and Redo pressed while one of them is at work: they follow it. */
 let stepping = false, presses = [];
@@ -360,7 +362,7 @@ function renderTools() {
   }
   const make = k => tool(k, k === "chamfer" ? "chamfer" : k, TOOLS[k].title, () => startTool(k), { off: !state, on: tool_()?.kind === k, title: TOOLS[k].tip });
   const menu = ([title, picture, kinds]) => {
-    const id = "menu-" + title.toLowerCase(), b = tool(id, picture, title, () => menuList(b, kinds), { off: !state, on: kinds.includes(tool_()?.kind), title: kinds.map(k => TOOLS[k].title).join(", ") });
+    const id = "menu-" + title.toLowerCase(), b = tool(id, picture, title, () => menuList(b, kinds, title), { off: !state, on: kinds.includes(tool_()?.kind) || moreIn(title).some(m => m.part === part), title: kinds.map(k => TOOLS[k].title).join(", ") });
     b.setAttribute("aria-haspopup", "menu");
     b.append(el("span", { className: "more" }));
     return b;
@@ -372,9 +374,13 @@ function renderTools() {
     return b;
   };
   const side = t => () => { const from = part || tool_(); if (tool_()) endTool(); page.close(); tab = !from && tab && !$("#side").hidden ? null : t; renderPane(); renderTools(); };
-  let menus = [...Map.groupBy(parts.filter(p => p.menu), p => p.menu.title)].map(([title, own]) => ({ title, icon: own[0].menu.icon, items: () => own.flatMap(p => p.menu.items()), on: own.includes(part) }));
-  // One menu for all parts where there isn't room for each; Inspect stays by itself as long as it can.
-  if (menus.length > 1 && innerWidth < 1240 + 80 * menus.length) { const by = innerWidth >= 1280 ? menus.filter(m => m.title === "Inspect") : [], all = menus.filter(m => !by.includes(m)); menus = [{ title: "Design", icon: all[0].icon, items: () => all.flatMap(m => [m.title, ...m.items()]), on: all.some(m => m.on) }, ...by]; }
+  let menus = partMenus().filter(([title]) => !TOOL_MENUS.includes(title)).map(([title, own]) => ({ title, icon: own[0].icon, items: () => own.flatMap(m => m.items()), on: own.some(m => m.part === part && (!m.on || m.on())) }));
+  // One menu for all parts where there isn't room for each; Inspect and View stay by themselves as long as they can.
+  if (menus.length > 1 && innerWidth < 1240 + 95 * menus.length) {
+    const into = (title, all) => ({ title, icon: (all.find(m => m.title === title) || all[0]).icon, items: () => all.flatMap(m => [...(all.length > 1 ? [m.title] : []), ...m.items()]), on: all.some(m => m.on) });
+    const [inspect, view] = [["Inspect"], ["View", "Details"]].map(names => names.flatMap(name => menus.filter(m => m.title === name))), rest = menus.filter(m => !inspect.includes(m) && !view.includes(m));
+    menus = innerWidth >= 1280 ? [into("Design", rest), into("Inspect", inspect), into("View", view)] : [into("Design", menus)];
+  }
   $("#tools").replaceChildren(
     group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
@@ -392,10 +398,15 @@ function renderTools() {
     }))] : []),
   );
 }
-const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft"]];
-const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_fillet", "surface_chamfer", "surface_match", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
+const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft", "solid_sweep"]];
+const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "wedge", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_joint_plate", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "parting_draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_midsurface", "surface_fillet", "surface_chamfer", "surface_match", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_jog", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
+/** The menus of the parts, in their order: [title, [{ part, icon, items }]]. */
+const PART_MENUS = ["Assembly", "Drawings", "Variants", "Details", "Inspect", "View"];
+const partMenus = () => [...Map.groupBy(parts.flatMap(p => [p.menu || []].flat().map(m => ({ part: p, ...m }))), m => m.title)].sort((a, b) => PART_MENUS.indexOf(a[0]) - PART_MENUS.indexOf(b[0]));
+/** What parts put under a menu of tools. */
+const TOOL_MENUS = MENUS.map(m => m[0]), moreIn = title => partMenus().find(m => m[0] === title)?.[1] || [];
 /** The tools behind a button of the toolbar, under it. */
-const menuList = (from, kinds) => menuOf(from, kinds.map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]));
+const menuList = (from, kinds, title) => menuOf(from, [...kinds.map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]), ...moreIn(title).flatMap(m => m.items())]);
 /** A list to choose from under a button: picture, name, what it does, and doing it. */
 function menuOf(from, items) {
   const m = $("#menu"), again = m.matches(":popover-open") && m.dataset.from === from.id;
@@ -403,12 +414,13 @@ function menuOf(from, items) {
   m.replaceChildren(...items.map(item => { if (typeof item === "string") return el("h4", { textContent: item }); const [picture, title, tip, act] = item, b = el("button", { onclick: () => { m.hidePopover(); act(); } }, ico(picture), el("span", {}, el("b", { textContent: title }), el("span", { className: "dim", textContent: tip }))); b.setAttribute("role", "menuitem"); return b; }));
   m.dataset.from = from.id;
   m.classList.toggle("wide", items.length > 11);
-  m.classList.remove("widest");
+  m.classList.remove("widest", "four");
   m.style.maxHeight = "none";
   m.showPopover();
   const at = from.getBoundingClientRect();
-  // What two columns can't show at once gets a third where there is room for it.
+  // What two columns can't show at once gets a third where there is room for it, then a fourth.
   if (m.offsetHeight > innerHeight - at.bottom - 14) m.classList.add("widest");
+  if (m.offsetHeight > innerHeight - at.bottom - 14) m.classList.add("four");
   m.style.left = "8px"; // it is as wide as it needs before it moves under its button
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.style.top = at.bottom + 6 + "px";
@@ -456,7 +468,8 @@ const noHead = v => v.made_for !== "screw" || !v.head;
 const NO_YES = [["no", "No"], ["yes", "Yes"]];
 const TOOLS = {
   box: { title: "Box", tip: "A box from its corner and sizes", fields: [{ key: "length", label: "Length (X)", value: "20 mm" }, { key: "width", label: "Width (Y)", value: "20 mm" }, { key: "height", label: "Height (Z)", value: "20 mm" }, point("corner", "Corner"), CHOSEN] },
-  bounding_solid: { title: "Bounding Solid", name: "BoundingSolid", tip: "A box round bodies, such as the stock they are cut from", pick: "bodies", least: 0, ask: "Click the bodies to box in, or none for all of them.", fields: [{ key: "margin", label: "Larger on each side by", value: "2 mm" }] },
+  wedge: { title: "Wedge", tip: "A box whose side at the far Y is smaller", fields: [{ key: "length", label: "Length (X)", value: "20 mm" }, { key: "width", label: "Width (Y)", value: "20 mm" }, { key: "height", label: "Height (Z)", value: "20 mm" }, { key: "top_x_min", label: "Far side: X from", value: "5 mm", half: true }, { key: "top_x_max", label: "X to", value: "15 mm", half: true }, { key: "top_z_min", label: "Far side: Z from", value: "0 mm", half: true }, { key: "top_z_max", label: "Z to", value: "10 mm", half: true }, point("corner", "Corner"), CHOSEN] },
+  bounding_solid: { title: "Bounding Solid", name: "BoundingSolid", tip: "A box round bodies, such as the stock they are cut from", pick: "bodies", least: 0, ask: "Click the bodies to box in, or none for all of them.", fields: [{ key: "component", label: "Around", options: () => [["", "The bodies clicked, or all"], ...state.components.map(c => [String(c.id), `All of ${c.name}: its envelope`])], value: "", again: true, when: () => state.components.length > 0 }, { key: "margin", label: "Larger on each side by", value: "2 mm" }] },
   cylinder: { title: "Cylinder", tip: "A cylinder from the middle of its base", fields: [{ key: "diameter", label: "Diameter", value: "20 mm" }, { key: "height", label: "Height", value: "20 mm" }, AXIS, point("base", "Base"), CHOSEN] },
   cone: { title: "Cone", tip: "A cone, or a part of one", fields: [{ key: "diameter", label: "Base diameter", value: "20 mm" }, { key: "top_diameter", label: "Top diameter", value: "0 mm" }, { key: "height", label: "Height", value: "20 mm" }, AXIS, point("base", "Base"), CHOSEN] },
   sphere: { title: "Sphere", tip: "A ball from its middle", fields: [{ key: "diameter", label: "Diameter", value: "20 mm" }, point("center", "Middle"), CHOSEN] },
@@ -469,6 +482,7 @@ const TOOLS = {
   coil: { title: "Coil", tip: "A spring from the middle of its base", fields: [{ key: "diameter", label: "Diameter", value: "40 mm", half: true }, { key: "turns", label: "Turns", value: "4", half: true }, { key: "pitch", label: "Pitch", value: "8 mm", half: true }, { key: "section_size", label: "Thickness", value: "3 mm", half: true }, { key: "section", label: "Section", options: [["circular", "Round"], ["square", "Square"]], value: "circular" }, AXIS, point("base", "Base"), CHOSEN] },
   sweep: { title: "Sweep", tip: "Move the regions of a sketch along the lines of another", regions: true, fields: [{ key: "sketch", label: "Section", sketch: true }, { key: "path_sketch", label: "Along", sketch: true }, { key: "orientation", label: "The section", options: [["perpendicular", "Turns with the path"], ["parallel", "Keeps its direction"]], value: "perpendicular", again: true }, { key: "twist", label: "Twist", value: "0 deg", half: true, when: v => v.orientation !== "parallel" }, { key: "scale", label: "Size at the end", value: "1", half: true, when: v => v.orientation !== "parallel" }, CHOSEN] },
   pipe: { title: "Pipe", tip: "A round bar or tube along the lines of a sketch", fields: [{ key: "path_sketch", label: "Along", sketch: true, again: true }, { key: "diameter", label: "Diameter", value: "5 mm", half: true }, { key: "wall", label: "Wall (empty: solid)", value: "", half: true, free: true }, OPERATION] },
+  solid_sweep: { title: "Solid Sweep", name: "SolidSweep", tip: "Move a body along or round, and keep all it passes through", pick: "bodies", ask: "Click the body to carry.", fields: [{ key: "motion", label: "It moves", options: [["slide", "Straight"], ["turn", "Round an axis"], ["path", "Along a line of a sketch (a ball or a turned body)"]], value: "slide", again: true }, { key: "path_sketch", label: "Along", sketch: true, when: v => v.motion === "path" }, { ...AXIS, when: v => v.motion !== "path" }, { key: "distance", label: "Distance", value: "20 mm", when: v => v.motion === "slide" }, { key: "angle", label: "Angle", value: "90 deg", when: v => v.motion === "turn" }, { ...point("origin", "A point of the axis"), when: v => v.motion === "turn" }, OPERATION] },
   loft: { title: "Loft", tip: "A body through the outlines of several sketches", fields: [{ key: "sections", label: "Through, in this order", sections: true, value: [] }, CHOSEN] },
   hole: { title: "Hole", tip: "A round hole at a point of a flat face", get pick() { return tool?.values?.where === "points" ? undefined : "face"; }, ask: "Click where the hole goes on a flat face.", fields: [{ key: "where", label: "Where", options: [["face", "At a click on a face"], ["points", "At the points of a sketch"]], value: "face", again: true }, { key: "path_sketch", label: "Points of", sketch: true, when: v => v.where === "points" }, { key: "which", label: "Which points", options: [["own", "Those it has"], ["all", "All of the sketch"]], value: "own", when: v => v.where === "points" && v.sites?.length > 0 }, { key: "way", label: "Direction", options: [["one", "Into the material"], ["other", "The other way"]], value: "one", when: v => v.where === "points" }, { key: "made_for", label: "Its size", options: [["own", "A diameter I type"], ["screw", "For a screw to go through"], ["thread", "With a thread for a screw"]], value: "own", again: true }, { key: "screw", label: "Screw", options: v => (v.made_for === "thread" ? TAPPED : THROUGH), value: "M6", half: true, when: v => v.made_for === "screw" || v.made_for === "thread" }, { key: "fit", label: "Fit", options: [["close", "Close"], ["normal", "Normal"], ["loose", "Loose"]], value: "normal", half: true, when: v => v.made_for === "screw" },
     { key: "head", label: "Room for its head", options: [["", "None"], ["ISO 4762", "Socket head (ISO 4762)"], ["ISO 7380-1", "Button head (ISO 7380-1)"], ["ISO 10642", "Countersunk head (ISO 10642)"]], value: "", free: true, again: true, when: v => v.made_for === "screw" }, { key: "thread_depth", label: "Thread this deep (empty: all)", value: "", free: true, half: true, when: v => v.made_for === "thread" },
@@ -481,6 +495,7 @@ const TOOLS = {
   replace_face: { title: "Replace Face", name: "ReplaceFace", tip: "Bring a flat face onto the plane of another", pick: "spots", takes: ["face"], asks: ["Click the flat face to move.", "Now click the flat face to bring it to."], fields: [ONTO] },
   offset_face: { title: "Move Face", name: "OffsetFace", tip: "Push a face out or in, and its neighbours with it", pick: "face", ask: "Click the face to move.", fields: [{ key: "distance", label: "Out by", value: "2 mm" }] },
   draft: { title: "Draft", tip: "Slope a side, as moulds need", pick: "face", ask: "Click the side to slope.", fields: [{ key: "angle", label: "Slope", value: "5 deg" }, { key: "plane", label: "Unchanged at", planes: true, options: [["XY", "XY plane"], ["XZ", "XZ plane"], ["YZ", "YZ plane"]], value: "XY" }] },
+  parting_draft: { title: "Parting Draft", name: "PartingDraft", tip: "Slope all the sides of a body away from the plane where the mould opens", pick: "refs", fields: [{ key: "whole", label: "The body", ref: ["face"] }, { key: "plane", label: "The mould opens at", planes: true, options: [["XY", "XY plane"], ["XZ", "XZ plane"], ["YZ", "YZ plane"]], value: "XY" }, { key: "angle", label: "Slope", value: "2 deg", half: true }, { key: "method", label: "The body gets", options: [["enlarge", "Wider at the plane"], ["shrink", "Narrower at the ends"]], value: "enlarge", half: true }, { key: "split", label: "Cut in two at the plane", options: [["no", "No"], ["yes", "Yes"]], value: "no" }, { key: "kept", label: "Faces left as they are (or none)", ref: ["face"], many: true, free: true }] },
   delete_face: { title: "Delete Face", name: "DeleteFace", tip: "Take a round, a hole or a boss away and close the gap", pick: "face", ask: "Click the face to take away.", fields: [] },
   frame_member: { title: "Frame Member", name: "Member", tip: "Tubes, angles and beams along the lines of a sketch", picksLines: true, fields: [{ key: "path_sketch", label: "Lines of", sketch: true }, { key: "section", label: "Section", options: [["size", "A standard size"], ...Object.entries(SECTIONS).map(([k, [title]]) => [k, title])], value: "rect_tube", again: true },
     { key: "family", label: "Kind", options: Object.entries(FAMILIES), value: "SHS", again: true, when: v => v.section === "size" }, { key: "size", label: "Size", options: sizesOf, value: "", when: v => v.section === "size" },
@@ -498,6 +513,7 @@ const TOOLS = {
     { key: "bolt", label: "Bolt", value: "16 mm", half: true }, { key: "hole", label: "Hole diameter (or empty: to suit the bolt)", value: "", half: true, free: true, when: v => v.holes !== "none" }, { key: "slot", label: "Slots as long as (or empty)", value: "", half: true, free: true, when: v => v.holes !== "none" }, { key: "slots_run", label: "They run along", options: [["x", "X"], ["y", "Y"]], value: "x", half: true, when: v => v.holes !== "none" && v.slot },
     { key: "mark", label: "Its mark (or empty: the next EP-)", value: "", free: true, half: true }, { key: "was", label: "", value: "", free: true, silent: true }] },
   frame_gusset: { title: "Gusset", tip: "A plate that braces the corner between two faces", pick: "refs", fields: [{ key: "support1", label: "First face", ref: ["face"] }, { key: "support2", label: "Second face", ref: ["face"] }, { key: "leg1", label: "Along the first", value: "75 mm", half: true }, { key: "leg2", label: "Along the second", value: "75 mm", half: true }, { key: "thickness", label: "Thickness", value: "6 mm", half: true }, { key: "clip", label: "Tips cut off by (0 mm: none)", value: "0 mm", half: true }, { key: "relief", label: "Room for the weld in the corner", value: "0 mm", half: true }, { key: "offset", label: "Moved along the corner", value: "0 mm", half: true }, { key: "placement", label: "Its thickness lies", options: [["center", "On both sides"], ["positive", "On one side"], ["negative", "On the other side"]], value: "center" }] },
+  frame_joint_plate: { title: "Joint Plate", name: "JointPlate", tip: "A plate over the place where members of a frame meet", pick: "refs", fields: [{ key: "on_face", label: "Flat side the plate lies on", ref: ["face"] }, { key: "met", label: "The members that meet", ref: ["face"], many: true }, { key: "reach", label: "Along each member", value: "100 mm", half: true }, { key: "thickness", label: "Thickness", value: "8 mm", half: true }, { key: "edges", label: "Edges between them", options: [["straight", "Straight"], ["arc", "Round"]], value: "straight", half: true }, { key: "sides", label: "On", options: [["one", "This side"], ["both", "Both sides"]], value: "one", half: true }, { key: "cutback", label: "Corners cut back", value: "0 mm", half: true }, { key: "setback", label: "Edges set back", value: "0 mm", half: true }, { key: "lines", label: "Bolt holes", options: [["none", "None"], ["one", "One line on each member"], ["two", "Two lines on each member"]], value: "none", again: true }, { key: "hole_diameter", label: "Hole", value: "22 mm", half: true, when: v => v.lines !== "none" }, { key: "edge_distance", label: "From the edge", value: "30 mm", half: true, when: v => v.lines !== "none" }, { key: "pitch", label: "Apart along the member", value: "60 mm", half: true, when: v => v.lines !== "none" }, { key: "gauge", label: "Between the two lines", value: "55 mm", half: true, when: v => v.lines === "two" }, { key: "end_clearance", label: "From the member's end", value: "30 mm", half: true, when: v => v.lines !== "none" }, { key: "pattern", label: "The two lines", options: [["opposite", "Side by side"], ["staggered", "Staggered"]], value: "opposite", when: v => v.lines === "two" }] },
   frame_member_turn: { title: "Rotate Member", name: "Rotate", tip: "Turn a frame member about its own line", pick: "refs", fields: [{ key: "turned", label: "The member", ref: ["face"] }, { key: "angle", label: "Turned to", value: "90 deg" }] },
   frame_corner: { title: "Finish a Corner", name: "Corner", tip: "One corner or crossing of a frame, finished its own way", pick: "refs", fields: [{ key: "met", label: "Its members; the first runs through", ref: ["face"], many: true }, { key: "finish", label: "They meet", options: [["butt", "The first runs through"], ["mitre", "Mitred"], ["auto", "As fits the corner"], ["none", "Square ends"], ["frame", "As the frame has it"]], value: "butt", again: true }, { key: "gap", label: "Gap for the weld (or empty)", value: "", half: true, free: true, when: v => v.finish !== "frame" }, { key: "cut_to", label: "Cut to its shape", options: [["", "As the frame has it"], ["yes", "Yes"], ["no", "No"]], value: "", half: true, when: v => v.finish === "butt" || v.finish === "auto" }] },
   frame_remove: { title: "Take Out Members", name: "Remove", tip: "Take members out of a frame; their lines stay in the sketch", pick: "refs", fields: [{ key: "taken", label: "The members", ref: ["face"], many: true }] },
@@ -517,6 +533,7 @@ const TOOLS = {
   sheet_path: { title: "Path Flange", name: "PathFlange", tip: "Carry the lines of a sketch along an edge of a sheet", pick: "refs", fields: [{ key: "edge", label: "Edge of the sheet", ref: ["edge"] }, { key: "path_sketch", label: "Outline of the wall", sketch: true }, { key: "radius", label: "Bend radius (or empty)", value: "", free: true }] },
   sheet_tab: { title: "Tab", tip: "Add the regions of a sketch to a sheet, as thick as it is", regions: true, fields: [{ key: "sketch", label: "Sketch", sketch: true }] },
   sheet_fold: { title: "Fold", tip: "Bend a flat sheet along a line of a sketch", fields: [{ key: "path_sketch", label: "Line of", sketch: true }, { key: "angle", label: "Angle", value: "90 deg", half: true }, { key: "radius", label: "Radius (or empty)", value: "", half: true, free: true }, { key: "position", label: "The line is", options: [["centerline", "The middle of the bend"], ["start", "Where the bend starts"], ["end", "Where the bend ends"], ["mould", "Where the outer faces meet"]], value: "centerline" }, { key: "way", label: "Bends", options: [["one", "One way"], ["other", "The other way"]], value: "one", half: true }, { key: "stays", label: "Side that stays", options: [["auto", "The larger"], ["left", "Left of the line"], ["right", "Right of the line"]], value: "auto", half: true }] },
+  sheet_jog: { title: "Jog", tip: "Step a sheet up along a line of a sketch, with two bends", fields: [{ key: "path_sketch", label: "Line of", sketch: true }, { key: "offset", label: "Height of the step", value: "10 mm", half: true }, { key: "measure", label: "Measured", options: [["outside", "Over both outer faces"], ["inside", "Between the inner faces"], ["faces", "From a face to the same face"]], value: "outside", half: true }, { key: "angle", label: "Angle", value: "90 deg", half: true }, { key: "radius", label: "Radius (or empty)", value: "", half: true, free: true }, { key: "position", label: "The line is", options: [["start", "Where the step begins"], ["middle", "Its middle"], ["end", "Where it ends"]], value: "start" }, { key: "way", label: "Steps", options: [["one", "One way"], ["other", "The other way"]], value: "one", half: true }, { key: "stays", label: "Side that stays", options: [["auto", "The larger"], ["left", "Left of the line"], ["right", "Right of the line"]], value: "auto", half: true }] },
   sheet_corner_join: { title: "Corner Join", name: "CornerJoin", tip: "Let two walls of a sheet meet at their corner", pick: "refs", fields: [{ key: "over", label: "The wall that covers", ref: ["face"] }, { key: "under", label: "The wall that is covered", ref: ["face"] }, { key: "way", label: "Corner", options: [["butt", "Neither covers the other"], ["partial_overlap", "Covers partly"], ["full_overlap", "Covers it all"]], value: "butt", again: true }, { key: "overlap", label: "Covers by", value: "1 mm", half: true, when: v => v.way === "partial_overlap" }, { key: "gap", label: "Gap (or empty)", value: "", half: true, free: true }] },
   sheet_bead: { title: "Bead", tip: "Press a groove along the lines of a sketch, to stiffen a sheet", fields: [{ key: "path_sketch", label: "Lines of", sketch: true }, { key: "depth", label: "Depth", value: "2 mm", half: true }, { key: "width", label: "Width", value: "8 mm", half: true }, { key: "angle", label: "Slope (or empty)", value: "", half: true, free: true }, { key: "base_radius", label: "Round (or empty)", value: "", half: true, free: true }, { key: "end_length", label: "Runs out over (or empty)", value: "", free: true }, { key: "way", label: "Pressed", options: [["one", "One way"], ["other", "The other way"]], value: "one" }] },
   sheet_perforate: { title: "Perforate", tip: "Fill a sheet with round holes", pick: "bodies", ask: "Click the sheet.", fields: [{ key: "diameter", label: "Hole", value: "3 mm", half: true }, { key: "pitch", label: "Apart", value: "6 mm", half: true }, { key: "margin", label: "Free at the edge (or empty)", value: "", free: true }, { key: "pattern", label: "Rows", options: [["staggered", "Staggered"], ["square", "Square"]], value: "staggered", half: true }, { key: "cut", label: "Cut in", options: [["flat", "The flat pattern"], ["model", "The bent part too"]], value: "flat", half: true }] },
@@ -544,6 +561,7 @@ const TOOLS = {
   surface_extend: { title: "Extend Surface", name: "SurfaceExtend", tip: "Let a surface go on past its open edges", pick: "refs", fields: [{ key: "on_edges", label: "Open edges", ref: ["edge"], many: true }, { key: "distance", label: "Distance", value: "10 mm" }, { key: "mode", label: "It goes on", options: [["natural", "As its own shape does"], ["tangent", "Straight on"], ["curvature", "With the same bend"]], value: "natural" }] },
   surface_trim: { title: "Trim Surface", name: "SurfaceTrim", tip: "Cut a surface and keep the part you click", pick: "refs", fields: [{ key: "keep", label: "The part to keep", ref: ["face"] }, { key: "by", label: "Cut by", options: [["one", "A plane or a face"], ["lines", "The lines of a sketch"], ["sheet", "Another surface, as far as it goes"], ["other", "Another surface, and that by this one"]], value: "one", again: true }, { key: "tool", label: "Plane or face", ref: FLAT, when: v => v.by === "one" }, { key: "sketch", label: "Sketch", sketch: true, when: v => v.by === "lines" }, { key: "cutter", label: "The surface to cut with", ref: ["face"], when: v => v.by === "sheet" }, { key: "keep_with", label: "The part of the other to keep", ref: ["face"], when: v => v.by === "other" }, { key: "join", label: "Join the two", options: [["no", "No"], ["yes", "Yes, into one"]], value: "no", when: v => v.by === "other" }] },
   surface_ruled: { title: "Ruled Surface", name: "RuledSurface", tip: "A strip that stands on edges of a body", pick: "refs", fields: [{ key: "on_edges", label: "Edges, one chain", ref: ["edge"], many: true }, { key: "distance", label: "Width", value: "10 mm" }, { key: "mode", label: "It stands", options: [["normal", "Square to the face"], ["tangent", "Straight on from the face"], ["angle", "At an angle to the face"], ["direction", "Along a direction"]], value: "normal", again: true }, { key: "angle", label: "Angle", value: "5 deg", when: v => v.mode === "angle" }, { key: "along", label: "Direction", ref: LINE, when: v => v.mode === "direction" }, { key: "beside", label: "The face it goes by (or none)", ref: ["face"], free: true }, { key: "side", label: "Towards", options: [["one", "One side"], ["other", "The other side"]], value: "one", half: true }, { key: "corners", label: "Corners", options: [["mitre", "Sharp"], ["round", "Round"]], value: "mitre", half: true }] },
+  surface_midsurface: { title: "Midsurface", tip: "The surface in the middle of thin walls", pick: "refs", fields: [{ key: "walls", label: "A face of each wall", ref: ["face"], many: true }, { key: "max_thickness", label: "Walls no thicker than (or empty)", value: "", free: true }, { key: "holes", label: "Holes", options: [["keep", "Stay holes"], ["fill", "Filled"]], value: "keep", again: true, half: true }, { key: "suppress_holes_below", label: "Filled up to (or empty)", value: "", free: true, half: true, when: v => v.holes === "keep" }, { key: "original", label: "The body", options: [["keep", "Stays"], ["take", "Goes"]], value: "keep" }] },
   surface_untrim: { title: "Untrim", tip: "Fill the holes of a face, or give it back its outline", pick: "refs", fields: [{ key: "face", label: "Face", ref: ["face"] }, { key: "holes", label: "Holes", options: [["all", "Fill them all"], ["some", "Fill those picked"], ["none", "Leave them"]], value: "all", again: true }, { key: "on_edges", label: "An edge of each hole", ref: ["edge"], many: true, when: v => v.holes === "some" }, { key: "outer", label: "Outline", options: [["kept", "As it is"], ["span", "A full rectangle"], ["full", "All the way round"]], value: "kept" }, { key: "in_place", label: "Make it", options: [["no", "A new surface"], ["yes", "In the surface itself"]], value: "no" }] },
   surface_blend: { title: "Blend Surface", name: "SurfaceBlend", tip: "A smooth bridge between edges of two surfaces", pick: "refs", fields: [{ key: "from", label: "Edges of the first", ref: ["edge"], many: true }, { key: "to", label: "Edges of the other", ref: ["edge"], many: true }, { key: "start", label: "At the first", options: [["g0", "Only meets"], ["g1", "Tangent"], ["g2", "Curvature"]], value: "g1", half: true }, { key: "end", label: "At the other", options: [["g0", "Only meets"], ["g1", "Tangent"], ["g2", "Curvature"]], value: "g1", half: true }] },
   surface_fillet: { title: "Surface Fillet", name: "SurfaceFillet", tip: "A round between two surfaces that cross", pick: "refs", fields: [{ key: "a", label: "First surface, on the side that stays", ref: ["face"] }, { key: "b", label: "Other surface, on the side that stays", ref: ["face"] }, { key: "radius", label: "Radius", value: "5 mm" }, { key: "trim", label: "Cut back and join", options: [["both", "Both surfaces"], ["first", "Only the first"], ["none", "Neither: just the round"]], value: "both" }] },
@@ -621,7 +639,7 @@ function startTool(kind, own) {
   if (kind === "mirror" || kind === "pattern") tool.values.steps = stepsToCopy().slice(-1);
   if (kind === "frame_member") askSizes(() => { if (tool?.kind === kind) renderPane(); });
   if (kind === "split_face") tool.values.sketch = drawn.at(-1) ?? "";
-  if (["pipe", "rib", "web", "frame_member", "pattern", "hole", "split", "sheet_bead", "sheet_path", "sheet_fold"].includes(kind)) tool.values.path_sketch = drawn.at(-1) ?? "";
+  if (["pipe", "rib", "web", "frame_member", "pattern", "hole", "split", "sheet_bead", "sheet_path", "sheet_fold", "sheet_jog", "solid_sweep"].includes(kind)) tool.values.path_sketch = drawn.at(-1) ?? "";
   if (kind.startsWith("surface_") || kind === "patch") for (const f of t.fields) if (f.sketch) tool.values[f.key] = drawn.at(f.key === "path_sketch" ? -2 : -1) ?? "";
   if (kind === "loft" || kind === "surface_loft") tool.values.sections = drawn.slice(-2);
   if (t.pick === "face" && selected?.face != null) tool.face = { body: selected.body, face: selected.face, point: selected.point };
@@ -827,6 +845,7 @@ function pickForTool(x, y) {
     const e = view.pickEdge(x, y, 9, true), body = e && state.bodies[e.body].key;
     if (!e) return;
     const i = tool.edges.findIndex(o => o.body === body && o.edge === e.edge);
+    tool.said = "";
     i >= 0 ? tool.edges.splice(i, 1) : (tool.edges.length && tool.edges[0].body !== body && (tool.edges = []), tool.edges.push({ body, edge: e.edge }));
   } else if (b && want === "face") {
     if (p.face == null) return; // the cut of a section is no face
@@ -839,6 +858,78 @@ function pickForTool(x, y) {
     if (f && at) tool.values[f.key] = at.map(v => String(state.units === "mm" ? +v.toFixed(3) : +(v / state.unitSize).toFixed(5)));
   }
   showPicks(); renderPane();
+}
+/** The body that edges are chosen on: that of those picked, or the only one shown. */
+function edgesOf() {
+  if (tool.edges.length) return tool.edges.at(-1).body;
+  const seen = state.bodies.filter(shown);
+  return seen.length === 1 ? seen[0].key : null;
+}
+/** Take many edges at once: `how` is "loop", "parallel" or "sharp"; those picked stay, the last one last. */
+async function takeEdges(how, more = {}) {
+  const t = tool, body = edgesOf(), last = t.edges.at(-1), again = how === "loop" && t.loop?.edge === last?.edge && t.loop?.body === body ? t.loop : null;
+  const before = again ? again.before : t.edges, face = again && again.faces[(again.faces.indexOf(again.face) + 1) % again.faces.length];
+  let got;
+  try { got = await page.call("choose_edges", JSON.stringify({ how, body: indexOf(body), ...(last ? { edge: last.edge } : {}), ...(face != null ? { face } : {}), ...more })); } catch (e) { got = { error: e.message }; }
+  if (tool !== t || (t.edges.length && t.edges.at(-1) !== last)) return;
+  t.said = got.error || (!got.edges.length ? "The body has no such edges." : got.unsure ? `${got.unsure} ${got.unsure === 1 ? "corner" : "corners"} left out: whether outward or inward can't be told.` : "");
+  if (!got.error) {
+    const had = new Set(before.map(e => e.edge));
+    t.edges = [...got.edges.filter(e => !had.has(e)).map(edge => ({ body, edge })), ...before];
+    t.loop = how === "loop" ? { body, edge: last.edge, before, face: got.face, faces: got.faces } : null;
+  }
+  showPicks(); renderPane();
+}
+/** The buttons for it. */
+function manyEdges() {
+  const on = edgesOf(), some = tool.edges.length, corners = ["fillet", "chamfer"].includes(tool.kind), b = (text, title, act) => el("button", { type: "button", className: "second", textContent: text, title, onclick: act });
+  const looped = tool.loop && tool.loop.edge === tool.edges.at(-1)?.edge && tool.loop.faces.length > 1;
+  const all = [
+    ...(some ? [b(looped ? "Its other loop" : "Its whole loop", "The edges round the face, with the last one picked", () => takeEdges("loop")), b("All parallel", "Every straight edge that runs as the last one picked", () => takeEdges("parallel"))] : []),
+    ...(corners && on ? [b("Outward corners", "Every sharp edge that stands out", () => takeEdges("sharp", { side: "outward" })), b("Inward corners", "Every sharp edge that lies in a corner", () => takeEdges("sharp", { side: "inward" }))] : []),
+    ...(some > 1 ? [b("None", "Start over", () => { tool.edges = []; tool.loop = null; tool.said = ""; showPicks(); renderPane(); })] : []),
+  ];
+  return [...(all.length ? [el("div", { className: "acts", id: "many-edges" }, ...all)] : []), ...(tool.said ? [el("p", { className: "dim", id: "many-said", role: "status", textContent: tool.said })] : [])];
+}
+/** Every body shown, or those shown hidden and the hidden ones shown. */
+function showBodies(on) { const next = new Map(state.bodies.map(b => [b.key, on ?? !shown(b)])); isolate = null; for (const [k, v] of next) hidden.set(k, v); relook(); renderTree(); renderPane(); }
+/** The buttons that choose many bodies at once. */
+function manyBodies() {
+  const seen = state.bodies.filter(b => shown(b)).map(b => b.key), b = (text, title, to) => el("button", { type: "button", className: "second", textContent: text, title, onclick: () => { tool.bodies = to; showPicks(); syncPicked(); renderTree(); renderPane(); } });
+  if (seen.length < 3) return [];
+  const rest = seen.filter(k => !tool.bodies.includes(k));
+  const look = k => { const x = state.bodies[indexOf(k)]; return x && JSON.stringify([x.color, x.opacity]); }, last = tool.bodies.at(-1), alike = last ? rest.filter(k => look(k) === look(last)) : [];
+  return [el("div", { className: "acts", id: "many-bodies" }, ...(rest.length ? [b("All shown", "Every body in the picture", [...tool.bodies, ...rest])] : []), ...(tool.bodies.length && rest.length ? [b("The others", "The shown bodies that are not picked, in place of those picked", rest)] : []), ...(alike.length ? [b("Same look", "The shown bodies with the colour of the last one picked", [...tool.bodies, ...alike])] : []), ...(tool.bodies.length > 1 ? [b("None", "Start over", [])] : []))];
+}
+/** What the open tool has picked, as things to keep under a name. */
+const chosenNow = () => !tool ? [] : TOOLS[tool.kind].pick === "edges" ? tool.edges.map(e => ({ type: "edge", body: indexOf(e.body), edge: e.edge })) : wantsBodies() ? tool.bodies.map(k => ({ type: "body", body: indexOf(k) })) : [];
+/** Give a tool what was kept: that which it takes, in place of what it has. */
+function giveChosen(items, from) {
+  const edges = TOOLS[tool.kind].pick === "edges", got = items.filter(i => i.type === (edges ? "edge" : "body"));
+  // A tool takes edges of one body.
+  const body = got.at(-1)?.body, own = edges ? got.filter(i => i.body === body) : got;
+  if (edges) { tool.edges = own.map(i => ({ body: state.bodies[i.body].key, edge: i.edge })); tool.loop = null; tool.said = own.length < got.length ? "Only the edges of one body: a step takes no more." : ""; } else tool.bodies = own.map(i => state.bodies[i.body].key);
+  tool.kept = from && { name: from, had: JSON.stringify(chosenNow()), rest: items.filter(i => !own.includes(i)) };
+  showPicks(); syncPicked(); renderTree(); renderPane();
+}
+/** Keep the picks of the open tool under a name, new or that of the set they were taken from; the tool goes on as it was. */
+async function keepChosen(into) {
+  const { kind, values, edges, bodies } = tool, had = state, items = chosenNow();
+  try { await page.change("Keeping the selection", "chosen_set", JSON.stringify(into ? { do: "update", set: into.name, items: [...into.rest, ...items] } : { do: "save", items })); } catch (e) { if (tool) { tool.said = e.message; renderPane(); } return; }
+  for (let i = 0; i < 100 && state === had; i++) await new Promise(r => setTimeout(r, 20));
+  if (tool || state === had || sketcher?.on) return;
+  startTool(kind);
+  if (tool?.kind !== kind) return;
+  Object.assign(tool, { values, edges, bodies }); tool.said = into ? "Changed: it holds these now." : "Kept. Inspect, Kept selections has it.";
+  showPicks(); syncPicked(); renderTree(); renderPane();
+}
+/** The row to keep what is picked, and to take what was kept before. */
+function keptRow() {
+  const type = TOOLS[tool.kind].pick === "edges" ? "edge" : "body", now = chosenNow(), sets = (page.part("chosen")?.sets || []).filter(s => s.items.some(i => i.type === type));
+  const from = el("select", { id: "kept-from", ariaLabel: "Take a kept selection", onchange: () => { const s = sets[+from.value]; if (s) giveChosen(s.items, s.name); } }, el("option", { value: "", textContent: "Take a kept selection…" }), ...sets.map((s, i) => el("option", { value: i, textContent: s.name })));
+  const keep = now.length > 1 && !tool.own ? [el("button", { type: "button", className: "second", textContent: "Keep these", title: "Keep them under a name in the design, to choose them again", onclick: () => keepChosen() })] : [];
+  const into = tool.kept, put = into && !tool.own && now.length && JSON.stringify(now) !== into.had && sets.some(s => s.name === into.name) ? [el("button", { type: "button", className: "second", textContent: "Change " + into.name, title: "Keep these in it, in place of those it had", onclick: () => keepChosen(into) })] : [];
+  return [...(keep.length || sets.length ? [el("div", { className: "acts", id: "kept-row" }, ...keep, ...put, ...(sets.length ? [from] : []))] : []), ...(type === "body" && tool.said ? [el("p", { className: "dim", id: "many-said", role: "status", textContent: tool.said })] : [])];
 }
 /** The curve of the sketch a tool uses that is under the pointer, of those that `fits`. */
 function curveUnder(x, y, fits) {
@@ -1000,6 +1091,7 @@ function paneSketch() {
   const k = sketcher, s = k.state, t = SKETCH_TOOLS[k.tool], drawn = s.curves.length > 0;
   const out = [el("h3", { textContent: s.new ? "New sketch" : state.features.find(f => String(f.id) === k.editing)?.name || "Sketch" }), el("p", { className: "dim" }, ...(t.menu ? [el("b", { textContent: t.title }), ". "] : []), typeof t.hint === "function" ? t.hint(k.sizes) : t.hint)];
   if (k.tool === "drawing") out.push(...drawingFile());
+  if (k.tool === "airfoil") out.push(...wingFile());
   for (const [key, label, choices, when] of t.ask || []) {
     if (when && !when(k.sizes)) continue;
     const as = typeof choices === "function" ? choices(k.sizes) : choices, says = typeof label === "function" ? label(k.sizes) : label;
@@ -1055,11 +1147,38 @@ function paneSketch() {
   if (bent === "through" || bent === "handles") spline(bent === "through" ? "Tangent handles" : "Without handles", "handles");
   if (bent === "control") spline("Control polygon", "hull");
   if (bent) spline("Other direction", "reverse");
+  if (k.curves.size === 1 && s.offsets?.includes([...k.curves][0])) does.push(["Make the offset plain curves", () => k.do({ do: "offset_off", c: [...k.curves][0] })]);
   if (does.length) out.push(el("div", { className: "keyrow" }, ...does.map(([text, act]) => el("button", { className: "second", textContent: text, onclick: act }))));
+  if (k.tool === "select") out.push(...paneGroups());
   const others = k.tool === "select" && !picked && !k.marks.size ? state.features.filter(f => f.type === "sketch" && f.status === "ok" && String(f.id) !== k.editing) : [];
   if (others.length) out.push(el("div", { className: "field" }, el("label", { htmlFor: "k-from", textContent: "Replace all of it with a copy of" }), el("select", { id: "k-from", onchange: e => e.target.value && k.do({ do: "replace", sketch: e.target.value }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } }) }, el("option", { value: "", textContent: "Another sketch…" }), ...others.map(f => el("option", { value: String(f.id), textContent: f.name })))));
-  out.push(el("div", { className: "end" }, el("button", { className: "second", textContent: "Cancel", onclick: () => endSketch(false) }), el("button", { className: "primary", textContent: "Finish", disabled: !drawn, onclick: () => endSketch(true) })));
+  out.push(el("div", { className: "end" }, el("button", { className: "second", textContent: "Cancel", onclick: () => endSketch(false) }), el("button", { className: "primary", textContent: "Finish", disabled: !drawn && !((s.points?.length || 0) > 1), onclick: () => endSketch(true) })));
   return out;
+}
+/** Groups of curves that keep their shape: making one of what is selected, and the sketch's own. */
+function paneGroups() {
+  const k = sketcher, s = k.state, all = s.groups || [], picked = [...k.curves], inside = b => picked.filter(i => b.curves.includes(i));
+  const button = (textContent, onclick, title = "", more = {}) => el("button", { className: "second", textContent, title, onclick, ...more });
+  const does = (ask, then) => k.do(ask, ok => { if (ok) then?.(); k.redraw(); k.changed(); });
+  const take = list => { k.clear(); for (const i of list) k.curves.add(i); k.redraw(); k.changed(); };
+  const b = all.find(b => b.open) || all.find(b => picked.length && picked.every(i => b.curves.includes(i) || i === b.axis)) || all.find(b => inside(b).length), rest = picked.filter(i => !all.some(b => b.curves.includes(i) || b.axis === i));
+  if (!all.length && !picked.length) return [];
+  const out = [];
+  if (!all.some(b => b.open) && picked.length && rest.length === picked.length) out.push(el("div", { className: "keyrow" }, button("Make a group", () => does({ do: "group", curves: picked, points: [...k.points] }, () => take(sketcher.state.groups.at(-1).curves)), k.points.size === 1 ? "These curves keep their shape and move as one, about the selected point" : "These curves keep their shape and move as one")));
+  if (!all.length) return out;
+  out.push(el("h4", { textContent: "Groups" }), el("div", { className: "keyrow", id: "k-groups" }, ...all.map(x => button(x.name + (x.open ? " (open)" : ""), () => take(x.curves), "Select its curves", { ariaPressed: String(x === b) }))));
+  if (!b) return out;
+  const own = { do: "group_set", group: b.id }, tick = (id, text, checked, act) => el("label", { className: "tick", htmlFor: id }, el("input", { type: "checkbox", id, checked, onchange: e => act(e.target.checked) }), text);
+  if (b.open) return [...out, el("p", { className: "dim", textContent: `${b.name} is open: its curves can be changed one by one, and what you draw joins it. Finish closes it.` }), button("Close the group", () => does({ do: "group_close" }))];
+  const name = el("input", { type: "text", id: "k-group-name", value: b.name, spellcheck: false, maxLength: 200, onchange: () => does({ ...own, name: name.value.trim() }) });
+  out.push(el("div", { className: "field" }, el("label", { htmlFor: name.id, textContent: "Name" }), name),
+    tick("k-group-free", "Its size may change, its proportions stay", b.free, free => does({ ...own, free })),
+    ...(b.held.length ? [tick("k-group-show", `Show the ${b.held.length === 1 ? "constraint" : `${b.held.length} constraints`} inside`, b.show, show => does({ ...own, show }))] : []),
+    el("p", { className: "dim", textContent: "Its helper line starts at its origin: place the group with constraints on that line and its ends." }));
+  const some = inside(b), acts = [button("Edit its curves", () => does({ do: "group_open", group: b.id }), "Open the group to change its shape; the rest stays where it is"), button("Ungroup", () => does({ do: "ungroup", group: b.id }), "Plain curves again, where they are now")];
+  if (rest.length) acts.push(button(`Take ${rest.length === 1 ? "the other curve" : `${rest.length} curves`} in`, () => does({ ...own, add: rest })));
+  if (some.length && some.length < b.curves.length) acts.push(button(`Take ${some.length === 1 ? "this curve" : `these ${some.length} curves`} out`, () => does({ ...own, remove: some })));
+  return [...out, el("div", { className: "keyrow" }, ...acts)];
 }
 /** The file to insert into the sketch: choosing it, and what it is. */
 function drawingFile() {
@@ -1089,6 +1208,34 @@ function drawingFile() {
   if (f.edges > 2000) out.push(el("p", { className: "dim", textContent: "So many curves are only shown after the click." }));
   return [...out, ...f.notes.map(textContent => el("p", { className: "dim", textContent }))];
 }
+/** The file of a wing section: choosing it, what it is, and its shape. */
+function wingFile() {
+  const k = sketcher, w = k.wing;
+  const read = async (name, text) => {
+    try {
+      if (text.length > 4e6) throw new Error("This file is too large for a wing section.");
+      const got = await page.call("airfoil_read", JSON.stringify({ text }));
+      if (got.error) throw new Error(got.error);
+      k.wing = { ...got, file: name, text };
+      k.error = "";
+    } catch (e) { k.wing = null; k.error = e.message; }
+    k.want = "";
+    if (part || !k.on) return;
+    renderPane();
+    k.preview();
+  };
+  const x = el("input", { type: "file", accept: ".dat,.txt,.csv,text/plain", id: "k-wing", hidden: true, onchange: async () => { const f = x.files[0]; if (f) read(f.name, await f.text()); } });
+  const out = [x, el("button", { className: "second", id: "k-choose-wing", textContent: w ? "Another file…" : "Choose a file…", onclick: () => x.click() })];
+  if (!w) return [...out, el("p", { className: "dim", textContent: "A list of points from nose to tail, as in the files of the UIUC collection, in the order of Selig or of Lednicer." })];
+  const ys = w.points.map(p => p[1]), top = Math.max(...ys), low = Math.min(...ys), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), line = document.createElementNS(svg.namespaceURI, "polyline");
+  svg.setAttribute("viewBox", `-0.03 ${-top - 0.03} 1.06 ${top - low + 0.06}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "The section");
+  line.setAttribute("points", w.points.map(([a, b]) => `${a},${-b}`).join(" "));
+  line.setAttribute("style", "fill:none;stroke:currentColor;stroke-width:1.5;vector-effect:non-scaling-stroke");
+  svg.append(line);
+  return [...out, el("p", {}, el("b", { textContent: w.name || w.file }), `: ${w.points.length} points, in the order of ${w.format === "selig" ? "Selig" : "Lednicer"}.`), svg];
+}
 /** The sketches a tool can use: those before the step that it is open for. */
 const sketchesHere = () => state.features.filter((x, i) => x.type === "sketch" && !(i >= tool.own?.index));
 function paneTool() {
@@ -1109,7 +1256,11 @@ function paneTool() {
     out.push(el("p", { className: "dim", textContent: t.many ? (n ? `${n} ${n === 1 ? "corner" : "corners"} picked. Click one again to leave it out.` : t.ask) : t.asks[n] && (!n || tool.values.onto === "pick") ? t.asks[n] : "Click again to start over." }));
     if (n && !t.many) out.push(facts(tool.spots.slice(0, tool.values.onto === "pick" ? 2 : 1).map((s, i) => [i ? "2. To" : "1. Bring", what(s)])));
   } else if (t.pick === "refs") out.push(el("p", { className: "dim", textContent: refFields().some(f => !given(tool.values[f.key]) && !f.free) || refAt()?.many ? `Click in the view: ${refAt().label.toLowerCase()}.` : "A click goes to the last place, or to the one you touch here." }));
-  else if (t.pick) out.push(el("p", { className: "dim", textContent: t.pick === "edges" && tool.edges.length ? `${tool.edges.length} ${tool.edges.length === 1 ? "edge" : "edges"} picked. Click one again to leave it out.` : t.pick === "face" && tool.face ? `On ${state.bodies[indexOf(tool.face.body)]?.name || "a face"}.` : t.ask }));
+  else if (t.pick) {
+    out.push(el("p", { className: "dim", textContent: t.pick === "edges" && tool.edges.length ? `${tool.edges.length} ${tool.edges.length === 1 ? "edge" : "edges"} picked. Click one again to leave it out.` : t.pick === "face" && tool.face ? `On ${state.bodies[indexOf(tool.face.body)]?.name || "a face"}.` : t.ask }));
+    if (t.pick === "edges") out.push(...manyEdges(), ...keptRow());
+    else if (t.pick === "bodies") out.push(...manyBodies(), ...keptRow());
+  }
   if (tool.bodies.length) { const names = tool.bodies.map(k => state.bodies[indexOf(k)]?.name); out.push(facts(tool.kind === "combine" ? [["Keep", names[0]], ...names.slice(1).map(n => ["With", n])] : tool.kind === "finger_joint" ? names.map((n, i) => [i ? "Joined to it" : "First plate", n]) : names.length > 6 ? [["Bodies", String(names.length)]] : names.map(n => ["Body", n]))); }
   else if (state.bodies.length && t.fields.some(f => f.point)) out.push(el("p", { className: "dim", textContent: "Click a body to take a point from it." }));
   const form = el("form", { onsubmit: e => { e.preventDefault(); applyTool(); } });
@@ -1182,7 +1333,7 @@ function renderTree() {
   for (const c of state.components) { if (!kids.has(c.parent)) kids.set(c.parent, []); kids.get(c.parent).push(c); }
   const frag = document.createDocumentFragment();
   const under = (id, seen = new Set()) => { if (seen.has(id)) return []; seen.add(id); return [...(byComp.get(id) || []), ...(kids.get(id) || []).flatMap(c => under(c.id, seen))]; };
-  const eye = (list, label) => { const on = list.some(shown); return el("button", { title: (on ? "Hide " : "Show ") + label, onclick: e => { e.stopPropagation(); isolate = null; for (const b of list) hidden.set(b.key, !on); relook(); } }, ico(on ? "eye" : "eyeoff")); };
+  const eye = (list, label) => { const on = list.some(shown); return el("button", { title: (on ? "Hide " : "Show ") + label, onclick: e => { e.stopPropagation(); isolate = null; for (const b of list) hidden.set(b.key, !on); relook(); if (!tool && !part) renderPane(); } }, ico(on ? "eye" : "eyeoff")); };
   const bodyRow = (b, depth) => {
     const r = el("div", { className: "row" + (shown(b) ? "" : " off") + ((wantsBodies() ? tool.bodies.includes(b.key) : selected?.body === b.key) ? " on" : ""), title: b.name, onclick: () => { if (part?.bodies?.()) return part.click({ body: indexOf(b.key), name: b.name }); if (!wantsBodies()) return select(b.key); takeBody(b.key); showPicks(); renderPane(); }, ondblclick: () => view?.fit(new Set([indexOf(b.key)])) });
     r.setAttribute("role", "treeitem");
@@ -1190,7 +1341,7 @@ function renderTree() {
     const sw = el("span", { className: "sw" });
     sw.style.background = `rgb(${b.color})`;
     r.append(sw, el("span", { className: "name", textContent: b.name }));
-    if (b.note) r.append(el("span", { className: "flag", textContent: "!", title: b.note }));
+    if (b.note || b.faulty) r.append(el("span", { className: "flag", textContent: "!", title: [b.note, b.faulty].filter(Boolean).join(" ") }));
     r.append(eye([b], b.name));
     return r;
   };
@@ -1334,6 +1485,25 @@ function renderPane() {
 const ranges = new Map(); // a slider keeps the range it had when the design was opened
 /** Do something with a parameter of the user; what it says when that fails shows where it was asked. */
 function param(act, more, text) { fresh = false; ask({ type: "param", act, ...more }, text); }
+/** The groups of the parameters, each after the one it is in, with its whole name. */
+function paramGroups() {
+  const all = state.paramGroups?.groups || [], out = [], walk = (parent, path, deep) => { for (const g of all) if ((g.parent || 0) === parent && deep < 9) { const name = path ? path + (g.namespace ? "." : " / ") + g.name : g.name; out.push({ ...g, path: name }); walk(g.id, name, deep + 1); } };
+  walk(0, "", 0);
+  return out;
+}
+const groupOf = p => paramGroups().find(g => g.id === state.paramGroups.members[p.name]);
+/** The parameters of the user in a group, 0 for those in none, favourites first. */
+const listed = id => state.params.filter(p => p.user && (groupOf(p)?.id || 0) === id).sort((a, b) => b.favorite - a.favorite);
+/** A window to rename or delete a group. */
+function editGroup(g) {
+  const d = $("#dialog"), name = el("input", { type: "text", id: "g-name", value: g.name, spellcheck: false, autocomplete: "off" });
+  const form = el("form", { onsubmit: e => { e.preventDefault(); d.close(); if (name.value.trim() && name.value.trim() !== g.name) param("group", { do: "rename", group: g.id, label: name.value.trim() }, "Renaming " + g.name); } },
+    el("div", { className: "field" }, el("label", { htmlFor: "g-name", textContent: "Name" }), name),
+    el("div", { className: "end" }, el("button", { type: "button", className: "second", textContent: "Delete the group", title: "Its parameters stay", onclick: () => { d.close(); param("group", { do: "delete", group: g.id }, "Deleting " + g.name); } }), el("button", { type: "button", className: "second", textContent: "Cancel", onclick: () => d.close() }), el("button", { className: "primary", textContent: "OK" })));
+  d.replaceChildren(el("h2", { textContent: "Group " + g.path }), form);
+  d.showModal();
+  name.focus();
+}
 /** A window to add a parameter, or to rename one, comment on it, see its uses or delete it. */
 function editParam(p) {
   const d = $("#dialog"), field = (id, label, x) => el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), Object.assign(x, { id }));
@@ -1341,6 +1511,13 @@ function editParam(p) {
   const name = text(p?.name || ""), value = text(""), comment = text(p?.comment || ""), all = [state.units, ...["mm", "cm", "in"].filter(u => u !== state.units), "deg", ""];
   const unit = el("select", {}, ...all.map(u => el("option", { value: u, textContent: u === "deg" ? "deg, an angle" : u || "none, a plain number" })));
   const bad = el("p", { className: "bad", role: "alert", hidden: true }), uses = el("div", { id: "users" });
+  // Where it stands in the list: its group, and its place among those it is listed with.
+  const own = p && groupOf(p), mates = p ? listed(own?.id || 0) : [], here = mates.findIndex(q => q.name === p?.name), beside = p && mates[here - 1] && mates[here - 1].favorite === p.favorite, under = p && mates[here + 1] && mates[here + 1].favorite === p.favorite;
+  const go = (to, after) => { d.close(); param("move", { name: p.name, target: mates[to].name, after }, "Moving " + p.name); };
+  const group = el("select", {}, el("option", { value: "0", textContent: "None" }), ...paramGroups().map(g => el("option", { value: g.id, textContent: g.path, disabled: !!g.namespace, selected: g.id === own?.id })), el("option", { value: "new", textContent: "A new group…" }));
+  const label = text(""), fresh = field("v-new-group", "Name of the group", label); fresh.hidden = true;
+  group.disabled = !!own?.namespace; group.onchange = () => { fresh.hidden = group.value !== "new"; if (!fresh.hidden) label.focus(); };
+  const place = [field("v-group", "Group", group), fresh, el("div", { className: "acts" }, el("button", { type: "button", className: "second", textContent: "Earlier in the list", disabled: !beside || p.unit === "text", onclick: () => go(here - 1, false) }), el("button", { type: "button", className: "second", textContent: "Later in the list", disabled: !under || p.unit === "text", onclick: () => go(here + 1, true) }))];
   const form = el("form", { onsubmit: e => {
     e.preventDefault();
     const to = name.value.trim(), why = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(to) ? "A name is letters, digits and _, and starts with a letter." : state.params.some(q => q.name === to && q !== p) ? `There is a parameter ${to} already.` : !p && !value.value.trim() ? "Give it a value." : "";
@@ -1348,7 +1525,9 @@ function editParam(p) {
     d.close();
     if (!p) return param("add", { name: to, expression: value.value.trim(), unit: unit.value, comment: comment.value.trim() }, "Adding " + to);
     if (to !== p.name || comment.value.trim() !== p.comment) param("edit", { name: p.name, to, comment: comment.value.trim() }, "Changing " + p.name);
-  } }, field("v-name", "Name", name), ...(p ? [] : [el("div", { className: "two" }, field("v-value", "Value", value), field("v-unit", "Unit", unit))]), field("v-comment", "Comment", comment), uses, bad,
+    if (group.value === "new") { if (label.value.trim()) param("group", { do: "create", label: label.value.trim(), name: to }, "Making the group " + label.value.trim()); }
+    else if (+group.value !== (own?.id || 0)) param("group", { do: "assign", name: to, group: +group.value }, "Moving " + to);
+  } }, field("v-name", "Name", name), ...(p ? [] : [el("div", { className: "two" }, field("v-value", "Value", value), field("v-unit", "Unit", unit))]), field("v-comment", "Comment", comment), ...(p ? place : []), uses, bad,
   el("div", { className: "end" }, ...(p ? [el("button", { type: "button", className: "second", textContent: "Delete", disabled: !!p.uses, title: p.uses ? "Something uses it" : "", onclick: () => { d.close(); param("delete", { name: p.name }, "Deleting " + p.name); } })] : []), el("button", { type: "button", className: "second", textContent: "Cancel", onclick: () => d.close() }), el("button", { className: "primary", textContent: p ? "Keep" : "Add" })));
   if (p) worker.postMessage({ type: "users", name: p.name });
   d.replaceChildren(el("h2", { textContent: p ? "Parameter " + p.name : "New parameter" }), form);
@@ -1365,7 +1544,7 @@ function importParams() {
   x.click();
 }
 function paneParams() {
-  const user = state.params.filter(p => p.user).sort((a, b) => b.favorite - a.favorite || !!b.uses - !!a.uses);
+  const groups = paramGroups(), user = [0, ...groups.map(g => g.id)].flatMap(listed);
   const does = el("div", { className: "keyrow" }, el("button", { textContent: "Add…", onclick: () => editParam() }), el("button", { textContent: "Import…", title: "Take parameters from a CSV or JSON list", onclick: importParams }), ...(user.length ? [el("button", { textContent: "Export", title: "The parameters as a CSV list", onclick: () => ask({ type: "csv" }, "Exporting") })] : []));
   if (!user.length) return [el("p", { className: "dim", textContent: "This design has no parameters of its own." }), does, ...others()];
   const rows = user.map(p => {
@@ -1396,7 +1575,10 @@ function paneParams() {
     if (p.comment) box.append(el("div", { className: "dim", textContent: p.comment }));
     return box;
   });
-  return [...rows, does, ...built(), ...others()];
+  const heads = new Map(groups.map(g => [g.id, el("div", { className: "head pgroup" }, el("h3", { textContent: g.path }), ...(g.namespace ? [] : [el("button", { className: "quiet more-of", title: "Rename or delete the group " + g.path, onclick: () => editGroup(g) }, ico("edit"))]))]));
+  const list = user.flatMap((p, i) => { const g = groupOf(p)?.id || 0; return [...(g && g !== (user[i - 1] && groupOf(user[i - 1])?.id || 0) ? [heads.get(g)] : []), rows[i]]; });
+  const empty = groups.filter(g => !listed(g.id).length && !groups.some(o => o.parent === g.id)).map(g => heads.get(g.id));
+  return [...list, ...empty, does, ...built(), ...others()];
 }
 function built() {
   const t = state.times;
@@ -1424,7 +1606,7 @@ function paneAbout() {
   const b = selected && state.bodies[indexOf(selected.body)];
   if (!b) {
     const seen = state.bodies.filter(shown), vol = state.bodies.reduce((s, b) => s + (b.volume || 0), 0);
-    return [el("h3", { textContent: state.name || "Design" }), facts([["Bodies", `${num(state.bodies.length, 0)}, ${num(seen.length, 0)} shown`], ["Components", num(state.components.length, 0)], ["Features", num(state.features.length, 0)], ["Total volume", unit3(vol)], ["Triangles drawn", num(view?.counts?.triangles || 0, 0)]]), ...notCovered(), ...built()];
+    return [el("h3", { textContent: state.name || "Design" }), facts([["Bodies", `${num(state.bodies.length, 0)}, ${num(seen.length, 0)} shown`], ["Components", num(state.components.length, 0)], ["Features", num(state.features.length, 0)], ["Total volume", unit3(vol)], ["Triangles drawn", num(view?.counts?.triangles || 0, 0)]]), ...(seen.length < state.bodies.length ? [el("div", { className: "acts", id: "all-bodies" }, el("button", { className: "second", textContent: "Show all bodies", onclick: () => showBodies(true) }), el("button", { className: "second", textContent: "Swap shown and hidden", onclick: () => showBodies() }))] : []), ...notCovered(), ...built()];
   }
   const comp = state.components.find(c => c.id === b.component), size = b.max && V.sub(b.max, b.min);
   if (b.measured && b.area != null && !b.max && !b.sizing) { b.sizing = true; ask({ type: "measure", body: indexOf(b.key), revision: state.serial }); }
@@ -1435,7 +1617,8 @@ function paneAbout() {
   const out = [title, ...(told ? [el("p", { className: "bad", role: "alert", textContent: told.why.replace(/`([^`]*)`/g, "“$1”") })] : []), ...(called !== b.name ? [el("p", { className: "dim", textContent: `Listed as ${b.name}. The name is for all its places.` })] : [])];
   if (b.note) out.push(el("p", { className: "warn", textContent: b.note }));
   else if (b.nameNote) out.push(el("p", { className: "warn", textContent: b.nameNote }));
-  out.push(facts([["Component", comp?.name], ["Volume", b.volume != null ? unit3(b.volume) : b.area != null && "none: an open sheet"], ["Area", b.area != null && wide(b.area)], ["Size", size && size.map(x => inUnit(x)).join(" × ") + " " + units()], ["Faces, edges, corners", b.faces != null && `${b.faces}, ${b.edges}, ${b.vertices}`]]));
+  if (b.faulty || b.unmeasured) out.push(el("p", { className: "warn", id: "body-faulty", textContent: b.faulty || "This body can't be measured: " + b.unmeasured }));
+  out.push(facts([["Component", comp?.name], ["Volume", b.volume != null ? unit3(b.volume) : b.faulty ? "not known" : b.area != null && "none: an open sheet"], ["Area", b.area != null && wide(b.area)], ["Size", size && size.map(x => inUnit(x)).join(" × ") + " " + units()], ["Faces, edges, corners", b.faces != null && `${b.faces}, ${b.edges}, ${b.vertices}`]]));
   out.push(paintRow(b), ...(selected.face != null ? [paintRow(b, selected.face)] : []));
   if (selected.face != null) {
     const f = b.faceInfo?.[selected.face];
@@ -1515,6 +1698,8 @@ function deleteStep(i) { stop(); selectedFeature = null; ask({ type: "step", act
 function notCovered() {
   const bad = state.features.map((f, i) => [f, i]).filter(([f]) => f.status !== "ok" && f.status !== "off");
   const off = state.features.filter(f => f.status === "off").length, left = [...(state.unsettled ? [el("p", { className: "warn", id: "unsettled", textContent: `The joints did not put the parts in place: ${state.unsettled}` })] : []), ...(off ? [el("p", { className: "dim", textContent: `${off} ${off === 1 ? "feature is" : "features are"} suppressed.` })] : [])];
+  const faulty = state.bodies.filter(b => b.faulty);
+  if (faulty.length) left.unshift(el("p", { className: "warn", id: "faulty", textContent: `The volume can't be worked out for ${faulty.slice(0, 5).map(b => b.name).join(", ")}${faulty.length > 5 ? ` and ${faulty.length - 5} more` : ""}; the shape is probably faulty.` }));
   if (!bad.length) return [el("p", { className: "good", style: "margin:12px 0 0", textContent: `Every ${off ? "other " : ""}feature of this design was built.` }), ...left];
   // What this port can't do is told apart from what fails in the design itself.
   const part = (all, cls, title) => {
@@ -1768,6 +1953,8 @@ const page = {
   numbers: (call, ...args) => askPart({ as: "numbers", call, args }),
   change(text, call, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, args }); },
   bytes: (call, files, ...more) => askPart({ as: "bytes", call, files, more }),
+  /** The same for a call that takes files. */
+  changeWith(text, call, files, ...args) { fresh = false; endTrial(true); asked++; busy(text); return askPart({ as: "change", call, files, args }); },
   /** The design as it was after the last change, { name, bytes }, or null. */
   kept: () => worker.kept(),
   openBytes(bytes, name, from) { reference = null; sample = null; openBytes(bytes, name, from); },
@@ -1782,7 +1969,7 @@ const page = {
   open(p) { if (tool) endTool(); if (!part) bare = !tab && innerWidth < 560; if (part && part !== p) page.close(); part = p; selected = selectedFeature = null; tab ||= "about"; view?.setLooks(looks()); syncPicked(); renderTools(); renderPane(); },
   close() { if (!part) return; const p = part; part = null; page.cover(); page.mark({}); endTrial(); p.closed?.(); tab = bare ? null : tab || "about"; renderTools(); renderPane(); },
   redraw() { renderTools(); if (parts.some(p => p.tree)) renderTree(); if (part) renderPane(); },
-  tool: startTool, roll: goTo, part: name => parts.find(p => p.name === name),
+  tool: startTool, give: items => giveChosen(items), roll: goTo, part: name => parts.find(p => p.name === name),
   pick(i = selectedFeature) { if (i != null) pickFeature(i); drawChips(); },
   cover(node) { $("#cover").replaceChildren(...(node ? [node] : [])); $("#cover").hidden = !node; },
   get section() { return planes || (cut ? view.cuts : []); },
@@ -1840,11 +2027,11 @@ function hitAt(x, y) {
 /** All that can be done now, as [icon, name, what it does, doing it]. */
 function commands() {
   const tools = ["sketch", "extrude", "revolve", ...ALONG[2], "measure", ...MENUS.flatMap(m => m[2])].map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]);
-  const seen = [["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
+  const seen = [["Show all bodies", "Those that are hidden too", () => showBodies(true)], ["Swap shown and hidden", "Hide what is shown, and show what is hidden", () => showBodies()], ["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
   const file = [["open", "Open", "A design or a STEP file of this computer (Ctrl+O)", () => $("#file").click()], ["samples", "Designs", "Designs from the SolidCraft project", samples]];
   if (!state) return file;
   const out = [["export", "STEP", "The exact shapes, for other CAD programs", () => exportAs("step")], ["export", "STL", "Triangles only, for 3D printing", () => exportAs("stl")], ["export", "3MF", "For 3D printing, with names and colours", () => exportAs("3mf")], ["export", "OBJ", "Triangles with the names of the bodies", () => exportAs("obj")], ...parts.flatMap(p => p.exports?.() || [])].map(([i, name, tip, act]) => [i, "Export " + name, tip, act]);
-  return [...tools, ...parts.flatMap(p => p.menu?.items() || []), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];
+  return [...tools, ...partMenus().flatMap(([, own]) => own.flatMap(m => m.items())), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];
 }
 /** A window to type a part of a command's name in. */
 function palette() {
@@ -1888,7 +2075,7 @@ function pasteLook() {
 
 // ---------------------------------------------------------------- the rest
 // The toolbar is laid out anew when another number of its menus finds room.
-const room = () => [1280, 1240 + 80 * new Set(parts.filter(p => p.menu).map(p => p.menu.title)).size, 1720].filter(w => innerWidth >= w).length;
+const room = () => [1280, 1240 + 95 * partMenus().filter(([title]) => !TOOL_MENUS.includes(title)).length, 1720].filter(w => innerWidth >= w).length;
 let roomy = 0;
 addEventListener("resize", () => { if (roomy !== room()) { roomy = room(); renderTools(); } });
 $("#menu").addEventListener("keydown", e => {
@@ -1900,7 +2087,7 @@ addEventListener("keydown", e => {
   if (e.target.matches("input,textarea,select") || $("#dialog").open) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (sketcher?.on) {
-    const does = mod ? (k === "z" ? () => sketcher.step(!e.shiftKey) : k === "s" ? () => {} : k === "c" && !getSelection().toString() ? () => sketcher.copy() : k === "x" ? () => sketcher.cut() : k === "v" ? () => sketcher.paste(true) : null) : k === "escape" ? () => sketcher.escape() : k === "delete" || k === "backspace" ? () => sketcher.remove() : k === "x" ? () => sketcher.construction() : k === "f" ? () => sketcher.face() : k === "enter" ? () => sketcher.enter() : e.altKey ? null : /^[\d.]$/.test(k) ? (x => x && (() => { x.value = k; x.dispatchEvent(new Event("input")); x.focus(); }))(document.querySelector("#pane .field input[id^=k-]")) : ((t => t && (() => sketcher.use(t[0])))(Object.entries(SKETCH_TOOLS).find(([, t]) => t.key === k)));
+    const does = mod ? (k === "z" ? () => sketcher.step(!e.shiftKey) : k === "s" ? () => {} : k === "c" && !getSelection().toString() ? () => sketcher.copy() : k === "x" ? () => sketcher.cut() : k === "a" ? () => sketcher.all() : k === "v" ? () => sketcher.paste(true) : null) : k === "escape" ? () => sketcher.escape() : k === "delete" || k === "backspace" ? () => sketcher.remove() : k === "x" ? () => sketcher.construction() : k === "f" ? () => sketcher.face() : k === "enter" ? () => sketcher.enter() : e.altKey ? null : /^[\d.]$/.test(k) ? (x => x && (() => { x.value = k; x.dispatchEvent(new Event("input")); x.focus(); }))(document.querySelector("#pane .field input[id^=k-]")) : ((t => t && (() => sketcher.use(t[0])))(Object.entries(SKETCH_TOOLS).find(([, t]) => t.key === k)));
     if (does && !(k === "enter" && e.target.matches("button"))) { e.preventDefault(); does(); }
     return;
   }

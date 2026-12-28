@@ -6,6 +6,8 @@ pub fn activate(String, String) -> String
 
 pub fn add(String) -> String
 
+pub fn airfoil_read(String) -> String
+
 pub fn body_folder(String) -> String
 
 pub fn bom_file(String) -> String
@@ -14,13 +16,25 @@ pub fn bom_list(String) -> String
 
 pub fn bom_number(String) -> String
 
+pub fn canvas_do(Int32, String) -> String
+
+pub fn canvas_picture(String) -> String
+
+pub fn canvases() -> String
+
 pub fn cells(String) -> String
 
 pub fn change_units(String) -> String
 
 pub fn check_configurations() -> String
 
+pub fn choose_edges(String) -> String
+
 pub fn chosen() -> String
+
+pub fn chosen_set(String) -> String
+
+pub fn chosen_sets() -> String
 
 pub fn component(String) -> String
 
@@ -54,13 +68,23 @@ pub fn drawing_file(String, String) -> String
 
 pub fn drawing_fonts(Int32, Int32) -> String
 
+pub fn drawing_give(Int32, String) -> String
+
+pub fn drawing_holes(String) -> String
+
+pub fn drawing_import(Int32, String) -> String
+
 pub fn drawing_keep(String) -> String
 
 pub fn drawing_open(Int32, String, Double) -> String
 
 pub fn drawing_pick(String) -> String
 
+pub fn drawing_review(String) -> String
+
 pub fn drawing_show(String) -> String
+
+pub fn drawing_templates() -> String
 
 pub fn drawing_text() -> String
 
@@ -82,11 +106,21 @@ pub fn face_file(String) -> String
 
 pub fn faces(Int32) -> String
 
+pub fn film(String) -> String
+
+pub fn film_count(Int32) -> String
+
+pub fn film_end() -> String
+
+pub fn film_frame(Int32) -> String
+
 pub fn folders() -> String
 
 pub fn frame_cuts() -> String
 
 pub fn frame_sections() -> String
+
+pub fn go_back_to(Int32) -> String
 
 pub fn height_map(Double, Double, Double) -> Int32
 
@@ -194,6 +228,12 @@ pub fn rename_body(Int32, String) -> String
 
 pub fn reserve(Int32) -> Bool
 
+pub fn robot_facts() -> String
+
+pub fn robot_file(String) -> String
+
+pub fn robot_say(String) -> String
+
 pub fn rough_mesh(Int32) -> Int32
 
 pub fn save() -> Int32
@@ -234,6 +274,14 @@ pub fn sketch_step(Bool) -> Unit
 
 pub fn sketch_try(String) -> String
 
+pub fn space_corner(Int32, String, Int32) -> String
+
+pub fn space_do(String) -> String
+
+pub fn space_facts(String) -> String
+
+pub fn space_try(String) -> String
+
 pub fn state() -> String
 
 pub fn step_form(Int32) -> String
@@ -269,6 +317,8 @@ pub fn untry() -> Unit
 pub fn used_file(String) -> String
 
 pub fn usual_radius() -> Double
+
+pub fn view_dxf(String) -> String
 
 pub fn where_used(String, Bool) -> String
 

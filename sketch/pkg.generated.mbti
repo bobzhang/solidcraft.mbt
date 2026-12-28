@@ -627,6 +627,8 @@ pub fn Sketch::cut_sources(Self) -> Array[Bool]
 pub fn Sketch::detach_offset_points(Self) -> Array[String] raise SketchError
 pub fn Sketch::determined_by(Self, Int32) -> Array[Int32]
 pub fn Sketch::discard_spline_handles(Self, String) -> Unit
+pub fn Sketch::draw_wire(Self, Array[@values.Vec3], WireShape) -> String raise SketchError
+pub fn Sketch::drawn_wires(Self) -> Array[(String, WireShape, Array[@values.Vec3])] raise SketchError
 pub fn Sketch::driven_values(Self) -> Map[String, @expr.Value]
 pub fn Sketch::driving_values(Self) -> Map[String, Double]
 pub fn Sketch::edit_group(Self, String, scale? : GroupScale, name? : String, add? : Array[String], remove? : Array[String]) -> (GroupMade, Released) raise SketchError
@@ -636,6 +638,7 @@ pub fn Sketch::exact_pieces(Self, Int32) -> Array[@values.Seg2]
 pub fn Sketch::extend_spline(Self, Int32, @values.Vec2, Bool) -> Int32 raise SketchError
 pub fn Sketch::fixed_points(Self) -> Array[Bool]
 pub fn Sketch::flips_from_stored(Self, Self) -> Array[String]
+pub fn Sketch::follow_new_values(Self, Map[String, @expr.Value], places? : WirePlaces) -> WireReport raise SketchError
 pub fn Sketch::follow_parameters(Self, Map[String, @expr.Value], DesignParameters, Map[String, Double], moved_from? : Self, analysis? : Analysis, places? : WirePlaces) -> SolveReport raise SketchError
 pub fn Sketch::follow_pattern_seeds(Self) -> Unit
 pub fn Sketch::follow_wires(Self, Map[String, @expr.Value], places? : WirePlaces, count? : Bool) -> WireReport raise SketchError
@@ -651,6 +654,7 @@ pub fn Sketch::has_drawn_wires(Self) -> Bool
 pub fn Sketch::has_freeform_offsets(Self) -> Bool
 pub fn Sketch::held_kind_now(Self, String) -> ConstraintKind?
 pub fn Sketch::hold_added(Self, Array[String], Array[String]) -> Unit
+pub fn Sketch::hold_wires(Self, Map[String, @json.Json]) -> String raise SketchError
 pub fn Sketch::insert_spline_point(Self, Int32, @values.Vec2) -> Int32 raise SketchError
 pub fn Sketch::inside_a_group(Self, ConstraintKind) -> Bool
 pub fn Sketch::is_control_polygon_segment(Self, Int32) -> Bool
@@ -659,6 +663,7 @@ pub fn Sketch::is_held(Self, String) -> Bool
 pub fn Sketch::is_linked_curve(Self, Int32) -> Bool
 pub fn Sketch::is_linked_freeform_offset_source(Self, String) -> Bool
 pub fn Sketch::is_text_curve(Self, Int32) -> Bool
+pub fn Sketch::join_wire_ends(Self, Array[String]) -> Array[String] raise SketchError
 pub fn Sketch::keep_sides_at_zero(Self, Array[@values.Vec2]) -> Unit
 pub fn Sketch::kind_residual(Self, ConstraintKind) -> Double
 pub fn Sketch::link(Self, String) -> Link?
@@ -670,6 +675,7 @@ pub fn Sketch::make_group_at(Self, Array[String], GroupScale, @values.Vec2, Doub
 pub fn Sketch::make_group_on(Self, Array[String], String, GroupScale, name? : String) -> GroupMade raise SketchError
 pub fn Sketch::mark_offset_pinned_points(Self, Array[Bool]) -> Unit
 pub fn Sketch::measure(Self, ConstraintKind) -> Double?
+pub fn Sketch::move_wire_point(Self, WirePoint, @values.Vec3) -> Unit raise SketchError
 pub fn Sketch::natural_handle_splines(Self) -> Array[Int32]
 pub fn Sketch::new() -> Self
 pub fn Sketch::offset_boundary(Self, String) -> Array[String] raise SketchError
@@ -706,6 +712,8 @@ pub fn Sketch::release_pattern_radius(Self, Int32) -> Unit
 pub fn Sketch::remove_curves(Self, Array[Int32]) -> Unit
 pub fn Sketch::remove_points(Self, Array[Int32]) -> Unit
 pub fn Sketch::remove_spline_point(Self, Int32, Int32) -> Bool raise SketchError
+pub fn Sketch::remove_wire_constraints(Self, Array[String]) -> Unit
+pub fn Sketch::remove_wires(Self, Array[String]) -> Unit raise SketchError
 pub fn Sketch::rename_parameter(Self, String, String, word? : Bool) -> Int32 raise SketchError
 pub fn Sketch::renew_natural_handles(Self, Array[Int32]) -> Unit
 pub fn Sketch::repair_spline_handles(Self) -> Array[String] raise SketchError
@@ -743,6 +751,8 @@ pub fn Sketch::validate_point_positions(Self) -> Unit raise SketchError
 pub fn Sketch::validate_spline_handles(Self) -> Unit raise SketchError
 pub fn Sketch::validate_spline_knots(Self) -> Unit raise SketchError
 pub fn Sketch::wire_constraints_hold(Self, places? : WirePlaces) -> Bool raise SketchError
+pub fn Sketch::wire_laws(Self) -> Array[@json.Json]
+pub fn Sketch::wires_wait(Self, Map[String, @expr.Value]) -> Bool raise SketchError
 pub fn Sketch::would_hold(Self, SketchGroup) -> Array[String]
 
 #derive(Eq, @debug.Debug)
@@ -929,6 +939,13 @@ pub(all) struct WireReport {
   unmeasured : Array[String]
 }
 pub fn WireReport::failure(Self, (String) -> String) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WireShape {
+  Through
+  Arc
+  Control(Int32)
+}
 
 // Type aliases
 

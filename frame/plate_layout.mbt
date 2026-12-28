@@ -748,17 +748,67 @@ fn overhang_pieces(
 
 ///|
 /// Whether a hole centre is inside `boundary`, at least `edge` from it and at least `clear` from each of
-/// `others`, each with `PLATE_EPS` slack.
+/// `others`, each with `PLATE_EPS` slack. `within` is `boundary` ready to test many points (`tested`).
 fn hole_point_valid(
   p : @values.Vec2,
   boundary : @values.Loop2,
+  within : @profile.PreparedRegion2,
   edge : Double,
   others : Array[Strip],
   clear : Double,
 ) -> Bool {
   others.all(q => strip_distance(p, q) >= clear - PLATE_EPS) &&
   boundary.segs.all(s => seg_distance(s, p) >= edge - PLATE_EPS) &&
-  @profile.Loop2Geom::contains(boundary, p)
+  within.contains(p)
+}
+
+///|
+/// Kept back (mm) of how far a hole centre is from being the other: more than the tolerance outlines are tested
+/// at and all rounding.
+const MARGIN_KEPT : Double = 0.01
+
+///|
+/// `hole_point_valid`, and a distance within which it is the same for every point: each of its limits is a
+/// distance, which changes by no more than the point moves.
+fn hole_point_margin(
+  p : @values.Vec2,
+  boundary : @values.Loop2,
+  within : @profile.PreparedRegion2,
+  edge : Double,
+  others : Array[Strip],
+  clear : Double,
+) -> (Bool, Double) {
+  let mut spare = @double.infinity
+  for q in others {
+    let d = strip_distance(p, q)
+    if !(d >= clear - PLATE_EPS) {
+      return (false, clear - PLATE_EPS - d)
+    }
+    spare = fmin(spare, d - (clear - PLATE_EPS))
+  }
+  let mut near = @double.infinity
+  for s in boundary.segs {
+    let d = seg_distance(s, p)
+    if d.is_nan() {
+      return (false, 0.0)
+    }
+    near = fmin(near, d)
+  }
+  if !(near >= edge - PLATE_EPS) {
+    return (false, edge - PLATE_EPS - near)
+  }
+  if !within.contains(p) {
+    return (false, near)
+  }
+  (true, fmin(spare, near - (edge - PLATE_EPS)))
+}
+
+///|
+/// The outline ready to test many points: `Loop2Geom::contains` makes its polyline again for each, thousands
+/// of times for one line of holes.
+fn tested(boundary : @values.Loop2) -> @profile.PreparedRegion2 {
+  let region : @values.Region2 = { outer: boundary, holes: [], }
+  @profile.Region2Geom::prepared(region)
 }
 
 ///|
@@ -777,20 +827,37 @@ fn hole_runs(
 ) -> Array[(Double, Double)] {
   let runs = []
   let mut cur : (Double, Double)? = None
-  for i in 0..<samples {
+  let within = tested(boundary)
+  let mut i = 0
+  while i < samples {
     let along = lo + i.to_double() * step
-    if hole_point_valid(
-        strip_point(s, along, across),
-        boundary,
-        edge,
-        others,
-        clear,
-      ) {
-      cur = Some((if cur is Some((a, _)) { a } else { along }, along))
+    let (valid, far) = hole_point_margin(
+      strip_point(s, along, across),
+      boundary,
+      within,
+      edge,
+      others,
+      clear,
+    )
+    // The samples so near this one that they can only be the same.
+    let same = if far > step + MARGIN_KEPT {
+      let k = ((far - MARGIN_KEPT) / step).floor()
+      if k < (samples - 1 - i).to_double() {
+        k.to_int()
+      } else {
+        samples - 1 - i
+      }
+    } else {
+      0
+    }
+    if valid {
+      let last = lo + (i + same).to_double() * step
+      cur = Some((if cur is Some((a, _)) { a } else { along }, last))
     } else if cur is Some(run) {
       runs.push(run)
       cur = None
     }
+    i = i + same + 1
   }
   if cur is Some(run) {
     runs.push(run)

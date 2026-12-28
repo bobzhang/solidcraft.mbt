@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/viewfile"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+pub fn view_file(@build.Model, ArrayView[String], @values.Vec3, @values.Vec3, origin~ : @values.Vec3, hidden~ : Bool) -> ViewFile raise Refused
+
+// Errors
+pub(all) suberror Refused {
+  Refused(String)
+}
+pub impl Show for Refused
+
+// Types and methods
+pub struct ViewFile {
+  dxf : String
+  seen : Int32
+  behind : Int32
+  size : (Double, Double)
+  exact : Bool
+}
+
+// Type aliases
+
+// Traits

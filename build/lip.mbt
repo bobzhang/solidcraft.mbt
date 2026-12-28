@@ -186,6 +186,7 @@ fn Run::lip_step(self : Run, f : Feature) -> Unit raise Failure {
         synonyms: [],
         aliases: [],
         verified,
+        level: false,
       }
       // Two walls are made along each edge: each is told by the face it stands on, the wall
       // below the edge or the rim.

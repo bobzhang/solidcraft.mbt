@@ -66,6 +66,7 @@ fn reason(error : Error) -> String {
     @sketchedit.Refused(why) => sentence(why)
     @timeline.Refused(why) => sentence(why)
     @inspect.Refused(why) => sentence(why)
+    @viewfile.Refused(why) => sentence(why)
     @build.TemplateError(why) => sentence(why)
     @build.ProfileError(why) => sentence(why)
     e => sentence(e.to_string())
@@ -250,6 +251,22 @@ pub fn param(text : String) -> String {
         design.remove_parameter(name)
       { "act": "import", "text": String(list), .. } =>
         design.import_parameters(list) |> ignore
+      {
+        "act": "move",
+        "name": String(name),
+        "target": String(target),
+        "after": after,
+        ..
+      } => {
+        let root = design.root()
+        move_parameter(root, name, target, after is True)
+        design.take_root(root)
+      }
+      Object({ "act": "group", .. } as asked) => {
+        let root = design.root()
+        change_parameter_groups(root, asked)
+        design.take_root(root)
+      }
       _ => raise Unfit("The parameter can't be changed like that.")
     }
   })
@@ -276,17 +293,31 @@ pub fn params_csv() -> String {
 
 ///|
 /// Delete a step of the history, by its index, and what is made from it when it is a
-/// sketch.
+/// sketch; with a pattern of components the copies it made.
 #export_name("delete_step")
 pub fn delete_step(index : Int32) -> String {
-  changed(s => s.model.design.delete_feature(step_at(s, index)) |> ignore)
+  changed(s => {
+    let step = step_at(s, index)
+    if @components.delete_pattern(s.model, step) is None {
+      // The bodies that stay keep the names they have.
+      let leaving = s.model.design.copy().delete_feature(step)
+      s.model.keep_names(leaving~) |> ignore
+      s.model.design.delete_feature(step) |> ignore
+    }
+  })
 }
 
 ///|
 /// Leave a step out of the model, or take it back in.
 #export_name("suppress")
 pub fn suppress(index : Int32, suppressed : Bool) -> String {
-  changed(s => s.model.design.suppress_feature(step_at(s, index), suppressed))
+  changed(s => {
+    let step = step_at(s, index)
+    if suppressed {
+      s.model.keep_names(leaving=[step]) |> ignore
+    }
+    s.model.design.suppress_feature(step, suppressed)
+  })
 }
 
 ///|
@@ -309,8 +340,20 @@ pub fn paint(
 ) -> String {
   changed(s => {
     let color = if r < 0 { None } else { Some((r, g, b)) }
-    s.model.design.set_body_look(body, color, opacity~)
+    s.model.design.set_body_look(own_name(s, body), color, opacity~)
   })
+}
+
+///|
+/// The name of the body that a listed name shows: `Plate (Plate:2)` is a second place of `Plate`.
+fn own_name(s : Session, name : String) -> String raise Unfit {
+  if s.shown.iter().find_first(b => b.title == name) is Some(b) {
+    return b.name
+  }
+  guard s.shown.iter().any(b => b.name == name) else {
+    raise Unfit("The body is not there any more.")
+  }
+  name
 }
 
 ///|
@@ -390,6 +433,15 @@ pub fn undo_add(length : Int32, unsettled : String) -> String {
   }
   s.undo.push(Past::new(design, unsettled))
   ""
+}
+
+///|
+/// Make the design what it was in the file in the memory, one it had itself before, as a change
+/// that can be undone.
+#export_name("go_back_to")
+pub fn go_back_to(length : Int32) -> String {
+  let bytes = received(length)
+  changed(s => s.model.design.restore(@design.Design::open(bytes)))
 }
 
 ///|
@@ -561,6 +613,11 @@ pub fn state() -> String {
     "units": Json::string(s.units()),
     "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
+    "paramGroups": parameter_groups_json(
+      model.design.root() catch {
+        _ => Map([])
+      },
+    ),
     "unsettled": Json::string(s.unsettled),
     "edited": Json::boolean(!s.undo.is_empty()),
     "canUndo": Json::boolean(!s.undo.is_empty()),
@@ -754,8 +811,24 @@ fn measured(b : @build.Shown) -> String {
         out["centre"] = at(found.centre)
       }
     }
+    if !b.sheet && !out.contains("unmeasured") {
+      let volume = found.volume -
+        (if b.holes is Some(h) { h.volume } else { 0.0 })
+      if !fair_volume(volume, found.area) {
+        out["volume"] = Json::null()
+        out["faulty"] = Json::string(
+          "This body's volume can't be worked out; its shape is probably faulty.",
+        )
+      }
+    }
   } catch {
     e => out["unmeasured"] = Json::string(sentence(e.message()))
   }
   Json::object(out).stringify()
+}
+
+///|
+/// Whether a closed body of this area can have this volume: more than nothing, beyond rounding.
+fn fair_volume(volume : Double, area : Double) -> Bool {
+  !volume.is_nan() && !volume.is_inf() && volume > 1.0e-12 * area * area.sqrt()
 }

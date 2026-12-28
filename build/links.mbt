@@ -249,9 +249,14 @@ fn Run::outline_now(
   guard text_in(link, "id") is Some(id) &&
     !is_on(link, "lost") &&
     !is_on(link, "frozen") &&
-    link.get("source") is Some(Object(source)) &&
-    text_in(source, "type") is Some("body" | "face" | "edge") else {
+    link.get("source") is Some(Object(source)) else {
     return AsSaved
+  }
+  match text_in(source, "type") {
+    Some("body" | "face" | "edge") => ()
+    Some("sketch_curve" | "sketch_point") =>
+      return self.drawn_now(solved, link, source, id)
+    _ => return AsSaved
   }
   if solved.sketch.wires.any(w => w.link == Some(id)) {
     return Untold

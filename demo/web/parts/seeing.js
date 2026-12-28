@@ -42,7 +42,7 @@ export default page => {
   const need = act => () => (page.view ? act() : page.say("This needs the 3D view."));
   return {
     name: "seeing",
-    menu: { title: "Inspect", icon: "measure", items: () => [
+    menu: { title: "View", icon: "eye", items: () => [
       ["measure", ruled ? "Hide the scale bar" : "Scale bar", "A line in the view and the length it stands for", need(() => { ruled = !ruled; rule(page.view.cam); })],
       ["turn", "Turn slowly", "The view goes round the design until you click or press a key", need(() => { if (turning) return stop(); last = performance.now(); turning = requestAnimationFrame(turn); })],
       ["components", painted ? "Show the bodies' own colours" : "Colour by component", "Each component in a colour of its own; the design keeps its colours", need(() => { painted = !painted; if (painted) paint(); else page.colour(null); })],

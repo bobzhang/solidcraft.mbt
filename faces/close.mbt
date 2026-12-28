@@ -611,6 +611,11 @@ fn Closing::close_band(
   let g = one.sides[0]
   let sup = self.sup(g)
   let n = many.sides.length()
+  if n == 1 &&
+    self.guide(g) is Some(rim) &&
+    self.one_surface(g.face, many.sides[0].face, rim.at(0.0).0) {
+    return self.fuse(one, many, p, accept)
+  }
   if many.spokes.is_empty() {
     // neither has an edge that goes on
     let other = self.sup(many.sides[0])
@@ -732,6 +737,42 @@ fn Closing::close_band(
     }
   }
   accept(p)
+}
+
+///|
+/// Closes a gap between two pieces of one surface, each round it all the way, like a groove
+/// round a shaft: they become one face, and the seams of both one line.
+fn Closing::fuse(
+  self : Closing,
+  one : Ring,
+  other : Ring,
+  p : Plan,
+  accept : (Plan) -> Bool raise FacesError,
+) -> Bool raise FacesError {
+  let (g, h) = (one.sides[0], other.sides[0])
+  match (one.spokes, other.spokes) {
+    ([], []) => {
+      p.joins.push((g.face, h.face))
+      accept(p)
+    }
+    ([a], [b]) => {
+      for way in a.ways {
+        guard self.along(p, way, a, b) else { continue }
+        let p = p.copy()
+        let e = self.stretch(p, way, a.tip, b.tip)
+        p.links.push((g.face, g.into, [..g.after, ..e, ..h.before], h.out))
+        p.links.push(
+          (g.face, h.into, [..h.after, ..back(e), ..g.before], g.out),
+        )
+        p.joins.push((g.face, h.face))
+        if accept(p) {
+          return true
+        }
+      }
+      false
+    }
+    _ => false
+  }
 }
 
 ///|

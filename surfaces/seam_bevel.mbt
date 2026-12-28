@@ -33,6 +33,8 @@ pub(all) struct SeamBevel {
   /// One of them ends at a slant along a cubic, with the point both its feet are square to past
   /// one of the faces: the app's is a little different.
   rough : Bool
+  /// Such an end runs a little over its own side: the app's check refuses some of them.
+  over : Bool
 }
 
 ///|
@@ -919,6 +921,8 @@ priv struct Strip {
   far : (@values.Vec3) -> Double raise SurfacesError
   /// The app's is a little different (`SeamBevel::rough`).
   rough : Bool
+  /// `SeamBevel::over`
+  over : Bool
 }
 
 ///|
@@ -1012,6 +1016,7 @@ fn Bevelling::cone(
     face: made.facing_along(mid, way),
     far: p => far(p),
     rough: false,
+    over: false,
   }
 }
 
@@ -1121,6 +1126,42 @@ fn bevel_end(
 }
 
 ///|
+/// How far a bevel's end that is a parabola or a cubic runs out over the bevel's two sides,
+/// which run from `low.0` to `low.1` at the height 0 and from `high.0` to `high.1` at `height`.
+fn runs_over(
+  end : @values.Seg2,
+  low : (Double, Double),
+  high : (Double, Double),
+  height : Double,
+) -> Double {
+  let points = match end {
+    Cubic(p0~, p1~, p2~, p3~) => [p0, p1, p2, p3]
+    Bezier(points) => points
+    _ => return 0.0
+  }
+  let mut most = 0.0
+  let steps = 1000
+  for i in 1..<steps {
+    let t = i.to_double() / steps.to_double()
+    let mut row = points
+    while row.length() > 1 {
+      let last = row
+      row = Array::makei(last.length() - 1, k => {
+        last[k].scale(1.0 - t) + last[k + 1].scale(t)
+      })
+    }
+    let p = row[0]
+    if p.y < 0.0 && p.x > low.0 && p.x < low.1 {
+      most = fmax(most, -p.y)
+    }
+    if p.y > height && p.x > high.0 && p.x < high.1 {
+      most = fmax(most, p.y - height)
+    }
+  }
+  most
+}
+
+///|
 /// The flat bevel along the straight edges `run` of a seam, one after another between level
 /// faces: `run` holds each with whether it goes the way of the first.
 fn Bevelling::flat(
@@ -1206,6 +1247,17 @@ fn Bevelling::flat(
     closing(v1, (tail.0.faces.0, b), (tail.0.faces.1, c)),
     closing(v0, (head.0.faces.1, d), (head.0.faces.0, a)),
   ]
+  let mut over = 0.0
+  for e in ends {
+    let run = runs_over(e, (a.x, b.x), (d.x, c.x), c.y)
+    // the app's check of the result finds its edges off by twice that much, and allows 0.005
+    if e is Bezier(_) && 2.0 * run > 0.005 {
+      raise Refused(
+        "the chamfer ends at a slanted edge there, and its end would run over its own side; use a smaller distance",
+      )
+    }
+    over = fmax(over, run)
+  }
   let made = patch(plane, {
     outer: { segs: [Line(a~, b~), ends[0], Line(a=c, b=d), ends[1]], },
     holes: [],
@@ -1220,6 +1272,7 @@ fn Bevelling::flat(
     far,
     // there the app's own differs from this by up to some 1e-6
     rough: past && ends.iter().any(e => e is Cubic(..)),
+    over: over > 1.0e-7,
   }
 }
 
@@ -1440,6 +1493,7 @@ fn bevel_between(
       first: net.with_strips(sewn, Some(0), strips),
       bevels,
       rough: strips.iter().any(s => s.rough),
+      over: strips.iter().any(s => s.over),
     },
     work.past,
   )

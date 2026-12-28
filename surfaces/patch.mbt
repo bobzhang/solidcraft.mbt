@@ -22,9 +22,26 @@ fn bezier_knots(degree : Int32) -> Array[Double] {
 }
 
 ///|
-/// The control net of `s` (points, weights, knots) on `[0, 1]`: `freeform::net`.
+/// How many even arcs an arc turning by `sweep` is written in, each a quarter turn at most.
+fn quarter_arcs(sweep : Double) -> Int32 {
+  fmax((sweep.abs() / (PI / 2.0) - 1.0e-9).ceil(), 1.0).to_int()
+}
+
+///|
+/// How many the older kernel's revolve writes a turn in: it counts whole degrees only, so that one
+/// of 90.99° is one arc still and one of 91° two. Measured in SolidCraft 0.70.0 round 90°, 180° and
+/// 270°, either way.
+fn turned_arcs(sweep : Double) -> Int32 {
+  let degrees = (sweep.abs() * 180.0 / PI + 1.0e-9).floor()
+  fmax((degrees / 90.0).ceil(), 1.0).to_int()
+}
+
+///|
+/// The control net of `s` (points, weights, knots) on `[0, 1]`: `freeform::net`; `arcs` tells how many
+/// pieces an arc is written in.
 fn seg_net(
   s : @values.Seg2,
+  arcs~ : (Double) -> Int32 = quarter_arcs,
 ) -> (Array[@values.Vec2], Array[Double], Array[Double]) raise SurfacesError {
   match s {
     Line(a~, b~) => ([a, b], [1.0, 1.0], bezier_knots(1))
@@ -39,7 +56,7 @@ fn seg_net(
         )
       }
       let sweep = fmin(fmax(sweep, -@values.TAU), @values.TAU)
-      let m = fmax((sweep.abs() / (PI / 2.0) - 1.0e-9).ceil(), 1.0).to_int()
+      let m = arcs(sweep)
       let d = sweep / m.to_double()
       let place = (a : Double, r : Double) => {
         center + v2(@det.cos(a), @det.sin(a)).scale(r)
@@ -85,8 +102,9 @@ fn seg_net(
 fn seg_curve(
   plane : @values.Plane,
   s : @values.Seg2,
+  arcs~ : (Double) -> Int32 = quarter_arcs,
 ) -> (@brep.Curve, @brep.Curve2) raise SurfacesError {
-  let (points, weights, knots) = seg_net(s)
+  let (points, weights, knots) = seg_net(s, arcs~)
   guard points.all(p => p.is_finite()) else {
     raise Refused("a profile curve is not finite")
   }

@@ -255,7 +255,11 @@ pub fn Model::end_plate_start(
   except? : UInt64,
   component~ : UInt64 = 0,
 ) -> PlateStart {
-  let run = self.run
+  // An edited step sees the design as it was before it, its own ends not cut back (`redefine`).
+  let run = match except {
+    Some(id) => self.run_before(id)
+    None => self.run
+  }
   let step : Feature = {
     id: 0xffffffffffffffffUL,
     name: "",

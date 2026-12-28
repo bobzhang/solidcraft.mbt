@@ -1,4 +1,5 @@
 import {
+  "bobzhang/solidcraft/animation",
   "bobzhang/solidcraft/bom",
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/design",

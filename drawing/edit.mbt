@@ -42,11 +42,18 @@ fn id_json(id : UInt64) -> Json {
 fn Drawing::with_fields(
   self : Drawing,
   changes : Array[(String, Json)],
+  new~ : ArrayView[ImageFile] = [],
 ) -> Drawing raise DrawingError {
   let record = self.record.copy()
   for change in changes {
-    record[change.0] = change.1
+    // What isn't there is saved as nothing.
+    if change.1 is Null {
+      record.remove(change.0)
+    } else {
+      record[change.0] = change.1
+    }
   }
+  drop_unused(record)
   // What is written in a standard keeps it when the first sheet's paper is another now.
   if given(record, "gdt_standard") is None &&
     ["dimensions", "feature_frames", "datum_features"]
@@ -58,7 +65,15 @@ fn Drawing::with_fields(
       record["gdt_standard"] = gdt_standard_word(asme)
     }
   }
-  try Drawing::read(Json::object(record)) catch {
+  let files : (String) -> Bytes? raise DrawingError = part => {
+    for file in new {
+      if file.part == part && file.data is Some((bytes, _)) {
+        return Some(bytes)
+      }
+    }
+    self.file(part)
+  }
+  try read_record(Json::object(record), files, false) catch {
     Invalid(why) =>
       raise Invalid(
         why
@@ -284,6 +299,7 @@ fn Drawing::own_source(self : Drawing) -> UInt64? {
 /// What a new or changed view is given; what isn't is left to its parent, sheet and drawing.
 pub(all) struct ViewSettings {
   scale : Scale?
+  /// Its hidden lines. A view that is shaded stays so; `Drawing::set_style` has every style.
   hidden : Bool?
   tangent_edges : Bool?
 }
@@ -631,6 +647,7 @@ pub fn Drawing::set_view(
   guard self.view(id) is Some(_) else {
     raise Invalid("no view \{encode_id(id)}")
   }
+  let style = self.style_of(id)
   self.with_fields([
     (
       "views",
@@ -639,7 +656,39 @@ pub fn Drawing::set_view(
           Some(Object(own)) => own
           _ => Map([])
         }
-        fields["settings"] = settings.write(own)
+        let now = settings.write(own)
+        if (settings.hidden, now) is (Some(hidden), Object(now)) {
+          now["visual_style"] = Json::string(style.with_hidden(hidden).name())
+        }
+        fields["settings"] = now
+      }),
+    ),
+  ])
+}
+
+///|
+/// How view `id` draws the model; `None` for the same as its parent.
+pub fn Drawing::set_style(
+  self : Drawing,
+  id : UInt64,
+  style : VisualStyle?,
+) -> Drawing raise DrawingError {
+  guard self.view(id) is Some(_) else {
+    raise Invalid("no view \{encode_id(id)}")
+  }
+  self.with_fields([
+    (
+      "views",
+      self.changed_view(id, fields => {
+        let own = match fields.get("settings") {
+          Some(Object(own)) => own.copy()
+          _ => Map([])
+        }
+        match style {
+          Some(style) => own["visual_style"] = Json::string(style.name())
+          None => own.remove("visual_style")
+        }
+        fields["settings"] = Json::object(own)
       }),
     ),
   ])
@@ -672,13 +721,14 @@ pub fn Drawing::remove_view(
     "datum_features",
   ]
   for key, value in self.record {
-    if key != "views" && !with_view.contains(key) && value is Array(items) {
-      for item in items {
-        if mentions(item, names) && key != "notes" {
-          raise NotYet(
-            "deleting a view with something on it (\{key.replace_all(old="_", new=" ")})",
-          )
-        }
+    if key != "views" &&
+      !with_view.contains(key) &&
+      !lists_on.contains(key) &&
+      value is Array(items) {
+      if items.iter().any(item => mentions(item, names)) {
+        raise NotYet(
+          "deleting a view with something on it (\{key.replace_all(old="_", new=" ")})",
+        )
       }
     }
   }
@@ -698,17 +748,57 @@ pub fn Drawing::remove_view(
       changes.push((key, Json::array(items)))
     }
   }
-  if self.record.contains("notes") {
-    let items = self
-      .stored("notes")
-      .filter(item => {
-        !(item is Object({ "anchor": anchor, .. }) &&
-        (read_note_place(anchor) catch { _ => Sheet(0UL) }) is View(view) &&
-        gone.contains(view))
-      })
-    changes.push(("notes", Json::array(items)))
-  }
+  self.without_what_is_on(changes, on => on is View(view) && gone.contains(view))
   self.with_fields(changes)
+}
+
+///|
+/// The lists whose records stand on a sheet or in a view, and the fills of its sketches.
+let lists_on : ReadOnlyArray[String] = [
+  "notes", "sketches", "fills", "placed_symbols",
+]
+
+///|
+/// Adds to `changes` the notes, sketches with their fills and placed symbols that are left when
+/// those on a sheet or in a view that is `gone` are taken away.
+fn Drawing::without_what_is_on(
+  self : Drawing,
+  changes : Array[(String, Json)],
+  gone : (NoteOn) -> Bool,
+) -> Unit raise DrawingError {
+  let sketches = Set([])
+  for
+    one in [
+      ("sketches", "owner"),
+      ("notes", "anchor"),
+      ("placed_symbols", "anchor"),
+    ] {
+    let (list, field) = one
+    if !self.record.contains(list) {
+      continue
+    }
+    let kept = []
+    for item in self.stored(list) {
+      if item is Object(fields) && gone(read_note_place(needed(fields, field))) {
+        if list == "sketches" && stored_id(item) is Some(id) {
+          sketches.insert(id)
+        }
+      } else {
+        kept.push(item)
+      }
+    }
+    changes.push((list, Json::array(kept)))
+  }
+  if !sketches.is_empty() {
+    let fills = self
+      .stored("fills")
+      .filter(fill => {
+        !(fill is Object({ "sketch": String(on), .. }) &&
+        decode_id(on) is Some(on) &&
+        sketches.contains(on))
+      })
+    changes.push(("fills", Json::array(fills)))
+  }
 }
 
 ///|
@@ -874,15 +964,11 @@ pub fn Drawing::remove_sheet(
       })
     })
   }
-  let notes = next
-    .stored("notes")
-    .filter(note => {
-      !(note is Object({ "anchor": anchor, .. }) &&
-      (read_note_place(anchor) catch { _ => View(0UL) }) is Sheet(on) &&
-      on == id)
-    })
   for key, value in next.record {
-    if key != "sheets" && key != "notes" && value is Array(items) {
+    if key != "sheets" &&
+      key != "sheet_images" &&
+      !lists_on.contains(key) &&
+      value is Array(items) {
       if items.any(item => mentions(item, [name])) {
         raise NotYet(
           "deleting a sheet with something on it (\{key.replace_all(old="_", new=" ")})",
@@ -896,9 +982,24 @@ pub fn Drawing::remove_sheet(
       Json::array(next.stored("sheets").filter(s => stored_id(s) != Some(id))),
     ),
   ]
-  if next.record.contains("notes") {
-    changes.push(("notes", Json::array(notes)))
+  if next.sheet_images.any(place => place.sheet == id) {
+    let kept = next.sheet_images
+      .filter(place => place.sheet != id)
+      .map(place => place.id)
+    changes.push(
+      (
+        "sheet_images",
+        Json::array(
+          next
+          .stored("sheet_images")
+          .filter(place => {
+            stored_id(place) is Some(place) && kept.contains(place)
+          }),
+        ),
+      ),
+    )
   }
+  next.without_what_is_on(changes, on => on is Sheet(on) && on == id)
   next.with_fields(changes)
 }
 

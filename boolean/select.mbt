@@ -157,6 +157,14 @@ fn Work::holds(
       let near = match (on, f.srf) {
         (Some(Sphere(_, ..)), Plane(..) | Sphere(_, ..))
         | (Some(Plane(..)), Sphere(_, ..)) => 1.0e-10
+        (Some(s), _) =>
+          // Where one bulges into the other the rim is traced, and beside its middle the two
+          // part every way: there too the sign tells, well over what the tracing leaves open.
+          if bulges_beside(s, f.srf, p) {
+            3.0e-7
+          } else {
+            self.eps
+          }
         _ => self.eps
       }
       for t in ts {

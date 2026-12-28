@@ -153,7 +153,7 @@ vec4 at(vec3 p){ vec4 q = vec4(p, 1.0); return vp * vec4(dot(turn[0], q), dot(tu
 out float across; out vec3 wp; flat out vec4 color;
 vec3 inWorld(vec3 p){ vec4 q = vec4(p, 1.0); return vec3(dot(turn[0], q), dot(turn[1], q), dot(turn[2], q)); }
 void main(){
-  color = bodyColor(id + whose);
+  color = id == 0xffffffffu ? vec4(1.0) : bodyColor(id + whose); // that one is of no body
   vec4 A = at(a), B = at(b);
   if (color.a <= 0.0 || A.w <= 0.0 || B.w <= 0.0) { gl_Position = vec4(2.0,2.0,2.0,1.0); across = 0.0; wp = vec3(0.0); return; }
   vec2 d = (B.xy / B.w - A.xy / A.w) / px;
@@ -237,6 +237,16 @@ const QUAD_VS = HEAD + `
 uniform mat4 vp; uniform vec4 rect; uniform float z; out vec2 uv; out vec2 at;
 void main(){ vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); uv = c; at = rect.xy + c * rect.zw; gl_Position = vp * vec4(at, z, 1.0); }`;
 const SHADOW_FS = HEAD + `in vec2 uv; uniform sampler2D src; uniform float dark; out vec4 o; void main(){ o = vec4(0.0,0.0,0.0, texture(src, uv).r * dark); }`;
+/** A picture on a plane: its corners as bottom left, bottom right, top left, top right, and the way its file has it turned (EXIF, 1 to 8). */
+const PICTURE_VS = HEAD + `
+uniform mat4 vp; uniform vec3 c[4]; uniform float lift; uniform int turned; out vec2 uv;
+void main(){
+  vec2 q = vec2(float(gl_VertexID & 1), 1.0 - float(gl_VertexID >> 1));
+  if (turned == 2) uv = vec2(1.0 - q.x, q.y); else if (turned == 3) uv = 1.0 - q; else if (turned == 4) uv = vec2(q.x, 1.0 - q.y);
+  else if (turned == 5) uv = q.yx; else if (turned == 6) uv = vec2(q.y, 1.0 - q.x); else if (turned == 7) uv = 1.0 - q.yx; else if (turned == 8) uv = vec2(1.0 - q.y, q.x); else uv = q;
+  gl_Position = vp * vec4(c[gl_VertexID], 1.0); gl_Position.z -= lift * gl_Position.w;
+}`;
+const PICTURE_FS = HEAD + `in vec2 uv; uniform sampler2D src; uniform float opacity; out vec4 o; void main(){ vec4 t = texture(src, uv); o = vec4(t.rgb, t.a * opacity); }`;
 const GRID_FS = HEAD + `
 in vec2 at; uniform vec2 origin; uniform vec2 step_; uniform vec3 minor; uniform vec3 major; uniform float fade; uniform vec2 mid; uniform float reach;
 uniform vec3 axisX; uniform vec3 axisY; out vec4 o;
@@ -255,6 +265,8 @@ export const THEMES = {
   light: { top: [240, 243, 247], bottom: [203, 210, 221], minor: [196, 202, 212], major: [170, 178, 190], edge: [40, 44, 52], shadow: 80 },
 };
 const rgb = c => c.map(x => x / 255);
+/** The box around two, either of which may be null. */
+const around = (a, b) => (a && b ? { min: a.min.map((x, k) => Math.min(x, b.min[k])), max: a.max.map((x, k) => Math.max(x, b.max[k])) } : a || b);
 const EDGE_WIDTH = 1.3, AO_STILL = 32, AO_MOVING = 8, SHADOW = 256;
 const NONE = 0xffffffff;
 const STAY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
@@ -298,6 +310,7 @@ export class View {
     this.cuts = []; // {normal, at, stripes}: what is past any of the planes is left out
     this.shading = null; // what the surfaces are looked at for, see setShading
     this.lines = []; this.tints = []; // see draw
+    this.pictures = []; // see setPictures
     this.onCamera = () => {};
     this.programs = {};
     this.dirty = { scene: true, looks: true, shadow: true, frame: true };
@@ -343,6 +356,7 @@ export class View {
     this.#program("blur", FULL_VS, BLUR_FS);
     this.#program("shadow", QUAD_VS, SHADOW_FS);
     this.#program("grid", QUAD_VS, GRID_FS);
+    this.#program("picture", PICTURE_VS, PICTURE_FS);
     const gl = this.gl;
     this.shadowTex = [0, 1].map(() => this.#texture(gl.R8, SHADOW, SHADOW, gl.LINEAR));
     this.shadowFb = this.shadowTex.map(t => this.#framebuffer([t]));
@@ -679,6 +693,21 @@ export class View {
     this.queued = requestAnimationFrame(now => { this.queued = 0; this.#frame(now); });
   }
 
+  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn. */
+  picture(width, height, cam) {
+    if (this.lost) return null;
+    const { cam: was, anim, moving, hover } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
+    this.setHover(null);
+    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height } });
+    try {
+      this.#frame(performance.now());
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, up);
+    } finally { Object.assign(this, { cam: was, anim, moving, exact: null }); this.setHover(hover); this.redraw(); }
+    for (let y = 0; y < height; y++) px.set(up.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
+    return px;
+  }
+
   #use(name, tex = {}) {
     const gl = this.gl, { p, at } = this.programs[name];
     gl.useProgram(p);
@@ -721,7 +750,7 @@ export class View {
       if (t >= 1) { this.cam = this.anim.to; this.anim = null; }
       this.redraw(true);
     }
-    const gl = this.gl, css = this.canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? 1 : Math.min(devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(css.width * dpr)), h = Math.max(1, Math.round(css.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     this.#targets(w, h);
@@ -731,7 +760,7 @@ export class View {
     if (this.dirty.shadow && box) { this.#shadowMap(); this.dirty.shadow = false; }
 
     const diag = box ? V.len(V.sub(box.max, box.min)) : 100;
-    const [near, far] = this.cam.clipBounds(box), aspect = w / h;
+    const [near, far] = this.cam.clipBounds(around(box, this.pictured)), aspect = w / h;
     const vp = matMul(this.cam.proj(aspect, near, far), this.cam.view(this.origin)), inv = matInv(vp);
     const VP = new Float32Array(vp), back = this.cam.back();
     this.vp = vp;
@@ -831,9 +860,10 @@ export class View {
       gl.bindVertexArray(this.empty);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    if (this.style.edges) this.#lines(b.parts, VP, w, h, EDGE_WIDTH * dpr, [...rgb(this.style.faces ? theme.edge : this.theme === "dark" ? [200, 206, 216] : theme.edge), 1], cut);
     // In front of the faces by a little, as the lines are not quite where the triangles are.
     const lift = (diag * 1.5e-3 * 2) / (far - near) * (this.cam.fov > 0 ? (near * far) / Math.max(this.cam.distance, near) ** 2 : 1);
+    this.#drawPictures(VP, lift / 2);
+    if (this.style.edges) this.#lines(b.parts, VP, w, h, EDGE_WIDTH * dpr, [...rgb(this.style.faces ? theme.edge : this.theme === "dark" ? [200, 206, 216] : theme.edge), 1], cut);
     for (const l of this.lines) this.#lines([l], VP, w, h, l.width * dpr, [...rgb(l.color), 1], l.over ? [] : cut, lift);
     if (this.marked) {
       gl.disable(gl.DEPTH_TEST);
@@ -883,7 +913,7 @@ export class View {
     this.redraw();
   }
   /** Draw lines and coloured faces beside the design, until the next call. `lines`: { body, points: [[x, y, z], …],
-   *  color: [r, g, b] up to 255, width, over } where `over` draws through the section; `tints`: { body, faces: Set, color },
+   *  color: [r, g, b] up to 255, width, over } where `over` draws through the section, and one without a body is there whatever is hidden; `tints`: { body, faces: Set, color },
    *  or { body, places: [[x, y, z], …], color }, three for each triangle. */
   draw({ lines = [], tints = [] } = {}) {
     const gl = this.gl;
@@ -896,7 +926,7 @@ export class View {
     for (const same of Map.groupBy(lines, l => [l.color, l.width, !!l.over].join()).values()) {
       const n = same.reduce((n, l) => n + Math.max(0, l.points.length - 1), 0), f = new Float32Array(n * 7), u = new Uint32Array(f.buffer);
       let at = 0;
-      for (const { body = 0, points: P } of same) for (let k = 1; k < P.length; k++, at += 7) {
+      for (const { body = 0xffffffff, points: P } of same) for (let k = 1; k < P.length; k++, at += 7) {
         for (let a = 0; a < 3; a++) { f[at + a] = P[k - 1][a] - o[a]; f[at + 3 + a] = P[k][a] - o[a]; }
         u[at + 6] = body;
       }
@@ -940,6 +970,39 @@ export class View {
       gl.uniform3f(at.ink, ...rgb(t.color));
       gl.bindVertexArray(t.vao);
       for (const pass of this.glass ? [0, 1] : [0]) { gl.uniform1i(at.pass, pass); gl.drawArrays(gl.TRIANGLES, 0, t.n); }
+    }
+  }
+  /** Pictures on planes: { image, quads, opacity, turned }, `quads` with the corners in the world, bottom left, bottom right, top right, top left. */
+  setPictures(list) {
+    const gl = this.gl, had = new Map(this.pictures.map(p => [p.image, p.tex]));
+    this.pictures = list.map(p => ({ ...p, tex: had.get(p.image) || this.#pictureTexture(p.image) }));
+    for (const [image, tex] of had) if (!list.some(p => p.image === image)) gl.deleteTexture(tex);
+    const all = list.flatMap(p => p.quads.flat());
+    this.pictured = all.length ? { min: [0, 1, 2].map(k => Math.min(...all.map(v => v[k]))), max: [0, 1, 2].map(k => Math.max(...all.map(v => v[k]))) } : null;
+    this.redraw();
+  }
+  #pictureTexture(image) {
+    const gl = this.gl, t = gl.createTexture(), finer = gl.getExtension("EXT_texture_filter_anisotropic");
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    if (finer) gl.texParameterf(gl.TEXTURE_2D, finer.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(finer.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    return t;
+  }
+  /** The pictures from the farthest to the nearest, each in front of a face in its plane by a little. */
+  #drawPictures(VP, lift) {
+    const gl = this.gl, o = this.origin, back = this.cam.back();
+    const all = this.pictures.flatMap(p => p.quads.map(q => ({ p, q, at: V.dot(back, V.add(q[0], q[2])) }))).sort((a, b) => a.at - b.at);
+    if (!all.length) return;
+    gl.bindVertexArray(this.empty);
+    for (const { p, q } of all) {
+      const at = this.#use("picture", { src: p.tex });
+      gl.uniformMatrix4fv(at.vp, false, VP);
+      gl.uniform3fv(at["c[0]"], [q[0], q[1], q[3], q[2]].flatMap(v => V.sub(v, o)));
+      gl.uniform1f(at.lift, lift); gl.uniform1f(at.opacity, p.opacity); gl.uniform1i(at.turned, p.turned || 1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
   }
   /** The edge within a few pixels of a point of the page, of the body there: {body, edge}, or null.
@@ -1112,7 +1175,7 @@ export class View {
   }
   aspect() { const r = this.canvas.getBoundingClientRect(); return r.width / Math.max(r.height, 1); }
   fit(only, time) {
-    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only)); // where it is turning to
+    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only) || (only ? null : this.pictured)); // where it is turning to
     if (c) time === 0 ? ((this.anim = null), (this.cam = c), this.redraw()) : this.moveTo(c, time);
   }
   /** `c` moved to show the box in the part of the canvas that no panel covers. */

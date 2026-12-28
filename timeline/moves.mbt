@@ -113,7 +113,7 @@ pub fn newly_broken(
 ) -> (Array[Broken], Array[String]) {
   let out = []
   let unknown = []
-  for result in model.features() {
+  for i, result in model.features() {
     guard before.get(result.id) == Some(true) else { continue }
     let broken = why => out.push({ id: result.id, name: result.name, why, })
     match result.outcome {
@@ -129,6 +129,8 @@ pub fn newly_broken(
           .iter()
           .find_first(n => leaves_out(n) && !had.contains(n))
           is Some(why) {
+          broken(why)
+        } else if lost_anchor(model, i) is Some(why) && !had.contains(why) {
           broken(why)
         }
       }
@@ -149,11 +151,47 @@ pub fn standing(
 ) -> (Map[UInt64, Bool], Map[UInt64, Array[String]]) {
   let worked = Map([])
   let left_out = Map([])
-  for result in model.features() {
+  for i, result in model.features() {
     worked[result.id] = works(result)
-    left_out[result.id] = result.notes.filter(leaves_out)
+    let notes = result.notes.filter(leaves_out)
+    if lost_anchor(model, i) is Some(why) {
+      notes.push(why)
+    }
+    left_out[result.id] = notes
   }
   (worked, left_out)
+}
+
+///|
+/// Why a sketch on a face has nothing to lie on: no body has the name of the one it is on when
+/// its turn comes. It is drawn as it was saved then.
+fn lost_anchor(model : @build.Model, i : Int32) -> String? {
+  let results = model.features()
+  if results[i].kind != "sketch" {
+    return None
+  }
+  let fields = model.design.feature_fields(results[i].id) catch {
+    _ => return None
+  }
+  guard fields
+    is {
+      "plane": Object(
+        {
+          "anchor": Object(
+            { "target": Object({ "body": String(name), .. }), .. },
+          ),
+          ..
+        },
+      ),
+      ..
+    } else {
+    return None
+  }
+  if i > 0 && results[i - 1].after.any(b => b.name == name) {
+    None
+  } else {
+    Some("unknown anchored body `\{name}`")
+  }
 }
 
 ///|

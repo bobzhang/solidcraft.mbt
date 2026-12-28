@@ -46,14 +46,26 @@ fn TextBook::new() -> TextBook {
 }
 
 ///|
-/// Numbers with up to six decimals, a blank between them.
+/// Numbers with up to six decimals, a blank between them. One halfway between two goes to the even
+/// one, as Rust writes it.
 fn pdf_numbers(numbers : Array[Double]) -> String raise DrawingError {
   let out = StringBuilder()
   for i, x in numbers {
     if i > 0 {
       out.write_char(' ')
     }
-    put_number(out, steps(1.0e6, x))
+    let n = steps(1.0e6, x)
+    let half = (x * 1.0e6).abs()
+    let n = if half - half.floor() == 0.5 && n % 2L != 0L {
+      if n < 0L {
+        n + 1L
+      } else {
+        n - 1L
+      }
+    } else {
+      n
+    }
+    put_number(out, n)
   }
   out.to_string()
 }

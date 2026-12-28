@@ -298,7 +298,7 @@ fn Drawing::balloon_items(
   subject : () -> Result[Subject, DrawingError],
   sheet : Sheet,
   lettering : Lettering,
-) -> (Array[Item], String, String?) raise DrawingError {
+) -> (Array[Item], String, String?, String?) raise DrawingError {
   let read = self.balloon_item(b, subject)
   let mut lost = None
   let found = try
@@ -333,7 +333,7 @@ fn Drawing::balloon_items(
     Ok(_) if lost is Some(_) => lost
     Ok(_) => why
   }
-  (items, item, why)
+  (items, item, why, lost)
 }
 
 ///|

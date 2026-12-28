@@ -277,7 +277,13 @@ test "frames and datums on a sheet, and what goes with them" {
   let sizes = Json::array(d.stored("dimensions")).stringify()
   let renamed = sizes.replace_all(old="\"name\":\"", new="\"name\":\"F9:side|")
   let lost = show(d.with_fields([("dimensions", @json.parse(renamed))]))
-  assert_eq(lost.missing.length(), 1)
+  // As SolidCraft does, a file is written without the size.
+  assert_eq(lost.missing, [])
+  assert_eq(
+    lost.left_out.filter(why => why.has_prefix("a dimension (")).length(),
+    1,
+  )
+  ignore(lost.to_svg())
   assert_true(lost.left_out.any(why => why.contains("isn't drawn")))
   // Another letter leaves the frames naming the old one, and the sheet says so.
   let other = d.set_datum_letters(datum, "K")
@@ -296,7 +302,7 @@ test "frames and datums on a sheet, and what goes with them" {
   assert_eq(iso.gdt_findings(), [])
   let asme = iso.set_gdt_standard(true)
   assert_eq(asme.gdt_findings().map(f => f.0), [place])
-  assert_true(show(asme).missing[0].contains("ASME"))
+  assert_true(show(asme).left_out.any(why => why.contains("ASME")))
   // A dimension takes what is on it with it, a view everything.
   let less = d.remove_dimension(size)
   assert_eq(

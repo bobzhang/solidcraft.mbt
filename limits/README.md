@@ -26,13 +26,15 @@ The volume comes from the meshes for parts that are flat all over, which is exac
 for others. An answer of `boolean/` that the meshes rule out isn't taken. A round part that only turns about its
 own axis (a shaft in its bore) can't go deeper and is told in `turning`.
 
+Parts already in each other at the start are told in `overlapping`, with how deep. They stop the motion only once
+they go deeper; with round faces, where what they share first grows.
+
 ## Pairs meant to meet
 
 The pairs of a design's `assembly.intended_contacts` aren't checked, and are told in `intended`.
 
 ## Not covered, and said so
 
-- Parts that are already in each other at the start and move against each other.
 - Touching parts with round faces whose shared volume `boolean/` can't work out.
 
 `exclude_pairs`, `contact_sets`, `budget_s`, `against: "*"` and pairs declared only for a session have no
