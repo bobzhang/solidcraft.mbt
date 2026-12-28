@@ -446,6 +446,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   they can report a clash with it that is none. A real clash is never left out because of it.
 - Interference and Clearance are refused where the different shapes of the bodies looked at come to more than 5 million
   triangles together. Copies of a part count once. Version 20 stopped answering from about 1,000 bodies.
+- A design made in SolidCraft can get a round or chamfer, or another step that picks an edge or face, on the wrong one here
+  without a word. This happens where two curved edges lie between the same two faces, because this port can number them
+  in another order. It is proven for thickened sheets: in 19 of 206 test designs at least one name leads to a wrong edge
+  or face. Other bodies are being checked. Look over the rounds and chamfers of such designs after opening them.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
   touch in only one point, a counterbored hole that reaches over a whole bend of small radius, and a slightly slanted
   cut in a bend that ends within the thickness of the sheet and went straight through. Open such designs again.
