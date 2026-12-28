@@ -77,8 +77,10 @@ pub struct Shown {
   path : Array[UInt64]
   /// Where this place puts the body. Two places of one body differ by this only.
   place : Placement
-  /// Its record, where it is in the design; `None` when it can't be made.
+  /// Its record, where it is in the design; `None` when it is a mesh or can't be made.
   brep : @brep.Brep?
+  /// Its triangles, where it is a mesh.
+  mesh : Mesh?
   /// The names of its faces, in their order.
   faces : Array[FaceName]
   /// It is a surface: it has an area and no volume.
@@ -484,7 +486,7 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
         outcome
       } catch {
         e => {
-          let e = match e {
+          let e = match self.mesh_failure(f, e) {
             Unknown(_) if self.unsure =>
               Failure::NotCovered("what it needs from an earlier step")
             Unknown(what) => Unknown(self.body_choices(f, what, after))

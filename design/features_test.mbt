@@ -45,6 +45,65 @@ test "a feature gets the next id, name, parameters and body" {
 }
 
 ///|
+test "many features at once are as one after another" {
+  let sketch : @design.NewFeature = {
+    kind: "sketch",
+    title: "Sketch",
+    fields: {
+      "plane": {
+        "type": "offset",
+        "base": { "type": "origin", "name": "XY" },
+        "distance": "3 mm",
+      },
+      "sketch": { "points": [], "curves": [], "constraints": [] },
+    },
+    inputs: 1,
+    bodies: 0,
+  }
+  let one = opened(plate)
+  let ids = []
+  for name in [Some("Box2"), None, None, Some("Cover")] {
+    let id = one.add_feature(a_box("7"))
+    if name is Some(name) {
+      one.rename_feature(id, name)
+    }
+    ids.push(id)
+  }
+  for name in ["Cut 1", "Cut 2"] {
+    let id = one.add_feature(sketch)
+    one.rename_feature(id, name)
+    ids.push(id)
+  }
+  let all = opened(plate)
+  let box = a_box("7")
+  assert_eq(
+    all.add_features([
+      (box, Some("Box2")),
+      (box, None),
+      (box, None),
+      (box, Some("Cover")),
+      (sketch, Some("Cut 1")),
+      (sketch, Some("Cut 2")),
+    ]),
+    ids,
+  )
+  assert_eq(@utf8.decode(all.save()), @utf8.decode(one.save()))
+  assert_eq(all.add_features([]), [])
+  let before = all.save()
+  for name in ["Cover", "cut 1", "BASE", " "] {
+    let refused = try
+      all.add_features([(sketch, None), (sketch, Some(name))])
+    catch {
+      _ => true
+    } noraise {
+      _ => false
+    }
+    assert_true(refused)
+  }
+  assert_eq(all.save(), before)
+}
+
+///|
 test "the first feature of an empty design" {
   let design = opened(
     "{\"format\":\"solidcraft/99\",\"name\":\"New\",\"features\":[]}",
@@ -239,4 +298,74 @@ test "with the history rolled back a feature goes to the marker" {
       #|11 1 9 2 10 at 1
     ),
   )
+}
+
+///|
+/// A dimension that measured under a name of its own is a parameter of that name, once it gives
+/// the size: what reads it stays as it is. SolidCraft's `sketch.toggle_driven` does so.
+test "a named driven dimension keeps its name when it drives" {
+  let text =
+    #|{"format":"solidcraft/99","name":"Untitled","units":"mm","next_id":1,"params":[{"expr":"30 mm","model":false,"name":"width","unit":"mm"}],"features":[]}
+  let design = @design.Design::open(@utf8.encode(text))
+  design.add_sketch({ "type": "origin", "name": "XZ" }) |> ignore
+  let sketch = @sketch.Sketch::new()
+  let line = sketch.add_line(
+    @values.vec2(0.0, 0.0),
+    @values.vec2(20.0, 0.0),
+    a=0,
+  )
+  sketch.add_constraint(Length(l=line, value=20.0)) |> ignore
+  sketch.constraints[0].driven = true
+  sketch.constraints[0].driven_param = Some("span")
+  design.write_sketch(0, sketch, Map([])) |> ignore
+  design.set_parameter("width", "span * 2") |> ignore
+  let sketch = design.sketch(0).sketch.copy()
+  sketch.constraints[0].driven = false
+  design.write_sketch(0, sketch, Map([])) |> ignore
+  let design = @design.Design::open(design.save())
+  let one = design.sketch(0).sketch.constraints[0]
+  assert_true(
+    one is { param: Some("span"), driven_param: None, driven: false, .. },
+  )
+  design.set_parameter("span", "25") |> ignore
+  let width = design.parameters().iter().find_first(p => p.name == "width")
+  assert_true(width is Some({ display_value: Some(50.0), .. }))
+}
+
+///|
+/// Two dimensions of one name, or a name that a parameter has, are from a damaged file: the size
+/// then gets a new name and nothing has two values.
+test "a driven dimension with a name that is taken gets another" {
+  for own in ["width", "sin", "2 x", ""] {
+    let text =
+      #|{"format":"solidcraft/99","name":"Untitled","units":"mm","next_id":1,"params":[{"expr":"30 mm","model":false,"name":"width","unit":"mm"}],"features":[]}
+    let design = @design.Design::open(@utf8.encode(text))
+    design.add_sketch({ "type": "origin", "name": "XZ" }) |> ignore
+    let sketch = @sketch.Sketch::new()
+    let line = sketch.add_line(
+      @values.vec2(0.0, 0.0),
+      @values.vec2(20.0, 0.0),
+      a=0,
+    )
+    sketch.add_constraint(Length(l=line, value=20.0)) |> ignore
+    sketch.constraints[0].driven_param = Some(own)
+    design.write_sketch(0, sketch, Map([])) |> ignore
+    let one = design.sketch(0).sketch.constraints[0]
+    assert_true(one is { param: Some("d1"), driven_param: None, .. })
+    assert_eq(design.parameters().filter(p => p.name == "width").length(), 1)
+  }
+  let design = @design.Design::open(
+    b"{\"format\":\"solidcraft/99\",\"name\":\"Untitled\",\"units\":\"mm\",\"next_id\":1,\"params\":[],\"features\":[]}",
+  )
+  design.add_sketch({ "type": "origin", "name": "XZ" }) |> ignore
+  let sketch = @sketch.Sketch::new()
+  for y in [0.0, 5.0] {
+    let line = sketch.add_line(@values.vec2(0.0, y), @values.vec2(20.0, y))
+    sketch.add_constraint(Length(l=line, value=20.0)) |> ignore
+  }
+  for c in sketch.constraints {
+    c.driven_param = Some("d1")
+  }
+  design.write_sketch(0, sketch, Map([])) |> ignore
+  assert_eq(design.parameters().map(p => p.name), ["d1", "d2"])
 }

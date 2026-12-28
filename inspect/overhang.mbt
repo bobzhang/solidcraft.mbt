@@ -137,7 +137,7 @@ pub fn overhangs(
   let limit = (angle + tolerance).fmin(90.0)
   for b in asked {
     guard b.brep is Some(brep) else {
-      unchecked.push((b.title, None, "its shape isn't known here"))
+      unchecked.push((b.title, None, no_shape(b)))
       continue
     }
     guard plate is Some(level) else {

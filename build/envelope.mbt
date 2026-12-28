@@ -102,12 +102,15 @@ fn Run::contents_box(self : Run, f : Feature) -> Box raise Failure {
           Some(offset) => at.times(offset)
           None => at
         }
-        guard body.shape.at(at).brep is Some(brep) else {
-          raise NotCovered(
-            "\{what} around `\{body.name}`, which wasn't rebuilt,",
-          )
+        let placed = body.shape.at(at)
+        let box = match (placed.brep, placed.mesh) {
+          (Some(brep), _) => exact_box(brep)
+          (None, Some(mesh)) => mesh.box()
+          (None, None) =>
+            raise NotCovered(
+              "\{what} around `\{body.name}`, which wasn't rebuilt,",
+            )
         }
-        let box = exact_box(brep)
         lo = @values.vec3(
           fmin(lo.x, box.lo.x),
           fmin(lo.y, box.lo.y),

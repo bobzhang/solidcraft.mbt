@@ -112,8 +112,11 @@ fn Run::found_faces(
     if on is Some(on) && on != body.name {
       continue
     }
+    if body.is_mesh() {
+      continue
+    }
     guard EdgeTable::of(body.shape, makers=self.makers()) is Some(table) else {
-      loose = true
+      loose = loose || !body.is_mesh()
       continue
     }
     for i, face in table.brep.faces {
@@ -218,6 +221,9 @@ fn Run::found_edge(
 ) -> (Body, @brep.Brep, @brep.Edge, Placement) raise Failure {
   let hits = []
   for body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard EdgeTable::of(body.shape, makers=self.makers()) is Some(table) else {
       raise NotCovered("an edge that may be on a body not rebuilt")
     }
@@ -269,6 +275,9 @@ fn Run::nearest_edge(
   let mut second = @double.infinity
   let mut size = 1.0
   for body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("an edge that may be on a body not rebuilt")
     }

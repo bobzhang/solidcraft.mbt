@@ -101,6 +101,9 @@ pub fn Model::standings(self : Model) -> Array[(Array[UInt64], Placement)] {
 ///|
 /// The box of the body where it is shown, as tight as it is: its least and greatest corner.
 pub fn Shown::bounds(self : Shown) -> (@values.Vec3, @values.Vec3)? {
+  if self.mesh is Some(mesh) {
+    return Some(mesh.body().bounds())
+  }
   guard self.brep is Some(brep) else { return None }
   let box = exact_box(brep) catch { _ => return None }
   if box.lo.x <= box.hi.x {
@@ -238,6 +241,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         component: body.component,
         path,
         brep: shape.brep,
+        mesh: shape.mesh,
         faces: shape.faces,
         sheet: body.is_surface(),
         holes: match body.shape.metal {

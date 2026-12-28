@@ -956,8 +956,8 @@ pub fn paste_new(
     for old in was {
       let same = now.iter().find_first(b => b.name == old.name)
       if !matches(
-          Form::of(old.shape.brep),
-          Form::of(same.bind(b => b.shape.brep)),
+          Form::of(old.shape.brep, old.shape.mesh),
+          Form::of(same.bind(b => b.shape.brep), same.bind(b => b.shape.mesh)),
         ) {
         refuse(
           "copy would modify a source body; external destructive dependencies are not supported",
@@ -968,7 +968,10 @@ pub fn paste_new(
         now.iter().find_first(b => b.name == name) is Some(new) else {
         refuse("copy did not reproduce body \{old.name}")
       }
-      if !matches(Form::of(old.shape.brep), Form::of(new.shape.brep)) {
+      if !matches(
+          Form::of(old.shape.brep, old.shape.mesh),
+          Form::of(new.shape.brep, new.shape.mesh),
+        ) {
         refuse("copy geometry differs for body \{old.name}")
       }
       bodies.push(name)

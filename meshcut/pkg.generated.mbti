@@ -1,0 +1,28 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/meshcut"
+
+import {
+  "bobzhang/solidcraft/trimesh",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Curve {
+  Line(@values.Vec2, @values.Vec2)
+  Arc(@values.Vec2, @values.Vec2, @values.Vec2)
+  Circle(@values.Vec2, Double)
+}
+
+type Cutter
+pub fn Cutter::new(@trimesh.Body) -> Self
+pub fn Cutter::section(Self, @values.Plane) -> Array[Curve]
+
+// Type aliases
+
+// Traits

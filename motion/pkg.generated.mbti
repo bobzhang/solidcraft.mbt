@@ -40,6 +40,8 @@ pub fn save(@build.Model, Map[String, @json.Json]) -> Saved raise @joints.JointE
 
 pub fn save_contacts(@build.Model, Map[String, @json.Json]) -> ContactSet raise @joints.JointError
 
+pub fn stability(@build.Model, Map[String, @json.Json]) -> Stability raise @joints.JointError
+
 pub fn trace(@build.Model, Map[String, @json.Json]) -> Trace raise @joints.JointError
 
 pub fn use_contacts(@build.Model, ContactUse) -> Unit raise @joints.JointError
@@ -201,6 +203,25 @@ pub(all) struct Series {
   acceleration : Array[Double]
 }
 
+pub(all) struct Stability {
+  mass : Double
+  centre : @values.Vec3
+  polygon : Array[(Double, Double)]
+  margin : Double
+  stable : Bool
+  tip : Tip?
+  samples : Array[StabilitySample]
+  warnings : Array[String]
+  skipped : Array[(String, String)]
+}
+
+pub(all) struct StabilitySample {
+  step : Double
+  centre : @values.Vec3
+  margin : Double
+  stable : Bool
+}
+
 pub(all) struct Stopped {
   at : Int32?
   by_loop : (String, Double)?
@@ -218,6 +239,12 @@ pub(all) struct Study {
   params : Array[(Int32, String, String)]
 }
 pub fn Study::changes_model(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tip {
+  about : ((Double, Double), (Double, Double))
+  angle : Double
+}
 
 pub struct Trace {
   occurrence : String

@@ -1,0 +1,14 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/trimesh",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/trimesh",
+  "bobzhang/solidcraft/values",
+} for "test"

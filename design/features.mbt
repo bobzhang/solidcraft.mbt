@@ -31,12 +31,21 @@ fn number_after(prefix : String, name : String) -> Int32 {
 
 ///|
 /// Add a feature after the last one, or at the marker of a history rolled back, and give the id
-/// it got. Refused for a design a
-/// later version saved, and when the design is full.
+/// it got. Refused for a design a later version saved, and when the design is full.
 pub fn Design::add_feature(
   self : Design,
   feature : NewFeature,
 ) -> UInt64 raise DesignError {
+  self.add_features([(feature, None)])[0]
+}
+
+///|
+/// Add features one after another, those with a name under it and the others under the next free
+/// number of their title. It is far quicker for many than one at a time.
+pub fn Design::add_features(
+  self : Design,
+  added : Array[(NewFeature, String?)],
+) -> Array[UInt64] raise DesignError {
   self.settle()
   let table = self.table()
   self.check_open(table)
@@ -49,8 +58,11 @@ pub fn Design::add_feature(
     raise Invalid("not a SolidCraft design (expected a JSON object)")
   }
   let features = list_at(root, "features")
-  if features.length() >= MAX_FEATURES {
+  if features.length() + added.length() > MAX_FEATURES {
     raise Invalid("document too large")
+  }
+  if added.is_empty() {
+    return []
   }
   // Ids are never used again, so the file counts them.
   let mut id = whole(root.get("next_id")).unwrap_or(0)
@@ -58,7 +70,26 @@ pub fn Design::add_feature(
     id = 1
   }
   // Its name and its inputs' take the lowest numbers that are free.
-  let numbers : Set[Int32] = Set([])
+  let numbers : Map[String, Set[Int32]] = Map([])
+  let mut inputs = 0
+  for one in added {
+    if one.1 is None {
+      numbers[one.0.title.to_lower()] = Set([])
+    }
+    inputs += one.0.inputs
+  }
+  // The names in a component: two features there have different ones, two sketches also apart from
+  // capitals.
+  let names : Map[(UInt64?, String), String] = Map([])
+  let sketches : Map[(UInt64?, String), String] = Map([])
+  let named = added.any(one => one.1 is Some(_))
+  let keep = (fields : Map[String, Json], name : String) => {
+    let component = whole(fields.get("component"))
+    names[(component, name)] = name
+    if fields.get("type") == Some(Json::string("sketch")) {
+      sketches[(component, name.to_lower())] = name
+    }
+  }
   let mut body = 0
   for list in ["components", "occurrences"] {
     for item in list_at(root, list) {
@@ -81,10 +112,15 @@ pub fn Design::add_feature(
       id = theirs + 1
     }
     if other.get("name") is Some(String(name)) {
-      let base = feature.title.to_lower()
-      let number = number_after(base, name.to_lower())
-      if name.to_lower() == "\{base}\{number}" {
-        numbers.insert(number)
+      let small = name.to_lower()
+      for base, taken in numbers {
+        let number = number_after(base, small)
+        if small == "\{base}\{number}" {
+          taken.insert(number)
+        }
+      }
+      if named {
+        keep(other, name)
       }
     }
     for name in list_at(other, "body_names") {
@@ -93,62 +129,109 @@ pub fn Design::add_feature(
       }
     }
   }
-  let mut named = 1
-  while numbers.contains(named) {
-    named += 1
-  }
-  if id >= 9007199254740991 {
-    raise Invalid("document too large")
-  }
-  let value = feature.fields.copy()
-  value["type"] = Json::string(feature.kind)
-  value["id"] = Json::number(id.to_double())
-  value["name"] = Json::string("\{feature.title}\{named}")
-  if !value.contains("suppressed") {
-    value["suppressed"] = Json::boolean(false)
-  }
-  if feature.inputs > 0 {
-    value["param_names"] = Json::array(
-      free_input_names(table, feature.inputs).map(n => Json::string(n)),
-    )
-  }
-  if feature.bodies > 0 && !value.contains("body_names") {
-    value["body_names"] = Json::array(
-      Array::makei(feature.bodies, i => Json::string("Body\{body + 1 + i}")),
-    )
+  let free = free_input_names(table, inputs)
+  let ids = []
+  let items = []
+  for one in added {
+    let (feature, name) = one
+    if id >= 9007199254740991 {
+      raise Invalid("document too large")
+    }
+    let value = feature.fields.copy()
+    value["type"] = Json::string(feature.kind)
+    value["id"] = Json::number(id.to_double())
+    let name = match name {
+      Some(name) => {
+        let name = name.trim().to_owned()
+        if name == "" || name.iter().count() > 128 {
+          raise Invalid("a name must be 1…128 characters")
+        }
+        let component = whole(value.get("component"))
+        let theirs = match names.get((component, name)) {
+          None if feature.kind == "sketch" =>
+            sketches.get((component, name.to_lower()))
+          theirs => theirs
+        }
+        if theirs is Some(theirs) {
+          raise Invalid("another feature is called `\{theirs}`")
+        }
+        name
+      }
+      None => {
+        let base = feature.title.to_lower()
+        let taken = numbers.get(base).unwrap_or(Set([]))
+        let mut number = 1
+        while taken.contains(number) {
+          number += 1
+        }
+        "\{feature.title}\{number}"
+      }
+    }
+    let small = name.to_lower()
+    for base, taken in numbers {
+      let number = number_after(base, small)
+      if small == "\{base}\{number}" {
+        taken.insert(number)
+      }
+    }
+    keep(value, name)
+    value["name"] = Json::string(name)
+    if !value.contains("suppressed") {
+      value["suppressed"] = Json::boolean(false)
+    }
+    if feature.inputs > 0 {
+      value["param_names"] = Json::array(
+        Array::makei(feature.inputs, _ => Json::string(free.remove(0))),
+      )
+    }
+    if feature.bodies > 0 && !value.contains("body_names") {
+      value["body_names"] = Json::array(
+        Array::makei(feature.bodies, i => Json::string("Body\{body + 1 + i}")),
+      )
+    }
+    for name in list_at(value, "body_names") {
+      if name is String(name) {
+        see_body(name)
+      }
+    }
+    ids.push(id)
+    items.push(Json::object(value))
+    id += 1
   }
   let edits = self.edits()
-  edits.add_items("features", [Json::object(value)])
+  edits.add_items("features", items)
   let root_place = edits.places.root()
   match edits.places.field(root_place, "next_id") {
-    Some(place) => edits.put(place, Json::number((id + 1).to_double()))
+    Some(place) => edits.put(place, Json::number(id.to_double()))
     None =>
-      edits.add_fields(root_place, [
-        ("next_id", Json::number((id + 1).to_double())),
-      ])
+      edits.add_fields(root_place, [("next_id", Json::number(id.to_double()))])
   }
   let made = self.with_text(spliced(self.text, edits.changes))
   let history = made.history()
-  // With the history rolled back it goes where the marker stands, into the folder open there.
+  // With the history rolled back they go where the marker stands, into the folder open there.
   if history.marker is Some(marker) && marker < features.length() {
     let folder = history.folder_at(marker)
     history.order = [
       ..history.order[:marker],
-      id,
+      ..ids,
       ..history.order[marker:features.length()],
     ]
     if folder is Some(folder) {
-      folder.features.push(id)
+      folder.features.append(ids)
       history.sort_folders()
     }
     made.take_history(history)
     let edits = made.edits()
-    edits.set_field([], "marker", Json::number((marker + 1).to_double()))
+    edits.set_field(
+      [],
+      "marker",
+      Json::number((marker + ids.length()).to_double()),
+    )
     self.become(made.with_edits(edits))
   } else {
     self.become(made)
   }
-  id
+  ids
 }
 
 ///|
@@ -303,12 +386,14 @@ pub fn Design::write_sketch(
   self.settle()
   let table = self.table()
   let sketch = sketch.copy()
+  let named = self.named_measures(table, index, sketch)
   let fresh = free_input_names(
     table,
     sketch.constraints
     .filter(c => c.param is None && c.kind.value() is Some(_))
-    .length(),
-  )
+    .length() +
+    named.length(),
+  ).filter(name => !named.contains(name))
   let rows = []
   let formulas = []
   let first = []
@@ -324,7 +409,12 @@ pub fn Design::write_sketch(
         name
       }
       None => {
-        let name = fresh.remove(0)
+        // A dimension that measured under a name of its own gives the size under that name.
+        let name = match c.driven_param {
+          Some(own) if named.get(own) == Some(c.id) => own
+          _ => fresh.remove(0)
+        }
+        c.driven_param = None
         let unit = if angle { "deg" } else { table.units }
         rows.push(
           Json::object({
@@ -356,6 +446,39 @@ pub fn Design::write_sketch(
     return followed
   }
   self.change_parameters(formulas)
+}
+
+///|
+/// The names of the measuring dimensions of a sketch that no parameter has yet, and which
+/// dimension has each: made to give the size, it is a parameter of that name. A damaged design
+/// can have one twice, or one that is no name for a parameter.
+fn Design::named_measures(
+  self : Design,
+  table : Table,
+  index : Int32,
+  sketch : @sketch.Sketch,
+) -> Map[String, String] {
+  let feature = self.sketches.get(index).map(s => s.feature)
+  let out : Map[String, String] = Map([])
+  let twice = []
+  for c in sketch.constraints {
+    guard c.driven_param is Some(name) else { continue }
+    if out.contains(name) ||
+      !@expr.is_name_shaped(name) ||
+      @expr.is_reserved(name) ||
+      table.params.any(p => p.name == name) ||
+      table.texts.any(p => p.name == name) ||
+      table.features.any(f => f.names.contains(name)) ||
+      table.driven.any(d => d.name == name && Some(d.feature) != feature) {
+      twice.push(name)
+    } else {
+      out[name] = c.id
+    }
+  }
+  for name in twice {
+    out.remove(name)
+  }
+  out
 }
 
 ///|

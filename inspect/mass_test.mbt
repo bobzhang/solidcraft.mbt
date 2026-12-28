@@ -191,3 +191,76 @@ test "what can't be weighed is said" {
   }
   assert_true(nothing is Err("There are no bodies."))
 }
+
+///|
+/// A box of 10, 20 and 30 of triangles, all or without the first.
+fn mesh_box(id : Int32, name : String, open~ : Bool = false) -> String {
+  let first = if open { "" } else { "0,2,1," }
+  "{\"id\":\{id},\"name\":\"M\{id}\",\"type\":\"mesh_import\",\"file\":\"a.stl\",\"meshes\":[{\"name\":\"\{name}\",\"positions\":[0,0,0,10,0,0,10,20,0,0,20,0,0,0,30,10,0,30,10,20,30,0,20,30],\"triangles\":[\{first}0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7]}]}"
+}
+
+///|
+test "a mesh weighs what the solid of its shape does" {
+  let turn = (id : Int32, body : String) => {
+    "{\"id\":\{id},\"name\":\"T\{id}\",\"type\":\"move\",\"bodies\":[\"\{body}\"],\"translate\":[\"3\",\"-40\",\"5\"],\"rotate_axis\":[1,2,3],\"angle\":\"40 deg\",\"param_names\":[]}"
+  }
+  let m = opened(
+    "\"features\":[" +
+    [
+      mesh_box(1, "mesh"),
+      mesh_box(2, "solid"),
+      "{\"id\":3,\"name\":\"C\",\"type\":\"mesh_convert\",\"body\":\"solid\",\"tolerance\":\"0.01 mm\"}",
+      turn(4, "mesh"),
+      turn(5, "solid"),
+      mesh_box(6, "open", open=true),
+    ].join(",") +
+    "]",
+  )
+  let found = @inspect.masses(m)
+  guard! found.bodies is [a, b]
+  guard! (a.inertia, b.inertia) is (Some(s), Some(t))
+  let near = (x : Double, y : Double) => (x - y).abs() < 1.0e-8 * (1 + x.abs())
+  assert_true(near(a.volume, 6000) && near(b.volume, 6000))
+  assert_true(near(a.area, 2200) && near(b.area, 2200))
+  assert_true((a.centre - b.centre).len() < 1.0e-9)
+  for r in 0..<3 {
+    for c in 0..<3 {
+      assert_true(near(s[r][c], t[r][c]))
+    }
+  }
+  debug_inspect(
+    found.skipped,
+    content=(
+      #|[("open", "it encloses no volume")]
+    ),
+  )
+}
+
+///|
+test "what needs a solid says so of a mesh" {
+  let m = opened("\"features\":[" + mesh_box(1, "mesh") + "]")
+  let out = []
+  for t in @inspect.thicknesses(m).0 {
+    out.push("\{t.title}: \{t.why.unwrap_or("")}")
+  }
+  try @inspect.machinability(m, bodies=["mesh"]) catch {
+    @inspect.Refused(why) => out.push(why)
+  } noraise {
+    _ => out.push("checked")
+  }
+  for u in @inspect.interference(m).unchecked {
+    out.push("\{u.a}: \{u.why}")
+  }
+  for u in @inspect.holes_of(m).unchecked {
+    out.push("\{u.0}: \{u.1}")
+  }
+  inspect(
+    out.join("\n"),
+    content=(
+      #|mesh: it is a mesh: use Convert Mesh to make it a solid first
+      #|mesh is a mesh: use Convert Mesh to make it a solid first.
+      #|mesh: it is a mesh: use Convert Mesh to make it a solid first
+      #|mesh: it is a mesh: use Convert Mesh to make it a solid first
+    ),
+  )
+}
