@@ -145,12 +145,19 @@ fn Run::plastic_seat(
         Some(i) => Some(i)
         None => raise Unknown("body `\{body}`")
       }
-    _ => if self.bodies.length() == 1 { Some(0) } else { on }
+    _ =>
+      match self.only_solid() {
+        Some(only) => Some(only)
+        None => on
+      }
   }
   let frame = self.document.component_transform(f.component)
   let found = []
   for i, body in self.bodies {
     if at is Some(at) && at != i {
+      continue
+    }
+    if body.is_mesh() {
       continue
     }
     guard body.shape.brep is Some(brep) else {

@@ -192,8 +192,12 @@ test "an import that can't be read says why" {
     content="the operation failed: STEP import: no bodies (the file declares no schema; it is read as far as it goes)",
   )
   inspect(
-    why("x", ",\"records\":[\"{}\"]"),
+    why("x", ",\"records\":{\"bodies\":[]}"),
     content="Not rebuilt: an import that is no STEP file can't be rebuilt yet.",
+  )
+  inspect(
+    why("x", ",\"records\":[\"{}\"]"),
+    content="damaged design: `records` is no object",
   )
   let text = two_boxes()
   inspect(

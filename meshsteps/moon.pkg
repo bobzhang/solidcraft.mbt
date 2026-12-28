@@ -1,0 +1,29 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/meshcut",
+  "bobzhang/solidcraft/profile",
+  "bobzhang/solidcraft/regions",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/sketchedit",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/trimesh",
+  "bobzhang/solidcraft/values",
+}
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/regions",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/trimesh",
+  "moonbitlang/core/encoding/utf8",
+} for "test"

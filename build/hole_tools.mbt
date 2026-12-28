@@ -41,6 +41,16 @@ fn Drill::wide(self : Drill) -> Double {
 }
 
 ///|
+/// The bodies a hole is cut from.
+fn Run::drilled(
+  self : Run,
+  f : Feature,
+  participants : Array[String],
+) -> Array[Int32] raise Failure {
+  self.without_meshes(self.targets(f, participants), Cut, participants)
+}
+
+///|
 /// The body's record, for a hole that comes near it.
 fn Run::met_by_hole(
   self : Run,
@@ -340,6 +350,9 @@ fn Run::on_surface(
   let near = []
   let mut size = 1.0
   for i, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("a hole beside a body not rebuilt")
     }
@@ -383,7 +396,7 @@ fn Run::surface_start(
   dir : @values.Vec3,
   participants : Array[String],
 ) -> @values.Vec3 raise Failure {
-  let targets = self.targets(f, participants)
+  let targets = self.drilled(f, participants)
   let boxes = self.bodies.map(b => b.shape.brep.map(curve_box))
   for i in targets {
     if boxes.get(i) is Some(Some(box)) &&
@@ -438,7 +451,9 @@ fn Run::sketch_side(
   let down = -normal
   let bodies = []
   for i, body in self.bodies {
-    if !body.is_surface() && (scope.is_empty() || scope.contains(body.name)) {
+    if !body.is_surface() &&
+      !body.is_mesh() &&
+      (scope.is_empty() || scope.contains(body.name)) {
       bodies.push(i)
     }
   }
@@ -738,6 +753,9 @@ fn Run::hole_tools(
   let mut size = 0.0
   let mut largest = 1.0
   for body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("a hole beside a body not rebuilt")
     }

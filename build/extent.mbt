@@ -370,19 +370,23 @@ fn Run::side_reaches(
       }
       body.shape.at(back.times(world))
     }
-    guard shape.brep is Some(brep) else {
-      if exact {
-        raise NotCovered("`\{body.name}`, which this step works on,")
+    let box = match (shape.brep, shape.mesh) {
+      (Some(brep), _) =>
+        if exact {
+          exact_box(brep) catch {
+            _ => measured_box(brep)
+          }
+        } else {
+          finite_box(brep)
+        }
+      (None, Some(mesh)) => mesh.box()
+      (None, None) => {
+        if exact {
+          raise NotCovered("`\{body.name}`, which this step works on,")
+        }
+        any = true
+        continue
       }
-      any = true
-      continue
-    }
-    let box = if exact {
-      exact_box(brep) catch {
-        _ => measured_box(brep)
-      }
-    } else {
-      finite_box(brep)
     }
     if box.lo.x > box.hi.x {
       continue
@@ -474,7 +478,7 @@ fn Run::object_level(
     let mut loose = false
     for body in self.bodies {
       guard EdgeTable::of(body.shape) is Some(table) else {
-        loose = true
+        loose = loose || !body.is_mesh()
         continue
       }
       for i, face in table.brep.faces {
@@ -552,7 +556,11 @@ fn Run::unheard_of(self : Run, name : String) -> Bool {
   name.contains("#[") &&
   !needs_more(stem) &&
   self.bodies.all(body => {
-    EdgeTable::of(body.shape) is Some(table) && table.with_stem(name).is_empty()
+    body.is_mesh() ||
+    (
+      EdgeTable::of(body.shape) is Some(table) &&
+      table.with_stem(name).is_empty()
+    )
   })
 }
 

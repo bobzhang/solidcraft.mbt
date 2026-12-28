@@ -209,6 +209,9 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "boss" => self.boss_step(f)
     "patch" => self.patch_step(f)
     "import" => self.import_step(f)
+    "mesh_import" => self.mesh_import_step(f)
+    "mesh_convert" => self.mesh_convert_step(f)
+    "mesh_reduce" => self.mesh_reduce_step(f)
     "align" => self.align_step(f)
     "cell_grid" => self.cell_grid_step(f)
     "living_hinge" => self.living_hinge_step(f)
@@ -1634,6 +1637,11 @@ fn Run::join_copies(
       raise NotCovered("joined copies of a surface")
     }
     if body.shape.brep is None {
+      if body.is_mesh() {
+        raise Failure::Invalid(
+          "joining the pattern's copies: invalid input: a union \{NEEDS_SOLID}",
+        )
+      }
       raise NotCovered("a body this step works on")
     }
     for why in body.missing() {
@@ -1983,6 +1991,9 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
         }
         (tool, world)
       }
+    }
+    if tool.is_mesh() || self.bodies[at].is_mesh() {
+      raise Failure::Invalid("invalid input: a boolean \{NEEDS_SOLID}")
     }
     if tool.shape.metal is Some(m) && m.sheet.is_crossed() {
       raise Failure::NotCovered("combining sheet metal that runs into itself")
