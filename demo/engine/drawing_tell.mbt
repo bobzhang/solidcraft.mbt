@@ -180,3 +180,43 @@ fn moved_by(
   )
   Some(done.drawing)
 }
+
+///|
+/// The faces that the end `slot` of the dimension `dimension` can go to, seen in its view or not:
+/// `{faces: [{body, name, value, lines}]}`, `value` what it would then read, in millimetres or degrees, and `lines` the
+/// face's edges on the sheet, or `{error}`.
+#export_name("drawing_faces")
+pub fn drawing_faces(text : String) -> String {
+  told_of(text, (s, d, asked) => {
+    let all = d.faces_for(
+      asked_id(asked, "dimension"),
+      asked_slot(asked),
+      bodies_to_draw(s),
+    )
+    let at = (p : @values.Vec2) => {
+      Json::array([Json::number(p.x), Json::number(p.y)])
+    }
+    let own = asked.get("dimension")
+    let angle = d.to_json() is Object({ "dimensions": Array(stored), .. }) &&
+      stored
+      .iter()
+      .any(x => {
+        x is Object({ "id": id, "kind": Object({ "angle": _, .. }), .. }) &&
+        Some(id) == own
+      })
+    Json::object({
+      "faces": Json::array(
+        all.map(f => {
+          Json::object({
+            "body": Json::string(f.body),
+            "name": Json::string(f.name),
+            "value": number(
+              Some(if angle { f.value * 180.0 / @math.PI } else { f.value }),
+            ),
+            "lines": Json::array(f.lines.map(l => Json::array(l.map(at)))),
+          })
+        }),
+      ),
+    })
+  })
+}

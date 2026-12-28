@@ -56,6 +56,12 @@ fn ends_of(record : Map[String, Json]) -> Array[(String, String)] {
     Some({ "baseline": { "targets": Array(points), .. }, .. })
     | Some({ "ordinate": { "targets": Array(points), .. }, .. }) =>
       [("origin", "corner"), ..numbered(points)]
+    Some({ "faces": _, .. }) | Some({ "silhouettes": _, .. }) =>
+      [("a", "face"), ("b", "face")]
+    Some({ "cylinder": _, .. })
+    | Some({ "sphere": _, .. })
+    | Some({ "cone": _, .. })
+    | Some({ "torus": _, .. }) => [("face", "face")]
     _ => []
   }
 }
@@ -103,7 +109,7 @@ pub fn drawing_ends(text : String) -> String {
         }
         end(e.0, e.1, why)
       })
-      // One of a face has no pick here, but it is told when it is lost.
+      // Any other is told when it is lost.
       for l in lost {
         if !ends.iter().any(e => e.0 == slot_name(l.slot)) {
           out.push(end(slot_name(l.slot), l.takes, l.why))
@@ -187,10 +193,25 @@ fn mended(
       let id = asked_id(asked, "dimension")
       let slot = asked_slot(asked)
       let lost = d.lost_ends(id, bodies).iter().any(l => l.slot == slot)
+      let to = match (asked_text(asked, "body"), asked_text(asked, "face")) {
+        (Some(body), Some(face)) => {
+          let there = d.faces_for(id, slot, bodies)
+          let fits = there.filter(f => f.body == body && f.name == face)
+          match (fits, asked_whole(asked, "nth")) {
+            ([one], _) => one.picked
+            (_, Some(n)) if n >= 0 &&
+              n < there.length() &&
+              there[n].body == body &&
+              there[n].name == face => there[n].picked
+            _ => raise Unfit("The face is not there any more.")
+          }
+        }
+        _ => picked(bodies)
+      }
       if lost {
-        d.repair_dimension(id, slot, picked(bodies), bodies)
+        d.repair_dimension(id, slot, to, bodies)
       } else {
-        d.attach_dimension(id, slot, picked(bodies), bodies)
+        d.attach_dimension(id, slot, to, bodies)
       }
     }
     "attach_balloon" => {

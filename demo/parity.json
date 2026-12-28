@@ -503,7 +503,7 @@
   "file.save_mesh": {"name": "Save As Mesh", "have": "page", "by": "id:t-export", "why": "STEP, STL, 3MF and OBJ."},
   "file.send_to_slicer": {"name": "Send to Slicer", "have": "outside", "why": "Starts or asks other programs on the computer."},
   "file.slicers": {"name": "Installed Slicers", "have": "outside", "why": "Starts or asks other programs on the computer."},
-  "file.stl_to_step": {"name": "Convert STL to STEP", "have": "no"},
+  "file.stl_to_step": {"name": "Convert STL to STEP", "have": "partly", "by": "part:mesh:Convert Mesh", "why": "In two steps: Convert Mesh makes the solid in a design, and Export writes it as STEP."},
   "file.trash": {"name": "Move Design File to Trash", "have": "outside", "why": "Starts or asks other programs on the computer."},
   "file.verify": {"name": "Verify Signature", "have": "no"},
   "file.verify_export": {"name": "Verify Export", "have": "no"},
@@ -574,7 +574,7 @@
   "browser.opacity": {"name": "Opacity", "have": "page", "by": "text:Opacity"},
   "browser.order": {"name": "Order Browser Items", "have": "no"},
   "browser.rename_group": {"name": "Rename Group", "have": "partly", "by": "part:folders:Renaming the group", "why": "Bodies only."},
-  "browser.reparent": {"name": "Move to Component", "have": "no"},
+  "browser.reparent": {"name": "Move to Component", "have": "partly", "by": "part:components:Sits in", "why": "A component, its steps or its bodies, one kind at a time."},
   "browser.toggle_planes": {"name": "Show/Hide Planes", "have": "no"},
   "browser.toggle_reference": {"name": "Show/Hide Reference Geometry", "have": "no"},
   "browser.ungroup": {"name": "Ungroup", "have": "partly", "by": "part:folders:Taking the group apart", "why": "Bodies only."},
@@ -657,13 +657,13 @@
   "drawing.datum": {"name": "Datum Feature", "have": "planned"},
   "drawing.delete": {"name": "Delete Drawing", "have": "page", "by": "part:drawings:Delete the drawing"},
   "drawing.dimension": {"name": "Drawing Dimension", "have": "planned"},
-  "drawing.dimension.add": {"name": "Add Drawing Dimension", "have": "partly", "by": "part:drawings:Add a dimension", "why": "Lengths, distances, angles, diameters and radii; rows of them from one to the next or from the first; no tolerances."},
+  "drawing.dimension.add": {"name": "Add Drawing Dimension", "have": "partly", "by": "part:drawings:Add a dimension", "why": "Lengths, distances, angles, diameters and radii, whole bodies; rows of them from one to the next or from the first; its tolerance afterwards, under its settings."},
   "drawing.dimension.chain": {"name": "Chain", "have": "planned"},
   "drawing.dimension.edit": {"name": "Edit Drawing Dimension", "have": "partly", "by": "part:drawing_settings:More of this dimension", "why": "Place, text, decimals, tolerance, ends, kind, direction, side and reading; not which points a row of dimensions has."},
   "drawing.dimension.from_model": {"name": "Model Dimensions", "have": "page", "by": "part:drawings:Bring them into the view"},
   "drawing.dimension.from_model.planned": {"name": "Model Dimensions", "have": "planned"},
   "drawing.dimension.inspect": {"name": "Inspect Drawing Dimension", "have": "page", "by": "part:drawing_tell:Tell all about it"},
-  "drawing.dimension.repair": {"name": "Repair Drawing Dimension", "have": "partly", "by": "part:drawings:Attaching the dimension", "why": "A lost corner, line, axis or flat face is shown again by a click, a face by the line that shows it from its side; not a round face, and there is no list of faces."},
+  "drawing.dimension.repair": {"name": "Repair Drawing Dimension", "have": "page", "by": "part:drawings:Attaching the dimension"},
   "drawing.dimension.suggest": {"name": "Suggest", "have": "planned"},
   "drawing.dimension.tidy": {"name": "Tidy", "have": "planned"},
   "drawing.export": {"name": "Export Sheet", "have": "page", "by": "part:drawings:Save as PDF"},
@@ -771,7 +771,7 @@
   "drawing.center_circle.inspect": {"name": "Inspect Center Circle", "have": "page", "by": "part:drawing_tell:Tell all about it"},
   "drawing.center_circle.remove": {"name": "Remove Center Circle", "have": "page", "by": "part:drawings:Removing the mark"},
   "drawing.center_marks.from_holes": {"name": "Add Center Marks from Holes", "have": "page", "by": "part:drawings:New centre marks"},
-  "drawing.dimension.attach": {"name": "Attach Drawing Dimension", "have": "partly", "by": "part:drawings:Put an end elsewhere", "why": "Corners, lines, axes and flat faces seen from their side; not the face of a dimension of a round face."},
+  "drawing.dimension.attach": {"name": "Attach Drawing Dimension", "have": "page", "by": "part:drawings:Put an end elsewhere"},
   "drawing.dimension_spacing.set": {"name": "Set Dimension Spacing", "have": "page", "by": "part:drawings:Set the distance"},
   "drawing.dimension.snaps": {"name": "Drawing Dimension Snaps", "have": "page", "by": "part:drawings:At the usual distance from the part"},
   "drawing.open_file": {"name": "Open Drawing File", "have": "partly", "by": "part:drawing_sets:Open a drawing file", "why": "It becomes a drawing of the design that is open; that it is the right one is told by the name of the file."},
@@ -918,8 +918,8 @@
   "material.properties.validate": {"name": "Validate Physical Material Data", "have": "no"}
 },
 "mesh": {
-  "mesh.convert": {"name": "Convert Mesh", "have": "no"},
-  "mesh.reduce": {"name": "Reduce Mesh", "have": "no"},
+  "mesh.convert": {"name": "Convert Mesh", "have": "partly", "by": "part:mesh:Convert Mesh", "why": "From an STL file into a design of its own: a design can't hold a mesh here."},
+  "mesh.reduce": {"name": "Reduce Mesh", "have": "partly", "by": "part:mesh:Reduce Mesh", "why": "From an STL file into another one: a design can't hold a mesh here."},
   "mesh.section_stack": {"name": "Section Stack", "have": "no"}
 },
 "model": {
@@ -1011,12 +1011,12 @@
   "parameters.name_driven": {"name": "Name Driven Dimension", "have": "no"}
 },
 "parts": {
-  "parts.fastener": {"name": "Insert Fastener", "have": "no"},
-  "parts.insert": {"name": "Insert Part", "have": "no"},
-  "parts.library": {"name": "Standard Parts", "have": "no"},
-  "parts.resize": {"name": "Change Part Size", "have": "no"},
-  "parts.seats": {"name": "Resolve Fastener Seats", "have": "no"},
-  "parts.hole_size": {"name": "Size for a Hole", "have": "no"}
+  "parts.fastener": {"name": "Insert Fastener", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet, and a length can't be found from the parts it goes through."},
+  "parts.insert": {"name": "Insert Part", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet; a part goes into holes or to the origin, not to a place typed in."},
+  "parts.library": {"name": "Standard Parts", "have": "page", "by": "part:standard:parts_library"},
+  "parts.resize": {"name": "Change Part Size", "have": "page", "by": "part:standard:Change part size"},
+  "parts.seats": {"name": "Resolve Fastener Seats", "have": "page", "by": "part:standard:Click the wall or the rim of each hole"},
+  "parts.hole_size": {"name": "Size for a Hole", "have": "page", "by": "part:standard:part_hole"}
 },
 "plugin": {
   "plugin.check": {"name": "Check Plugin", "have": "outside", "why": "Plugins run programs of the desktop app."},
@@ -1262,21 +1262,21 @@
   "view.review": {"name": "Review", "have": "no"}
 },
 "weld": {
-  "weld.create": {"name": "Weld", "have": "no"},
-  "weld.delete": {"name": "Delete Weld", "have": "no"},
+  "weld.create": {"name": "Weld", "have": "partly", "by": "part:welds:Lay a weld", "why": "Fillet welds along straight edges. Butt, edge, seam, plug, spot, stud, surfacing and tack welds, passes, corners where beads meet and curved joints are refused in words, and symbols aren't drawn."},
+  "weld.delete": {"name": "Delete Weld", "have": "page", "by": "part:welds:act: \"delete\""},
   "weld.copy": {"name": "Copy Weld", "have": "no"},
-  "weld.suppress": {"name": "Suppress Weld", "have": "no"},
+  "weld.suppress": {"name": "Suppress Weld", "have": "page", "by": "part:welds:act: \"suppress\""},
   "weld.to_bodies": {"name": "Convert Welds to Bodies", "have": "no"},
   "weld.symbol.delete": {"name": "Delete Weld Symbol", "have": "no"},
-  "weld.edit": {"name": "Edit Welds", "have": "no"},
-  "weld.execution_class": {"name": "Execution Class", "have": "no"},
-  "weld.sequence": {"name": "Weld Sequence", "have": "no"},
+  "weld.edit": {"name": "Edit Welds", "have": "partly", "by": "part:welds:Write it to these welds", "why": "Not the tests a weld is to pass."},
+  "weld.execution_class": {"name": "Execution Class", "have": "page", "by": "part:welds:Execution class"},
+  "weld.sequence": {"name": "Weld Sequence", "have": "page", "by": "part:welds:act: \"order\""},
   "weld.size_up_to": {"name": "Size Up To", "have": "no"},
-  "weld.status": {"name": "Weld Status", "have": "no"},
+  "weld.status": {"name": "Weld Status", "have": "page", "by": "part:welds:no_longer_fits"},
   "weld.symbol.place": {"name": "Move Weld Symbol", "have": "no"},
   "weld.symbol.look": {"name": "Weld Symbol Look", "have": "no"},
   "weld.symbol.visibility": {"name": "Show or Hide Weld Symbols", "have": "no"},
-  "weld.export": {"name": "Export Welds", "have": "no"},
+  "weld.export": {"name": "Export Welds", "have": "page", "by": "part:welds:weld_file"},
   "weld.import_points": {"name": "Import Weld Points", "have": "no"}
 },
 "window": {

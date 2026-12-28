@@ -261,6 +261,7 @@ function stepDesign(text, file, name) {
 }
 async function openFile(file) {
   if (!file) return;
+  if (/\.stl$/i.test(file.name)) return parts.find(p => p.name === "mesh").given(new Uint8Array(await file.arrayBuffer()), file.name);
   reference = null; sample = null;
   const name = file.name.replace(/\.(solidcraft|sc|step|stp)$/i, "");
   let bytes = await file.arrayBuffer();
@@ -384,7 +385,7 @@ function renderTools() {
     menus = innerWidth >= 1280 ? [into("Design", rest), into("Inspect", inspect), into("View", view)] : [into("Design", menus)];
   }
   $("#tools").replaceChildren(
-    group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design or a STEP file from this computer. It stays in this browser." }),
+    group(tool("open", "open", "Open", () => $("#file").click(), { title: "Open a .solidcraft design, a STEP file or an STL mesh from this computer. It stays in this browser." }),
       tool("samples", "samples", "Designs", samples, { title: "Designs from the SolidCraft project" }),
       tool("save", "save", "Save copy", () => save(), { off: !state, title: "Save the design, with your changes, as a file SolidCraft opens" }),
       exportButton()),
@@ -1967,6 +1968,8 @@ const page = {
   /** The design as it was after the last change, { name, bytes }, or null. */
   kept: () => worker.kept(),
   openBytes(bytes, name, from) { reference = null; sample = null; openBytes(bytes, name, from); },
+  /** Opens the bodies of a STEP file's text as a design of their own; `file` is what they came from. */
+  openStep(text, file, name) { page.openBytes(new TextEncoder().encode(JSON.stringify(stepDesign(text, file, name))).buffer, name); },
   /** A text of the engine as a file. */
   save: (text, name) => download(typeof text === "string" ? new TextEncoder().encode(text) : text, name),
   /** The bytes of a file that the export puts in the memory. */
@@ -2007,6 +2010,7 @@ function helper() {
     get ended() { return !w; }, end: () => end(),
     call: (call, ...args) => send({ as: "question", call, args }),
     bytes: (call, files, ...more) => send({ as: "bytes", call, files, more }),
+    made: (call, files, ...more) => send({ as: "made", call, files, more }),
     file: (ending, name, call, ...args) => send({ as: "file", ending, name, call, args }),
     /** Bring the design as it is now to the export `call`, which gets the length of its file. */
     design: async call => { const bytes = await askPart({ as: "design" }); return send({ as: "bytes", call, files: [bytes] }); },
@@ -2037,7 +2041,7 @@ function hitAt(x, y) {
 function commands() {
   const tools = ["sketch", "extrude", "revolve", ...ALONG[2], "measure", ...MENUS.flatMap(m => m[2])].map(k => [k, TOOLS[k].title, TOOLS[k].tip, () => startTool(k)]);
   const seen = [["Show all bodies", "Those that are hidden too", () => showBodies(true)], ["Swap shown and hidden", "Hide what is shown, and show what is hidden", () => showBodies()], ["Fit the view", "All of the design, or what is selected (F)", () => view.fit(selected ? new Set([indexOf(selected.body)]) : undefined)], ["Home view", "From a corner, or where the design says (H)", goHome], ...AXES.map(([name]) => [name[0].toUpperCase() + name.slice(1) + " view", "Look at the design from this side", () => view.look(name)]), ["Look straight at the face", "Square to the flat face that is selected (N)", straight], ...[["persp", "Perspective"], ["wire", "Wireframe"], ["edges", "Edges"], ["grid", "Grid"], ["cut", "Section"]].map(([id, name]) => [name, "On or off in the view", () => $("#n-" + id).click()])];
-  const file = [["open", "Open", "A design or a STEP file of this computer (Ctrl+O)", () => $("#file").click()], ["samples", "Designs", "Designs from the SolidCraft project", samples]];
+  const file = [["open", "Open", "A design, a STEP file or an STL mesh of this computer (Ctrl+O)", () => $("#file").click()], ["samples", "Designs", "Designs from the SolidCraft project", samples]];
   if (!state) return file;
   const out = [["export", "STEP", "The exact shapes, for other CAD programs", () => exportAs("step")], ["export", "STL", "Triangles only, for 3D printing", () => exportAs("stl")], ["export", "3MF", "For 3D printing, with names and colours", () => exportAs("3mf")], ["export", "OBJ", "Triangles with the names of the bodies", () => exportAs("obj")], ...parts.flatMap(p => p.exports?.() || [])].map(([i, name, tip, act]) => [i, "Export " + name, tip, act]);
   return [...tools, ...partMenus().flatMap(([, own]) => own.flatMap(m => m.items())), ...file, ["save", "Save copy", "The design as a file SolidCraft opens (Ctrl+S)", () => save()], ...(state.canUndo ? [["undo", "Undo", "Take the last change back (Ctrl+Z)", () => step("undo")]] : []), ...(state.canRedo ? [["redo", "Redo", "Make it again (Ctrl+Shift+Z)", () => step("redo")]] : []), ["fold", "Collapse the browser", "Only the design's own row", () => { open.clear(); renderTree(); }], ["fold", "Expand the browser", "All components with their bodies", () => { open.add("root"); for (const c of state.components) open.add(c.id); renderTree(); }], ["params", "Parameters", "The design's numbers by their names", () => { page.close(); tab = "params"; renderPane(); renderTools(); }], ...out, ...(view ? seen.map(([name, tip, act]) => ["home", name, tip, act]) : [])];

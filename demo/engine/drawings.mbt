@@ -455,7 +455,21 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
         guard beside is Some(beside) else {
           raise Unfit("Choose the side of the view the new one goes to.")
         }
-        told(d.add_projected(parent, beside, at, bodies_to_draw(s), ids))
+        told(
+          d.add_projected(
+            parent,
+            beside,
+            at,
+            bodies_to_draw(s),
+            ids,
+            axonometry=if beside is Diagonal(_, _) &&
+              asked.get("dimetric") is Some(True) {
+              Dimetric
+            } else {
+              Isometric
+            },
+          ),
+        )
       }
       "detail" =>
         told(
@@ -528,6 +542,30 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
             },
             other_side: asked.get("other_side") is Some(True),
             decimals: asked_whole(asked, "decimals").unwrap_or(usual.decimals),
+          },
+          bodies,
+          ids,
+          lettering?=sheet_letters.val,
+        )
+        made["dimension"] = id_text(id)
+        next
+      }
+      "overall" => {
+        let bodies = bodies_to_draw(s)
+        guard asked_text(asked, "body") is Some(key) &&
+          s.model.bodies().iter().find_first(b => b.key == key) is Some(body) else {
+          raise Unfit("The body is not there any more.")
+        }
+        let (next, id) = d.add_overall(
+          view(),
+          body.name,
+          height=asked.get("height") is Some(True),
+          path=body.path,
+          {
+            ..@drawing.NewDimension::usual(),
+            decimals: asked_whole(asked, "decimals").unwrap_or(
+              @drawing.NewDimension::usual().decimals,
+            ),
           },
           bodies,
           ids,

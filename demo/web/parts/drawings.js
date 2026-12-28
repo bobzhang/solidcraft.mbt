@@ -242,7 +242,32 @@ export default page => {
   const TAKES = { corner: "a corner, or the edge of a hole for its middle,", edge: "a line", face: "the line that shows the face from its side", axis: "the edge of a round face" };
   /** What an end of a dimension is called: `slot` of `n`. */
   const endName = (slot, n) => ({ a: "First end", b: "Second end", edge: "Its line", face: "Its face", origin: "The first point" }[slot] || `Point ${+slot + (n.some(e => e.slot === "origin") ? 2 : 1)}`);
-  const aims = (dimension, all) => all.map(e => page.button(endName(e.slot, all), () => { aim = { dimension, ...e }; begin_("attach"); }));
+  const aims = (dimension, all) => all.map(e => page.button(endName(e.slot, all), () => { aim = { dimension, ...e }; begin_("attach"); facesFor(); }));
+  /** The faces that the end can go to, for those that no line of the view shows. */
+  async function facesFor() {
+    const mine = aim, asked = JSON.stringify({ drawing: at.drawing, dimension: mine.dimension, slot: mine.slot });
+    if (mine.takes !== "face" && mine.takes !== "axis") return;
+    let found; try { found = (await long(d => d.call("drawing_faces", asked))).faces; } catch { return; }
+    if (aim !== mine || hand?.kind !== "attach") return;
+    mine.faces = found || []; page.redraw();
+  }
+  const light = f => { aim.lit = f; marks(); };
+  function faceList() {
+    if (hand.kind !== "attach" || !aim.faces?.length) return [];
+    const view = aim.faces.length > 60 ? aim.faces.slice(0, 60) : aim.faces;
+    return [el("p", { className: "dim", textContent: "Or choose a face, also one that this view doesn't show, by what the dimension would then read:" }),
+      el("ul", { id: "drawings-faces", className: "list" }, ...view.map((f, n) => el("li", {}, el("button", { className: "link", textContent: `${+f.value.toFixed(3)}: ${f.name} of ${f.body}`, onpointerenter: () => light(f), onpointerleave: () => light(null), onfocus: () => light(f), onblur: () => light(null),
+        onclick: () => { const { dimension, slot } = aim; hand = null; act("Attaching the dimension", { do: "attach", drawing: at.drawing, dimension, slot, body: f.body, face: f.name, nth: n }); } })))),
+      ...(view.length < aim.faces.length ? [el("p", { className: "dim", textContent: `And ${aim.faces.length - view.length} more, not listed.` })] : [])];
+  }
+  /** The whole width or height of a body as a dimension. */
+  let whole = "";
+  function ofWhole(v) {
+    const all = page.state.bodies; if (!all.length || v.kind === "flat") return [];
+    const now = () => all.find(b => b.key === whole) || all[0], go = height => act("Adding the dimension", { do: "overall", drawing: at.drawing, view: v.id, body: now().key, height, decimals: +measure.decimals });
+    return [el("p", { className: "dim", textContent: all.length > 1 ? "The size of a whole body:" : "The size of the whole body:" }), ...(all.length > 1 ? [pick("Its body", now().key, all.map(b => [b.key, b.name]), v => { whole = v; })] : []), row(page.button("Its width", () => go(false)), page.button("Its height", () => go(true)))];
+  }
+  let dimetric = false; // a view from a corner is drawn so
   const HANDS = {
     centres: { title: "New centre marks", many: true, done: "Make the marks", ask: n => (n ? "Click more circles, or make the marks." : "Click a circle. Two get a line between them, three or more a circle through their middles."), what: "Adding the centre marks" },
     dimension_set: { title: "New row of dimensions", many: true, get least() { return row_.kind === "ordinate" ? 2 : 3; }, done: "Put them on the sheet", ask: n => [`Click the corners to measure ${row_.kind === "chain" ? "from each to the next" : "from the first"}. For the middle of a hole, click its edge.`, "Click the next corner, or the edge of a hole."][n > 1 && n < HANDS.dimension_set.least ? 1 : n] || "Click more, or put them on the sheet. Drag them where they should go afterwards.", what: "Adding the dimensions", more: () => ({ kind: row_.kind, direction: row_.direction, decimals: +measure.decimals, ...beside() }) },
@@ -257,7 +282,7 @@ export default page => {
     revision_tag: { title: "New revision tag", picks: 0, place: true, ask: () => "Click where on the sheet the revision changed something.", what: "Adding the tag", more: () => ({ revision: tagged }) },
     attach: { title: "Put the end of the dimension elsewhere", picks: 1, ask: () => `Click ${TAKES[aim.takes] || "the new place"} in the view of the dimension.`, what: "Attaching the dimension", more: () => ({ dimension: aim.dimension, slot: aim.slot }) },
     attach_balloon: { title: "Point the balloon at another line", picks: 1, ask: () => "Click a line of the part in the view of the balloon.", what: "Attaching the balloon", more: () => ({ balloon: aim.balloon }) },
-    projected: { title: "New view beside this one", picks: 0, place: true, ask: () => "Click where it goes: beside, above or below the view, or between for a view from a corner.", what: "Adding the view" },
+    projected: { title: "New view beside this one", picks: 0, place: true, more: () => ({ dimetric }), ask: () => "Click where it goes: beside, above or below the view, or between for a view from a corner.", what: "Adding the view" },
     break: { title: "Shorten the view", picks: 2, free: true, ask: n => (n ? "Click where the view goes on." : "Click where the part that isn't wanted begins."), what: "Shortening the view", more: () => ({ gap: +shorten.gap }) },
     section: { title: "New section with corners", line: true, done: "Cut along it", ask: n => (n < 2 ? "Click the points of the cutting line, from one side of the part to the other." : n === 2 ? "Click on for a half section, with one corner, or for a stepped one." : "Click on, or cut along it."), what: "Adding the section" },
   };
@@ -611,7 +636,7 @@ export default page => {
   function pickedLines() {
     const ink = overPaper("drawings-picked"), k = place.k, h = sheet.size[1];
     const paper = hand && HANDS[hand.kind].paper, going = paper ? [...hand.line, ...(hand.near ? [hand.near] : [])] : [];
-    for (const { line } of dim ? dim.picks : paper ? (going.length ? [{ line: shapes.outline(hand.kind, going) }] : []) : hand.line.length ? [{ line: hand.line }] : hand.picks) {
+    for (const { line } of dim ? dim.picks : paper ? (going.length ? [{ line: shapes.outline(hand.kind, going) }] : []) : hand.line.length ? [{ line: hand.line }] : hand.kind === "attach" && aim.lit ? aim.lit.lines.map(line => ({ line })) : hand.picks) {
       const one = document.createElementNS(ns, line.length > 1 ? "polyline" : "circle");
       if (line.length > 1) one.setAttribute("points", line.map(([x, y]) => `${x * k},${(h - y) * k}`).join(" "));
       else { one.setAttribute("cx", line[0][0] * k); one.setAttribute("cy", (h - line[0][1]) * k); one.setAttribute("r", 5); }
@@ -674,7 +699,7 @@ export default page => {
       ...(v.error || v.kind === "detail" || v.kind === "flat" ? [] : [row(page.button("Show a part of it larger", () => { part = { view: v.id, from: null }; why = ""; page.redraw(); }), ...(v.kind === "section" ? [] : [page.button("Cut through it", () => { part = { view: v.id, from: null, cut: true }; why = ""; page.redraw(); }), page.button("Cut with corners", () => begin_("section"))]), page.button("Square to an edge", () => begin_("auxiliary")))]),
       ...(v.error || v.kind !== "base" ? [] : [row(page.button("Leave a piece out", () => begin_("break")), ...(v.breaks ? [page.button("Whole again", () => act("Making the view whole", { do: "mend", drawing: at.drawing, view: v.id }))] : []))]),
       ...settings.ofView(v),
-      ...(v.error ? [] : fromModel(v)),
+      ...(v.error ? [] : [...ofWhole(v), ...fromModel(v)]),
       ...toSheet(v),
       ...(v.error || v.left_out_marks === undefined ? [] : [
         tick("Centre marks on its holes", v.left_out_marks !== null, on => act("Changing the view", { do: "automatic_marks", drawing: at.drawing, view: v.id, on })),
@@ -765,7 +790,8 @@ export default page => {
       ...(hand.kind === "frame" ? frameFields(frameNew, hand.picks.length ? !!hand.picks[0].dimension : undefined) : []),
       ...(hand.kind === "datum" ? [page.field("Its letters", letter, v => { letter = v; }, "Empty: the next free ones")] : []),
       ...(hand.kind === "break" ? [page.field("Gap on the paper, in mm", shorten.gap, v => { shorten.gap = v; })] : []),
-      ...(h.fields?.() || []),
+      ...(h.fields?.() || []), ...faceList(),
+      ...(hand.kind === "projected" ? [pick("A view from a corner is", dimetric ? "di" : "iso", [["iso", "Isometric: all three ways as long"], ["di", "Dimetric: the depth at half its length"]], v => { dimetric = v === "di"; })] : []),
       ...(h.line ? [tick("Look to the left of the line", slice.left, left => { slice.left = left; })] : []),
       row(...(h.done && n >= (h.least || (h.line ? 2 : 1)) ? [page.button(h.done, () => (h.paper ? paperDone() : handDone()), true)] : []), page.button("Leave it", handOff)),
     ];

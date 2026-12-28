@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 640 can be done in it and 89 partly; designs made with 2 more open and rebuild. 398 are not there.
+Of 1129 commands that make sense in a web page, 652 can be done in it and 95 partly; designs made with 2 more open and rebuild. 380 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -26,18 +26,18 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Configurations | 10 | 10 | 0 | 0 | 0 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
 | Inspect | 44 | 44 | 0 | 0 | 0 | 0 |
-| Files | 37 | 10 | 8 | 0 | 11 | 8 |
+| Files | 37 | 10 | 9 | 0 | 10 | 8 |
 | Documents | 5 | 4 | 0 | 0 | 1 | 0 |
 | Edit | 5 | 5 | 0 | 0 | 0 | 0 |
 | appearance | 10 | 3 | 1 | 0 | 6 | 0 |
 | assembly | 12 | 12 | 0 | 0 | 0 | 0 |
 | body | 9 | 3 | 1 | 0 | 5 | 0 |
-| browser | 19 | 9 | 4 | 0 | 6 | 0 |
+| browser | 19 | 9 | 5 | 0 | 5 | 0 |
 | canvas | 8 | 6 | 0 | 0 | 2 | 0 |
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 101 | 18 | 0 | 6 | 0 |
+| drawing | 125 | 103 | 16 | 0 | 6 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -47,14 +47,14 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | layout | 6 | 0 | 0 | 0 | 6 | 0 |
 | library | 18 | 0 | 0 | 0 | 13 | 5 |
 | material | 8 | 4 | 2 | 0 | 2 | 0 |
-| mesh | 3 | 0 | 0 | 0 | 3 | 0 |
+| mesh | 3 | 0 | 2 | 0 | 1 | 0 |
 | model | 7 | 1 | 0 | 0 | 6 | 0 |
 | motion | 13 | 8 | 1 | 0 | 4 | 0 |
 | note | 4 | 4 | 0 | 0 | 0 | 0 |
 | occurrence | 9 | 7 | 1 | 0 | 1 | 0 |
 | panel | 25 | 3 | 2 | 0 | 20 | 0 |
 | parameters | 18 | 12 | 3 | 0 | 3 | 0 |
-| parts | 6 | 0 | 0 | 0 | 6 | 0 |
+| parts | 6 | 4 | 2 | 0 | 0 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
 | pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
 | pulley | 1 | 1 | 0 | 0 | 0 | 0 |
@@ -68,7 +68,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | tab | 31 | 11 | 3 | 0 | 9 | 8 |
 | ui | 6 | 2 | 0 | 0 | 4 | 0 |
 | view | 64 | 35 | 6 | 0 | 23 | 0 |
-| weld | 16 | 0 | 0 | 0 | 16 | 0 |
+| weld | 16 | 6 | 2 | 0 | 8 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
 | assemble | 3 | 2 | 1 | 0 | 0 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 640 | 89 | 2 | 398 | 53 |
+| **All** | 1182 | 652 | 95 | 2 | 380 | 53 |
 
 ## Sketch
 
@@ -555,8 +555,9 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 | Save (Ctrl+S) | `file.save` | partly | Saves a copy to the downloads. |
 | Save As (Ctrl+Shift+S) | `file.save_as` | page |  |
 | Save As Mesh | `file.save_mesh` | page | STEP, STL, 3MF and OBJ. |
+| Convert STL to STEP | `file.stl_to_step` | partly | In two steps: Convert Mesh makes the solid in a design, and Export writes it as STEP. |
 
-Not there: `file.copy`, `file.gerber_files`, `file.import_cache_clear`, `file.insert_gerber`, `file.insert_mesh`, `file.move`, `file.stl_to_step`, `file.verify`, `file.verify_export`, `file.package`, `file.save_all`.
+Not there: `file.copy`, `file.gerber_files`, `file.import_cache_clear`, `file.insert_gerber`, `file.insert_mesh`, `file.move`, `file.verify`, `file.verify_export`, `file.package`, `file.save_all`.
 
 Outside: `file.gpg_keys`, `file.open_in_easyprint`, `file.send_to_slicer`, `file.slicers`, `file.trash`, `file.send_to_app`, `file.apps`, `file.locks`. Starts or asks other programs on the computer. Programs, files and windows of the computer, out of reach of a web page.
 
@@ -632,13 +633,14 @@ Not there: `body.edge_lines`, `body.print_face`, `body.print_faces`, `body.remov
 | Move Browser Items | `browser.move` | partly | Bodies only. |
 | Opacity | `browser.opacity` | page |  |
 | Rename Group | `browser.rename_group` | partly | Bodies only. |
+| Move to Component | `browser.reparent` | partly | A component, its steps or its bodies, one kind at a time. |
 | Ungroup | `browser.ungroup` | partly | Bodies only. |
 | Exit Isolation (Ctrl+Shift+I) | `browser.unisolate` | page |  |
 | Show/Hide | `browser.visibility` | page |  |
 | Show All | `browser.show_all` | page |  |
 | Swap Shown and Hidden | `browser.swap_visibility` | page |  |
 
-Not there: `browser.order`, `browser.reparent`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.show_hidden_at`, `browser.expand_visible`.
+Not there: `browser.order`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.show_hidden_at`, `browser.expand_visible`.
 
 ## canvas
 
@@ -706,11 +708,11 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Close Drawing | `drawing.close` | page |  |
 | Create Drawing | `drawing.create` | page |  |
 | Delete Drawing | `drawing.delete` | page |  |
-| Add Drawing Dimension | `drawing.dimension.add` | partly | Lengths, distances, angles, diameters and radii; rows of them from one to the next or from the first; no tolerances. |
+| Add Drawing Dimension | `drawing.dimension.add` | partly | Lengths, distances, angles, diameters and radii, whole bodies; rows of them from one to the next or from the first; its tolerance afterwards, under its settings. |
 | Edit Drawing Dimension | `drawing.dimension.edit` | partly | Place, text, decimals, tolerance, ends, kind, direction, side and reading; not which points a row of dimensions has. |
 | Model Dimensions | `drawing.dimension.from_model` | page |  |
 | Inspect Drawing Dimension | `drawing.dimension.inspect` | page |  |
-| Repair Drawing Dimension | `drawing.dimension.repair` | partly | A lost corner, line, axis or flat face is shown again by a click, a face by the line that shows it from its side; not a round face, and there is no list of faces. |
+| Repair Drawing Dimension | `drawing.dimension.repair` | page |  |
 | Export Sheet | `drawing.export` | page |  |
 | Delete Sheet Fill | `drawing.fill.delete` | page |  |
 | Edit Sheet Fill | `drawing.fill.edit` | page |  |
@@ -783,7 +785,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Inspect Center Circle | `drawing.center_circle.inspect` | page |  |
 | Remove Center Circle | `drawing.center_circle.remove` | page |  |
 | Add Center Marks from Holes | `drawing.center_marks.from_holes` | page |  |
-| Attach Drawing Dimension | `drawing.dimension.attach` | partly | Corners, lines, axes and flat faces seen from their side; not the face of a dimension of a round face. |
+| Attach Drawing Dimension | `drawing.dimension.attach` | page |  |
 | Set Dimension Spacing | `drawing.dimension_spacing.set` | page |  |
 | Drawing Dimension Snaps | `drawing.dimension.snaps` | page |  |
 | Open Drawing File | `drawing.open_file` | partly | It becomes a drawing of the design that is open; that it is the right one is told by the name of the file. |
@@ -883,7 +885,12 @@ Not there: `material.properties.directional`, `material.properties.validate`.
 
 ## mesh
 
-Not there: `mesh.convert`, `mesh.reduce`, `mesh.section_stack`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Convert Mesh | `mesh.convert` | partly | From an STL file into a design of its own: a design can't hold a mesh here. |
+| Reduce Mesh | `mesh.reduce` | partly | From an STL file into another one: a design can't hold a mesh here. |
+
+Not there: `mesh.section_stack`.
 
 ## model
 
@@ -969,7 +976,14 @@ Not there: `parameters.complete`, `parameters.graph`, `parameters.name_driven`.
 
 ## parts
 
-Not there: `parts.fastener`, `parts.insert`, `parts.library`, `parts.resize`, `parts.seats`, `parts.hole_size`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Insert Fastener | `parts.fastener` | partly | A spring washer can't be made yet, and a length can't be found from the parts it goes through. |
+| Insert Part | `parts.insert` | partly | A spring washer can't be made yet; a part goes into holes or to the origin, not to a place typed in. |
+| Standard Parts | `parts.library` | page |  |
+| Change Part Size | `parts.resize` | page |  |
+| Resolve Fastener Seats | `parts.seats` | page |  |
+| Size for a Hole | `parts.hole_size` | page |  |
 
 ## plugin
 
@@ -1119,7 +1133,18 @@ Not there: `view.frame`, `view.history_layout`, `view.layout`, `view.next_tab`, 
 
 ## weld
 
-Not there: `weld.create`, `weld.delete`, `weld.copy`, `weld.suppress`, `weld.to_bodies`, `weld.symbol.delete`, `weld.edit`, `weld.execution_class`, `weld.sequence`, `weld.size_up_to`, `weld.status`, `weld.symbol.place`, `weld.symbol.look`, `weld.symbol.visibility`, `weld.export`, `weld.import_points`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Weld | `weld.create` | partly | Fillet welds along straight edges. Butt, edge, seam, plug, spot, stud, surfacing and tack welds, passes, corners where beads meet and curved joints are refused in words, and symbols aren't drawn. |
+| Delete Weld | `weld.delete` | page |  |
+| Suppress Weld | `weld.suppress` | page |  |
+| Edit Welds | `weld.edit` | partly | Not the tests a weld is to pass. |
+| Execution Class | `weld.execution_class` | page |  |
+| Weld Sequence | `weld.sequence` | page |  |
+| Weld Status | `weld.status` | page |  |
+| Export Welds | `weld.export` | page |  |
+
+Not there: `weld.copy`, `weld.to_bodies`, `weld.symbol.delete`, `weld.size_up_to`, `weld.symbol.place`, `weld.symbol.look`, `weld.symbol.visibility`, `weld.import_points`.
 
 ## window
 

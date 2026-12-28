@@ -338,7 +338,7 @@ fn one_side(
       }
       if sides.length() == 1 {
         too_large(joint, i + 1, parts, size)
-      } else if no_corner(joint, parts) {
+      } else if names_two_parts(joint, line, parts) && no_corner(joint, parts) {
         cornerless += 1
         continue
       }
@@ -419,6 +419,36 @@ fn one_side(
     notices.push(PicksSkipped(skipped))
   }
   { beads, notices, }
+}
+
+///|
+/// Whether the points naming a joint lie on faces of two parts, by the first part with a face at
+/// each: those picked, then the others.
+fn names_two_parts(
+  joint : Joint,
+  line : Array[Picked],
+  parts : Array[Part],
+) -> Bool raise Refusal {
+  let order = []
+  for p in line {
+    if !order.contains(p.part) {
+      order.push(p.part)
+    }
+  }
+  for i in 0..<parts.length() {
+    if !order.contains(i) {
+      order.push(i)
+    }
+  }
+  let first = (p : Vec3) => {
+    for i in order {
+      if parts[i].face_within(p, ZONE) is Some(_) {
+        return Some(i)
+      }
+    }
+    None
+  }
+  first(joint.pair.0) is Some(a) && first(joint.pair.1) is Some(b) && a != b
 }
 
 ///|

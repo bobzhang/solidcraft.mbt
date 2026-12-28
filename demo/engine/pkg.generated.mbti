@@ -80,6 +80,8 @@ pub fn drawing_do(String) -> String
 
 pub fn drawing_ends(String) -> String
 
+pub fn drawing_faces(String) -> String
+
 pub fn drawing_file(String, String) -> String
 
 pub fn drawing_fonts(Int32, Int32) -> String
@@ -133,6 +135,8 @@ pub fn extract_refusal(String) -> String
 pub fn face_file(String) -> String
 
 pub fn faces(Int32) -> String
+
+pub fn facet(Int32, Double, Double, Bool) -> String
 
 pub fn film(String) -> String
 
@@ -242,6 +246,8 @@ pub fn measures() -> String
 
 pub fn mesh(Int32) -> Int32
 
+pub fn mesh_about(Int32) -> String
+
 pub fn mesh_left_out() -> Int32
 
 pub fn mesh_rough() -> Int32
@@ -258,11 +264,19 @@ pub fn param_users(String) -> String
 
 pub fn params_csv() -> String
 
+pub fn part_hole(String) -> String
+
+pub fn parts_library() -> String
+
 pub fn profile_figures(String) -> String
+
+pub fn rebuild(Int32, Double, Double, Bool) -> String
 
 pub fn redefine(Int32, String, Int32) -> String
 
 pub fn redo() -> Unit
+
+pub fn reduce_mesh(Int32, Double, Double, Bool) -> String
 
 pub fn rename(Int32, String) -> String
 
@@ -326,6 +340,12 @@ pub fn space_try(String) -> String
 
 pub fn stability(String) -> String
 
+pub fn standard_part(String) -> String
+
+pub fn standard_part_try(String) -> String
+
+pub fn standard_parts() -> String
+
 pub fn state() -> String
 
 pub fn step_form(Int32) -> String
@@ -363,6 +383,14 @@ pub fn used_file(String) -> String
 pub fn usual_radius() -> Double
 
 pub fn view_dxf(String) -> String
+
+pub fn weld(String) -> String
+
+pub fn weld_file(String) -> String
+
+pub fn weld_list() -> String
+
+pub fn weld_preview(String) -> String
 
 pub fn where_used(String, Bool) -> String
 

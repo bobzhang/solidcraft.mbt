@@ -146,7 +146,37 @@ fn Part::normal(self : Part, face : Int32, at : Vec3) -> Vec3 raise Refusal {
 }
 
 ///|
-/// The point of a face nearest `p`, where it is within `reach`.
+/// The point of a flat face's surface nearest `p`. The surface ends where the face's parameters
+/// do: at a wall's edges, but some way out from a cap's.
+fn Part::on_flat(self : Part, face : Int32, p : Vec3) -> Vec3? raise Refusal {
+  let f = self.brep.faces[face]
+  if f.nurbs is None {
+    let on = match f.surface {
+      Plane(origin~, u_axis~, v_axis~) => Some((origin, u_axis, v_axis))
+      PlaneThrough(origin~, u_point~, v_point~) =>
+        Some((origin, u_point - origin, v_point - origin))
+      _ => None
+    }
+    if on is Some((origin, x, y)) && dot(x, y).abs() < 1.0e-9 {
+      let ((u0, u1), (v0, v1)) = f.domain
+      let at = (axis : Vec3, lo : Double, hi : Double) => {
+        (dot(p - origin, axis) / dot(axis, axis)).max(lo).min(hi)
+      }
+      return Some(origin + x.scale(at(x, u0, u1)) + y.scale(at(y, v0, v1)))
+    }
+  }
+  let n = self.normal(face, p)
+  self
+  .edges()
+  .iter()
+  .filter(e => e.0.contains(face) && e.1.length() > 0)
+  .head()
+  .map(e => p - n.scale(dot(p - e.1[0], n)))
+}
+
+///|
+/// The point of a face's surface nearest `p`, where that is within `reach` of both `p` and the
+/// face itself: for a flat face it may lie beyond its outline.
 fn Part::nearest(
   self : Part,
   face : Int32,
@@ -160,6 +190,14 @@ fn Part::nearest(
   if d > reach {
     return None
   }
+  if self.flat(face) {
+    guard self.on_flat(face, p) is Some(q) else { return None }
+    return if length(q - p) <= reach && self.distances(q)[face] <= reach {
+      Some(q)
+    } else {
+      None
+    }
+  }
   let caster = self.caster()
   let slack = 1.0e-7 * (1.0 + d)
   let foot = match self.brep.faces[face].surface {
@@ -169,18 +207,7 @@ fn Part::nearest(
       let up = axis.scale(dot(v, axis))
       unit(v - up).map(out => frame.origin + up + out.scale(radius))
     }
-    _ =>
-      if self.flat(face) {
-        let n = self.normal(face, p)
-        let on = self
-          .edges()
-          .iter()
-          .filter(e => e.0.contains(face) && e.1.length() > 0)
-          .head()
-        on.map(e => p - n.scale(dot(p - e.1[0], n)))
-      } else {
-        None
-      }
+    _ => None
   }
   if foot is Some(q) && length(q - p) <= d + slack {
     return Some(q)

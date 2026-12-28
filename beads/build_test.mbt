@@ -504,7 +504,7 @@ test "a fillet from one face of a web under a plate is on the side asked" {
   inspect(
     refusal(one(top, "arrow"), parts),
     content=(
-      #|This port can't do that yet: a fillet here: a leg of this size runs off its face, or the faces don't meet in a straight corner
+      #|the weld's picks do not say where it goes: a fillet needs an edge, or the two faces that meet in its corner
     ),
   )
 }
@@ -616,6 +616,36 @@ test "the other side of an upright on a plate's end is refused" {
   let got = built(both, parts)
   assert_eq(got.beads.length(), 1)
   assert_true(got.notices.any(n => n is OtherSideNotBuilt(_)))
+}
+
+///|
+test "a plate picked beyond the end of its web is welded along the web" {
+  let base = block([0.0, 0.0, 0.0], [100.0, 60.0, 10.0])
+  let web = block([0.0, 26.0, 10.0], [40.0, 34.0, 50.0])
+  let parts = [("Base", base), ("Web", web)]
+  for y in [26.0, 25.9999963, 20.0] {
+    let line = [face("Base", base, [0.0, 0.0, 1.0], [60.0, y, 10.0])]
+    let one = built(fillet([("z", 5.0)], line, edit=flat_by_leg), parts)
+    assert_true(near(volume(one.beads), 500.0, 1.0e-6))
+    let other = built(
+      fillet([("z", 5.0)], line, edit=s => { ..flat_by_leg(s), side: "other", }),
+      parts,
+    )
+    assert_true(near(volume(other.beads), 500.0, 1.0e-6))
+    let both = built(
+      fillet([("z", 5.0)], line, edit=s => {
+        ..flat_by_leg(s),
+        both_sides: true,
+      }),
+      parts,
+    )
+    assert_eq(both.beads.length(), 2)
+    assert_true(both.notices.is_empty())
+  }
+  // Nearest to the web's end: along that.
+  let line = [face("Base", base, [0.0, 0.0, 1.0], [60.0, 30.0, 10.0])]
+  let end = built(fillet([("z", 5.0)], line, edit=flat_by_leg), parts)
+  assert_true(near(volume(end.beads), 100.0, 1.0e-6))
 }
 
 ///|

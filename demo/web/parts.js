@@ -59,6 +59,7 @@
 //                                   of the design's file in the memory
 //                     call(name, …)  bytes(name, files, …)  file(ending, file's name, name, …)
 //                                   as above; the page stays free meanwhile
+//                     made(name, files, …)  as bytes; the answer has the file the export made as `bytes`
 //                     end()  stops it at once, and what was asked fails; `ended` says so. It holds
 //                                   a design of its own: end it when it isn't needed.
 //   open(part) close() redraw()    `part` is the object above; redraw draws the panel again
@@ -87,6 +88,9 @@ import folders from "./parts/folders.js";
 import seeing from "./parts/seeing.js";
 import edit_face from "./parts/edit_face.js";
 import explode from "./parts/explode.js";
+import welds from "./parts/welds.js";
+import mesh from "./parts/mesh.js";
+import standard from "./parts/standard.js";
 import files from "./parts/files.js";
 import gears from "./parts/gears.js";
 import history from "./parts/history.js";
@@ -114,4 +118,4 @@ import views from "./parts/views.js";
 import picture from "./parts/picture.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, gears, studies, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];
+export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, standard, welds, gears, studies, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, mesh, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];
