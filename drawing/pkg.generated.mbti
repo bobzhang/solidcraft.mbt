@@ -284,9 +284,10 @@ pub fn Drawing::add_fill(Self, UInt64, FillOutline, FillLook, IdSource, model? :
 pub fn Drawing::add_flat(Self, UInt64, String, FlatLie, Scale?, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_image(Self, UInt64, Bytes, @geom.Aabb2, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_model_dimensions(Self, UInt64, @build.Model, Bodies, IdSource, lettering? : Lettering, sketch? : UInt64, feature? : UInt64, body? : String) -> (Self, ModelDimensions) raise DrawingError
+pub fn Drawing::add_overall(Self, UInt64, String, height~ : Bool, path? : Array[UInt64], NewDimension, Bodies, IdSource, lettering? : Lettering) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_parts_list(Self, UInt64, ListLook, () -> Result[Subject, DrawingError], Lettering?, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_pattern(Self, BuiltInPattern, IdSource) -> (Self, UInt64) raise DrawingError
-pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource, axonometry? : Axonometry) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision(Self, Map[String, String], IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision_table(Self, UInt64, () -> Result[Subject, DrawingError], Lettering?, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision_tag(Self, UInt64, UInt64, @values.Vec2, IdSource, size? : Double, text? : String) -> (Self, UInt64) raise DrawingError
@@ -316,6 +317,7 @@ pub fn Drawing::dimension_snaps(Self, UInt64, SheetPicture, Bodies, Lettering) -
 pub fn Drawing::dimension_spacing(Self) -> Double
 pub fn Drawing::dimensions(Self) -> Array[UInt64]
 pub fn Drawing::drag_dimension(Self, UInt64, @values.Vec2, Bodies, Lettering) -> Self raise DrawingError
+pub fn Drawing::faces_for(Self, UInt64, DimensionSlot, Bodies) -> Array[FittingFace] raise DrawingError
 pub fn Drawing::files(Self) -> Array[(String, Bytes)]
 pub fn Drawing::fill_outlines(Self, UInt64, model? : @build.Model) -> (Array[FillOutline], Int32) raise DrawingError
 pub fn Drawing::fills(Self) -> Array[DrawnFill] raise DrawingError
@@ -352,7 +354,7 @@ pub fn Drawing::patterns(Self) -> Array[(UInt64, String, String)] raise DrawingE
 pub fn Drawing::pick(Self, UInt64, @values.Vec2, Bodies) -> Picked? raise DrawingError
 pub fn Drawing::picture(Self, UInt64, () -> Result[Bodies, DrawingError], () -> Result[Subject, DrawingError], Lettering?) -> SheetPicture raise DrawingError
 pub fn Drawing::place_symbol(Self, UInt64, UInt64, @values.Vec2, IdSource, scale? : Double, angle? : Double, answers? : Map[String, String], pick? : (Picked, Bodies)) -> (Self, UInt64) raise DrawingError
-pub fn Drawing::projection_for(Self, UInt64, @values.Vec2) -> ProjectionFor raise DrawingError
+pub fn Drawing::projection_for(Self, UInt64, @values.Vec2, axonometry? : Axonometry) -> ProjectionFor raise DrawingError
 pub fn Drawing::properties(Self) -> Map[String, @json.Json]
 pub fn Drawing::read(@json.Json, files? : (String) -> Bytes? raise DrawingError) -> Self raise DrawingError
 pub fn Drawing::read_dimension(Self, UInt64, Bodies) -> Reading raise DrawingError
@@ -541,6 +543,14 @@ pub(all) enum FindingKind {
   NotCovered
 }
 pub fn FindingKind::name(Self) -> String
+
+pub struct FittingFace {
+  body : String
+  name : String
+  value : Double
+  lines : Array[Array[@values.Vec2]]
+  picked : Picked
+}
 
 pub(all) enum FlatLie {
   Turned(Int32)
@@ -1104,6 +1114,7 @@ pub struct ShownNote {
   id : UInt64
   view : UInt64?
   box : @geom.Aabb2
+  text_box : @geom.Aabb2?
   text : String
   fields : Bool
 }

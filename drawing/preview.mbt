@@ -93,6 +93,7 @@ pub fn Drawing::projection_for(
   self : Drawing,
   parent : UInt64,
   offset : Vec2,
+  axonometry~ : Axonometry = Isometric,
 ) -> ProjectionFor raise DrawingError {
   guard self.view(parent) is Some(from) else {
     raise Invalid("no view \{encode_id(parent)}")
@@ -113,7 +114,10 @@ pub fn Drawing::projection_for(
     view_json(
       id,
       from.sheet,
-      beside.kind_json(parent),
+      match beside {
+        Side(_) => beside.kind_json(parent, Isometric)
+        Diagonal(_, _) => beside.kind_json(parent, axonometry)
+      },
       match beside {
         Side(_) => Aligned(0.0)
         Diagonal(_, _) => At(vec2(0.0, 0.0))

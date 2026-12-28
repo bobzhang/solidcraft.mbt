@@ -449,28 +449,43 @@ pub fn Drawing::add_base(
 
 ///|
 /// The stored kind of a view beside view `parent`.
-fn Beside::kind_json(self : Beside, parent : UInt64) -> Json {
+fn Beside::kind_json(
+  self : Beside,
+  parent : UInt64,
+  axonometry : Axonometry,
+) -> Json raise DrawingError {
   match self {
-    Side(side) =>
+    Side(side) => {
+      require(
+        axonometry is Isometric,
+        "only a pictorial view has an axonometry",
+      )
       {
         "projected": {
           "parent": id_json(parent),
           "side": Json::string(side.name()),
         },
       }
+    }
     Diagonal(right, up) => {
       let up = if up > 0.0 { "above" } else { "below" }
       let right = if right > 0.0 { "right" } else { "left" }
-      {
-        "pictorial": { "parent": id_json(parent), "diagonal": "\{up}_\{right}" },
+      let inner : Map[String, Json] = Map([
+        ("parent", id_json(parent)),
+        ("diagonal", Json::string("\{up}_\{right}")),
+      ])
+      if !(axonometry is Isometric) {
+        inner["axonometry"] = axonometry.to_json()
       }
+      { "pictorial": Json::object(inner) }
     }
   }
 }
 
 ///|
 /// The drawing with a view made from view `parent`, on a side of it or a diagonal, and the new
-/// view's id. With no place it goes 20 mm past its parent.
+/// view's id. With no place it goes 20 mm past its parent. `axonometry` is for a diagonal's
+/// pictorial view.
 pub fn Drawing::add_projected(
   self : Drawing,
   parent : UInt64,
@@ -478,13 +493,14 @@ pub fn Drawing::add_projected(
   position : Vec2?,
   bodies : Bodies,
   ids : IdSource,
+  axonometry~ : Axonometry = Isometric,
 ) -> (Drawing, UInt64) raise DrawingError {
   guard self.view(parent) is Some(from) else {
     raise Invalid("no view \{encode_id(parent)}")
   }
   let id = self.new_id(ids)
   let parent_centre = self.view_centre(parent)
-  let kind = beside.kind_json(parent)
+  let kind = beside.kind_json(parent, axonometry)
   let make = (at : Vec2) => {
     let place : ViewPlace = match beside {
       Side(side) => Aligned(side.along(at))

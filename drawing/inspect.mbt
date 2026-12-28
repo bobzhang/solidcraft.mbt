@@ -110,6 +110,21 @@ pub fn Drawing::inspect(
         if picture.notes.iter().find_first(n => n.id == id) is Some(note) {
           out["text"] = Json::string(note.text)
           out["box_mm"] = box_json(note.box)
+          let sheet = match note.view {
+            Some(view) => self.view(view).map(v => v.sheet)
+            None =>
+              match Note::read(record).on {
+                Sheet(sheet) => Some(sheet)
+                View(_) => None
+              }
+          }
+          if note.text_box is Some(text_box) &&
+            sheet is Some(sheet) &&
+            self.sheet(sheet) is Some(sheet) &&
+            Note::read(record).off_paper(text_box, sheet.paper.size_mm())
+            is Some(why) {
+            out["warnings"] = Json::array([Json::string(why)])
+          }
         }
         let note = Note::read(record)
         out["align"] = match note.align.unwrap_or(Left) {
@@ -242,6 +257,9 @@ fn Drawing::tell_dimension(
     out["to_check"] = "what it measures was told from others by the value or the place saved with it"
   }
   out["value"] = shown(found.value)
+  if bodies.short_edge(d, view.basis, found) is Some(why) {
+    out["warnings"] = Json::array([Json::string(why)])
+  }
   if d.kind is (Chain(_, _) | Baseline(_, _, _) | Ordinate(_, _, _)) {
     out["members"] = Json::array(
       found.members.map(value => {
@@ -443,4 +461,57 @@ fn Drawing::tell_centre(
   } catch {
     e => Some(e)
   }
+}
+
+///|
+/// How much farther than a measured edge its body must reach for a word on it, in millimetres.
+const EDGE_SHORT_MM : Double = 1.0e-3
+
+///|
+/// What to say when a length reads less than its body reaches the same way: its edge stops where a
+/// corner is rounded or chamfered, so it isn't the body's width or height. None too where that reach
+/// can't be told.
+fn Bodies::short_edge(
+  self : Bodies,
+  d : Dimension,
+  basis : Plane,
+  found : Measured,
+) -> String? {
+  guard d.kind is Length(edge, way, ..) && !self.unfolded else { return None }
+  let along = match way {
+    Horizontal => Some(basis.x)
+    Vertical => Some(basis.y)
+    Along(v) => (basis.x.scale(v.x) + basis.y.scale(v.y)).normalized()
+    Aligned =>
+      if found.points is [a, b, ..] {
+        let run = b - a
+        (basis.x.scale(run.dot(basis.x)) + basis.y.scale(run.dot(basis.y))).normalized()
+      } else {
+        None
+      }
+  }
+  guard along is Some(along) &&
+    self.parts
+    .iter()
+    .find_first(p => p.name == edge.body && p.path == edge.path)
+    is Some(part) &&
+    part.along_own_axes(along) else {
+    return None
+  }
+  let reach = Some(self.reach_of(self.on_all_faces(part), along)) catch {
+    _ => None
+  }
+  guard reach is Some((from, to)) && to - from > found.value + EDGE_SHORT_MM else {
+    return None
+  }
+  Some(
+    "this edge reads \{fixed(found.value, 2)} mm but body `\{edge.body}` reaches \{fixed(to - from, 2)} mm the same way: the edge stops where a corner is rounded or chamfered. For the part's overall size add an overall dimension of the body",
+  )
+}
+
+///|
+/// Whether a direction runs along one of the axes a body was made on.
+fn Part::along_own_axes(self : Part, along : Vec3) -> Bool {
+  let own = self.vector_back(along)
+  [own.x, own.y, own.z].iter().any(c => c.abs() >= 1.0 - 1.0e-9)
 }

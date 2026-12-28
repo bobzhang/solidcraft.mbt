@@ -319,6 +319,86 @@ pub fn Drawing::attach_dimension(
 }
 
 ///|
+/// A face that fits a slot of a dimension.
+pub struct FittingFace {
+  /// The body it is on and its name there.
+  body : String
+  name : String
+  /// What the dimension would read with it: millimetres, or radians for an angle.
+  value : Double
+  /// Its edges on the sheet, to show it by.
+  lines : Array[Array[Vec2]]
+  /// For `repair_dimension` and `attach_dimension`.
+  picked : Picked
+}
+
+///|
+/// The faces that dimension `id` can measure to in a slot that takes a face or an axis: round ones
+/// and flat ones, seen or hidden, on the part the reference is on. None while another of its
+/// references is lost, as nothing can be measured then.
+pub fn Drawing::faces_for(
+  self : Drawing,
+  id : UInt64,
+  slot : DimensionSlot,
+  bodies : Bodies,
+) -> Array[FittingFace] raise DrawingError {
+  let d = self.stored_dimension(id)
+  let view = self.resolve(d.view)
+  let bodies = self.source_bodies(view, () => Ok(bodies))
+  guard d.kind.slots().iter().find_first(s => s.0 == slot) is Some((_, old)) else {
+    raise Invalid("this dimension's slots are \{d.kind.slots_told()}")
+  }
+  guard old is (OnFace(_) | OnLine(Axis(_))) else {
+    raise Invalid("this reference is no face: pick what it names on the view")
+  }
+  let frame = bodies.view_frame(view, self.view_centre(d.view))
+  let out = []
+  for part in bodies.parts {
+    guard part.path == old.path() && part.own.shape.brep is Some(brep) else {
+      continue
+    }
+    let named = bodies.named(part) catch { _ => continue }
+    let done : Set[String] = Set([])
+    for i in 0..<brep.faces.length() {
+      let name = part.own.shape.faces[i].name
+      guard done.insert_and_check(name) else { continue }
+      let face : ModelEdge = {
+        body: part.name,
+        feature: part.feature,
+        name,
+        path: part.path,
+      }
+      let now = if old is OnFace(_) { OnFace(face) } else { OnLine(Axis(face)) }
+      guard d.kind.with_slot(slot, now) is Some(kind) &&
+        !(kind is Outlines(a, b, _) && bodies.one_barrel(a.face, b.face)) else {
+        continue
+      }
+      let found = bodies.read_anew({ ..d, kind, }, view) catch { _ => continue }
+      let (_, _, pieces) = bodies.faces_of(face) catch { _ => continue }
+      let lines = []
+      for e, edge in brep.edges {
+        if edge.uses.iter().any(u => pieces.contains(u.face)) {
+          lines.push(
+            named
+            .points(e, PICK_STEPS)
+            .map(p => frame.to_paper(part.place.point(p))),
+          )
+        }
+      }
+      let line = lines.get(0).unwrap_or([])
+      out.push({
+        body: part.name,
+        name,
+        value: found.value,
+        lines,
+        picked: { what: ByFace(face), line, kind: "face", },
+      })
+    }
+  }
+  out
+}
+
+///|
 /// What a dimension with a new reference reads. Edges of like names must be told apart by that
 /// value, as they will be when it is read again.
 fn Bodies::read_anew(
@@ -449,6 +529,8 @@ fn Slot::taking(self : Slot, picked : Picked) -> Slot raise DrawingError {
     (OnLine(Edge(_)), Straight(e, _) | Round(e, ..) | Curved(e)) =>
       OnLine(Edge(e))
     (OnFace(_), Side(o)) => OnFace(o.face)
+    (OnFace(_), ByFace(face)) => OnFace(face)
+    (OnLine(Axis(_)), ByFace(face)) => OnLine(Axis(face))
     (OnLine(Axis(_)), Side(o)) => OnLine(Axis(o.face))
     (AtPoint(_), _) => raise Invalid("this reference is a corner: pick one")
     (OnEdge(_) | OnLine(Edge(_)), _) =>

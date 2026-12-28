@@ -392,7 +392,7 @@ pub fn Drawing::picture(
       unset = true
       continue
     }
-    let (items, text, fields) = try {
+    let (items, text, text_box, fields) = try {
       let note = read.unwrap_or_error()
       let text = note.says(values)
       let (items, why, lost) = self.note_items(
@@ -423,6 +423,7 @@ pub fn Drawing::picture(
       (
         items.filter_map(item => moved(item, middle)),
         text,
+        note.text_box(text, lettering).map(box => shifted(box, middle)),
         note.content.iter().any(part => part is Field(_, _)),
       )
     } catch {
@@ -436,7 +437,7 @@ pub fn Drawing::picture(
     }
     let group = { object: own, kind: Note, items, }
     let box = group.bounds()
-    shown_notes.push({ id: own, view, box, text, fields, })
+    shown_notes.push({ id: own, view, box, text_box, text, fields, })
     match view {
       Some(view) => {
         let box = shifted(box, -self.view_centre(view))
