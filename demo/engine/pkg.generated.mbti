@@ -8,6 +8,16 @@ pub fn add(String) -> String
 
 pub fn airfoil_read(String) -> String
 
+pub fn assemble(String) -> String
+
+pub fn assemble_drop(String) -> String
+
+pub fn assemble_grip(String) -> String
+
+pub fn assemble_try(String) -> String
+
+pub fn belts() -> String
+
 pub fn body_folder(String) -> String
 
 pub fn bom_file(String) -> String
@@ -36,6 +46,8 @@ pub fn chosen_set(String) -> String
 
 pub fn chosen_sets() -> String
 
+pub fn compare_picture(Int32, Int32, Int32, String) -> String
+
 pub fn component(String) -> String
 
 pub fn component_copies(String) -> String
@@ -60,9 +72,13 @@ pub fn dependents(Int32) -> String
 
 pub fn drawing_ahead(String) -> String
 
+pub fn drawing_columns(String) -> String
+
 pub fn drawing_design(Int32) -> String
 
 pub fn drawing_do(String) -> String
+
+pub fn drawing_ends(String) -> String
 
 pub fn drawing_file(String, String) -> String
 
@@ -74,21 +90,33 @@ pub fn drawing_holes(String) -> String
 
 pub fn drawing_import(Int32, String) -> String
 
+pub fn drawing_inspect(String) -> String
+
 pub fn drawing_keep(String) -> String
 
 pub fn drawing_open(Int32, String, Double) -> String
 
 pub fn drawing_pick(String) -> String
 
+pub fn drawing_projected(String) -> String
+
 pub fn drawing_review(String) -> String
 
+pub fn drawing_shorter(String) -> String
+
 pub fn drawing_show(String) -> String
+
+pub fn drawing_snaps(String) -> String
+
+pub fn drawing_status(String) -> String
 
 pub fn drawing_templates() -> String
 
 pub fn drawing_text() -> String
 
 pub fn drawings() -> String
+
+pub fn edit_face_net(String) -> String
 
 pub fn explode(String) -> String
 
@@ -119,6 +147,16 @@ pub fn folders() -> String
 pub fn frame_cuts() -> String
 
 pub fn frame_sections() -> String
+
+pub fn gear(String) -> String
+
+pub fn gear_sizes(String) -> String
+
+pub fn gear_try(String) -> String
+
+pub fn gears() -> String
+
+pub fn give_look(String) -> String
 
 pub fn go_back_to(Int32) -> String
 
@@ -186,11 +224,15 @@ pub fn link_files(Int32, String) -> String
 
 pub fn links() -> String
 
+pub fn look_of(String) -> String
+
 pub fn marker(Int32) -> Unit
 
 pub fn material(String) -> String
 
 pub fn materials() -> String
+
+pub fn meant(String) -> String
 
 pub fn measure(Int32) -> String
 
@@ -281,6 +323,8 @@ pub fn space_do(String) -> String
 pub fn space_facts(String) -> String
 
 pub fn space_try(String) -> String
+
+pub fn stability(String) -> String
 
 pub fn state() -> String
 

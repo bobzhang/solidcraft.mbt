@@ -1,0 +1,44 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/meshfix"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_TRIANGLES : Int32 = 1_000_000
+
+pub fn repair(ArrayView[@values.Vec3], ArrayView[(Int32, Int32, Int32)]) -> Repaired raise Refused
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub(all) struct Repaired {
+  points : Array[@values.Vec3]
+  triangles : Array[(Int32, Int32, Int32)]
+  report : Report
+}
+pub fn Repaired::said(Self) -> String?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Report {
+  mut doubled : Int32
+  mut split : Int32
+  mut unhooked : Int32
+  mut filled : Int32
+  mut added : Int32
+  mut scraps : Int32
+  mut slivers : Int32
+  mut folds : Int32
+  mut merged : Int32
+  mut sheets : Int32
+}
+
+// Type aliases
+
+// Traits
