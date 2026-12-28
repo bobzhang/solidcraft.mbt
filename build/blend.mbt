@@ -1,27 +1,6 @@
 // Fillets, chamfers and shells: which body their picks are on, and the names of the faces
 // they make. Ported from `crates/doc/src/eval.rs` (`blend_bodies`, `named_body`, `blend_body`),
-// `crates/doc/src/naming.rs` (`edge_names`) and `crates/doc/src/history_names.rs`
-// (`from_origins`). The picks on a body are found, and the blends built, by `dress`.
-
-///|
-/// The names of a body's edges: `<face A>|<face B>`, numbered when repeated.
-fn edge_names(brep : @brep.Brep, faces : Array[FaceName]) -> Array[String] {
-  let names = brep.edges.map(edge => {
-    sorted(used_faces(edge).filter_map(f => faces.get(f).map(n => n.name))).join(
-      "|",
-    )
-  })
-  for group in groups_of(names) {
-    let (name, same) = group
-    if same.length() > 1 {
-      let order = along_spread(same.map(j => (j, edge_middle(brep, j))))
-      for k, j in order {
-        names[j] = "\{name}~\{k + 1}"
-      }
-    }
-  }
-  names
-}
+// `crates/doc/src/naming.rs` and `crates/doc/src/history_names.rs` (`from_origins`). The picks on a body are found, and the blends built, by `dress`.
 
 ///|
 /// The faces along an edge, each once.
@@ -36,8 +15,7 @@ fn used_faces(edge : @brep.Edge) -> Array[Int32] {
 }
 
 ///|
-/// About the middle of an edge: of its ends. The original takes the mean of its drawn
-/// points; both only number edges between the same two faces.
+/// The middle between the ends of an edge.
 fn edge_middle(brep : @brep.Brep, edge : Int32) -> @values.Vec3 {
   guard brep.edges.get(edge) is Some(edge) &&
     brep.vertices.get(edge.vertices.0) is Some(a) &&
@@ -56,22 +34,18 @@ fn dressed_names(
   by_place : Bool,
   feature : UInt64,
 ) -> Array[FaceName] {
-  let named = (name : String, verified : Bool) => {
-    name,
-    synonyms: [],
-    aliases: [],
-    verified,
-    level: false,
-  }
+  let former = former_edge_names(source, target.faces)
   let blends = edge_names(source, target.faces).mapi((i, name) => {
-    named(
-      "F\{feature}:blend(\{name})",
+    made_from(
+      name,
+      former[i],
       source.edges.get(i) is Some(edge) &&
       used_faces(edge).all(f => target.faces.get(f) is Some(n) && n.verified),
+      n => "F\{feature}:blend(\{n})",
     )
   })
   let inner = target.faces.map(n => {
-    named("F\{feature}:inner(\{n.name})", n.verified)
+    made_from(n.name, n.before(), n.verified, n => "F\{feature}:inner(\{n})")
   })
   // The first of the rounds meeting at a vertex gives the patch there its name.
   let blended = made.faces.filter_map(from => {
@@ -292,7 +266,8 @@ fn Run::left_out_picks(
     let lost = match body {
       Some(b) =>
         match EdgeTable::of(self.bodies[b].shape, makers=self.makers()) {
-          Some(table) => table.locate(name, picks.points[i]) is Gone
+          Some(table) =>
+            overhearing(() => table.locate(name, picks.points[i])).0 is Gone
           None => false
         }
       None => {
@@ -300,7 +275,8 @@ fn Run::left_out_picks(
         for b in self.bodies {
           match EdgeTable::of(b.shape, makers=self.makers()) {
             Some(table) =>
-              lost = lost && table.locate(name, picks.points[i]) is Gone
+              lost = lost &&
+                overhearing(() => table.locate(name, picks.points[i])).0 is Gone
             None => lost = false
           }
         }
