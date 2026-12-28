@@ -247,9 +247,7 @@ fn Draft::turned_hole(
           }
           Some(Ball(center~, ..)) => {
             let r = center - origin
-            rims.is_empty() &&
-            !along.is_empty() &&
-            (r - out.scale(r.dot(out))).len() < slack
+            rims.is_empty() && (r - out.scale(r.dot(out))).len() < slack
           }
           _ => false
         }
@@ -342,10 +340,20 @@ fn TurnedHole::solid(
   // (grown, it goes on straight from half a wall outside the face, not wider and wider)
   // a mouth rounded by less than the wall leaves nothing round
   let first = if self.lip > 0.0 { 1 } else { 0 }
-  guard first < n else { raise no() }
+  // (a dimple is all ball)
+  let dimple = n == 0 && self.ball > 0.0
+  guard first < n || dimple else { raise no() }
   let round = self.lip - wall > 1.0e-9
   let mouth = if round {
     (at(self.points, 0).0, -wall)
+  } else if dimple {
+    let (up, grown) = (
+      -0.5 * wall - (at(self.points, 1).1 + self.ball),
+      self.ball + wall,
+    )
+    let across = grown * grown - up * up
+    guard across > 1.0e-9 else { raise no() }
+    (across.sqrt(), -0.5 * wall)
   } else {
     level(first, 0.5 * wall)
   }

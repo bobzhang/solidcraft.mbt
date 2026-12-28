@@ -139,7 +139,7 @@ fn names_twice(edges : Array[ModelEdge]) -> Bool {
 fn Drawing::centres_on(
   self : Drawing,
   id : UInt64,
-) -> Array[(UInt64, String, Result[Centre, DrawingError])] {
+) -> Array[(UInt64, UInt64, String, Result[Centre, DrawingError])] {
   let out = []
   for list in centre_lists {
     let (key, name) = list
@@ -153,7 +153,7 @@ fn Drawing::centres_on(
       let read : Result[Centre, DrawingError] = Ok(Centre::read(key, json)) catch {
         e => Err(e)
       }
-      out.push((view, name, read))
+      out.push((view, stored_id(json).unwrap_or(0UL), name, read))
     }
   }
   out
@@ -329,6 +329,42 @@ priv struct MarkedView {
 }
 
 ///|
+/// The circle through the centres of the holes with these rims, seen from the front: its centre, its
+/// radius, and each hole's.
+fn Bodies::pitch(
+  self : Bodies,
+  edges : Array[ModelEdge],
+  basis : Plane,
+) -> (Vec3, Double, Array[(Vec3, Double)]) raise DrawingError {
+  let holes = self.settled(
+    () => {
+      let out = []
+      for edge in edges {
+        let (radius, points) = self.whole_arc(edge, basis)
+        out.push((points[0], radius))
+      }
+      out
+    },
+    (a, b) => {
+      Array::makei(a.length(), i => i).all(i => {
+        near_points(a[i].0, b[i].0) &&
+        (a[i].1 - b[i].1).abs() <= 1.0e-6 * fmax(1.0, a[i].1)
+      })
+    },
+  )
+  let mut tol = 0.0
+  for edge in edges {
+    tol = fmax(tol, self.edges(edge).tolerance())
+  }
+  let (at, radius) = circle_through(
+    holes.map(hole => to_local(basis, hole.0)),
+    tol,
+    i => edges[i].name,
+  )
+  (basis.origin + basis.x.scale(at.x) + basis.y.scale(at.y), radius, holes)
+}
+
+///|
 /// The lines of a stored centre annotation, round its view's middle.
 fn MarkedView::centre(
   self : MarkedView,
@@ -368,34 +404,7 @@ fn MarkedView::centre(
       ]
     }
     Pitch(edges, over) => {
-      let holes = bodies.settled(
-        () => {
-          let out = []
-          for edge in edges {
-            let (radius, points) = bodies.whole_arc(edge, view.basis)
-            out.push((points[0], radius))
-          }
-          out
-        },
-        (a, b) => {
-          Array::makei(a.length(), i => i).all(i => {
-            near_points(a[i].0, b[i].0) &&
-            (a[i].1 - b[i].1).abs() <= 1.0e-6 * fmax(1.0, a[i].1)
-          })
-        },
-      )
-      let mut tol = 0.0
-      for edge in edges {
-        tol = fmax(tol, bodies.edges(edge).tolerance())
-      }
-      let (at, radius) = circle_through(
-        holes.map(hole => to_local(view.basis, hole.0)),
-        tol,
-        i => edges[i].name,
-      )
-      let at = view.basis.origin +
-        view.basis.x.scale(at.x) +
-        view.basis.y.scale(at.y)
+      let (at, radius, holes) = bodies.pitch(edges, view.basis)
       let (halves, lines) = pitch_circle(
         frame.to_paper(at),
         radius * scale,
@@ -459,13 +468,13 @@ fn Drawing::view_marked(
 
 ///|
 /// The centre marks and centre lines of a sheet's drawn views, the marks first, each with its view
-/// and round that view's middle. Why one isn't drawn goes to `missing`.
+/// and round that view's middle. Why one isn't drawn goes to `gaps`.
 fn Drawing::centre_groups(
   self : Drawing,
   sheet : Sheet,
   on_views : Map[UInt64, (ResolvedView, ViewPicture)],
   bodies : () -> Result[Bodies, DrawingError],
-  missing : Array[String],
+  gaps : Omitted,
 ) -> Array[(UInt64, Group)] {
   let marked = (view : UInt64) => {
     guard self.view_marked(sheet, view, on_views, bodies) is Some(on) else {
@@ -475,7 +484,7 @@ fn Drawing::centre_groups(
   }
   let out : Array[(UInt64, Group)] = []
   for one in self.centres_on(sheet.id) {
-    let (view, name, read) = one
+    let (view, own, name, read) = one
     // One on a view that isn't drawn goes with it.
     if !on_views.contains(view) {
       continue
@@ -491,7 +500,17 @@ fn Drawing::centre_groups(
       let items = on.shown(on.centre(centre))
       out.push((view, { object: centre.id, kind, items, }))
     } catch {
-      e => missing.push("a \{name} (\{e.message()})")
+      e =>
+        gaps.add(
+          e,
+          "a \{name}",
+          if name == "centre mark" {
+            CentreMark
+          } else {
+            CentreLine
+          },
+          own,
+        )
     } noraise {
       _ => ()
     }
@@ -504,7 +523,7 @@ fn Drawing::centre_groups(
       let on = marked(view.id)
       on.automatic(rule).map(items => on.shown(items))
     } catch {
-      e => missing.push("the automatic centre marks of a view (\{e.message()})")
+      e => gaps.add(e, "the automatic centre marks of a view", View, view.id)
     } noraise {
       groups =>
         for items in groups {

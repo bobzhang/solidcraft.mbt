@@ -1,0 +1,19 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/inspect",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/meshio",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/core/string",
+} for "test"

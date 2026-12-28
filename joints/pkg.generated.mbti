@@ -550,7 +550,7 @@ pub fn Setting::rigid_group_joints(Self, Assembly) -> Array[Joint]
 pub fn Setting::set_limits(Self, Assembly, UInt64, Int32, (String, String)?) -> Edited raise JointError
 pub fn Setting::sides_inside(Self, Assembly, Array[Origin]) -> Array[Inside]
 pub fn Setting::solve(Self, Assembly, held? : @sorted_map.SortedMap[(UInt64, Int32), Double], count? : Bool) -> Solution raise JointError
-pub fn Setting::take_hold(Self, Assembly, UInt64, @values.Vec3, corners? : Array[@values.Vec3], path? : Array[UInt64]) -> Drag raise JointError
+pub fn Setting::take_hold(Self, Assembly, UInt64, @values.Vec3, corners? : Array[@values.Vec3], path? : Array[UInt64], scope? : Scope) -> Drag raise JointError
 pub fn Setting::unmoved(Self, Assembly, Solution, Array[(UInt64, Int32)]) -> Array[(UInt64, String)]
 pub fn Setting::values_holding_poses(Self, Joint) -> Array[Double]?
 pub fn Setting::without_link(Self, Assembly, Int32) -> Assembly raise JointError

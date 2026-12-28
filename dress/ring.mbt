@@ -164,7 +164,8 @@ fn blend_ring(
     }
     let last = at(ring, (p + count - 1) % count)
     let next = at(ring, (p + 1) % count)
-    guard count >= 4 && last.edge == next.edge && last.edge != edge else {
+    // (three where the wall runs to a point, which is no edge)
+    guard count >= 3 && last.edge == next.edge && last.edge != edge else {
       raise NotCovered("a rim without a seam")
     }
     let seam = at(draft.edges, next.edge)

@@ -96,7 +96,9 @@ priv enum Tolerance {
 }
 
 ///|
-priv enum Role {
+/// A normal dimension, an auxiliary one in parentheses, or an exact one in a box. The last two take
+/// no tolerance.
+pub(all) enum Role {
   Normal
   Auxiliary
   Exact
@@ -104,7 +106,7 @@ priv enum Role {
 
 ///|
 /// How a dimension line ends.
-priv enum EndStyle {
+pub(all) enum EndStyle {
   FilledArrow
   ClosedArrow
   OpenArrow
@@ -527,7 +529,7 @@ fn Dimension::read(json : Json) -> Dimension raise DrawingError {
     decimals >= 0.0 && decimals <= 6.0 && decimals.floor() == decimals,
     "a dimension shows at most 6 decimals",
   )
-  {
+  let d : Dimension = {
     id: as_id(needed(f, "id")),
     view: as_id(needed(f, "view")),
     kind: read_measures(needed(f, "kind")),
@@ -582,6 +584,8 @@ fn Dimension::read(json : Json) -> Dimension raise DrawingError {
       None => false
     },
   }
+  d.check_settings()
+  d
 }
 
 ///|
@@ -589,7 +593,7 @@ fn Dimension::read(json : Json) -> Dimension raise DrawingError {
 fn Drawing::dimensions_on(
   self : Drawing,
   id : UInt64,
-) -> Array[(UInt64, Result[Dimension, DrawingError])] {
+) -> Array[(UInt64, Result[Dimension, DrawingError], UInt64)] {
   let out = []
   for json in self.stored("dimensions") {
     guard json is Object(fields) &&
@@ -601,11 +605,11 @@ fn Drawing::dimensions_on(
     let read : Result[Dimension, DrawingError] = Ok(Dimension::read(json)) catch {
       e => Err(e)
     }
-    out.push((view, read))
+    out.push((view, read, stored_id(json).unwrap_or(0UL)))
   }
   let order = Array::makei(out.length(), i => i)
   let key = (i : Int32) => {
-    let (view, read) = out[i]
+    let (view, read, _) = out[i]
     (view, if read is Ok(d) { d.id } else { 0UL })
   }
   order.sort_by((i, j) => {
@@ -632,6 +636,26 @@ fn Drawing::view_ends(
 }
 
 ///|
+/// How dimension `d` writes its numbers, on a design in `unit`.
+fn Drawing::number_style(
+  self : Drawing,
+  d : Dimension,
+  unit : String,
+) -> NumberStyle raise DrawingError {
+  let (_, mm) = self.length_unit(unit)
+  {
+    mm,
+    decimals: d.decimals,
+    fraction: match (d.fraction, given(self.record, "length_format")) {
+      (Some(fraction), _) => fraction
+      (None, Some(json)) => read_fraction(json)
+      (None, None) => 0
+    },
+    format: self.number_format(mm),
+  }
+}
+
+///|
 /// The dimension `d` as its view, whose lines are `items`, shows it, from the view's middle.
 fn Drawing::dimension_items(
   self : Drawing,
@@ -644,17 +668,7 @@ fn Drawing::dimension_items(
   neighbours : Array[Aabb2],
 ) -> Laid raise DrawingError {
   let found = bodies.measured(d, view)
-  let (_, mm) = self.length_unit(bodies.unit)
-  let style : NumberStyle = {
-    mm,
-    decimals: d.decimals,
-    fraction: match (d.fraction, given(self.record, "length_format")) {
-      (Some(fraction), _) => fraction
-      (None, Some(json)) => read_fraction(json)
-      (None, None) => 0
-    },
-    format: self.number_format(mm),
-  }
+  let style = self.number_style(d, bodies.unit)
   let cap = match (d.text_height, given(self.record, "text_height")) {
     (Some(cap), _) => cap
     (None, Some(json)) => as_number(json, "the drawing's text height")

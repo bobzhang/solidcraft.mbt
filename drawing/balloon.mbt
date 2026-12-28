@@ -179,30 +179,42 @@ fn Drawing::list_of(
 }
 
 ///|
+/// What balloon `b` reads of its parts list: its row's item, or why it has none, in a word and in a
+/// sentence.
+fn Drawing::balloon_row(
+  self : Drawing,
+  b : Balloon,
+  subject : () -> Result[Subject, DrawingError],
+) -> Result[String, (String, String)] raise DrawingError {
+  let unread = "its parts list can't be read for its part"
+  let table = match self.list_of(b) {
+    Ok(table) => table
+    Err(why) => return Err(("no_list", why))
+  }
+  guard table.kind is PartsList(list) else {
+    return Err(("no_list", "it has no parts list"))
+  }
+  let (listed, tree) = self.listed(list, false, subject) catch {
+    Invalid(_) => return Err(("unread", unread))
+    e => raise e
+  }
+  match listed.item_of(tree, b.edge.path) {
+    Ok(item) => Ok(item)
+    Err(NotFound) => Err(("not_found", unread))
+    Err(Reference) =>
+      Err(("reference", "it points at a reference, which no parts list counts"))
+    Err(NoRow) => Err(("no_row", "its parts list has no row for its part"))
+  }
+}
+
+///|
 /// What balloon `b` shows: its row's item in the list it reads, or why it has none.
 fn Drawing::balloon_item(
   self : Drawing,
   b : Balloon,
   subject : () -> Result[Subject, DrawingError],
 ) -> Result[String, String] raise DrawingError {
-  let table = match self.list_of(b) {
-    Ok(table) => table
-    Err(why) => return Err(why)
-  }
-  guard table.kind is PartsList(list) else {
-    return Err("it has no parts list")
-  }
-  let (listed, tree) = self.listed(list, false, subject) catch {
-    Invalid(_) => return Err("its parts list can't be read for its part")
-    e => raise e
-  }
-  match listed.item_of(tree, b.edge.path) {
-    Ok(item) => Ok(item)
-    Err(NotFound) => Err("its parts list can't be read for its part")
-    Err(Reference) =>
-      Err("it points at a reference, which no parts list counts")
-    Err(NoRow) => Err("its parts list has no row for its part")
-  }
+  self.balloon_row(b, subject).map_err(why => why.1)
 }
 
 ///|
@@ -298,7 +310,7 @@ fn Drawing::balloon_items(
   subject : () -> Result[Subject, DrawingError],
   sheet : Sheet,
   lettering : Lettering,
-) -> (Array[Item], String, String?) raise DrawingError {
+) -> (Array[Item], String, String?, String?) raise DrawingError {
   let read = self.balloon_item(b, subject)
   let mut lost = None
   let found = try
@@ -333,7 +345,7 @@ fn Drawing::balloon_items(
     Ok(_) if lost is Some(_) => lost
     Ok(_) => why
   }
-  (items, item, why)
+  (items, item, why, lost)
 }
 
 ///|
@@ -389,6 +401,53 @@ pub fn Drawing::move_balloon(
   let fields = fields.copy()
   let place = at - self.view_centre(as_id(needed(fields, "view")))
   fields["at"] = [number(place.x), number(place.y)]
+  items[i] = Json::object(fields)
+  self.with_fields([("balloons", Json::array(items))])
+}
+
+///|
+/// The drawing with other settings of balloon `id`; what isn't given stays.
+/// `list`: the parts list it reads, `Some(None)` for its sheet's only one, else the drawing's.
+/// `along`: where its arrow ends along its edge, 0 to 1, `Some(None)` for the middle.
+/// `tip`: where its arrow ends on the sheet instead, `Some(None)` for its edge again.
+pub fn Drawing::change_balloon(
+  self : Drawing,
+  id : UInt64,
+  list? : UInt64?,
+  along? : Double?,
+  tip? : Vec2?,
+) -> Drawing raise DrawingError {
+  let items = self.stored("balloons")
+  guard items.search_by(item => stored_id(item) == Some(id)) is Some(i) &&
+    items[i] is Object(fields) else {
+    raise Invalid("the drawing has no balloon \{encode_id(id)}")
+  }
+  let fields = fields.copy()
+  if list is Some(list) {
+    put(fields, "parts_list", list.map(id_json))
+  }
+  if along is Some(along) {
+    require(
+      along is None || (along is Some(t) && finite(t)),
+      "a balloon's arrow ends 0 to 1 along its edge",
+    )
+    put(fields, "along", along.map(number))
+  }
+  if tip is Some(tip) {
+    let centre = self.view_centre(as_id(needed(fields, "view")))
+    require(
+      tip is None || (tip is Some(p) && p.is_finite()),
+      "a balloon's arrow ends at a place on the sheet",
+    )
+    put(
+      fields,
+      "tip",
+      tip.map(tip => {
+        let place = tip - centre
+        Json::array([number(place.x), number(place.y)])
+      }),
+    )
+  }
   items[i] = Json::object(fields)
   self.with_fields([("balloons", Json::array(items))])
 }

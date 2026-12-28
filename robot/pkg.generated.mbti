@@ -1,0 +1,96 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/robot"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn file_stem(String) -> String
+
+pub fn robot_of(@build.Model, String, chord? : Double, look? : (@build.Shown) -> (Double, Double, Double, Double)?) -> Robot raise Refused
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub(all) enum Collision {
+  AsMesh(String, @joints.Mat)
+  AsBox(@joints.Mat, @values.Vec3)
+  AsCylinder(@joints.Mat, Double, Double)
+  AsSphere(@joints.Mat, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Dynamics {
+  effort : Double?
+  velocity : Double?
+  damping : Double?
+  friction : Double?
+}
+
+pub struct Inertial {
+  mass : Double
+  centre : @values.Vec3
+  inertia : Array[Array[Double]]
+}
+
+pub struct Link {
+  name : String
+  path : Array[UInt64]
+  mesh_at : @joints.Mat
+  visual : String?
+  collision : Array[Collision]
+  color : (Double, Double, Double, Double)?
+  inertial : Inertial?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Mimic {
+  joint : Int32
+  multiplier : Double
+  offset : Double
+}
+
+pub struct Robot {
+  links : Array[Link]
+  joints : Array[RobotJoint]
+  meshes : Array[(String, Bytes)]
+  grounded : Bool
+  // private fields
+}
+pub fn Robot::frames(Self, (RobotJoint) -> Double) -> Array[@joints.Mat]
+pub fn Robot::mjcf(Self, String) -> (String, Array[String]) raise Refused
+pub fn Robot::sdf(Self, String, fixed? : Bool, description? : String) -> (Array[(String, Bytes)], Array[String]) raise Refused
+pub fn Robot::urdf(Self, String, prefix? : String, effort? : Double, velocity? : Double, mimic? : Bool) -> (String, Array[String]) raise Refused
+
+pub struct RobotJoint {
+  name : String
+  parent : Int32
+  child : Int32
+  origin : @joints.Mat
+  step : Step
+  axis : @values.Vec3
+  limit : (Double, Double)?
+  source : (UInt64, Int32)?
+  now : Double
+  ball : Bool
+  dynamics : Dynamics
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Step {
+  Fixed
+  Revolute
+  Prismatic
+}
+
+// Type aliases
+
+// Traits

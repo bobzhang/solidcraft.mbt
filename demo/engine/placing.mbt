@@ -46,6 +46,9 @@ fn place_points(s : Session, fields : Map[String, Json]) -> Json raise {
           "closest": point_json(p.nearest),
           "face": Json::number(p.face.to_double()),
         }
+        if body.faces.get(p.face) is Some(named) {
+          item["face_name"] = Json::string(named.name)
+        }
         if p.normal is Some(n) {
           item["normal"] = point_json(n)
         }

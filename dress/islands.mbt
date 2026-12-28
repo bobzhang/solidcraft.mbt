@@ -22,6 +22,52 @@ fn turned_area(points : Array[@values.Vec2]) -> Double raise DressError {
 }
 
 ///|
+/// How far a place is from an edge, and from the other pieces of its arc where a wall's seam cuts
+/// that: these are blended with it.
+fn Draft::off_arc(
+  self : Draft,
+  edge : Int32,
+  p : @values.Vec3,
+) -> Double raise DressError {
+  let e = at(self.edges, edge)
+  let mut far = e.nearest(p)
+  guard e.curve is Circle(frame~, radius~) && e.ends.0 != e.ends.1 else {
+    return far
+  }
+  let own = self.edge_faces(edge)
+  let ends = [e.ends.0, e.ends.1]
+  let seen = [edge]
+  // from piece to piece over the corners between them
+  for _ in self.edges {
+    let before = seen.length()
+    for i, o in self.edges {
+      guard !seen.contains(i) &&
+        (ends.contains(o.ends.0) || ends.contains(o.ends.1)) &&
+        o.curve is Circle(frame=other, radius=size) &&
+        (size - radius).abs() < 1.0e-9 &&
+        (other.origin - frame.origin).len() < 1.0e-9 else {
+        continue
+      }
+      // (the wall may be in two faces there)
+      let its = self.edge_faces(i) catch { _ => continue }
+      if [its.0, its.1]
+        .iter()
+        .any(f => {
+          (f == own.0 || f == own.1) && at(self.faces, f).surface is Plane(..)
+        }) {
+        seen.push(i)
+        ends.append([o.ends.0, o.ends.1])
+        far = fmin(far, o.nearest(p))
+      }
+    }
+    if seen.length() == before {
+      break
+    }
+  }
+  far
+}
+
+///|
 /// The island a loop of a flat face is the rim of, if the loop goes round a gap in the face and
 /// all that hangs on it ends in such loops of flat faces. None that has a face of `supports`.
 fn Draft::island(
@@ -253,7 +299,6 @@ fn blend_past_islands(
       Cut::Round(r) => r
       Flat(a, b) => fmax(a, b)
     }
-    let e = at(draft.edges, c.1)
     let (a, b) = draft.edge_faces(c.1)
     for f in [a, b] {
       for k, l in at(draft.faces, f).loops {
@@ -262,9 +307,9 @@ fn blend_past_islands(
         }
         let mut far = @double.infinity
         for p in draft.loop_points(l, 16) {
-          far = fmin(far, e.nearest(p))
+          far = fmin(far, draft.off_arc(c.1, p))
         }
-        if far < 2.5 * size && !l.iter().any(q => q.edge == c.1) {
+        if far < 1.8 * size && !l.iter().any(q => q.edge == c.1) {
           crowd += 1
         }
         if far < 2.0 * size && draft.island(f, k, supports) is Some(island) {
@@ -331,10 +376,25 @@ fn blend_past_islands(
   }
   let blended = Draft::of(made.body)
   let islands : Array[Beside] = []
+  let mut lost : DressError? = None
   for i in near {
-    let it = draft.lies_beside(blended, names, i.0, cuts, i.1, convex, style)
+    let it = draft.lies_beside(blended, names, i.0, cuts, i.1, convex, style) catch {
+      Refused(_) as e if !convex => {
+        lost = Some(e)
+        continue
+      }
+      e => raise e
+    }
     guard crossing || !(it.reach is Over) else { raise NotCovered(CROSSED) }
     islands.push(it)
+  }
+  if lost is Some(e) {
+    // beside another that the blend ends within the original keeps it, another way
+    raise if islands.iter().any(i => i.reach is Over) {
+      NotCovered("a hole or a boss inside a blend that ends within another")
+    } else {
+      e
+    }
   }
   if convex &&
     draft.refused_within(body, cuts, islands, style, crossing, blend)
@@ -345,7 +405,8 @@ fn blend_past_islands(
   // a whole rim with one hole or boss near it. (Of two posts of which the round ends within one,
   // the app left some of the rim as it was with the other up to 1.7 radii off, and in none of 149
   // designs from 1.8 on; with one alone in none of 72, all round the rim.)
-  let one_on_a_rim = islands.length() == 1 &&
+  let one_on_a_rim = islands.iter().filter(i => !(i.reach is Clear)).count() ==
+    1 &&
     crowd < 2 &&
     cuts.length() == 1 &&
     cuts
@@ -682,9 +743,8 @@ fn Draft::under_boss(
       Line(..) => {
         flat = true
         for c in cuts {
-          let c = at(self.edges, c.1)
-          let a = c.nearest(at(self.vertices, e.ends.0).point)
-          let b = c.nearest(at(self.vertices, e.ends.1).point)
+          let a = self.off_arc(c.1, at(self.vertices, e.ends.0).point)
+          let b = self.off_arc(c.1, at(self.vertices, e.ends.1).point)
           let slack = 1.0e-3 * width
           guard (a - width).abs() > slack && (b - width).abs() > slack else {
             close = true
@@ -713,7 +773,7 @@ fn Draft::under_boss(
     for q in at(at(self.faces, face).loops, rim) {
       let v = at(self.vertices, q.start(self)).point
       for c in cuts {
-        let d = at(self.edges, c.1).nearest(v) - width
+        let d = self.off_arc(c.1, v) - width
         guard d.abs() > 1.0e-3 * width else { raise unknown() }
         seam = seam || d < 0.0
       }
@@ -909,7 +969,7 @@ fn Draft::lies_beside(
           if on_face.contains(q.edge) {
             width = fmax(
               width,
-              edge.nearest(at(blended.edges, q.edge).middle()),
+              self.off_arc(c.1, at(blended.edges, q.edge).middle()),
             )
           }
         }
@@ -925,7 +985,7 @@ fn Draft::lies_beside(
   let mut near = @double.infinity
   let mut far = 0.0
   for p in points {
-    let d = edge.nearest(p)
+    let d = self.off_arc(c.1, p)
     near = fmin(near, d)
     far = fmax(far, d)
   }

@@ -512,7 +512,9 @@ fn ShadowReader::close_paths(
 }
 
 ///|
-/// Whether outlines cross themselves or each other away from where their stretches meet.
+/// Whether outlines cross themselves or each other away from where their stretches meet: by a few
+/// chords of a curve where they cross at a slight angle, as one does that touches the next stretch
+/// there. The original leaves out any crossing that near, and counts straight segments as chords.
 fn outlines_cross(
   loops : Array[@values.Loop2],
   joins : Array[@values.Vec2],
@@ -520,11 +522,16 @@ fn outlines_cross(
 ) -> Bool {
   let fine = fmax(tol, 1.0e-6) * 10.0
   let lines = loops.map(l => {
-    let out : Array[@values.Vec2] = []
+    let out : Array[(@values.Vec2, Double)] = []
     for s in l.segs {
       let points = @geom.seg_polyline(s, fine)
       for i in 0..<(points.length() - 1) {
-        out.push(points[i])
+        let chord = if s is Line(..) {
+          0.0
+        } else {
+          points[i].dist2(points[i + 1])
+        }
+        out.push((points[i], chord))
       }
     }
     out
@@ -533,12 +540,12 @@ fn outlines_cross(
     for b in a..<lines.length() {
       let lb = lines[b]
       for i in 0..<la.length() {
-        let (p0, p1) = (la[i], la[(i + 1) % la.length()])
+        let (p0, p1) = (la[i].0, la[(i + 1) % la.length()].0)
         for j in 0..<lb.length() {
           if a == b && (j <= i + 1 || (i == 0 && j + 1 == la.length())) {
             continue
           }
-          let (q0, q1) = (lb[j], lb[(j + 1) % lb.length()])
+          let (q0, q1) = (lb[j].0, lb[(j + 1) % lb.length()].0)
           let (d1, d2) = (p1 - p0, q1 - q0)
           let den = d1.cross2(d2)
           if den.abs() <= 1.0e-15 * d1.len2() * d2.len2() {
@@ -548,7 +555,12 @@ fn outlines_cross(
           let t = (q0 - p0).cross2(d1) / den
           if s >= 0.0 && s <= 1.0 && t >= 0.0 && t <= 1.0 {
             let x = p0 + d1.scale(s)
-            let reach = 4.0 * fmax(d1.len2(), d2.len2())
+            let slight = den.abs() <= 0.1 * d1.len2() * d2.len2()
+            let reach = if slight {
+              4.0 * fmax(fmax(la[i].1, lb[j].1), fine)
+            } else {
+              4.0 * fine
+            }
             if !joins.any(p => p.dist2(x) <= reach) {
               return true
             }

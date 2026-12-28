@@ -33,7 +33,7 @@ export default page => {
   }
   const me = {
     name: "frames",
-    menu: { title: "Inspect", icon: "measure", items: () => [["frame_member", "Cut list", "The members of the frames: how many, how long, how their ends are cut", () => { on = true; at = null; why = told = ""; list = null; page.open(me); read(); }]] },
+    menu: { title: "Details", icon: "params", items: () => [["frame_member", "Cut list", "The members of the frames: how many, how long, how their ends are cut", () => { on = true; at = null; why = told = ""; list = null; page.open(me); read(); }]] },
     changed: () => { list = null; told = ""; if (on) read(); },
     closed: () => { on = false; waits++; at = null; },
     bodies: () => true,

@@ -431,27 +431,44 @@ fn Draft::seamed_at(
       raise Broken("a wall that came apart at its seam")
     }
     let (up, down) = if one.1 > 0.0 { (one.0, two.0) } else { (two.0, one.0) }
-    // each from the new seam on
-    let from_seam = (l : Array[DUse], start : Double) => {
+    // each from the new seam on; where an edge lies along the place of the seam, from the end of
+    // it that is nearer to the other loop, so that the seam is not on that edge
+    let starts = (l : Array[DUse]) => {
+      let found : Array[(Int32, Double)] = []
       for k in 0..<l.length() {
         let (a, _) = out.use_ends(at(l, k))
         let off = (a.x - place) / turn
         if (off - off.round()).abs() < 1.0e-9 {
-          let made : Array[DUse] = []
-          let mut end = start
-          for q in rotated(l, k) {
-            let (a, b) = out.use_ends(q)
-            let by = ((end - a.x) / turn).round() * turn
-            made.push({ ..q, pcurve: shifted(q.pcurve, v2(by, 0.0)), })
-            end = b.x + by
-          }
-          return made
+          found.push((k, a.y))
         }
       }
+      found
+    }
+    let mut nearest : (Int32, Int32, Double)? = None
+    for p in starts(up) {
+      for q in starts(down) {
+        let gap = (p.1 - q.1).abs()
+        if nearest is None || (nearest is Some((_, _, d)) && gap < d) {
+          nearest = Some((p.0, q.0, gap))
+        }
+      }
+    }
+    guard nearest is Some((first_up, first_down, _)) else {
       raise Broken("a loop its new seam doesn't meet")
     }
-    let up = from_seam(up, place)
-    let down = from_seam(down, place + turn)
+    let from_seam = (l : Array[DUse], k : Int32, start : Double) => {
+      let made : Array[DUse] = []
+      let mut end = start
+      for q in rotated(l, k) {
+        let (a, b) = out.use_ends(q)
+        let by = ((end - a.x) / turn).round() * turn
+        made.push({ ..q, pcurve: shifted(q.pcurve, v2(by, 0.0)), })
+        end = b.x + by
+      }
+      made
+    }
+    let up = from_seam(up, first_up, place)
+    let down = from_seam(down, first_down, place + turn)
     let v0 = at(up, 0).start(out)
     let v1 = at(down, 0).start(out)
     let (a, _) = out.use_ends(at(up, 0))

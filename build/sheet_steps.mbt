@@ -348,7 +348,8 @@ fn Run::sheet_shape(
 ) -> Shape raise Failure {
   let own = made.names.mapi((i, n) => {
     match n {
-      Some(name) => { name, synonyms: [], aliases: [], verified: true, }
+      Some(name) =>
+        { name, synonyms: [], aliases: [], verified: true, level: false, }
       None => FaceName::unverified("F\{f.id}:face:\{i}")
     }
   })

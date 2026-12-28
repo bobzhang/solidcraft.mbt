@@ -11,7 +11,7 @@ export default page => {
   // ---- the notes over the picture
 
   const layer = el("div", { id: "keeps-notes" });
-  layer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none";
+  layer.style.cssText = "position:absolute;left:var(--vl,0);top:var(--vt,0);width:var(--vw,100%);height:var(--vh,100%);overflow:hidden;pointer-events:none";
   view?.canvas.after(layer);
   function lay() {
     if (!layer.childElementCount || !view) return;
@@ -117,7 +117,7 @@ export default page => {
 
   const me = {
     name: "keeps",
-    menu: { title: "Inspect", icon: "measure", items: () => [["home", "Named views", "Keep where you look from, and go back there", () => show("views")], ["edit", "Notes", "A text at a place of the design", () => show("notes")], ["params", "Design properties", "Part number, author and what else title blocks say", () => show("properties")]] },
+    menu: [{ title: "View", icon: "eye", on: () => open !== "properties", items: () => [["home", "Named views", "Keep where you look from, and go back there", () => show("views")], ["edit", "Notes", "A text at a place of the design", () => show("notes")]] }, { title: "Details", icon: "params", on: () => open === "properties", items: () => [["params", "Design properties", "Part number, author and what else title blocks say", () => show("properties")]] }],
     changed: opened => { if (opened) { name = text = ""; one = at = null; given = {}; } read(); },
     closed: () => { open = ""; one = null; moving = false; callouts(); },
     camera: lay,

@@ -185,6 +185,16 @@ fn Plan::overlap(self : Plan, wall : Plan, t : Double) -> Double? {
 ///|
 /// `Level::close` of an edge that has moved by `t` at the most.
 fn Plan::closeness(self : Plan, wall : Plan, t : Double) -> Double? {
+  if self is Round(center~, radius~, rate~) && wall is Along(p~, d~, ..) {
+    // (one that touches the flat wall in the end isn't built)
+    let r = p - center
+    let far = (r - d.scale(r.dot(d))).len()
+    return if radius + rate * t - far > 1.0e-10 * radius {
+      closeness_of(radius - far, radius + rate * t - far)
+    } else {
+      None
+    }
+  }
   guard wall is Round(radius~, ..) &&
     self.overlap(wall, 0.0) is Some(first) &&
     self.overlap(wall, t) is Some(last) else {
@@ -193,8 +203,13 @@ fn Plan::closeness(self : Plan, wall : Plan, t : Double) -> Double? {
   if last.abs() <= 1.0e-10 * radius {
     return Some(0.0)
   }
+  closeness_of(first, last)
+}
+
+///|
+fn closeness_of(first : Double, last : Double) -> Double? {
   let share = last / first
-  guard share > 0.0 && share < 0.02 else { return None }
+  guard share > 0.0 && share < 0.05 else { return None }
   // the square of the place goes as share + 1.5 x, and that is to be a square
   let a = (share + 1.5).sqrt() - share.sqrt()
   Some(share.sqrt() / a)
@@ -378,7 +393,7 @@ fn fitted(
   for k in 1..<ends.length() {
     let lo = at(ends, k - 1)
     let hi = at(ends, k)
-    guard hi - lo > (if short { 1.0e-3 } else { 0.01 }) else {
+    guard hi - lo > (if short { 1.0e-4 } else { 0.01 }) else {
       raise NotCovered("an arc in pieces too short to fit")
     }
     // (closer together in a short piece)

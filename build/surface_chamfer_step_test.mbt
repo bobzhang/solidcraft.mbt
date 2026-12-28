@@ -444,3 +444,83 @@ test "a bevel's cubic end is the app's" {
     assert_eq(!body(model, "A").not_final.is_empty(), differs)
   }
 }
+
+///|
+/// Where an edge beside the seam leans, a bevel's end can run over the bevel's own side. The
+/// app's check of the result finds the end's edges off by twice as much and allows 0.005
+/// (its answers: 0.0847 for the first, 0.0207 for the second); below that some are refused for
+/// other reasons, so the body says it.
+test "a bevel's end that runs over its own side is refused" {
+  let sheet = (
+    id : Int32,
+    name : String,
+    y : String,
+    p : Array[(Double, Double)],
+  ) => {
+    let line = (a : Int32, b : Int32) => (p[a].0, p[a].1, p[b].0, p[b].1)
+    [
+      drawn_on(id, "0,0,0", "1,0,0", y, [
+        line(0, 1),
+        line(1, 2),
+        line(2, 3),
+        line(3, 0),
+      ]),
+      "{\"id\":\{id + 1},\"name\":\"Patch\{id + 1}\",\"type\":\"patch\",\"sketch\":\{id},\"profiles\":{\"type\":\"all\"},\"body_names\":[\"\{name}\"]}",
+    ]
+  }
+  let two = (
+    a : Array[(Double, Double)],
+    b : Array[(Double, Double)],
+    at_a : String,
+    at_b : String,
+    d : (String, String),
+  ) => {
+    @build.Model::open(
+      design(
+        [
+          ..sheet(1, "A", "0,1,0", a),
+          ..sheet(3, "B", "0,-0.756310380251,0.654212968936", b),
+          seam_bevel(
+            5,
+            ("A", "\{at_a},-7,0"),
+            ("B", "\{at_b},-5.294172661757,4.579490782552"),
+            "\"distance\":\"\{d.0}\",\"distance2\":\"\{d.1}\",\"flip\":true,\"trim\":\"both\"",
+          ),
+        ],
+      ),
+    )
+  }
+  for
+    model in [
+      two(
+        [(0.0, -10.0), (20.42, -10.0), (17.12, 12.0), (0.0, 12.0)],
+        [(2.16, -9.0), (23.6, -9.0), (13.2, 11.0), (-2.64, 11.0)],
+        "9.985",
+        "6.8",
+        ("2.82", "4.24"),
+      ),
+      two(
+        [(-2.3, -10.0), (8.77, -10.0), (12.73, 12.0), (2.76, 12.0)],
+        [(6.21, -9.0), (12.55, -9.0), (8.15, 11.0), (-7.59, 11.0)],
+        "3.85",
+        "2.1",
+        ("1.34", "0.91"),
+      ),
+    ] {
+    assert_true(why_not(model, 4).contains("run over its own side"))
+    assert_eq(body_names(model), ["A", "B"])
+  }
+  // a cubic, over by a five hundredth of a millimetre at most: built by the app as here
+  let model = two(
+    [(0.0, -10.0), (13.49, -10.0), (21.19, 12.0), (0.0, 12.0)],
+    [(3.42, -9.0), (13.57, -9.0), (21.17, 11.0), (-4.18, 11.0)],
+    "7.27",
+    "8.495",
+    ("2.81", "3.97"),
+  )
+  made(model, 4)
+  let (faces, area) = surface_of(model, "A")
+  assert_eq(faces, 3)
+  about(area, 313.941992379, 1.0e-6)
+  assert_true(body(model, "A").not_final.any(s => s.contains("may refuse")))
+}

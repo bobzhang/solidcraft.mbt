@@ -68,6 +68,8 @@ priv enum Kept {
   One(Shape)
   Read(@step.Import)
   Frame(FrameBuilt)
+  /// Why it can't be made.
+  Not(Failure)
 }
 
 ///|
@@ -167,6 +169,9 @@ priv struct Run {
   frames_left : Set[UInt64]
   /// What the moves so far moved: their places in the timeline, and how.
   moves : Array[(Int32, Placement, Array[String])]
+  /// What the steps so far moved, turned or scaled in place: their places in the timeline, the
+  /// body, and how.
+  carries : Array[(Int32, String, Placement)]
   /// The bodies the step split, and how many names it has given pieces of them.
   mut families : Array[Family]
   /// What cuts the body changed next, in its own frame (`cut_sheet`).
@@ -205,7 +210,7 @@ priv struct Run {
 }
 
 ///|
-/// What `make` gives, taken from the last run when it was made from the same.
+/// What `make` gives or fails with, taken from the last run when it was made from the same.
 fn Run::keep(
   self : Run,
   key : String,
@@ -215,14 +220,18 @@ fn Run::keep(
     Some(f) if self.again.get(f.id) is Some(n) => "\{key}|again \{n}"
     _ => key
   }
-  if self.kept.get(key) is Some(kept) {
-    return kept
-  }
-  let kept = match self.before.get(key) {
+  let kept = match self.kept.get(key) {
     Some(kept) => kept
-    None => make()
+    None =>
+      match self.before.get(key) {
+        Some(kept) => kept
+        None => make() catch { why => Not(why) }
+      }
   }
   self.kept[key] = kept
+  if kept is Not(why) {
+    raise why
+  }
   kept
 }
 
@@ -532,12 +541,19 @@ fn Run::targets(
   named : Array[String],
 ) -> Array[Int32] raise Failure {
   if named is ["*"] {
-    return Array::makei(self.bodies.length(), i => i)
+    let out = []
+    for i, b in self.bodies {
+      if !self.is_envelope(b) {
+        out.push(i)
+      }
+    }
+    return out
   }
   if named.is_empty() {
     let out = []
     for i, b in self.bodies {
-      if b.component == f.component || b.feature == f.id {
+      if (b.component == f.component && !self.is_envelope(b)) ||
+        b.feature == f.id {
         out.push(i)
       }
     }

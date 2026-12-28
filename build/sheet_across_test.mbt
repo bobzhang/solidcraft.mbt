@@ -154,3 +154,52 @@ test "a cut that goes only part way through the bend is refused" {
   let steps = model.features()
   assert_true(steps[steps.length() - 1].reason() is Some(_))
 }
+
+///|
+/// A sheet with a flange of 135 degrees and a counterbored hole in the base beside it.
+fn counterbored(
+  width : String,
+  radius : String,
+  height : String,
+  hole : String,
+) -> String {
+  let line = (id : Int32, a : Int32, b : Int32) => {
+    "{\"id\":\"e\{id}\",\"type\":\"line\",\"a\":\{a},\"b\":\{b}}"
+  }
+  let point = (id : Int32, at : String) => "{\"id\":\"p\{id}\",\"pos\":[\{at}]}"
+  let points = [
+    point(0, "0,0"),
+    point(1, "100,0"),
+    point(2, "100,\{width}"),
+    point(3, "0,\{width}"),
+  ].join(",")
+  let lines = [line(0, 0, 1), line(1, 1, 2), line(2, 2, 3), line(3, 3, 0)].join(
+    ",",
+  )
+  [
+    "{\"id\":1,\"name\":\"Sk1\",\"type\":\"sketch\",\"plane\":{\"type\":\"origin\",\"name\":\"XY\"},\"sketch\":{\"points\":[\{points}],\"curves\":[\{lines}],\"constraints\":[]}}",
+    "{\"id\":2,\"name\":\"S2\",\"type\":\"sheet_base\",\"sketch\":1,\"profiles\":{\"type\":\"all\"},\"body_names\":[\"P\"]}",
+    "{\"id\":3,\"name\":\"S3\",\"type\":\"sheet_flange\",\"edges\":[[50,\{width},0]],\"height\":\"\{height}\",\"angle\":\"135 deg\",\"position\":\"inside\",\"radius\":\"\{radius}\"}",
+    "{\"id\":5,\"name\":\"H5\",\"type\":\"hole\",\"direction\":[0,0,-1],\{hole}}",
+  ].join("\n")
+}
+
+///|
+/// Where the hole reaches over a whole narrow bend, the floor's edge in the bend runs across the
+/// bore's wall below. The original refuses outlines that cross, but not beside a straight edge;
+/// taken as they are, the first of these would lose 227.54 mm3 instead of 206.43, the second
+/// 373.95 instead of 360.20.
+test "a counterbore over a whole bend is refused where its walls overlap in the flat" {
+  for
+    text in [
+      counterbored(
+        "40", "1", "15", "\"position\":[30,35,2.5],\"diameter\":\"8\",\"hole\":{\"type\":\"counterbore\",\"cb_diameter\":\"11\",\"cb_depth\":\"1\"}",
+      ),
+      counterbored(
+        "60", "0.5", "35", "\"position\":[30,55.46,2.5],\"diameter\":\"10\",\"hole\":{\"type\":\"counterbore\",\"cb_diameter\":\"15\",\"cb_depth\":\"1\"}",
+      ),
+    ] {
+    guard! across_model(text).features()[3].reason() is Some(why)
+    assert_true(why.contains("overlap in the flat: not supported yet"))
+  }
+}

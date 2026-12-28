@@ -389,13 +389,10 @@ fn Drawing::base_like(
       "view": direction_json(resolved.basis),
     },
   }
-  let style = (hidden : Bool) => {
-    Json::string(if hidden { "visible_hidden" } else { "visible" })
-  }
   let settings : Map[String, Json] = {
     "scale": "\{resolved.scale}",
-    "visual_style": style(resolved.hidden),
-    "reference_style": style(resolved.reference.hidden),
+    "visual_style": Json::string(resolved.style.name()),
+    "reference_style": Json::string(resolved.reference_style.name()),
     "reference_hides_model": Json::boolean(resolved.reference.hides_model),
   }
   // Those its chain doesn't give follow the drawing and the sheet it is on.

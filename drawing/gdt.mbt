@@ -283,12 +283,7 @@ fn ToleranceFrame::cells(
   per_mm : Double,
 ) -> Array[String] raise DrawingError {
   self.check()
-  let mut zone = match self.shape {
-    Width => ""
-    Diameter => "⌀"
-    SphericalDiameter => "S⌀"
-  }
-  zone += tolerance_text(
+  let zone = tolerance_text(
     if self.value == 0.0 {
       0.0
     } else {
@@ -296,17 +291,44 @@ fn ToleranceFrame::cells(
     },
     "formatted positive tolerance must not round to zero",
   )
-  zone += Material::sign(self.material)
-  if self.projected is Some(height) {
-    zone += "Ⓟ" +
+  let height = match self.projected {
+    Some(height) =>
       tolerance_text(
         height * per_mm,
         "formatted projected height must not round to zero",
       )
+    None => ""
   }
+  self.compartments(zone, height)
+}
+
+///|
+/// What the frame says, its numbers in millimetres as they are saved.
+fn ToleranceFrame::text(self : ToleranceFrame) -> String {
+  let height = match self.projected {
+    Some(height) => plain(height)
+    None => ""
+  }
+  let zone = if self.value == 0.0 { "0" } else { plain(self.value) }
+  self.compartments(zone, height).join(" | ")
+}
+
+///|
+/// The frame's compartments round its two numbers.
+fn ToleranceFrame::compartments(
+  self : ToleranceFrame,
+  zone : String,
+  height : String,
+) -> Array[String] {
+  let shape = match self.shape {
+    Width => ""
+    Diameter => "⌀"
+    SphericalDiameter => "S⌀"
+  }
+  let height = if self.projected is None { "" } else { "Ⓟ" + height }
   [
     self.characteristic.entry().2,
-    zone,
+    shape + zone + Material::sign(self.material) + height,
     ..self.datums.map(datum => datum.0 + Material::sign(datum.1)),
   ]
 }

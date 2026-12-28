@@ -725,3 +725,30 @@ test "what is scaled past all numbers is refused" {
     "circle 0,0 5000000",
   ])
 }
+
+///|
+test "a template's fields keep their blanks, and texts with more runs are counted" {
+  let doc = (body : String) => {
+    @utf8.encode(
+      "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:freecad=\"f\">\{body}</svg>",
+    )
+  }
+  let body =
+    #|<text x="0" y="0" data-field=" " freecad:editable="title">T</text><text x="0" y="5" data-field="project"/><text x="0" y="9" data-field="date"></text><text x="0" y="12">ACME <tspan>LTD</tspan></text><text x="0" y="15"><tspan>A</tspan><tspan>B</tspan></text><text x="0" y="18"><tspan display="none">x</tspan>one</text><text x="0" y="21">C<tspan>&amp;</tspan></text><text x="0" y="24">D<tspan>&#x20;</tspan></text>
+  let made = @svg.read_template(doc(body))
+  assert_eq(
+    made.drawing.geoms.filter_map(g => {
+      if g is Text(text~, ..) {
+        Some(text)
+      } else {
+        None
+      }
+    }),
+    ["T", "", "", "ACME", "A", "one", "C", "D"],
+  )
+  assert_eq(made.fields, [(0, "title"), (1, "project"), (2, "date")])
+  assert_eq(made.unread, 3)
+  let blank =
+    #|<text x="0" y="5" data-field="project"/><text data-field="date"></text>
+  assert_true(@svg.read(doc(blank)).geoms.is_empty())
+}

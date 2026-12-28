@@ -18,6 +18,15 @@ const PT_PER_MM : Double = 72.0 / 25.4
 const MAX_PDF_BYTES : Int32 = 67_108_864
 
 ///|
+/// A picture of a page: its pixels' colours and their cover, packed; no cover when all is opaque.
+priv struct PdfImage {
+  width : Int32
+  height : Int32
+  colour : Bytes
+  cover : Bytes?
+}
+
+///|
 /// A page's drawing, with the pen last set.
 priv struct PdfContent {
   out : StringBuilder
@@ -167,6 +176,7 @@ fn Scene::pdf_content(
   layers : Array[ObjectKind],
   book : TextBook,
   fonts : Array[Int32],
+  images : Array[PdfImage],
 ) -> String raise DrawingError {
   self.validate()
   let walk : GridWalk = { per_mm: PDF_STEPS, placed: 0, }
@@ -233,6 +243,34 @@ fn Scene::pdf_content(
           out.write_string("f*\n")
         }
         Text(run) => out.write_string(book.set(run, fonts))
+        Picture(picture) => {
+          guard picture.on_page(self.size)
+            is Some({ covers, width, height, rows, .. }) else {
+            continue
+          }
+          let (low, high) = (walk.point(covers.min), walk.point(covers.max))
+          let count = width * height
+          let solid = Int32::until(0, count).all(i => rows[i * 4 + 3] == 255)
+          let colour = Bytes::makei(count * 3, i => rows[i / 3 * 4 + i % 3])
+          let cover = if solid {
+            None
+          } else {
+            Some(zlib(Bytes::makei(count, i => rows[i * 4 + 3])))
+          }
+          out.write_string("q\n")
+          if picture.cut_by() is Some(clip) &&
+            walk.path(clip.path(), true) is Some(path) {
+            page.path(path)
+            out.write_string("h\nW n\n")
+          }
+          page.number(high.0 - low.0)
+          out.write_string(" 0 0 ")
+          page.number(high.1 - low.1)
+          out.write_char(' ')
+          page.point(low)
+          out.write_string("cm\n/Im\{images.length()} Do\nQ\n")
+          images.push({ width, height, colour: zlib(colour), cover, })
+        }
       }
     }
   }
@@ -290,19 +328,30 @@ pub fn pdf_of(
   let drawn = []
   for sheet in sheets {
     let fonts = []
-    let content = @utf8.encode(sheet.scene.pdf_content(layers, book, fonts))
+    let images = []
+    let content = @utf8.encode(
+      sheet.scene.pdf_content(layers, book, fonts, images),
+    )
     used += content.length()
+    for image in images {
+      used += image.colour.length()
+      if image.cover is Some(cover) {
+        used += cover.length()
+      }
+    }
     require(
       used <= MAX_PDF_BYTES,
       "the PDF's drawing would be over \{MAX_PDF_BYTES} bytes",
     )
-    drawn.push((content, fonts))
+    drawn.push((content, fonts, images))
   }
   // The catalog, the page tree, each page and its drawing, the title, the layers, then the fonts.
   let info = 3 + 2 * count
   let layer = (i : Int32) => info + 1 + i
   let first_font = info + 1 + layers.length()
   let places = book.places()
+  let font_objects = book.objects(first_font)
+  let mut next_image = first_font + font_objects.length()
   let out = Buffer()
   let starts : Array[Int32] = []
   let text = (s : String) => out.write_bytesview(@utf8.encode(s))
@@ -342,7 +391,17 @@ pub fn pdf_of(
     }
     let size = sheet.scene.size
     let (w, h) = (side(size.x), side(size.y))
-    let (content, fonts) = drawn[i]
+    let (content, fonts, images) = drawn[i]
+    let shown = if images.is_empty() {
+      ""
+    } else {
+      let refs = []
+      for k, image in images {
+        refs.push("/Im\{k} \{next_image} 0 R")
+        next_image += if image.cover is Some(_) { 2 } else { 1 }
+      }
+      " /XObject << \{refs.join(" ")} >>"
+    }
     let set_in = if fonts.is_empty() {
       ""
     } else {
@@ -359,7 +418,7 @@ pub fn pdf_of(
     }
     begin()
     text(
-      "<<\n  /Type /Page\n  /Parent 2 0 R\n  /MediaBox [0 0 \{w} \{h}]\n  /Contents \{4 + 2 * i} 0 R\n  /Resources << /Properties << \{on_page.join(" ")} >>\{set_in} >>\n>>\nendobj\n\n",
+      "<<\n  /Type /Page\n  /Parent 2 0 R\n  /MediaBox [0 0 \{w} \{h}]\n  /Contents \{4 + 2 * i} 0 R\n  /Resources << /Properties << \{on_page.join(" ")} >>\{set_in}\{shown} >>\n>>\nendobj\n\n",
     )
     let packed = zlib(content)
     begin()
@@ -381,9 +440,30 @@ pub fn pdf_of(
       "<<\n  /Type /OCG\n  /Name \{pdf_text(kind.name().to_upper())}\n>>\nendobj\n\n",
     )
   }
-  for object in book.objects(first_font) {
+  for object in font_objects {
     begin()
     text("\{object}\nendobj\n\n")
+  }
+  let pixels = (image : PdfImage, space : String, mask : String, packed : Bytes) => {
+    begin()
+    text(
+      "<<\n  /Type /XObject\n  /Subtype /Image\n  /Width \{image.width}\n  /Height \{image.height}\n  /ColorSpace /\{space}\n  /BitsPerComponent 8\{mask}\n  /Length \{packed.length()}\n  /Filter /FlateDecode\n>>\nstream\n",
+    )
+    out.write_bytesview(packed)
+    text("\nendstream\nendobj\n\n")
+  }
+  for page in drawn {
+    for image in page.2 {
+      match image.cover {
+        Some(cover) => {
+          // The cover comes right after its picture.
+          let mask = "\n  /SMask \{starts.length() + 2} 0 R"
+          pixels(image, "DeviceRGB", mask, image.colour)
+          pixels(image, "DeviceGray", "", cover)
+        }
+        None => pixels(image, "DeviceRGB", "", image.colour)
+      }
+    }
   }
   let table = out.length()
   text("xref\n0 \{starts.length() + 1}\n0000000000 65535 f\r\n")

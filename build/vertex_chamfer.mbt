@@ -398,6 +398,7 @@ fn Run::vertex_chamfer_step(self : Run, f : Feature) -> Unit raise Failure {
           aliases: [],
           verified: source.edges.get(i) is Some(edge) &&
           used_faces(edge).all(k => shape.faces.get(k) is Some(n) && n.verified),
+          level: false,
         } : FaceName)
     })
     let left = brep

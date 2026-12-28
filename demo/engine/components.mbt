@@ -34,7 +34,10 @@ fn three(
 /// - `from_bodies`: `bodies`, each `{key}` or its name in its component
 /// - `move_bodies`, `copy_bodies`: `bodies`, `component` (else the active one); one may be
 ///   `{name, path}` too
-/// - `rename`: `component`, `name`; `delete`: `component`
+/// - `rename`: `component`, `name`
+/// - `delete`: `occurrences` or `bodies`, each placement alone while its component has others;
+///   `component`, all of it; answers `{occurrences: [{occurrence, name}], joints, origins,
+///   components, features, failing: [{name, why}]}`, what went and which steps fail for it
 /// - `color`: `component`, `color` [r, g, b] or none; `history`: `component`, `hidden`
 /// - `place`: `occurrence`, `parent`, `by`, `in_place`
 /// - `move`: `occurrence`, `by`, `origin`, `axis`, `angle` in degrees, `world`
@@ -43,6 +46,16 @@ fn three(
 /// - `capture`: a step that moves parts from there on: `name`, `moves`, each as `move` but with
 ///   texts for `by`, `origin` and `angle`, which may name parameters, and `path`; `joints`, each
 ///   with `joint`, `values` in mm and radians, `exprs` in their place
+/// - `mirror`: `occurrences` or `bodies`; `plane`: XY, XZ, YZ of the active component, `c:` and the
+///   id of a construction plane, or a plane as designs save it, or `face`, a flat one, picked;
+///   `opposite`: as new parts of the opposite hand; `along`: X, Y or Z, the part's own axis it is
+///   turned over along; `follow` (else true); answers `{mirrored: [{source, occurrence, component,
+///   name, axis}]}`
+/// - `override`: `component`, and `mass` in kg with `com` [x, y, z] in mm and `inertia` [xx, yy, zz,
+///   xy, xz, yz] in kg·m², both optional: what robot exports take for its bodies; without `mass`
+///   it is taken away
+/// - `paste_new`: an independent copy of a component, as copied.mbt says; the answer is JSON
+/// - `count_mass`: `bodies`, `counted` false to leave them out of every mass
 /// - `reparent`: `occurrence`, `parent`, `path`, `parent_path`
 /// - `move_sketches`, `move_features`: `features`, `component`; `unlock`: `component`
 /// - `break_link`: `component`; answers `{notes}`, what to say of it
@@ -181,7 +194,18 @@ fn change_components(s : Session, text : String) -> String raise {
     }
     "rename" =>
       @components.rename(model, need("component"), text_of(given.get("name")))
-    "delete" => @components.delete(model, need("component")) |> ignore
+    "delete" =>
+      out = deleted(
+        @components.delete_placed(
+          model,
+          parts_asked(s, given),
+          components=if given.contains("component") {
+            [need("component")]
+          } else {
+            []
+          },
+        ),
+      )
     "color" => {
       let color = match given.get("color") {
         Some(Array([Number(r, ..), Number(g, ..), Number(b, ..)])) =>
@@ -220,6 +244,15 @@ fn change_components(s : Session, text : String) -> String raise {
         world=says("world"),
       )
     }
+    "mirror" => out = mirror_parts(s, given).stringify()
+    "paste_new" => out = paste_new(s, given).stringify()
+    "count_mass" =>
+      @components.count_in_mass(
+        model,
+        names,
+        !(given.get("counted") is Some(False)),
+      )
+    "override" => override_mass(model, need("component"), given)
     "align" => {
       let occurrence = need("occurrence")
       let spots = list_of(given.get("spots"))

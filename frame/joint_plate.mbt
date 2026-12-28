@@ -338,11 +338,12 @@ fn validate_holes(spec : JointHoles) -> Unit raise FrameError {
 /// 0.5 mm and consecutive valid samples join into runs; a branch keeps only its farthest. A through member's
 /// holes are centred in each run, a branch's step down from the run's far end; opposite lines share their
 /// holes where their runs overlap, staggered ones fill the shorter line first and the other half a pitch along.
-/// Every centre placed is tested again.
+/// Every centre placed is tested again. With `only`, that member's holes alone: no member's depend on another's.
 fn joint_holes(
   members : Array[PlateMember],
   boundary : @values.Loop2,
   spec : JointHoles,
+  only? : Int32,
 ) -> Array[JointHole] raise FrameError {
   validate_members(members)
   validate_holes(spec)
@@ -353,7 +354,11 @@ fn joint_holes(
     Two(gauge~, staggered~) => ([0.5 * gauge, -0.5 * gauge], staggered)
   }
   let out = []
+  let within = tested(boundary)
   for mi, m in members {
+    if only is Some(only) && only != mi {
+      continue
+    }
     let strip = m.strip()
     let band = 0.5 * (m.flat - d0)
     // A through member ignores branches.
@@ -413,7 +418,7 @@ fn joint_holes(
     let place = (o : Double, alongs : Array[Double]) => {
       for along in alongs {
         let at = strip_point(strip, along, o)
-        if hole_point_valid(at, boundary, edge, others, end_clear) {
+        if hole_point_valid(at, boundary, within, edge, others, end_clear) {
           out.push({ at, on: mi, along, across: o, })
         }
       }
@@ -513,10 +518,11 @@ fn hole_count(
     members,
     joint_outline(members, outline_spec).boundary,
     hole_spec,
+    only=i,
   ) catch {
     _ => return 0
   }
-  holes.filter(h => h.on == i).length()
+  holes.length()
 }
 
 ///|
