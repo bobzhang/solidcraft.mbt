@@ -581,12 +581,15 @@ test "what an ordinate set reads" {
 }
 
 ///|
+/// A plate, 60 by 30, with a hole at (15, 10).
+let drilled_plate : String =
+  #|{"format":"solidcraft/98","name":"Plate","units":"mm","next_id":9,"params":[],"features":[
+  #|{"length":"60","width":"30","height":"12","corner":[0,0,0],"operation":"new_body","type":"box","id":1,"name":"Box1","suppressed":false,"body_names":["Body1"]},
+  #|{"type":"cylinder","base":[15,10,0],"axis":[0,0,1],"radius":"4","height":"12","operation":"cut","id":2,"name":"C2","suppressed":false}]}
+
+///|
 test "chains and sets of picked corners, put where they are dragged" {
-  let text =
-    #|{"format":"solidcraft/98","name":"Plate","units":"mm","next_id":9,"params":[],"features":[
-    #|{"length":"60","width":"30","height":"12","corner":[0,0,0],"operation":"new_body","type":"box","id":1,"name":"Box1","suppressed":false,"body_names":["Body1"]},
-    #|{"type":"cylinder","base":[15,10,0],"axis":[0,0,1],"radius":"4","height":"12","operation":"cut","id":2,"name":"C2","suppressed":false}]}
-  let (_, bodies) = bodies_of(text)
+  let (_, bodies) = bodies_of(drilled_plate)
   let ids = IdSource::seeded(8UL)
   let d = Drawing::new("D", a_sheet("a3"), None, Third, [], ids)
   let settings = { ..ViewSettings::none(), scale: Some(Scale::parse("1:1")), }

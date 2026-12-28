@@ -100,6 +100,7 @@ pub fn open(length : Int32, name : String) -> String {
   let model = @build.Model::open(received(length)) catch {
     e => return reason(e)
   }
+  assembling.val = None
   session.val = Some({
     model,
     name,
@@ -143,12 +144,21 @@ fn present(s : Session) -> Int32 {
 ///|
 /// Change the design with `change` and build what that touches. A change that fails
 /// leaves the design as it was. Its joints are solved again, unless the change does that itself.
-fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
+/// `shapes` is false for what may change steps in Assemble Mode, such as a parameter.
+fn changed(
+  change : (Session) -> Unit raise,
+  solve~ : Bool = true,
+  shapes~ : Bool = true,
+) -> String {
   guard session.val is Some(s) else { return "No design is open." }
   let before = s.model.design.copy() catch { e => return reason(e) }
   let unsettled = s.unsettled
+  let mut assembles = true
   try {
     change(s)
+    if shapes {
+      assembles = may_assemble(before, s.model.design)
+    }
     s.model.update()
     record_numbers(s)
     if solve {
@@ -167,8 +177,12 @@ fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
       return why
     }
   }
+  if !assembles {
+    finish_assembling(s)
+  }
   if s.undo.length() >= MOST_UNDO {
     s.undo.remove(0) |> ignore
+    assembling.val = assembling.val.map(m => { ..m, from: m.from - 1, })
   }
   s.undo.push(Past::new(before, unsettled))
   s.redo.clear()
@@ -192,14 +206,16 @@ fn settle_joints(s : Session) -> Unit {
 /// Give a parameter another expression.
 #export_name("set")
 pub fn set(name : String, expression : String) -> String {
-  changed(s => s.model.design.set_parameter(name, expression) |> ignore)
+  changed(shapes=false, s => {
+    s.model.design.set_parameter(name, expression) |> ignore
+  })
 }
 
 ///|
 /// Give several parameters other expressions, as one change; `text` is a JSON object.
 #export_name("set_all")
 pub fn set_all(text : String) -> String {
-  changed(s => {
+  changed(shapes=false, s => {
     guard @json.parse(text) is Object(all) else {
       raise Unfit("These are not parameters.")
     }
@@ -215,7 +231,7 @@ pub fn set_all(text : String) -> String {
 /// what the act needs.
 #export_name("param")
 pub fn param(text : String) -> String {
-  changed(s => {
+  changed(shapes=false, s => {
     let design = s.model.design
     match @json.parse(text) {
       {

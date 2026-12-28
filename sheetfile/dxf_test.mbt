@@ -88,6 +88,7 @@ fn plate() -> @build.FlatDrawing {
       ],
       holes: [{ diameter: 3.0, centres: [at(80.0, 10.0), at(86.0, 10.0)], }],
       bend_count: 2,
+      rolls: [],
       beads: [
         {
           start: at(70.0, 30.0),
@@ -354,5 +355,27 @@ test "the table of bends" {
       "\"'=Tray\",\"Steel, mild\",2.000000000,0.400000000,2,30.000000000,down,1.000000000,1.250000000,100.000000000,100.000000000,50.000000000,0.000000000,50.000000000,150.000000000",
       "",
     ],
+  )
+}
+
+///|
+test "the lines of a roll are on a layer of their own" {
+  let flat = plate()
+  let rolled = {
+    ..flat,
+    sheet: {
+      ..flat.sheet,
+      rolls: [5.0, 12.5, 20.0].map(x => (at(x, 0.0), at(x, 60.0))),
+    },
+  }
+  let text = (asked : Json) => {
+    @sheetfile.export_dxf("Tray", rolled, @sheetfile.Options::read(asked)).text
+  }
+  assert_true(layers(text({})).contains("ROLL 3 Continuous"))
+  assert_true(drawn(text({})).contains("ROLL LINE 3"))
+  assert_eq(drawn(text({})).filter(l => !l.has_prefix("ROLL")), drawn(dxf({})))
+  assert_eq(
+    drawn(text({ "bend_lines": false })),
+    drawn(dxf({ "bend_lines": false })),
   )
 }

@@ -82,6 +82,7 @@ pub fn Sheet::perforate(
   model~ : Bool = false,
   feature~ : String = "",
 ) -> Sheet raise SheetError {
+  self.refuse_wound()
   guard diameter > 0.0 && pitch > diameter && margin >= 0.0 else {
     raise Refused(
       "perforation needs diameter > 0, pitch > diameter and margin >= 0 (diameter \{diameter}, pitch \{pitch}, margin \{margin})",

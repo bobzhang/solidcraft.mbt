@@ -2,10 +2,11 @@
 // The engine part is engine/drawing_sets.mbt; the panel around it is drawings.js, which gives `act` and what is open.
 
 const TEXTS = [["part_number", "Part number"], ["organization", "Organisation"], ["project", "Project"], ["author", "Author"], ["revision", "Revision"], ["description", "Description"], ["material", "Material"], ["finish", "Finish"], ["license", "Licence"]];
-const PICTURES = ".png,.jpg,.jpeg,image/png,image/jpeg", TEMPLATES = ".scdwgt";
+const PICTURES = ".png,.jpg,.jpeg,image/png,image/jpeg", TEMPLATES = ".scdwgt", DRAWINGS = ".scdwg";
 
-export default ({ page, act, row, pick, on, sheet, say, redraw }) => {
+export default ({ page, act, row, pick, on, sheet, say, reason, redraw }) => {
   const { el } = page;
+  let other = null; // a drawing's file that draws another design: its bytes
   let all = null, open = {}, typed = {}, of = null, cell = "", chosen = "", from = "";
   const put = { left: "20", bottom: "20", width: "40" };
   const number = (text, least) => { const n = +String(text).trim().replace(",", "."); return String(text).trim() !== "" && n >= least ? n : null; };
@@ -71,6 +72,20 @@ export default ({ page, act, row, pick, on, sheet, say, redraw }) => {
       dim("PNG or JPEG, up to 4 MB each. On every sheet with that cell, for a title block."));
   }
 
+  /** The name the design's file gets when it is saved. */
+  async function designFile() { const { name, bytes } = (await page.kept()) || {}; return (name || page.state.name) + (bytes?.[0] === 0x50 && bytes[1] === 0x4b ? ".sc" : ".solidcraft"); }
+  async function open_(bytes, anyway) {
+    other = null;
+    const made = await act("Opening the drawing", { do: "open_file", design: await designFile(), ...(anyway ? { anyway } : {}) }, bytes);
+    if (!made?.drawing && /^The file is a drawing of /.test(reason())) other = { bytes };
+    redraw();
+  }
+  const another = () => (other ? [dim("Its dimensions and views would look for the same names in this design."), row(page.button("Use it all the same", () => open_(other.bytes, true)), page.button("Leave it", () => { other = null; say(""); }))] : []);
+  function ownFile(write) {
+    return fold("own", "A file of its own", dim("The drawing as a .scdwg file. SolidCraft opens it together with the design: save that too, under the name it has, into the same folder. The design keeps the drawing too. Later saves don't write to the .scdwg file: after a change, save the drawing here again."),
+      row(page.button("Save the drawing", async () => write("own", { drawing: on().drawing, design: await designFile() }, "scdwg")), file("Open a drawing file…", DRAWINGS, bytes => open_(bytes))), ...another());
+  }
+
   function template(write) {
     load();
     const d = on().drawing, use = (more, bytes) => act("Applying the template", { do: "template", drawing: d, ...more }, bytes).then(made => {
@@ -83,13 +98,14 @@ export default ({ page, act, row, pick, on, sheet, say, redraw }) => {
   }
 
   return {
-    ofSheet: write => (sheet() ? [texts(), pictures(), template(write)] : []),
+    ofSheet: write => (sheet() ? [texts(), pictures(), template(write), ownFile(write)] : []),
     /** What a new drawing starts from: "" for the paper chosen in the panel. */
     get from() { return from; },
     start: name => {
       load();
       return [...(names().length ? [pick("Start from", from, [["", "The paper chosen here"], ...names()], v => { from = v; redraw(); })] : []),
         row(file("From a template file…", TEMPLATES, bytes => act("Making the drawing", { do: "new", ...(name() ? { name: name() } : {}) }, bytes)), fromSvg("start")),
+        row(file("Open a drawing file…", DRAWINGS, bytes => open_(bytes))), ...another(),
         ...ofFormat("start", page.button("Make a drawing with it", () => { const f = format; act("Making the drawing", { do: "new", format: f.name, ...(name() ? { name: name() } : {}) }, f.bytes); }, true))];
     },
   };

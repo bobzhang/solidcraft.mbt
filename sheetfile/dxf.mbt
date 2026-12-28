@@ -160,8 +160,8 @@ pub fn bend_count(flat : @build.FlatDrawing) -> Int32 {
 ///|
 /// The flat pattern of the body `name` as a DXF file. OUTLINE is what the blank is cut round, CUT
 /// what is cut out inside it, BEND_UP and BEND_DOWN the bends' lines, BEND_NOTES their notes,
-/// PERFORATION the holes of perforations, FORM_UP and FORM_DOWN beads, and every depth of pocket
-/// has a layer.
+/// PERFORATION the holes of perforations, FORM_UP and FORM_DOWN beads, ROLL the lines of rolls, and
+/// every depth of pocket has a layer.
 pub fn export_dxf(
   name : String,
   flat : @build.FlatDrawing,
@@ -310,6 +310,11 @@ pub fn export_dxf(
           text="BEAD \{way} D\{depth} W\{width}",
         ),
       )
+    }
+  }
+  if o.bend_lines {
+    for line in sheet.rolls {
+      put(layer("ROLL"), Line(line.0, line.1))
     }
   }
   let layers = names
