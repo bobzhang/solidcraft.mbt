@@ -96,6 +96,22 @@ fn blend_ring(
       raise NotCovered("a chamfer round a rim whose ball is past the axis")
     }
   }
+  if cut is Flat(a, b) && a != b {
+    check_offsets(
+      [
+        { out: s.normals.0, into: s.into.0, arc: None, crossing: false, },
+        { out: s.normals.1, into: s.into.1, arc: None, crossing: false, },
+      ],
+      [corner + s.into.0.scale(a), corner + s.into.1.scale(b)],
+      corner,
+      frame,
+      if s.concave {
+        1.0
+      } else {
+        -1.0
+      },
+    )
+  }
   let faces = if s.concave && cut is Round(_) {
     [against, along]
   } else {

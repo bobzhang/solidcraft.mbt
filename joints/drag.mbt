@@ -6,6 +6,8 @@
 struct Drag {
   occurrence : UInt64
   path : Array[UInt64]
+  /// The joints it moves.
+  scope : Scope
   /// The point held, in the world where the design has the part, and in the part.
   at : @values.Vec3
   own : @values.Vec3
@@ -33,7 +35,7 @@ priv struct Pivot {
 ///|
 /// Takes hold of a part at a point of the world. A part on a ball joint to a fixed part turns like
 /// a trackball; `corners` are those of the box round its bodies, in its component. `path` says which
-/// copy of a part placed more than once, from the root down.
+/// copy of a part placed more than once, from the root down, and `scope` which joints move.
 pub fn Setting::take_hold(
   self : Setting,
   assembly : Assembly,
@@ -41,6 +43,7 @@ pub fn Setting::take_hold(
   at : @values.Vec3,
   corners~ : Array[@values.Vec3] = [],
   path~ : Array[UInt64] = [],
+  scope~ : Scope = Chain,
 ) -> Drag raise JointError {
   let world = self.shown_at(occurrence, path)
   guard world.inverse() is Some(inverse) else {
@@ -68,6 +71,7 @@ pub fn Setting::take_hold(
   {
     occurrence,
     path,
+    scope,
     at,
     own: inverse.point(at),
     pivot,
@@ -97,6 +101,7 @@ fn Drag::target(
   {
     ..Target::new(self.occurrence, self.at, to),
     path: self.path,
+    scope: self.scope,
     axis: z.map(z => (world.axis(2), z)),
     from: if self.last is Some(_) {
       []

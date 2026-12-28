@@ -172,6 +172,7 @@ fn Model::clashes(
   rim : Rim,
   movers : Map[Int32, Mover],
   behind~ : (Cloud, Int32) -> Bool = (_, _) => false,
+  across~ : Array[(Int32, Int32)] = [],
 ) -> Bool raise FacesError {
   let gap = 10.0 * self.tolerance + 1.0e-6
   let swept : Array[(Int32, Cloud)] = []
@@ -276,7 +277,11 @@ fn Model::clashes(
             .iter()
             .any(u => other.iter().any(m => m.iter().any(w => w.edge == u.edge)))
           })
-        if !joined && !self.round_between(swept[a].0, swept[c].0, movers, users) {
+        let (i, k) = (swept[a].0, swept[c].0)
+        if !joined &&
+          !across.contains((i, k)) &&
+          !across.contains((k, i)) &&
+          !self.round_between(i, k, movers, users) {
           return true
         }
       }
@@ -441,8 +446,11 @@ fn move_faces(
     }
     movers[i] = mover(f)
   }
-  if leans {
+  let (split, across) = if leans {
     model.lean_rounds(movers)
+    model.split_mitres(movers)
+  } else {
+    (false, [])
   }
   if rounds is Some(d) {
     let users = model.users()
@@ -485,10 +493,15 @@ fn move_faces(
   if rounds is Some(_) {
     model.check_pins(rim, movers, scale)
   }
-  if rim.steps.is_empty() && !rim.closed && !model.clashes(rim, movers) {
+  if rim.steps.is_empty() && !rim.closed && !model.clashes(rim, movers, across~) {
     let made = model.moved(model.as_glided(rim, movers, scale), movers)
     made.check_apart(model, movers)
     return made.whole()
+  }
+  if split {
+    raise Unsupported(
+      "a drafted wall whose round runs into the rest of the body",
+    )
   }
   let adds = if adds is Some(_) { adds } else { model.sense(rim, movers) }
   guard adds is Some(adds) else {
@@ -540,29 +553,121 @@ fn Edited::whole(self : Edited) -> Edited raise FacesError {
 }
 
 ///|
-/// How many corners of the faces asked for have more than three edges.
-fn Model::crowded(
+/// Whether a point lies on a straight or round edge of a face.
+fn Model::on_outline(
+  self : Model,
+  f : MFace,
+  p : @values.Vec3,
+  near : Double,
+) -> Bool raise FacesError {
+  for l in f.loops {
+    for u in l {
+      let on = match self.edge(u.edge).path.shape {
+        Line(a, b) => {
+          let d = b - a
+          let t = fmin(fmax((p - a).dot(d) / d.dot(d), 0.0), 1.0)
+          (a + d.scale(t) - p).len() <= near
+        }
+        Arc(c, t0, t1) => {
+          let t = c.angle(p)
+          let t = t + ((t0 - t) / @values.TAU).ceil() * @values.TAU
+          t <= t1 && (c.at(t) - p).len() <= near
+        }
+        Free => false
+      }
+      if on {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// How many corners of the faces asked for are pinched: the faces round them make more than one
+/// ring, so that parts of the body, or of the space round it, only touch there; or one of the
+/// faces passes the corner twice, hanging together there in one point only; or two faces lie side by
+/// side in one plane and meet in the corner, which the original doesn't join.
+fn Model::pinched(
   self : Model,
   of : (Int32) -> Bool raise FacesError,
 ) -> Int32 raise FacesError {
-  let users = self.users()
-  let ends : Array[Int32] = self.vertices.map(_ => 0)
+  // each edge has two ends, 2 i and 2 i + 1; two follow one another where a face passes a corner
+  let next : Array[Array[Int32]] = Array::makei(2 * self.edges.length(), _ => [])
   let mine : Array[Bool] = self.vertices.map(_ => false)
+  let used : Array[Bool] = self.edges.map(_ => false)
+  let users = self.users()
+  let ends_at : Array[Int32] = self.vertices.map(_ => 0)
   for i, edge in self.edges {
-    let fs = at(users, i)
-    if fs.is_empty() {
+    if !at(users, i).is_empty() {
+      ends_at[edge.ends.0] = at(ends_at, edge.ends.0) + 1
+      ends_at[edge.ends.1] = at(ends_at, edge.ends.1) + 1
+    }
+  }
+  let twice : Array[Bool] = self.vertices.map(_ => false)
+  // the ways out of the flat faces at each corner
+  let flat : Array[Array[(Int32, @values.Vec3)]] = self.vertices.map(_ => [])
+  for k, f in self.faces {
+    guard f is Some(f) else { continue }
+    let here = of(k)
+    let passed : Array[Int32] = []
+    for l in f.loops {
+      for j, u in l {
+        let end = if u.forward {
+          self.edge(u.edge).ends.1
+        } else {
+          self.edge(u.edge).ends.0
+        }
+        if passed.contains(end) && at(ends_at, end) > 3 {
+          twice[end] = true
+        }
+        passed.push(end)
+        if f.sup is Plane(_, n) && at(ends_at, end) > 3 {
+          let n = n.scale(f.outward())
+          for g in at(flat, end) {
+            if g.0 != k && g.1.dot(n) > 1.0 - 1.0e-12 {
+              twice[end] = true
+            }
+          }
+          at(flat, end).push((k, n))
+        }
+        used[u.edge] = true
+        let w = at(l, if j + 1 < l.length() { j + 1 } else { 0 })
+        let a = 2 * u.edge + (if u.forward { 1 } else { 0 })
+        let b = 2 * w.edge + (if w.forward { 0 } else { 1 })
+        at(next, a).push(b)
+        at(next, b).push(a)
+        if here {
+          let ends = self.edge(u.edge).ends
+          mine[ends.0] = true
+          mine[ends.1] = true
+        }
+      }
+    }
+  }
+  let seen : Array[Bool] = next.map(_ => false)
+  let rings : Array[Int32] = self.vertices.map(_ => 0)
+  for s in 0..<seen.length() {
+    if at(seen, s) || !at(used, s / 2) {
       continue
     }
-    for v in [edge.ends.0, edge.ends.1] {
-      ends[v] = at(ends, v) + 1
-      if fs.iter().any(of) {
-        mine[v] = true
+    let ends = self.edge(s / 2).ends
+    let v = if s % 2 == 0 { ends.0 } else { ends.1 }
+    rings[v] = at(rings, v) + 1
+    let todo = [s]
+    seen[s] = true
+    while todo.pop() is Some(x) {
+      for y in at(next, x) {
+        if !at(seen, y) {
+          seen[y] = true
+          todo.push(y)
+        }
       }
     }
   }
   let mut n = 0
-  for v, k in ends {
-    if k > 3 && at(mine, v) {
+  for v, k in rings {
+    if (k > 1 || at(twice, v)) && at(mine, v) {
       n = n + 1
     }
   }
@@ -584,8 +689,7 @@ fn Edited::check_apart(
   let moved = (k : Int32) => {
     at(self.faces, k).iter().any(i => movers.contains(i))
   }
-  // four edges at a new corner of a moved face: two edges only touch there
-  if now.crowded(moved) > old.crowded(_ => true) {
+  if now.pinched(moved) > old.pinched(_ => true) {
     raise Unsupported("a move that ends just touching another edge")
   }
   let beside : Array[Int32] = []
@@ -605,27 +709,75 @@ fn Edited::check_apart(
   }
   let sheets : Map[Int32, Sheet] = Map([])
   for i, edge in now.edges {
-    if !at(users, i).iter().any(moved) {
+    let fs = at(users, i)
+    if fs.is_empty() {
       continue
     }
-    for t in [0.0, 0.5, 1.0] {
+    let mine = fs.iter().any(moved)
+    if edge.path.shape is Arc(c, t0, t1) {
+      // where it is nearest to a flat face across
+      for k, f in now.faces {
+        guard f is Some({ sup: Plane(_, n), .. } as f) &&
+          !fs.contains(k) &&
+          (mine || moved(k)) else {
+          continue
+        }
+        let (x, y) = (c.a * c.x.dot(n), c.b * c.y.dot(n))
+        guard @det.hypot(x, y) > near else { continue }
+        let turn = @det.atan2(y, x)
+        for half in [0.0, @values.TAU / 2.0] {
+          let t = turn + half
+          let t = t + ((t0 - t) / @values.TAU).ceil() * @values.TAU
+          let p = c.at(t)
+          if t <= t1 &&
+            f.sup.dist(p).abs() <= near &&
+            (p - edge.path.at(0.0).0).len() > 10.0 * near &&
+            (p - edge.path.at(1.0).0).len() > 10.0 * near &&
+            now.on_outline(f, p, 10.0 * near) {
+            raise Unsupported("a move that ends just touching another edge")
+          }
+        }
+      }
+    }
+    for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
       let p = edge.path.at(t).0
       for k, f in now.faces {
         guard f is Some(f) &&
           !(f.sup is Other(_)) &&
-          !at(users, i).contains(k) &&
+          !fs.contains(k) &&
+          (mine || moved(k)) &&
           f.sup.dist(p).abs() <= near else {
           continue
         }
-        let sheet = match sheets.get(k) {
-          Some(sheet) => sheet
-          None => {
-            let sheet = now.sheet(f)
-            sheets[k] = sheet
-            sheet
+        // along another edge, or, for those moved, on a face; corners of both may meet
+        let cornered = (t == 0.0 || t == 1.0) &&
+          f.loops
+          .iter()
+          .any(l => {
+            l
+            .iter()
+            .any(u => {
+              let e = now.edges[u.edge]
+              (now.vertices[e.ends.0].point - p).len() <= 10.0 * near ||
+              (now.vertices[e.ends.1].point - p).len() <= 10.0 * near
+            })
+          })
+        let on = if !cornered && now.on_outline(f, p, 10.0 * near) {
+          true
+        } else if mine {
+          let sheet = match sheets.get(k) {
+            Some(sheet) => sheet
+            None => {
+              let sheet = now.sheet(f)
+              sheets[k] = sheet
+              sheet
+            }
           }
+          sheet.depth_in(sheet.loops, p) > 10.0 * near
+        } else {
+          false
         }
-        if sheet.depth_in(sheet.loops, p) > 10.0 * near {
+        if on {
           raise Unsupported("a move that ends just touching another face")
         }
       }
@@ -939,6 +1091,7 @@ fn Model::moved(
 ) -> Edited raise FacesError {
   let rounds = self.rolled_whole(movers)
   self.take(rim, movers)
+  self.pole_seams()
   self.keep_rolled(rounds)
   let (body, faces) = self.finish()
   { body, faces, added: [], }

@@ -130,8 +130,12 @@ test "drafted walls below a tangent chain of chamfers are refused" {
 }
 
 ///|
-/// The app builds these, with edges and corners of no size at the poles that aren't made here.
-test "a drafted wall whose edge runs through a sphere's pole isn't covered" {
+const BESIDE_A_POLE : String = "SolidCraft may refuse this draft: it often fails beside a ball's pole or seam."
+
+///|
+/// The volumes are by formula. The app often refuses such drafts; it builds these, some with edges and
+/// corners of no size at the poles that aren't made here.
+test "a drafted wall whose edge runs through a sphere's pole" {
   let block = boxed(1, "Body1", "0,0,0", "30 20 10")
   let ball = (at : String) => {
     step_of(
@@ -141,10 +145,17 @@ test "a drafted wall whose edge runs through a sphere's pole isn't covered" {
     )
   }
   let model = opened([block, ball("30,10,5"), drafted(3, "[30,1,5]", "3")])
-  made(model, 1)
+  made(model, 2)
+  assert_eq(model.features()[2].notes, [BESIDE_A_POLE])
+  assert_eq(model.bodies()[0].not_final, Some(BESIDE_A_POLE))
+  // the ball's middle comes to stand out by 5 sin 3°
+  let d = 5.0 * @det.sin(PI / 60.0)
+  let whole = 6000.0 -
+    @det.tan(PI / 60.0) * 1000.0 +
+    PI * (128.0 / 3.0 + 16.0 * d - d * d * d / 3.0)
   assert_true(
-    model.features()[2].outcome is NotCovered(_),
-    msg=reason(model, 2),
+    (exact_volume(model) - whole).abs() < 1.0e-9 * whole,
+    msg="\{exact_volume(model)} \{whole}",
   )
   // a ball elsewhere is no hindrance: the wall leans in by z tan 3° over its 20 by 10
   let model = opened([block, ball("15,10,10"), drafted(3, "[30,10,5]", "3")])
@@ -157,8 +168,9 @@ test "a drafted wall whose edge runs through a sphere's pole isn't covered" {
 }
 
 ///|
-/// The app's own check refuses the first; the second it builds.
-test "a drafted wall about a line through a ball's seam isn't covered" {
+/// The volumes are by formula. The app's own check refuses the first, as it often does here; the
+/// second it builds.
+test "a drafted wall about a line through a ball's seam" {
   let steps = [
     boxed(1, "Body1", "0,0,0", "30 20 20"),
     step_of(
@@ -178,10 +190,19 @@ test "a drafted wall about a line through a ball's seam isn't covered" {
     )
   }
   let model = about("14")
+  made(model, 2)
+  assert_eq(model.features()[2].notes, [BESIDE_A_POLE])
+  assert_eq(model.bodies()[0].not_final, Some(BESIDE_A_POLE))
+  // the cap that stands out of the wall, which leans out below the ball's middle and in above
+  let d = @det.cos(PI / 90.0)
+  let whole = 12000.0 +
+    1600.0 * @det.tan(PI / 90.0) +
+    PI * (4.0 - d) * (4.0 - d) * (8.0 + d) / 3.0
   assert_true(
-    model.features()[2].outcome is NotCovered(_),
-    msg=reason(model, 2),
+    (exact_volume(model) - whole).abs() < 1.0e-9 * whole,
+    msg="\{exact_volume(model)} \{whole}",
   )
   let model = about("0")
   made(model, 2)
+  assert_eq(model.features()[2].notes, [])
 }
