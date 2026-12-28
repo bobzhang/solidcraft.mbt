@@ -511,6 +511,56 @@ fn Motion::matrix(self : Motion) -> @joints.Mat raise @timeline.Refused {
 }
 
 ///|
+/// Where the occurrence would be after a move, in the axes of its parent or with `world` in those of
+/// the design, if it may be moved.
+fn Tree::moved(
+  self : Tree,
+  id : UInt64,
+  delta : @joints.Mat,
+  world : Bool,
+  path : Array[UInt64]?,
+  move_grounded : Bool,
+) -> @joints.Mat raise @timeline.Refused {
+  let tree = self
+  let o = tree.need_occurrence(id)
+  let name = text_at(o, "name")
+  if o.get("grounded") == Some(true) && !move_grounded {
+    refuse(
+      "\{name} is grounded: unground it first (occurrence.ground; a design's first part is grounded when it is made)",
+    )
+  }
+  if tree.held(o) is Some(top) {
+    let top = tree.name(top)
+    if tree.keeper("occurrences", id) is Some(_) {
+      refuse(
+        "\{name} is inside the linked subassembly \{top}, which places it: move \{top}, or drive the joints of a flexible occurrence of it (joint.drive)",
+      )
+    }
+    refuse(
+      "\{name} is held in \{top} by a rigid group: move \{top}, or Unlock Contents (component.unlock) first",
+    )
+  }
+  tree.free_of_mirror(id)
+  let delta = if world {
+    let path = tree.path_to(o, path)
+    guard tree.along(path[:path.length() - 1]) is Some((_, frame)) else {
+      refuse("that placement is gone")
+    }
+    guard frame.inverse() is Some(back) else {
+      refuse("parent frame is singular")
+    }
+    back.times(delta).times(frame)
+  } else {
+    delta
+  }
+  let next = delta.times(place_of(o))
+  if !next.is_placement() {
+    refuse("move transform exceeds supported numeric range")
+  }
+  next
+}
+
+///|
 /// Move an occurrence, in the axes of its parent or with `world` in those of the design.
 pub fn move_occurrence(
   model : @build.Model,
@@ -522,44 +572,10 @@ pub fn move_occurrence(
 ) -> Unit raise @timeline.Refused {
   @timeline.changing(model, () => {
     let (name, to) = edit(model, tree => {
+      let next = tree.moved(id, motion.matrix(), world, path, move_grounded)
       let o = tree.need_occurrence(id)
-      let name = text_at(o, "name")
-      if o.get("grounded") == Some(true) && !move_grounded {
-        refuse(
-          "\{name} is grounded: unground it first (occurrence.ground; a design's first part is grounded when it is made)",
-        )
-      }
-      if tree.held(o) is Some(top) {
-        let top = tree.name(top)
-        if tree.keeper("occurrences", id) is Some(_) {
-          refuse(
-            "\{name} is inside the linked subassembly \{top}, which places it: move \{top}, or drive the joints of a flexible occurrence of it (joint.drive)",
-          )
-        }
-        refuse(
-          "\{name} is held in \{top} by a rigid group: move \{top}, or Unlock Contents (component.unlock) first",
-        )
-      }
-      tree.free_of_mirror(id)
-      let delta = motion.matrix()
-      let delta = if world {
-        let path = tree.path_to(o, path)
-        guard tree.along(path[:path.length() - 1]) is Some((_, frame)) else {
-          refuse("that placement is gone")
-        }
-        guard frame.inverse() is Some(back) else {
-          refuse("parent frame is singular")
-        }
-        back.times(delta).times(frame)
-      } else {
-        delta
-      }
-      let next = delta.times(place_of(o))
-      if !next.is_placement() {
-        refuse("move transform exceeds supported numeric range")
-      }
       put(o, next)
-      (name, next)
+      (text_at(o, "name"), next)
     })
     stay_moved(model, id, name, to)
   })

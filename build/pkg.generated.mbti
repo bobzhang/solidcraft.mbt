@@ -31,6 +31,7 @@ pub fn split_lines(@brep.Brep, Array[FaceName]) -> Array[Array[@values.Vec3]]
 // Errors
 #derive(Eq, @debug.Debug)
 type Failure
+pub fn Failure::message(Self) -> String
 
 pub(all) suberror LinkError {
   CantLink(String)
@@ -435,6 +436,7 @@ pub struct Shown {
   opacity : Double
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   face_color_names : Array[(Int32, String)]
+  face_looks_doubt : String?
   features : Array[Int32]
   not_final : String?
   threads : Array[NotedThread]

@@ -58,6 +58,8 @@ pub fn listed(@build.Model) -> Map[String, @json.Json] raise @timeline.Refused
 
 pub fn mirror(@build.Model, Array[UInt64], @json.Json, frame? : UInt64, opposite? : Bool, along? : Int32, follow? : Bool) -> Array[Mirrored] raise @timeline.Refused
 
+pub fn move_all(@build.Model, Array[Array[UInt64]], @joints.Mat, move_grounded? : Bool) -> Unit raise @timeline.Refused
+
 pub fn move_bodies(@build.Model, Active, Array[String], UInt64, path? : Array[UInt64], from_path? : Array[UInt64]) -> Unit raise @timeline.Refused
 
 pub fn move_features(@build.Model, Array[UInt64], UInt64) -> Array[String] raise @timeline.Refused

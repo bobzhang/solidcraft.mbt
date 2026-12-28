@@ -53,7 +53,7 @@ pub fn Model::locate_face(
     body_names: [],
     fields: Map([]),
   }
-  let finder : FaceFinder = { run, f, tables: { 0: table }, plain: false }
+  let finder : FaceFinder = { run, f, tables: { 0: table }, plain: false, }
   try {
     match finder.among([0], name, near) {
       At(_, i) => At(i, on=!finder.on(0, [i], near, on_reach).is_empty())
