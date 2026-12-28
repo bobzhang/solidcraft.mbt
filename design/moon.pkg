@@ -5,6 +5,7 @@ import {
   "bobzhang/solidcraft/paramtext",
   "bobzhang/solidcraft/sketch",
   "bobzhang/solidcraft/threads",
+  "bobzhang/solidcraft/trimesh",
   "bobzhang/solidcraft/uses",
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/zip",
@@ -18,6 +19,7 @@ import {
 
 import {
   "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/trimesh",
   "bobzhang/solidcraft/zip",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
