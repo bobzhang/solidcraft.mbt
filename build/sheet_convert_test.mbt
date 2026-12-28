@@ -415,3 +415,54 @@ test "bodies that are no sheet are refused" {
     ],
   )
 }
+
+///|
+/// A sheet recognized from a solid whose bend a slot cuts into.
+fn slotted_bend(text : String) -> (Double, Double, String?) raise {
+  let model = @build.Model::open(@utf8.encode(text))
+  guard! model.bodies() is [{ brep: Some(brep), .. }]
+  let m = @tess.measure(brep)
+  let mut why : String? = None
+  for f in model.features() {
+    if f.reason() is Some(x) {
+      why = Some(x)
+    }
+  }
+  (m.volume, m.area, why)
+}
+
+///|
+test "a slot into a bend from one side: read where SolidCraft's order of edges can't matter" {
+  // Through the whole bend, and from one side at the body's own radius: SolidCraft's numbers.
+  let (volume, area, why) = slotted_bend(
+    (
+      #|{"format":"solidcraft/99","name":"f160501","units":"mm","next_id":30,"params":[],"sheet":{"active":"R","rules":[{"name":"R","thickness":"2","k_factor":"0.44","bend_radius":"2"}]},"features":[{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"origin","name":"XY"},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[40,0],"fixed":false},{"id":"p2","pos":[40,2],"fixed":false},{"id":"p3","pos":[5,2],"fixed":false},{"id":"p4","pos":[2,5],"fixed":false},{"id":"p5","pos":[2,30],"fixed":false},{"id":"p6","pos":[0,30],"fixed":false},{"id":"p7","pos":[0,5],"fixed":false},{"id":"p8","pos":[5,0],"fixed":false},{"id":"p9","pos":[5,5],"fixed":false}],"curves":[{"id":"c0","type":"line","a":8,"b":1,"construction":false},{"id":"c1","type":"line","a":1,"b":2,"construction":false},{"id":"c2","type":"line","a":2,"b":3,"construction":false},{"id":"c3","type":"arc","c":9,"a":4,"b":3,"construction":false},{"id":"c4","type":"line","a":4,"b":5,"construction":false},{"id":"c5","type":"line","a":5,"b":6,"construction":false},{"id":"c6","type":"line","a":6,"b":7,"construction":false},{"id":"c7","type":"arc","c":9,"a":7,"b":8,"construction":false}]}},{"id":2,"name":"E2","type":"extrude","suppressed":false,"sketch":1,"profiles":{"type":"all"},"operation":"new_body","extent":{"type":"distance","distance":"40"},"body_names":["P"]},{"id":3,"name":"B0","type":"box","suppressed":false,"corner":[-1,-1,8],"length":"9","width":"9","height":"5","operation":"cut","targets":["P"]},{"id":19,"name":"R","type":"sheet_recognize","suppressed":false,"body":"P"}]}
+    ),
+  )
+  assert_eq(why, None)
+  assert_true((volume - 5209.867228615078).abs() <= 1.0e-6 * volume)
+  assert_true((area - 5707.5663404560155).abs() <= 1.0e-6 * area)
+  let (volume, area, why) = slotted_bend(
+    (
+      #|{"format":"solidcraft/99","name":"f160642","units":"mm","next_id":30,"params":[],"sheet":{"active":"R","rules":[{"name":"R","thickness":"2","k_factor":"0.44","bend_radius":"3"}]},"features":[{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[40,0],"fixed":false},{"id":"p2","pos":[40,2],"fixed":false},{"id":"p3","pos":[5,2],"fixed":false},{"id":"p4","pos":[2,5],"fixed":false},{"id":"p5","pos":[2,30],"fixed":false},{"id":"p6","pos":[0,30],"fixed":false},{"id":"p7","pos":[0,5],"fixed":false},{"id":"p8","pos":[5,0],"fixed":false},{"id":"p9","pos":[5,5],"fixed":false}],"curves":[{"type":"line","a":8,"b":1,"construction":false,"id":"c0"},{"type":"line","a":1,"b":2,"construction":false,"id":"c1"},{"type":"line","a":2,"b":3,"construction":false,"id":"c2"},{"type":"arc","c":9,"a":4,"b":3,"construction":false,"id":"c3"},{"type":"line","a":4,"b":5,"construction":false,"id":"c4"},{"type":"line","a":5,"b":6,"construction":false,"id":"c5"},{"type":"line","a":6,"b":7,"construction":false,"id":"c6"},{"type":"arc","c":9,"a":7,"b":8,"construction":false,"id":"c7"}]}},{"id":2,"name":"E2","type":"extrude","suppressed":false,"sketch":1,"profiles":{"type":"all"},"operation":"new_body","extent":{"type":"distance","distance":"40"},"body_names":["P"]},{"id":3,"name":"B0","type":"box","suppressed":false,"corner":[-1,3,8],"length":"4","width":"5","height":"5","operation":"cut","targets":["P"]},{"id":19,"name":"R","type":"sheet_recognize","suppressed":false,"body":"P"}]}
+    ),
+  )
+  assert_eq(why, None)
+  assert_true((volume - 5256.194150731885).abs() <= 1.0e-6 * volume)
+  assert_true((area - 5719.911161498849).abs() <= 1.0e-6 * area)
+  // The rule's radius moves the wall, or the bend's length hangs on the piece it is read from.
+  guard! slotted_bend(
+      (
+        #|{"format":"solidcraft/99","name":"f160570","units":"mm","next_id":30,"params":[],"sheet":{"active":"R","rules":[{"name":"R","thickness":"2","k_factor":"0.44","bend_radius":"2"}]},"features":[{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[40,0],"fixed":false},{"id":"p2","pos":[40,2],"fixed":false},{"id":"p3","pos":[5,2],"fixed":false},{"id":"p4","pos":[2,5],"fixed":false},{"id":"p5","pos":[2,30],"fixed":false},{"id":"p6","pos":[0,30],"fixed":false},{"id":"p7","pos":[0,5],"fixed":false},{"id":"p8","pos":[5,0],"fixed":false},{"id":"p9","pos":[5,5],"fixed":false}],"curves":[{"type":"line","a":8,"b":1,"construction":false,"id":"c0"},{"type":"line","a":1,"b":2,"construction":false,"id":"c1"},{"type":"line","a":2,"b":3,"construction":false,"id":"c2"},{"type":"arc","c":9,"a":4,"b":3,"construction":false,"id":"c3"},{"type":"line","a":4,"b":5,"construction":false,"id":"c4"},{"type":"line","a":5,"b":6,"construction":false,"id":"c5"},{"type":"line","a":6,"b":7,"construction":false,"id":"c6"},{"type":"arc","c":9,"a":7,"b":8,"construction":false,"id":"c7"}]}},{"id":2,"name":"E2","type":"extrude","suppressed":false,"sketch":1,"profiles":{"type":"all"},"operation":"new_body","extent":{"type":"distance","distance":"40"},"body_names":["P"]},{"id":3,"name":"B","type":"box","suppressed":false,"corner":[-1,3,8],"length":"4","width":"5","height":"5","operation":"cut","targets":["P"]},{"id":19,"name":"R","type":"sheet_recognize","suppressed":false,"body":"P"}]}
+      ),
+    ).2
+    is Some(why)
+  assert_true(why.contains("is cut into from the side"))
+  guard! slotted_bend(
+      (
+        #|{"format":"solidcraft/99","name":"f160640","units":"mm","next_id":30,"params":[],"sheet":{"active":"R","rules":[{"name":"R","thickness":"2","k_factor":"0.44","bend_radius":"3"}]},"features":[{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[40,0],"fixed":false},{"id":"p2","pos":[40,2],"fixed":false},{"id":"p3","pos":[5,2],"fixed":false},{"id":"p4","pos":[2,5],"fixed":false},{"id":"p5","pos":[2,30],"fixed":false},{"id":"p6","pos":[0,30],"fixed":false},{"id":"p7","pos":[0,5],"fixed":false},{"id":"p8","pos":[5,0],"fixed":false},{"id":"p9","pos":[5,5],"fixed":false}],"curves":[{"type":"line","a":8,"b":1,"construction":false,"id":"c0"},{"type":"line","a":1,"b":2,"construction":false,"id":"c1"},{"type":"line","a":2,"b":3,"construction":false,"id":"c2"},{"type":"arc","c":9,"a":4,"b":3,"construction":false,"id":"c3"},{"type":"line","a":4,"b":5,"construction":false,"id":"c4"},{"type":"line","a":5,"b":6,"construction":false,"id":"c5"},{"type":"line","a":6,"b":7,"construction":false,"id":"c6"},{"type":"arc","c":9,"a":7,"b":8,"construction":false,"id":"c7"}]}},{"id":2,"name":"E2","type":"extrude","suppressed":false,"sketch":1,"profiles":{"type":"all"},"operation":"new_body","extent":{"type":"distance","distance":"40"},"body_names":["P"]},{"id":3,"name":"B0","type":"box","suppressed":false,"corner":[-1,3,8],"length":"4","width":"5","height":"5","operation":"cut","targets":["P"]},{"id":4,"name":"B1","type":"box","suppressed":false,"corner":[3,-1,27],"length":"5","width":"4","height":"5","operation":"cut","targets":["P"]},{"id":19,"name":"R","type":"sheet_recognize","suppressed":false,"body":"P"}]}
+      ),
+    ).2
+    is Some(why)
+  assert_true(why.contains("is cut into from the side"))
+}

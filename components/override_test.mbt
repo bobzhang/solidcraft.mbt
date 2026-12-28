@@ -14,23 +14,20 @@ test "a mass is given by hand and taken away" {
     })
   }
   assert_eq(refusal(id, Some(5.0), Some([1.0, 2.0, 3.0]), None, true), "")
-  debug_inspect(
-    @components.physical_override(m, id),
-    content=(
-      #|Some(
-      #|  {
-      #|    "mass": Number(5, repr=Some("5")),
-      #|    "com": Array(
-      #|      [
-      #|        Number(1, repr=Some("1")),
-      #|        Number(2, repr=Some("2")),
-      #|        Number(3, repr=Some("3")),
-      #|      ],
-      #|    ),
-      #|  },
-      #|)
-    ),
-  )
+  debug_inspect(@components.physical_override(m, id), content=(
+    #|Some(
+    #|  {
+    #|    "mass": Number(5, repr=Some("5")),
+    #|    "com": Array(
+    #|      [
+    #|        Number(1, repr=Some("1")),
+    #|        Number(2, repr=Some("2")),
+    #|        Number(3, repr=Some("3")),
+    #|      ],
+    #|    ),
+    #|  },
+    #|)
+  ))
   debug_inspect(
     [
       refusal(0, Some(1.0), None, None, true),
@@ -58,12 +55,9 @@ test "bodies are left out of the mass and counted again" {
   let m = nested()
   let names = m.bodies().map(b => b.name)
   @components.count_in_mass(m, [names[0]], false)
-  debug_inspect(
-    m.design.root().get("massless_bodies"),
-    content=(
-      #|Some(Array([String("Body1")]))
-    ),
-  )
+  debug_inspect(m.design.root().get("massless_bodies"), content=(
+    #|Some(Array([String("Body1")]))
+  ))
   debug_inspect(
     refused(() => @components.count_in_mass(m, ["Nope"], false)),
     content=(

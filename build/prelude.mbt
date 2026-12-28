@@ -55,7 +55,7 @@ suberror Failure {
 
 ///|
 /// The words of `DocError`.
-fn Failure::message(self : Failure) -> String {
+pub fn Failure::message(self : Failure) -> String {
   match self {
     Expression(why) => "expression: \{why}"
     Invalid(why) => why

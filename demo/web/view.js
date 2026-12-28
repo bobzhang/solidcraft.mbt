@@ -33,7 +33,8 @@ out float bend; // the greatest curvature there, below 0 where it isn't known
 out vec3 wn; out vec3 wp; flat out uvec2 vid; flat out vec4 color; flat out vec4 flags;
 void main(){
   uint b = id.x + whose; vec4 q = vec4(p, 1.0);
-  color = faceColor(b, id.y); flags = bodyFlags(b); vid = uvec2(b, id.y); bend = k;
+  bool own = id.x != 0xffffffffu; // else it is of no body, as a weld
+  color = own ? faceColor(b, id.y) : vec4(1.0); flags = own ? bodyFlags(b) : vec4(0.0); vid = uvec2(b, id.y); bend = k;
   wn = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)); wp = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
   bool glass = color.a < 0.996;
   gl_Position = (color.a <= 0.0 || glass != (pass == 1)) ? vec4(2.0,2.0,2.0,1.0) : vp * vec4(wp,1.0);
@@ -268,6 +269,8 @@ const rgb = c => c.map(x => x / 255);
 /** The box around two, either of which may be null. */
 const around = (a, b) => (a && b ? { min: a.min.map((x, k) => Math.min(x, b.min[k])), max: a.max.map((x, k) => Math.max(x, b.max[k])) } : a || b);
 const EDGE_WIDTH = 1.3, AO_STILL = 32, AO_MOVING = 8, SHADOW = 256;
+// Milliseconds a picture waits for its turn, over the last ones, from which turning several views together is too slow.
+const LATE = 120;
 const NONE = 0xffffffff;
 const STAY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** From how many places on the copies of a body are drawn from one mesh on the graphics card. */
@@ -309,7 +312,7 @@ export class View {
     this.picked = [NONE, NONE];
     this.cuts = []; // {normal, at, stripes}: what is past any of the planes is left out
     this.shading = null; // what the surfaces are looked at for, see setShading
-    this.lines = []; this.tints = []; // see draw
+    this.lines = []; this.tints = []; this.beads = []; // see draw
     this.pictures = []; // see setPictures
     this.onCamera = () => {};
     this.programs = {};
@@ -411,7 +414,7 @@ export class View {
     if (this.shading) this.shading.plate = null;
     this.dirty.scene = this.dirty.looks = this.dirty.shadow = true;
     if (this.marks?.length) this.mark(this.marks);
-    if (this.drawn) this.draw(this.drawn);
+    if (this.drawn || this.beads.length) this.draw(this.drawn || {});
     this.redraw();
   }
   setLooks(looks) {
@@ -690,20 +693,27 @@ export class View {
       this.settle = setTimeout(() => { this.moving = false; this.redraw(); }, 160);
     }
     if (this.queued) return;
-    this.queued = requestAnimationFrame(now => { this.queued = 0; this.#frame(now); });
+    this.queuedAt = performance.now();
+    this.queued = requestAnimationFrame(now => { this.queued = 0; this.waited = performance.now() - this.queuedAt; this.#frame(now); });
   }
 
-  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn. */
-  picture(width, height, cam) {
+  /** Draw now, not at the next frame. */
+  now() { cancelAnimationFrame(this.queued); this.queued = 0; this.#frame(performance.now()); }
+  /** How wide and high a picture may be. */
+  most() { const gl = this.gl; return Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS)); }
+  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn.
+      `dpr`: how many pixels a line one wide takes; `clean`: without what is selected. */
+  picture(width, height, cam, { dpr = 1, clean = false } = {}) {
     if (this.lost) return null;
-    const { cam: was, anim, moving, hover } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
+    const { cam: was, anim, moving, hover, picked, marked } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
     this.setHover(null);
-    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height } });
+    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height, dpr } }, clean && { picked: [NONE, NONE], marked: null });
     try {
       this.#frame(performance.now());
+      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return null;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, up);
-    } finally { Object.assign(this, { cam: was, anim, moving, exact: null }); this.setHover(hover); this.redraw(); }
+    } finally { Object.assign(this, { cam: was, anim, moving, exact: null, picked, marked }); this.setHover(hover); this.redraw(); }
     for (let y = 0; y < height; y++) px.set(up.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
     return px;
   }
@@ -744,14 +754,15 @@ export class View {
 
   #frame(now) {
     if (this.lost) return;
-    if (this.anim) {
+    if (this.anim && !this.exact) {
       const t = Math.min((now - this.anim.start) / this.anim.time, 1);
       this.cam = between(this.anim.from, this.anim.to, t);
       if (t >= 1) { this.cam = this.anim.to; this.anim = null; }
       this.redraw(true);
     }
-    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? 1 : Math.min(devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(css.width * dpr)), h = Math.max(1, Math.round(css.height * dpr));
+    if (this.others?.length && !this.exact) this.#others();
+    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? this.exact.dpr : Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
+    const w = Math.max(1, Math.round(this.exact ? css.width : css.width * dpr)), h = Math.max(1, Math.round(this.exact ? css.height : css.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     this.#targets(w, h);
     if (this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
@@ -879,8 +890,26 @@ export class View {
     }
     gl.depthMask(true);
     gl.bindVertexArray(null);
+    if (this.exact) return;
     this.onCamera(this.cam);
     this.onFrame?.();
+  }
+  /** The scene again in the other views, `{ canvas, cam }`: when the picture rests, or as they turn with this one. */
+  #others() {
+    this.onTurn?.(this.cam);
+    if (!this.moving) this.settled?.();
+    if (this.moving && (this.behind || !this.together?.())) return;
+    // Turning together goes on while the pictures keep up: a picture that waits long has others before it.
+    if (this.moving) { this.late = (this.late || 0) * 0.75 + (this.waited || 0) * 0.25; if (this.late > LATE) { this.late = 0; this.behind = true; this.onBehind?.(); return; } }
+    const { cam } = this, dpr = Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
+    for (const o of this.others) {
+      const r = o.canvas.getBoundingClientRect(), width = Math.round(r.width * dpr), height = Math.round(r.height * dpr);
+      if (!width || !height) continue;
+      Object.assign(this, { cam: o.cam, exact: { width, height, dpr } });
+      try { this.#frame(performance.now()); } finally { Object.assign(this, { cam, exact: null }); }
+      if (o.canvas.width !== width || o.canvas.height !== height) Object.assign(o.canvas, { width, height });
+      o.canvas.getContext("2d").drawImage(this.canvas, 0, 0);
+    }
   }
 
   #lineBuffer(data) {
@@ -921,7 +950,7 @@ export class View {
     for (const l of this.lines) { gl.deleteVertexArray(l.lines); gl.deleteBuffer(l.b); }
     for (const l of this.tints) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.b); }
     this.lines = []; this.tints = [];
-    if (this.drawn && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
+    if ((this.drawn || this.beads.length) && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
     const o = this.origin, own = this.base?.meshes || this.meshes;
     for (const same of Map.groupBy(lines, l => [l.color, l.width, !!l.over].join()).values()) {
       const n = same.reduce((n, l) => n + Math.max(0, l.points.length - 1), 0), f = new Float32Array(n * 7), u = new Uint32Array(f.buffer);
@@ -934,9 +963,9 @@ export class View {
       const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false } = same[0];
       this.lines.push({ lines: vao, b, ne: n, color, width, over });
     }
-    for (const { body, faces, places, color } of tints) {
+    for (const { body = 0xffffffff, faces, places, color } of [...tints, ...this.beads]) {
       const m = own.get(body), corners = [];
-      if (!m) continue;
+      if (!m && !places) continue;
       if (places) places.forEach((q, i) => corners.push(i)); else for (const v of m.triangles) if (faces.has(m.faces[v])) corners.push(v);
       const buf = new ArrayBuffer(corners.length * 28), f = new Float32Array(buf), s = new Int16Array(buf), u = new Uint32Array(buf);
       if (places) corners.forEach(i => {
@@ -960,6 +989,8 @@ export class View {
     }
     this.redraw();
   }
+  /** Welds, drawn until the next call whatever else `draw` shows: [{ places, color }], the corners of triangles. */
+  setBeads(list) { this.beads = list; this.draw(this.drawn || {}); }
   #drawTints(VP, back, cut) {
     if (!this.tints.length) return;
     const gl = this.gl, at = this.#use("tint", { bodies: this.bodyTex });

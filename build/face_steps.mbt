@@ -244,11 +244,17 @@ fn FaceFinder::among(
   if found.is_empty() {
     return self.resuffixed(stems, name, p)
   }
-  // The halves of a round wall are one face to the original.
+  // The halves of a round wall are one face to the original, and have one name; what a cut parted
+  // are two.
   let found = {
     let once : Array[(Int32, Int32)] = []
     for x in found {
-      if !once.any(y => y.0 == x.0 && self.halves(y.0, y.1).contains(x.1)) {
+      let name = self.table(x.0).faces[x.1].name
+      if !once.any(y => {
+          y.0 == x.0 &&
+          self.table(y.0).faces[y.1].name == name &&
+          self.halves(y.0, y.1).contains(x.1)
+        }) {
         once.push(x)
       }
     }
@@ -520,6 +526,10 @@ fn Run::picked_faces(
         hits.push((b, i, p))
       }
       lost => {
+        if title == "Thread" && finder.wall_piece(name, p) is Some(hit) {
+          hits.push(hit)
+          continue
+        }
         if self.suppressed_makers(f, name) {
           raise NotCovered("a face of a suppressed step")
         }
@@ -957,6 +967,88 @@ fn FaceFinder::whole_pieces(
   } else {
     None
   }
+}
+
+///|
+/// The piece at `p` of a round wall that a slot along it or a groove round it has split, for a
+/// thread picked on the whole wall: every piece must lie on the one cylinder, and the one at the
+/// pick be told apart by what is around it (`split_thread_face`).
+fn FaceFinder::wall_piece(
+  self : FaceFinder,
+  name : String,
+  p : @values.Vec3,
+) -> (Int32, Int32, @values.Vec3)? raise Failure {
+  let (core, _) = instance_suffix(name)
+  if strip_piece(core) != core || name.has_prefix("?") {
+    return None
+  }
+  let mut owner : Int32? = None
+  let pieces : Array[Int32] = []
+  for b in self.run.every_body() {
+    let table = self.table(b)
+    for i in 0..<table.faces.length() {
+      if table.level(i, name) is Some(level) && level.exactly() {
+        if owner is Some(o) && o != b {
+          return None
+        }
+        owner = Some(b)
+        pieces.push(i)
+      }
+    }
+  }
+  guard owner is Some(b) && pieces.length() >= 2 else { return None }
+  let table = self.table(b)
+  let round = (i : Int32) => {
+    guard table.brep.faces.get(i)
+      is Some({ surface: Cylinder(frame~, radius~), .. }) &&
+      frame.x_axis.cross(frame.y_axis).normalized() is Some(axis) else {
+      return None
+    }
+    Some((frame.origin, axis, radius))
+  }
+  guard round(pieces[0]) is Some((origin, axis, radius)) else { return None }
+  let near = 1.0e-7
+  for i in pieces {
+    guard round(i) is Some((o, a, r)) else { return None }
+    let off = o - origin
+    if (r - radius).abs() > near ||
+      a.cross(axis).len() * table.size > near ||
+      (off - axis.scale(off.dot(axis))).len() > near {
+      return None
+    }
+  }
+  let up = axis.scale((p - origin).dot(axis))
+  guard (p - origin - up).normalized() is Some(out) else { return None }
+  let foot = origin + up + out.scale(radius)
+  // a click on a chord of the picture lies a little inside
+  if p.dist(foot) > on_reach(table.size) {
+    return None
+  }
+  guard self.on(b, pieces, foot, _ => near) is [first, .. rest] else {
+    return None
+  }
+  // (a wall all round is two faces here, with a seam a pick can lie on)
+  if !table.faces[first].verified ||
+    (!rest.is_empty() && !rest.all(i => self.meet_on_a_seam(b, first, i))) {
+    return None
+  }
+  Some((b, first, foot))
+}
+
+///|
+/// Whether two pieces of a round wall touch along a line of it: one face to the original.
+fn FaceFinder::meet_on_a_seam(
+  self : FaceFinder,
+  body : Int32,
+  i : Int32,
+  j : Int32,
+) -> Bool raise Failure {
+  let brep = self.table(body).brep
+  brep.edges.any(e => {
+    e.curve is Line(..) &&
+    e.uses.any(u => u.face == i) &&
+    e.uses.any(u => u.face == j)
+  })
 }
 
 ///|

@@ -426,11 +426,6 @@ fn ThreadOn::end_rings(
       }
       continue
     }
-    let end = if (tip.at - self.wall.origin).dot(self.wall.axis) == self.start {
-      self.wall.lo
-    } else {
-      self.wall.hi
-    }
     let at_wall = {
       ..tip,
       at: self.wall.origin +
@@ -442,7 +437,6 @@ fn ThreadOn::end_rings(
         },
       ),
     }
-    ignore(end)
     match at_wall.opening(brep, self.wall.radius, internal) {
       None =>
         if tip.chamfer(radius, internal, ask.modeled) is Some(cone) {
