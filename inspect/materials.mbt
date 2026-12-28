@@ -82,6 +82,12 @@ fn alike(a : String, b : String) -> Bool {
 }
 
 ///|
+/// A material as the library or the design spells it; `None` when neither has it.
+pub fn Materials::spelled(self : Materials, name : String) -> String? {
+  self.named(name).map(m => m.0)
+}
+
+///|
 pub fn Materials::of(model : @build.Model) -> Materials raise Refused {
   let root = model.design.root() catch { e => raise Refused(e.to_string()) }
   let features = []

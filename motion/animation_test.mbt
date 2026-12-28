@@ -20,7 +20,9 @@ fn pushed() -> @build.Model raise {
 /// How far the one body that moves goes along x at each frame.
 fn ways(film : @motion.Animation) -> Array[Double] raise {
   assert_eq(film.bodies, [1])
-  film.moves.map(moves => (moves[0].columns()[3][0] * 1.0e6).round() / 1.0e6)
+  film.moves.map(moves => {
+    (moves[0].columns()[3][0] * 1.0e6).round() / 1.0e6
+  })
 }
 
 ///|
@@ -114,9 +116,9 @@ test "what an animation refuses" {
       "\"path\":\"frames\"", "\"path\":\"a.gif\",\"samples\":1", "\"path\":\"a.gif\",\"samples\":1e9",
       "\"path\":\"a.gif\",\"samples\":\"many\"", "\"path\":\"a.gif\",\"width\":1e9",
       "\"path\":\"a.gif\",\"width\":-16", "\"path\":\"a.gif\",\"height\":3", "\"path\":\"a.gif\",\"fps\":0",
-      "\"path\":\"a.gif\",\"fps\":1e9", "\"path\":\"a.gif\",\"study\":\"Nope\"",
-      "\"path\":\"a.gif\",\"study\":null", "\"path\":\"a.gif\",\"joint\":\"Rail\"",
-      "\"path\":\"a.gif\",\"back\":true", "\"path\":\"a.gif\",\"view\":\"Apart\"",
+      "\"path\":\"a.gif\",\"fps\":1e9", "\"path\":\"a.gif\",\"study\":\"Nope\"", "\"path\":\"a.gif\",\"study\":null",
+      "\"path\":\"a.gif\",\"joint\":\"Rail\"", "\"path\":\"a.gif\",\"back\":true",
+      "\"path\":\"a.gif\",\"view\":\"Apart\"",
     ] {
     let text = if more == "" { "{\{base}}" } else { "{\{base},\{more}}" }
     out.push(refusal(() => ignore(@motion.animation(model, asked(text)))))
@@ -124,27 +126,26 @@ test "what an animation refuses" {
   debug_inspect(
     out,
     content=(
-      #|[
-      #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
-      #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
-      #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
-      #|  "`path` is a .gif or .apng file, or a folder for the PNG frames (frame-0001.png, …), not one .png",
-      #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
-      #|  "a folder of PNG frames is not available in the browser: give a .gif or .apng path",
-      #|  "`samples` must be 2…1000 for 16 × 16 frames",
-      #|  "`samples` must be 2…1000 for 16 × 16 frames",
-      #|  "`samples` must be 2…1000 for 16 × 16 frames",
-      #|  "`width` must be 16…4096 pixels",
-      #|  "`width` must be 16…4096 pixels",
-      #|  "`height` must be 16…4096 pixels",
-      #|  "`fps` must be 1…50",
-      #|  "`fps` must be 1…50",
-      #|  "no motion study `Nope`",
-      #|  "`study` must be an id or a name",
-      #|  "give `study` or `joint`, not both",
-      #|  "`back` goes with an exploded `view`",
-      #|  "This port can't do that yet: an animation shows what the page shows, without `view`",
-      #|]
-    ),
-  )
+    #|[
+    #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
+    #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
+    #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
+    #|  "`path` is a .gif or .apng file, or a folder for the PNG frames (frame-0001.png, …), not one .png",
+    #|  "`path` must name a .gif or .apng file, or a folder for PNG frames",
+    #|  "a folder of PNG frames is not available in the browser: give a .gif or .apng path",
+    #|  "`samples` must be 2…1000 for 16 × 16 frames",
+    #|  "`samples` must be 2…1000 for 16 × 16 frames",
+    #|  "`samples` must be 2…1000 for 16 × 16 frames",
+    #|  "`width` must be 16…4096 pixels",
+    #|  "`width` must be 16…4096 pixels",
+    #|  "`height` must be 16…4096 pixels",
+    #|  "`fps` must be 1…50",
+    #|  "`fps` must be 1…50",
+    #|  "no motion study `Nope`",
+    #|  "`study` must be an id or a name",
+    #|  "give `study` or `joint`, not both",
+    #|  "`back` goes with an exploded `view`",
+    #|  "This port can't do that yet: an animation shows what the page shows, without `view`",
+    #|]
+  ))
 }
