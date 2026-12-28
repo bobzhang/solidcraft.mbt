@@ -199,8 +199,12 @@ priv struct Run {
   /// In a design with captured positions and joints, the first step made with the parts where they
   /// are now.
   mut posed_from : Int32
+  /// Names no body may take: those a rename freed, and those of the steps left out so far.
+  reserved : Set[String]
   /// Whether captured positions and joints put the parts where it can't be worked out.
   mut astray : Bool
+  /// The component of `Document::wanderer`, when that is why.
+  mut wanders : String?
   /// The occurrences that may stand elsewhere after a change, with why.
   mut behind : Map[UInt64, String]
   /// In a design with both, the parts as its file has them, and as they stand at each marker
@@ -474,7 +478,7 @@ fn Run::new_name(self : Run, f : Feature, k : Int32) -> String {
     }
     return n
   }
-  let reserved = self.document.reserved_body_names
+  let reserved = self.reserved
   let newer = self.document.format >= 14
   if newer &&
     f.kind == "extrude" &&
@@ -786,9 +790,8 @@ fn Run::after_boolean(
   let shape = self.one(
     "\{f.id}|\{debug_kind(kind)}|\{shape.revision}|\{tool.key}\{self.naming_key(body)}",
     () => {
-      guard boolean_said(brep, tool.brep, kind) is Some((made, origins, said)) else {
-        return nothing
-      }
+      let (made, origins, said) = boolean_said(brep, tool.brep, kind)
+      guard made is Some(made) else { return { ..nothing, said, } }
       let trace = shape.traced_with(f.id, tool, origins)
       let names = derived_names(
         trace.paths,
@@ -880,6 +883,7 @@ fn Run::carve(
   let tools = if kind is Intersect { [self.united(f, tools)] } else { tools }
   let reach = tools.map(t => outer_box(t.brep))
   let took = tools.map(_ => !(kind is Cut))
+  let mut said = ""
   // Every result first: a step that fails changes nothing.
   let results = targets.mapi((k, i) => {
     let target = self.bodies[i]
@@ -905,9 +909,10 @@ fn Run::carve(
       shape = self.after_boolean(f, target.name, shape, tool.at(into[k]), kind)
       if shape.brep is None {
         took[t] = true
+        said = shape.said
         // One that meets the body and leaves nothing of it is no empty result.
         if kind is Intersect && (named || meets(brep, tool.at(into[k]).brep)) {
-          raise empty_intersection(f, [target.name])
+          raise empty_intersection(f, [target.name], shape.said)
         }
         return None
       }
@@ -922,7 +927,7 @@ fn Run::carve(
     }
   }
   if kind is Intersect && gone.length() == targets.length() {
-    raise empty_intersection(f, gone)
+    raise empty_intersection(f, gone, said)
   }
   self.extra = 0
   let names = targets.map(i => self.bodies[i].name)
@@ -1159,8 +1164,13 @@ fn debug_kind(kind : BooleanKind) -> String {
 }
 
 ///|
-/// The refusal of an intersection that leaves nothing (`empty_intersection`).
-fn empty_intersection(f : Feature, bodies : Array[String]) -> Failure {
+/// The refusal of an intersection that leaves nothing (`empty_intersection`). `said`: what the boolean
+/// warned of, which SolidCraft's may tell apart.
+fn empty_intersection(
+  f : Feature,
+  bodies : Array[String],
+  said : String,
+) -> Failure {
   let body = match bodies {
     [one] => "`\{one}`"
     [first, .. rest] => "`\{first}` and \{rest.length()} more"
@@ -1172,9 +1182,8 @@ fn empty_intersection(f : Feature, bodies : Array[String]) -> Failure {
       "check that the \{f.kind} overlaps"
     _ => "check that the profile overlaps"
   }
-  Invalid(
-    "the intersection is empty: nothing of \{body} would remain; \{check} the body",
-  )
+  let why = "the intersection is empty: nothing of \{body} would remain; \{check} the body"
+  Invalid(if said == "" { why } else { "\{why} (\{said})" })
 }
 
 ///|
