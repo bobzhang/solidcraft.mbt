@@ -20,15 +20,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # 1.0.0-rc3 is the current pinned baseline; also test pre-release.
+        moonbit: ["1.0.0-rc3+59b6157b9", pre-release]
         target: [wasm-gc, js, wasm, native]
         part: [build, sketches, cuts, walls, rest]
-    name: ${{ matrix.target }} ${{ matrix.part }}
+    name: ${{ matrix.moonbit }} ${{ matrix.target }} ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Install MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "1.0.0-rc3+59b6157b9"
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "${{ matrix.moonbit }}"
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
       - uses: actions/setup-node@v5
