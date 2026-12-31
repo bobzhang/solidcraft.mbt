@@ -354,6 +354,9 @@ fn EdgeTable::locate(
   name : String,
   near : @values.Vec3,
 ) -> Lookup {
+  if self.of_part_edge(name, near) is Some(found) {
+    return found
+  }
   let found = self.of_other_number(name, near, self.locate_by_name(name, near))
   if found is One(hit) {
     say_of_whole("edge", name, self.sides[hit.edge].map(f => self.faces[f]))
@@ -393,9 +396,16 @@ fn EdgeTable::of_other_number(
   let own = self.names[hit.edge] == name
   let same = fmax(self.size * 1.0e-6, 1.0e-6)
   let off = self.distance(hit.edge, near)
-  guard off > same && !(own && hit.verified) else { return found }
+  guard off > same else { return found }
   let far = Array::makei(self.names.length(), i => self.distance(i, near))
   let least = far.fold(init=@double.infinity, fmin)
+  if own && hit.verified {
+    // SolidCraft goes by the name, but the wall past a rip with this number was another one
+    if name.contains(":past") && least <= same {
+      say_of_pick("edge", name)
+    }
+    return found
+  }
   guard least <= fmin(on_reach(self.size), off / 4.0) else {
     return if own {
       found

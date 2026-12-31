@@ -34,7 +34,8 @@ fn FaceName::unverified(name : String) -> FaceName {
 }
 
 ///|
-/// The names of a body `feature` built, by its faces' roles. One without a role has none yet:
+/// The names of a body `feature` built, by its faces' roles; one after `FORMER` is what the face was
+/// called up to version 21. One without a role has none yet:
 /// it is named by its place in the body it ends up in.
 fn made_names(
   roles : Array[Array[String]],
@@ -45,8 +46,16 @@ fn made_names(
       [first, .. rest] =>
         {
           name: "F\{feature}:\{first}",
-          synonyms: rest.to_owned().map(r => "F\{feature}:\{r}"),
-          aliases: [],
+          synonyms: rest
+          .iter()
+          .filter(r => !r.has_prefix(FORMER))
+          .map(r => "F\{feature}:\{r}")
+          .to_array(),
+          aliases: rest
+          .iter()
+          .filter_map(r => r.strip_prefix(FORMER))
+          .map(r => "\{FORMER}F\{feature}:\{r}")
+          .to_array(),
           verified: true,
           level: false,
         }

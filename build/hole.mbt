@@ -686,6 +686,12 @@ fn Run::on_named_face(
       }
       continue
     }
+    if table.only_side(name, p) is Some(only) {
+      for i in only {
+        hits.push((table, table.brep.faces[i]))
+      }
+      continue
+    }
     for i, face in table.brep.faces {
       match table.level(i, name) {
         Some(level) if level.exactly() => hits.push((table, face))

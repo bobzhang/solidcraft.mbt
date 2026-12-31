@@ -216,6 +216,9 @@ fn FaceFinder::among(
   name : String,
   p : @values.Vec3,
 ) -> FaceLookup raise Failure {
+  if self.of_part_side(bodies, name, p) is Some(found) {
+    return found
+  }
   let found = self.among_now(bodies, name, p) catch {
     NotCovered(why) =>
       match self.of_former_name(bodies, name, p) {

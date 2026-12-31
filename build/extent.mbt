@@ -477,16 +477,21 @@ fn Run::object_level(
         loose = true
         continue
       }
+      let by = back.times(self.world(body))
+      let only = table.only_side(name, into_body(by, object.point))
       for i, face in table.brep.faces {
-        match table.level(i, name) {
-          None => continue
-          Some(l) if !l.exactly() => {
-            loose = true
-            continue
-          }
-          _ => ()
+        match only {
+          Some(only) => if !only.contains(i) { continue }
+          None =>
+            match table.level(i, name) {
+              None => continue
+              Some(l) if !l.exactly() => {
+                loose = true
+                continue
+              }
+              _ => ()
+            }
         }
-        let by = back.times(self.world(body))
         if pinned && !by.is_identity() {
           raise NotCovered("an extrude to a body of another component")
         }

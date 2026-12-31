@@ -113,6 +113,9 @@ fn Run::found_faces(
   let mut doubt = false
   let mut off = false
   let mut elsewhere = false
+  // A side of a part by a name that two of its walls had.
+  let sides : Array[(FoundFace, Bool)] = []
+  let mut lost = false
   for body in self.bodies {
     if on is Some(on) && on != body.name {
       continue
@@ -123,6 +126,23 @@ fn Run::found_faces(
     }
     let by = self.seen_from(f, body)
     let p = into_body(by, at)
+    match table.on_part_side(name, p) {
+      Named => ()
+      On(i) => {
+        let face = table.brep.faces[i]
+        sides.push(
+          (
+            { body, brep: table.brep, face, by, at: p, },
+            table.faces[i].name == name,
+          ),
+        )
+        continue
+      }
+      Nowhere => {
+        lost = true
+        continue
+      }
+    }
     if name.contains(":blend(") {
       if table.former_band(name, p) is Some(i) {
         let face = table.brep.faces[i]
@@ -140,6 +160,11 @@ fn Run::found_faces(
         }
         None => off = off || !table.on_named(name, p)
       }
+    } else if self.makers().sheets &&
+      numbered_maker(name) is Some(_) &&
+      table.faces.any(n => n.name == name) {
+      // The faces of a sheet may be counted in another order here.
+      off = off || !table.on_named(name, p)
     }
     for i, face in table.brep.faces {
       match table.level(i, name) {
@@ -153,6 +178,15 @@ fn Run::found_faces(
         Some(_) => loose = true
       }
     }
+  }
+  if lost || !sides.is_empty() {
+    guard sides is [(side, same)] else {
+      raise NotCovered("finding the face `\{elided(name)}` again")
+    }
+    if !same {
+      say_of_pick("face", name)
+    }
+    return [side]
   }
   if (elsewhere || !exact) && bands is [band] {
     if doubt {

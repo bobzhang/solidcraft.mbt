@@ -431,7 +431,11 @@ fn EdgeTable::of_former_faces(
     let round = name.contains("#") &&
       self.brep.edges[i].curve is (Circle(..) | Ellipse(..))
     let meant = (u : String, v : String) => {
-      called(x, u) && called(y, v) && (round || renamed(x, u) || renamed(y, v))
+      called(x, u) &&
+      called(y, v) &&
+      (round || renamed(x, u) || renamed(y, v)) &&
+      self.may_be_piece(a, u) &&
+      self.may_be_piece(b, v)
     }
     if ways.any(way => meant(way.0, way.1) || meant(way.1, way.0)) {
       on.push((i, self.distance(i, near)))
@@ -586,6 +590,36 @@ fn FaceFinder::of_former_name(
 }
 
 ///|
+/// Whether face `i` can be the piece that `name` calls so: its face is still in pieces, as many as
+/// the number says, and those it was told apart by are around it. A name of a piece that is gone
+/// asks for its pick again, as in SolidCraft; it never means the whole face.
+fn EdgeTable::may_be_piece(self : EdgeTable, i : Int32, name : String) -> Bool {
+  let root = strip_piece(name)
+  let face = self.faces[i]
+  if root == name || face.name == name || face.before() == name {
+    return true
+  }
+  let pieces = Set::from_array(
+    self.faces
+    .filter(f => strip_piece(f.name) == root || strip_piece(f.before()) == root)
+    .map(f => f.name),
+  ).length()
+  let (_, around, tie) = split_piece(name)
+  let beside = (stem : String) => {
+    self.bounds[i].contains(stem) ||
+    self.faces.any(f => {
+      strip_piece(f.before()) == stem &&
+      self.bounds[i].contains(strip_piece(f.name))
+    })
+  }
+  let at_least = match tie {
+    Some(k) => @string.parse_int(k) catch { _ => pieces + 1 }
+    None => 2
+  }
+  pieces > 1 && at_least <= pieces && around.all(beside)
+}
+
+///|
 /// The one piece of the face of which `name` calls a piece that the pick is on; for a number of a
 /// step's faces, the one of them all that it is on.
 fn EdgeTable::piece_under(
@@ -605,7 +639,8 @@ fn EdgeTable::piece_under(
       (maker is Some(_) && numbered_maker(self.faces[i].name) == maker)
     ) &&
     far.get(i) is Some(d) &&
-    d <= on_reach(self.size)
+    d <= on_reach(self.size) &&
+    self.may_be_piece(i, name)
   })
   if on is [one] {
     Some(one)

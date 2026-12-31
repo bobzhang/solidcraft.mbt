@@ -703,6 +703,12 @@ fn face_at(
   }
   if name != "" && EdgeTable::of(shape) is Some(table) {
     let name = face_written_now(name)
+    match table.only_side(name, p) {
+      Some([i, ..]) => return i
+      Some(_) =>
+        raise Failure::NotCovered("finding the face `\{elided(name)}` again")
+      None => ()
+    }
     let found = []
     for i in 0..<brep.faces.length() {
       if table.level(i, name) is Some(level) && level.exactly() {

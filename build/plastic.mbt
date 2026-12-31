@@ -219,11 +219,23 @@ fn part_prism(
   guard made is Some(made) else {
     raise NotCovered("a \{part} with such a draft")
   }
+  // The segments are counted through all its loops.
+  let first = [0, region.outer.segs.length()]
+  for hole in region.holes {
+    first.push(first[first.length() - 1] + hole.segs.length())
+  }
   let roles = made.origins.map(origin => {
     match origin {
       StartCap => ["\{part}:base"]
       EndCap => ["\{part}:top"]
-      Side(segments=[k], ..) => ["\{part}:side:\{k}"]
+      Side(loop_=l, segments=[k]) =>
+        match first.get(l) {
+          Some(0) => ["\{part}:side:\{k}"]
+          // up to version 21 each loop was counted anew
+          Some(before) =>
+            ["\{part}:side:\{before + k}", "\{FORMER}\{part}:side:\{k}"]
+          None => []
+        }
       _ => []
     }
   })
