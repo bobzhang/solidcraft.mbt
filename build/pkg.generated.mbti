@@ -439,6 +439,7 @@ pub struct Shown {
   face_looks_doubt : String?
   features : Array[Int32]
   not_final : String?
+  remark : String?
   threads : Array[NotedThread]
   threads_doubt : String?
   name_note : String?

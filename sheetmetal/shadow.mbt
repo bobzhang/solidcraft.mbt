@@ -1104,6 +1104,114 @@ fn nested_loops(
 }
 
 ///|
+/// What a cut says that ends inside the thickness and goes through all the same.
+pub const NO_FLOOR : String = "ends inside the sheet's thickness where it runs along the sheet, but goes right through there, as in SolidCraft; for a groove with a floor, cut it before the bend. SolidCraft refuses some such cuts, and may not unfold the sheet when one is centred exactly where a bend starts"
+
+///|
+/// Points where the wall `s` runs along the sheet of `carrier`, its normal square to it: on lines
+/// that reach as far as `rim`, points of the wall's edges, or single ones.
+fn Carrier::met_flat(
+  self : Carrier,
+  s : @brep.Surface,
+  rim : Array[@values.Vec3],
+) -> Array[@values.Vec3] {
+  let line = (o : @values.Vec3, dir : @values.Vec3) => {
+    let mut lo = @double.infinity
+    let mut hi = -@double.infinity
+    for p in rim {
+      let t = (p - o).dot(dir)
+      lo = fmin(lo, t)
+      hi = fmax(hi, t)
+    }
+    guard lo < hi && hi.is_finite() && lo.is_finite() else { return [] }
+    Array::makei(63, k => {
+      o + dir.scale(lo + (hi - lo) * (k + 1).to_double() / 64.0)
+    })
+  }
+  let unit = (a : @values.Vec3, b : @values.Vec3) => a.cross(b).normalized()
+  let flat = (o : @values.Vec3, n : @values.Vec3?) => {
+    // (in a flat piece such a wall is a floor all over: `refuse_floor`)
+    guard self is Roll(axis~, along~, ..) &&
+      n is Some(n) &&
+      n.dot(along).abs() <= 1.0e-6 else {
+      return []
+    }
+    line(axis.o + n.scale((o - axis.o).dot(n)), along)
+  }
+  match s {
+    Plane(origin~, u_axis~, v_axis~) => flat(origin, unit(u_axis, v_axis))
+    PlaneThrough(origin~, u_point~, v_point~) =>
+      flat(origin, unit(u_point - origin, v_point - origin))
+    Cylinder(frame~, radius~) => {
+      guard unit(frame.x_axis, frame.y_axis) is Some(a) else { return [] }
+      match self {
+        Slab(place~, ..) => {
+          guard place.z.dot(a).abs() <= 1.0e-6 &&
+            (place.z - a.scale(place.z.dot(a))).normalized() is Some(n) else {
+            return []
+          }
+          [
+            ..line(frame.origin + n.scale(radius), a),
+            ..line(frame.origin - n.scale(radius), a),
+          ]
+        }
+        Roll(axis~, along~, ..) => {
+          let off = frame.origin - axis.o
+          let across = a.cross(along)
+          if across.len() <= 1.0e-6 {
+            guard (off - a.scale(off.dot(a))).normalized() is Some(n) else {
+              return []
+            }
+            return [
+              ..line(frame.origin + n.scale(radius), a),
+              ..line(frame.origin - n.scale(radius), a),
+            ]
+          }
+          guard across.normalized() is Some(n) else { return [] }
+          // the cylinder's axis where it passes the bend's nearest
+          let t = off.cross(along).dot(across) / across.dot(across)
+          let near = frame.origin - a.scale(t)
+          [near + n.scale(radius), near - n.scale(radius)]
+        }
+        Flare(_) => []
+      }
+    }
+    _ => []
+  }
+}
+
+///|
+/// Whether one of `walls` runs along the sheet somewhere inside its thickness, in the pieces
+/// `reach`: what it leaves standing there the shadow takes too.
+fn ShadowReader::ends_inside(
+  self : ShadowReader,
+  walls : Array[Int32],
+  reach : Set[Int32],
+) -> Bool {
+  let level = self.tol * 10.0
+  for f in walls {
+    guard self.now.faces.get(f) is Some(face) else { continue }
+    let rim = []
+    for ring in self.rings.get(f).unwrap_or([]) {
+      rim.append(ring)
+    }
+    for k in reach {
+      guard self.sheet.pieces.get(k) is Some((carrier, _)) else { continue }
+      for p in carrier.met_flat(face.surface, rim) {
+        if self.sheet.read(p) is Some((on, d)) &&
+          on == k &&
+          d.w > level &&
+          d.w < self.sheet.t - level &&
+          self.contains(f, p) {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
 /// Refuses the flat face `f` of `now` where it is a floor in a panel's thickness: a recess that
 /// reaches into a bend has no one place in the flat.
 fn Sheet::refuse_floor(
@@ -1197,6 +1305,7 @@ fn Sheet::read_across(
   let square = []
   let gone : Array[@values.Region2] = []
   let edges : Array[(@values.Seg2, String)] = []
+  let mut ends_inside = false
   while left.pop() is Some(first) {
     let group = [first]
     let mut i = 0
@@ -1287,6 +1396,9 @@ fn Sheet::read_across(
         }
       e => raise e
     }
+    if across && r.ends_inside(group, reach) {
+      ends_inside = true
+    }
     // a floor that runs out through a bend meets both sides, as a wall does
     if across {
       for f in group {
@@ -1325,5 +1437,10 @@ fn Sheet::read_across(
   if gone.is_empty() {
     raise NotCovered(NOT_SQUARE)
   }
-  self.cut_flat(flat, pieces, gone, edges, now, feature, slack)
+  let made = self.cut_flat(flat, pieces, gone, edges, now, feature, slack)
+  if ends_inside {
+    { ..made, notes: [..made.notes, NO_FLOOR], }
+  } else {
+    made
+  }
 }

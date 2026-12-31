@@ -23,6 +23,8 @@ pub const MAX_BEADS : Int32 = 200
 
 pub const MAX_PATH_LINES : Int32 = 64
 
+pub const NO_FLOOR : String = "ends inside the sheet's thickness where it runs along the sheet, but goes right through there, as in SolidCraft; for a groove with a floor, cut it before the bend. SolidCraft refuses some such cuts, and may not unfold the sheet when one is centred exactly where a bend starts"
+
 pub const OUTSIDE_BEND_OPEN : String = "are left open: closed, the flanges would overlap in the flat pattern"
 
 pub const TAB_OFF_SHEET : String = "draw the tab on a flat face of a sheet metal body (either side), or in a plane level with one"

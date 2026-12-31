@@ -102,6 +102,8 @@ pub struct Shown {
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
   not_final : String?
+  /// What to know of it though SolidCraft makes it so too, in a plain sentence.
+  remark : String?
   /// The threads on it, noted and cut, where it is in the design.
   threads : Array[NotedThread]
   /// Why it may have others.

@@ -34,6 +34,8 @@ priv struct Metal {
   labels : Array[@values.Region2]
   /// Its body was moved in place, and the sheet stayed.
   moved : Bool
+  /// What a reader of the design should know of it, though SolidCraft makes it so too.
+  remark : String?
 }
 
 ///|
@@ -120,6 +122,7 @@ fn Metal::of(
     pockets: [],
     labels: [],
     moved: false,
+    remark: None,
   }
 }
 
@@ -130,6 +133,7 @@ fn Metal::next(self : Metal, sheet : @sheetmetal.Sheet) -> Metal {
     ..Metal::of(sheet, self.rule, self.born),
     pockets: self.pockets,
     labels: self.labels,
+    remark: self.remark,
   }
 }
 
@@ -1917,7 +1921,20 @@ fn Run::sheet_cut_shape(
       metal.read(f, body, shape)
     }
   }
-  let cut = self.sheet_shape(f, body, made, metal.next(made.sheet), anew=true)
+  let remark = made_remark(f, body, made)
+  let next = metal.next(made.sheet)
+  let cut = self.sheet_shape(
+    f,
+    body,
+    made,
+    if remark is Some(_) {
+      { ..next, remark, }
+    } else {
+      next
+    },
+    anew=true,
+  )
+  let cut = if remark is Some(said) { { ..cut, said, } } else { cut }
   // The sheet was checked without its pockets.
   if !metal.pockets.is_empty() &&
     metal.altered is None &&
@@ -1927,6 +1944,15 @@ fn Run::sheet_cut_shape(
     raise NotCovered("a cut that reaches a pocket in a sheet")
   }
   cut
+}
+
+///|
+fn made_remark(f : Feature, body : String, made : @sheetmetal.Made) -> String? {
+  if made.notes.contains(@sheetmetal.NO_FLOOR) {
+    Some("`\{body}`: \{f.name} \{@sheetmetal.NO_FLOOR}")
+  } else {
+    None
+  }
 }
 
 ///|
@@ -1999,7 +2025,12 @@ fn Run::cut_bored(
     f,
     body.name,
     made,
-    { ..m.next(made.sheet), altered: m.altered, moved: m.moved, },
+    {
+      ..m.next(made.sheet),
+      altered: m.altered,
+      moved: m.moved,
+      remark: m.remark,
+    },
     anew=true,
   )
   if leaves_discs(f, whole, m, tools, without) &&
@@ -2282,8 +2313,20 @@ fn Run::follow_sheets(
         None
       }
       match made {
-        Some(made) =>
-          self.sheet_shape(f, now.name, made, metal.next(made.sheet))
+        Some(made) => {
+          let next = metal.next(made.sheet)
+          match made_remark(f, now.name, made) {
+            Some(said) =>
+              {
+                ..self.sheet_shape(f, now.name, made, {
+                  ..next,
+                  remark: Some(said),
+                }),
+                said,
+              }
+            None => self.sheet_shape(f, now.name, made, next)
+          }
+        }
         None =>
           Shape::new(now.shape.brep, now.shape.faces, metal={
             ..metal,
@@ -2291,7 +2334,7 @@ fn Run::follow_sheets(
           })
       }
     })
-    if shape.said == DISCS_LEFT {
+    if shape.said == DISCS_LEFT || shape.said.has_suffix(@sheetmetal.NO_FLOOR) {
       self.notes.push(shape.said)
     }
     let shape = lettered(shape)

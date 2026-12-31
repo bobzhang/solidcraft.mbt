@@ -270,6 +270,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         },
         threads: body.threads.map(t => t.moved(stands).unwrap_or(t)),
         threads_doubt: body.threads_doubt,
+        remark: body.shape.metal.bind(m => m.remark),
         name_note: body.name_note,
       })
     }
