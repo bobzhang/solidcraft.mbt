@@ -479,6 +479,11 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   off more: mostly 1 to 20%, on very flat cones up to 4.5 times as much. This happens where the smaller distance is under
   about 0.06 mm on a 45 degree cone; on tilted cylinders and spherical rims under about 0.01 mm, by less than 1%.
   Nothing says so here yet; the next version adds a note.
+- **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
+  box cut only partway into the sheet (a pocket) are mixed up between the two programs. A dimension placed on one of these
+  walls here sits on the opposite wall in SolidCraft, and the other way round, without a message: 20 mm from the edge can
+  become 30 mm. Notes and centre marks probably do the same. The size of the pocket itself stays right, and so do boxes cut all
+  the way through. Before you use such a drawing, check every dimension from a pocket's wall to something else.
 - **A chamfer round the rim of a ball-shaped pocket can be wrong without a word** when it has an angle, or, on a side
   wall, two different distances: there the two can be the wrong way round. Found on 31 December in designs made for this, and
   still being looked into. Check such chamfers, or use one distance: that was right in all the designs we tried.
