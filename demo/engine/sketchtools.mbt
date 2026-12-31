@@ -65,6 +65,16 @@ fn change(
       let (c, p) = (curve("c"), at("at"))
       @sketchedit.edit(sk, sk => @sketchedit.trim(sk, c, p)).1
     }
+    "trim_path" => {
+      let path = path_given(asked)
+      let (done, report) = @sketchedit.edit(sk, sk => {
+        @sketchedit.trim_path(sk, path)
+      })
+      if !done.skipped.is_empty() {
+        told.val = "Some of what the line crossed stays: \{done.skipped.map(sentence).join(" ")}"
+      }
+      report
+    }
     "extend" => {
       let (c, p) = (curve("c"), at("at"))
       @sketchedit.edit(sk, strict=true, sk => @sketchedit.extend_curve(sk, c, p)).1
@@ -368,6 +378,25 @@ fn path_of(sk : @sketch.Sketch, i : Int32) -> Array[@values.Vec2] {
 }
 
 ///|
+/// The places of a line drawn across the sketch, `"points": [{"x", "y"}…]`.
+fn path_given(asked : Map[String, Json]) -> Array[@values.Vec2] raise {
+  list_of(asked.get("points")).map(p => {
+    guard p is Object(p) else {
+      raise Unfit("That is not a place on the sketch.")
+    }
+    @values.vec2(number_of(p, "x"), number_of(p, "y"))
+  })
+}
+
+///|
+/// The curves of the open sketch that hang together with curve `c`, as a list.
+#export_name("sketch_chain")
+pub fn sketch_chain(c : Int32) -> String {
+  guard sketching.val is Some(k) else { return "[]" }
+  Json::array(@sketchedit.chain(k.sketch, c).map(whole)).stringify()
+}
+
+///|
 /// What `sketch_do` with the same words would do, without doing it: the curves that would come
 /// (`add`) and the pieces that would go (`gone`), or why it can't be (`why`).
 #export_name("sketch_try")
@@ -401,6 +430,10 @@ pub fn sketch_try(text : String) -> String {
   try {
     guard @json.parse(text) is Object({ "do": String(what), .. } as asked) else {
       raise Unfit("Nothing was asked.")
+    }
+    if what == "trim_path" {
+      let done = @sketchedit.trim_path(k.sketch.copy(), path_given(asked))
+      return answer([], done.removed, "")
     }
     if what is ("trim" | "extend" | "break") {
       let c = index_in(asked.get("c"), k.sketch.curves.length())

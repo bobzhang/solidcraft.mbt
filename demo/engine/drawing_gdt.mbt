@@ -77,21 +77,8 @@ fn toleranced(
       next
     }
     "break" => {
-      guard asked_picks(asked) is [a, b] else {
-        raise Unfit("A break goes from one place of the view to another.")
-      }
-      let by = b - a
-      let axis = if by.x.abs() >= by.y.abs() {
-        @values.vec2(1.0, 0.0)
-      } else {
-        @values.vec2(0.0, 1.0)
-      }
-      let gap = match asked.get("gap") {
-        Some(Number(n, ..)) => n
-        _ => 5.0
-      }
       let bodies = bodies_to_draw(s)
-      let breaks = d.break_between(view(), a, b, axis, gap, bodies)
+      let breaks = asked_break(d, view(), asked, bodies)
       let (next, shorter) = d.break_view(view(), Some(breaks), bodies)
       made["shorter"] = number(Some(shorter))
       next

@@ -1,0 +1,604 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/shaftspline"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const FILLET_SEPARATION : String = "the separation of the root fillets"
+
+pub const MAX_LENGTH : Double = 100000.0
+
+pub const MAX_TEETH : Int32 = 2000
+
+pub const SOURCE_SHARE : Double = 0.025
+
+pub fn angle_zero(@values.Vec3) -> (@values.Vec3, @values.Vec3)?
+
+pub fn cutter_radius(Double, Double, Double, Double) -> Double raise Failure
+
+pub fn inv(Double) -> Double
+
+pub fn one_curve(Array[@values.Vec2]) -> (@values.Seg2, @values.Seg2) -> Bool
+
+pub fn plain(Double) -> String
+
+pub fn rotated(@values.Vec2, Double) -> @values.Vec2
+
+pub fn same_size(Double) -> Double
+
+pub fn spline_pieces(Int32, Array[Double], Array[@values.Vec2]) -> Array[Array[@values.Vec2]] raise Failure
+
+pub fn tool_margin(Double) -> Double
+
+pub fn tooth_at(Int32, Double, Double) -> Int32
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Failure {
+  OutOfRange(what~ : String, value~ : Double, above~ : Double, up_to~ : Double)
+  Invalid(Why)
+  Refused(Refusal)
+  NotProved(what~ : String, asked~ : Double, reached~ : Double)
+}
+pub fn Failure::words(Self) -> String
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Chamfer {
+  axial : Double
+  radial : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ChamferSection {
+  points : Array[@values.Vec2]
+  slope : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Corner {
+  Plain
+  Chamfered
+  Rounded
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CutterSection {
+  section : ToolSection
+  middle : Double
+  from : @values.Vec2
+  to : @values.Vec2
+  axis_at : @values.Vec2
+  axis_dir : @values.Vec2
+}
+
+#derive(Eq, @debug.Debug)
+pub struct End {
+  free : Bool
+  open : Bool
+  out : Bool
+  through : Double
+  step : Bool
+  neck : Double
+  end : Double
+  rim : Double
+  cone : Bool
+}
+pub fn End::carried(Self, Double, Double) -> Double
+pub fn End::run_out(Self) -> Double
+pub fn End::run_past(Self, Double) -> Double
+pub fn End::shut(Double) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EndChamfer {
+  radius : Double
+  radial : Double
+  axial : Double
+  past : Double
+  flush : Double?
+}
+pub fn EndChamfer::section(Self, Double, outside~ : Bool) -> ChamferSection?
+
+#derive(Eq, @debug.Debug)
+pub struct Extent {
+  low : Double
+  high : Double
+  across : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct External {
+  modul : Double
+  teeth : Int32
+  pressure_angle : Double
+  addendum : Double
+  dedendum : Double
+  shift : Double
+  tool_tip_radius : Double
+  thinning : Double
+}
+pub fn External::half_angle_at(Self, Double) -> Double raise Failure
+pub fn External::hub(Self, InvoluteFit) -> Internal raise Failure
+pub fn External::outline(Self, Double) -> Outline raise Failure
+pub fn External::pair(Self, InvoluteFit, Double) -> Pair raise Failure
+pub fn External::radii(Self) -> Radii raise Failure
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Form {
+  ToothLeftOut
+  WideTooth
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Internal {
+  modul : Double
+  teeth : Int32
+  pressure_angle : Double
+  space_width : Double
+  minor_radius : Double
+  major_radius : Double
+  fillet_radius : Double
+}
+pub fn Internal::outline(Self, Double) -> Outline raise Failure
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InvoluteFit {
+  side_clearance : Double
+  hub_addendum : Double
+  tip_clearance : Double
+  hub_fillet_radius : Double
+  form_clearance : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Kind {
+  Involute
+  Straight
+  Serration
+}
+
+#derive(Eq, @debug.Debug)
+pub struct LoopPiece {
+  top : Bool
+  role : Role
+  middle : Double
+  corner : Double?
+  first : Int32
+  count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Made {
+  teeth : Int32
+  shaft_major_diameter : Double
+  shaft_minor_diameter : Double
+  hub_major_diameter : Double
+  hub_minor_diameter : Double
+  pitch_diameter : Double?
+  base_diameter : Double?
+  form_diameter : Double?
+  undercut : Bool?
+  sharp_tip_diameter : Double?
+  side_clearance_each : Double
+  tip_gap : Double
+  root_gap : Double
+  form_gap : Double?
+  turning_play : Double
+  positions : Int32
+  master_tooth : Int32?
+  master_turn : Double?
+  flank_tolerance : Double?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Make {
+  Shaft
+  Hub
+  Both
+}
+
+#derive(Eq, @debug.Debug)
+pub struct MasterSpline {
+  pair : Pair
+  placement : Placement
+  middle : Double
+  shaft_arc : Span
+  hub_arc : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Measure {
+  Mm
+  MmBothSidesOnPitch
+  MmEachSideSquareToFlanks
+  MmDownTheFlank
+  MmRoundRadius
+}
+pub fn Measure::words(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Met {
+  Nothing
+  Part(Extent)
+  Unread
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Numbers {
+  kind : Kind
+  make : Make
+  teeth : Int32
+  length : Double
+  modul : Double?
+  pressure_angle : Double?
+  addendum : Double?
+  dedendum : Double?
+  root_fillet : Double?
+  profile_shift : Double?
+  thinning : Double?
+  hub_addendum : Double?
+  tip_clearance : Double?
+  form_clearance : Double?
+  major_diameter : Double?
+  minor_diameter : Double?
+  tooth_width : Double?
+  flank_angle : Double?
+  root_round : Double?
+  tip_corner : Corner
+  tip_size : Double?
+  major_clearance : Double?
+  minor_clearance : Double?
+  hub_tip_round : Double?
+  side_clearance : Double?
+  hub_root_round : Double?
+  hub_diameter : Double?
+  master : Form?
+  master_angle : Double?
+  cutter_diameter : Double?
+  end_chamfer : Double?
+  entry_chamfer : Double?
+  end_chamfer_distance2 : Double?
+  end_chamfer_angle : Double?
+  entry_chamfer_distance2 : Double?
+  entry_chamfer_angle : Double?
+}
+pub fn Numbers::fit_to_shaft(Self, Double) -> Self
+pub fn Numbers::new(Kind, Make, Int32, Double) -> Self
+pub fn Numbers::plan(Self) -> Plan raise Failure
+
+#derive(Eq, @debug.Debug)
+pub struct Outline {
+  teeth : Int32
+  tooth : Array[Piece]
+  tolerance : Double
+  radii : (Double, Double)
+  // private fields
+}
+pub fn Outline::as_loop(Self, Double) -> OutlineLoop raise Failure
+pub fn Outline::fitted(Self, Double, degree? : Int32) -> Self raise Failure
+pub fn Outline::new(Int32, Array[Piece], Double) -> Self raise Failure
+pub fn Outline::pitch_angle(Self) -> Double
+pub fn Outline::points(Self) -> Array[@values.Vec2]
+pub fn Outline::space_after(Self, Double, Double) -> SpaceSection raise Failure
+pub fn Outline::turned(Self, Double) -> Self raise Failure
+
+#derive(Eq, @debug.Debug)
+pub struct OutlineLoop {
+  segs : Array[@values.Seg2]
+  joints : Array[@values.Vec2]
+  pieces : Array[LoopPiece]
+}
+pub fn OutlineLoop::names(Self, String, Int32, Double) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub struct Pair {
+  shaft : Outline
+  hub : Outline
+}
+pub fn Pair::with_master_spline(Self, Form, Double) -> MasterSpline raise Failure
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Piece {
+  Arc(centre~ : @values.Vec2, radius~ : Double, start~ : Double, sweep~ : Double, role~ : Role)
+  Line(from~ : @values.Vec2, to~ : @values.Vec2, role~ : Role)
+  Curve(points~ : Array[@values.Vec2], role~ : Role)
+  Spline(degree~ : Int32, knots~ : Array[Double], control~ : Array[@values.Vec2], role~ : Role)
+}
+pub fn Piece::end(Self) -> @values.Vec2?
+pub fn Piece::role(Self) -> Role
+pub fn Piece::start(Self) -> @values.Vec2?
+
+#derive(Eq, @debug.Debug)
+pub struct Placement {
+  tooth : Int32
+  middle : Double
+  turn : Double
+}
+pub fn Placement::new(Int32, Form, Double) -> Self raise Failure
+
+#derive(Eq, @debug.Debug)
+pub struct Plan {
+  pair : Pair
+  made : Made
+  master : MasterSpline?
+  tooth_pitch : Double
+  tooth_at : Double
+  end_chamfer : Chamfer?
+  entry_chamfer : Chamfer?
+  shaft_seam : Double
+  hub_seam : Double
+  spaced_teeth : Array[SpacedTooth]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Probe {
+  inner : Double?
+  outer : Double
+  from : Double
+  to : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Quantity {
+  Teeth
+  Length
+  Module
+  PressureAngle
+  Addendum
+  Dedendum
+  RootFillet
+  ProfileShift
+  Thinning
+  HubAddendum
+  TipClearance
+  FormClearance
+  MajorDiameter
+  MinorDiameter
+  ToothWidth
+  FlankAngle
+  RootRound
+  TipSize
+  MajorClearance
+  MinorClearance
+  HubTipRound
+  SideClearance
+  HubRootRound
+  HubDiameter
+  MasterSpline
+  MasterAngle
+  CutterDiameter
+  EndChamfer
+  EntryChamfer
+  EndChamferDistance2
+  EndChamferAngle
+  EntryChamferDistance2
+  EntryChamferAngle
+}
+pub fn Quantity::key(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Radii {
+  pitch : Double
+  base : Double
+  tip : Double
+  root : Double
+  form : Double
+  undercut : Bool
+  thickness : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Refusal {
+  Number(quantity~ : Quantity?, what~ : String, value~ : Double, above~ : Double, up_to~ : Double)
+  Reason(quantity~ : Quantity?, why~ : Why)
+  Unproved(quantity~ : Quantity?, what~ : String, asked~ : Double, reached~ : Double)
+  MasterToothOut
+  MasterWideTooth
+  NotANumber(Quantity)
+  Required(Quantity, Measure)
+  LengthRange(least~ : Double, most~ : Double, value~ : Double)
+  HubDiameterWithoutHub
+  HubDiameterRequired
+  MasterAngleWithoutMaster
+  MasterAngleOutOfRange(Double)
+  ChamferRange(quantity~ : Quantity, most~ : Double, value~ : Double)
+  CutterNotANumber(most~ : Double)
+  CutterTooSmall(at_least~ : Double)
+  HubDiameterTooLarge(most~ : Double, value~ : Double)
+  NoRim(at_least~ : Double)
+  ChamferShapeWithout(quantity~ : Quantity, chamfer~ : Quantity)
+  ChamferBothShapes(distance2~ : Quantity, angle~ : Quantity, chamfer~ : Quantity)
+  ChamferDistanceRange(quantity~ : Quantity, most~ : Double, value~ : Double)
+  ChamferAngleRange(quantity~ : Quantity, value~ : Double)
+  NotAProfile(Why)
+  NotFitted
+}
+pub fn Refusal::quantity(Self) -> Quantity?
+pub fn Refusal::words(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  Flank
+  Fillet
+  Tip
+  Root
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RoundFace {
+  axis_point : @values.Vec3
+  axis : @values.Vec3
+  radius : Double
+  start : Double
+  end : Double
+}
+pub fn RoundFace::off(Self, @values.Vec3) -> Double
+pub fn RoundFace::seat(Self, @values.Vec3, @values.Vec3?) -> Result[Seat, SeatRefusal]
+pub fn RoundFace::starts(Self, @values.Vec3, bore~ : Bool) -> Array[@values.Vec3]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Seat {
+  plane : @values.Plane
+  inward : Double
+  room : Double
+  at : @values.Vec3
+}
+pub fn Seat::beside_clear(Self, Double, Double, (Probe) -> Met) -> Bool
+pub fn Seat::chamfer_plane(Self, Double) -> @values.Plane
+pub fn Seat::extent(Self, @values.Vec3, @values.Vec3) -> Extent?
+pub fn Seat::far_end(Self) -> Self
+pub fn Seat::grow_block(Self, Double, Extent, Double, Double, Double) -> (Double, Double, Double)?
+pub fn Seat::moved_out(Self, Double) -> Self
+pub fn Seat::past_end(Self, Double, Double, Extent?, (Probe) -> Met, bore~ : Bool) -> End
+pub fn Seat::span(Self, Double, Double) -> (Double, Double)
+pub fn Seat::stands_over(Self, Double, Extent, Double, Double, Double, (Probe) -> Met) -> Double?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SeatRefusal {
+  NoDirection
+  NoPlane
+  NoSize
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Serration {
+  teeth : Int32
+  major_diameter : Double
+  minor_diameter : Double
+  flank_angle : Double
+  tip : TipCorner
+  root_round : Double
+}
+pub fn Serration::outline(Self, Double) -> Outline raise Failure
+pub fn Serration::pair(Self, StraightFit, Double) -> Pair raise Failure
+pub fn Serration::sharp_tip_radius(Self) -> Double raise Failure
+pub fn Serration::turning_play(Self, StraightFit) -> Double raise Failure
+
+#derive(Eq, @debug.Debug)
+pub struct SpaceSection {
+  floor : Array[Piece]
+  after : @values.Vec2
+  before : @values.Vec2
+  apart : Bool
+}
+pub fn SpaceSection::cutter(Self, Double, Double, Double) -> CutterSection? raise Failure
+pub fn SpaceSection::region(Self, Double) -> ToolSection raise Failure
+
+#derive(Eq, @debug.Debug)
+pub struct SpacedTooth {
+  tooth : Int32
+  angle : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Span {
+  radius : Double
+  start : Double
+  end : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StraightFit {
+  side_clearance : Double
+  major_clearance : Double
+  minor_clearance : Double
+  hub_root_round : Double
+  hub_tip_round : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StraightTeeth {
+  teeth : Int32
+  major_diameter : Double
+  minor_diameter : Double
+  tooth_width : Double
+  root_round : Double
+  tip : TipCorner
+}
+pub fn StraightTeeth::outline(Self, Double) -> Outline raise Failure
+pub fn StraightTeeth::pair(Self, StraightFit, Double) -> Pair raise Failure
+pub fn StraightTeeth::turning_play(Self, StraightFit) -> Double raise Failure
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TipCorner {
+  Plain
+  Chamfer(Double)
+  Round(Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ToolSection {
+  segs : Array[@values.Seg2]
+  joints : Array[@values.Vec2]
+  names : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Why {
+  NotASpline
+  SourceTooCoarse
+  ToleranceTooFineForSize
+  SplineNotWithin
+  FittedNotFinite
+  CurveHasNoLength
+  FitNotSolvable
+  SystemNotSquare
+  TooManyControlPoints
+  CurvePointCount
+  FilletMissesFlank
+  ToothThickness
+  RootAboveTipRound
+  RootInsideAxis
+  TipRoundsOverlap
+  CutThrough
+  FilletsCross
+  NoFlankLeft
+  PointedBelowTip
+  SpacesAsWideAsPitch
+  TipsBelowBase
+  RootsInsideRound
+  SpacesMeetAtTips
+  RootRoundsOverlap
+  HubReachesFillet
+  HubRoundsReachTips
+  AngleNotANumber
+  NoCornerOnSmallest
+  NoCornerOnLargest
+  MasterAngleRange
+  CurveTooFine
+  CrossingCheckTooIntricate
+  OutlineNotFinite
+  PiecesDoNotJoin
+  OutlineTooFine
+  TooCoarse
+  NotCounterClockwise
+  CrossesItself
+  NoTopNearAngle
+  TopsMeet
+  ToothAngleNotANumber
+  TurnsFreely
+  FlankMissesCircles
+  ChamferTooLarge
+  MajorRoundTooLarge
+  MinorRoundTooLarge
+  TipCornersMeet
+  TeethMeetAtRoot
+  HubRootRoundsMeet
+  HubTeethTooNarrow
+  NoStraightFlank
+  HubRootRoundsTooClose
+  HubTipsTooClose
+  MinorNotSmaller
+  MinorClearanceTooLarge
+  FlanksParallel
+  FlanksNearlyParallel
+}
+pub fn Why::words(Self) -> String
+
+// Type aliases
+pub using @values {type Vec2 as Point}
+
+// Traits

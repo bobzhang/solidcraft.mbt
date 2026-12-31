@@ -1,0 +1,28 @@
+import {
+  "bobzhang/solidcraft/beads",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/paramtext",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/weld",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/beads",
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/weld",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+} for "test"
