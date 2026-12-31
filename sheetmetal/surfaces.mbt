@@ -973,6 +973,9 @@ pub fn from_faces(
     }
   }
 
+  let like = (a : Double, b : Double) => {
+    (a - b).abs() <= 1.0e-9 * fmax(a.abs(), 1.0)
+  }
   // The bends modelled with their radius.
   let modelled : Array[Modelled] = []
   for f in 0..<n {
@@ -982,6 +985,8 @@ pub fn from_faces(
       continue
     }
     let sides : Array[(Int32, Int32)] = []
+    // Every edge to each of its walls; the first of a wall is the one that counts.
+    let edges : Array[(Int32, Int32)] = []
     for u in at(s.beside, f) {
       let (e, g) = u
       let rim = at(s.rims, e)
@@ -992,9 +997,11 @@ pub fn from_faces(
       }
       if (rim.b - rim.a).normalized() is Some(d) &&
         d.cross(c.axis).len() <= 1.0e-6 &&
-        s.smooth(e, f, g) &&
-        !sides.any(x => x.0 == g) {
-        sides.push((g, e))
+        s.smooth(e, f, g) {
+        edges.push((g, e))
+        if !sides.any(x => x.0 == g) {
+          sides.push((g, e))
+        }
       }
     }
     guard sides is [(a, ea), (b, eb)] &&
@@ -1003,6 +1010,32 @@ pub fn from_faces(
       continue
     }
     let (na, nb) = (-pa.place.z, -pb.place.z)
+    // Which edge of several to one wall is the first follows the order inside SolidCraft's kernel.
+    // It matters where the bend moves the wall, or where its length hangs on it.
+    if edges.length() > sides.length() {
+      let span = (e : Int32) => {
+        let x = (at(s.rims, e).a - c.origin).dot(c.axis)
+        let y = (at(s.rims, e).b - c.origin).dot(c.axis)
+        (fmin(x, y), fmax(x, y))
+      }
+      let spans = []
+      for x in edges {
+        for y in edges {
+          if x.0 == a && y.0 == b {
+            let (p, q) = (span(x.1), span(y.1))
+            spans.push((fmin(p.0, q.0), fmax(p.1, q.1)))
+          }
+        }
+      }
+      let (lo, hi) = at(spans, 0)
+      if !(like(modelled_t, t) && like(inside, rule.bend_radius)) ||
+        spans.any(x => (x.0 - lo).abs() > tol || (x.1 - hi).abs() > tol) {
+        let cut = edges.filter(x => !sides.contains(x))
+        raise Refused(
+          "the bend modelled R \{decimals(inside, 3)} at \{spot(at(s.rims, at(cut, 0).1).point(0.5))} is cut into from the side, and which piece of it SolidCraft reads it from isn't known. Make that cut after this step",
+        )
+      }
+    }
     if na.cross(nb).len() <= 1.0e-9 {
       continue
     }
