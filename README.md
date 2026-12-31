@@ -453,7 +453,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
     holes or countersinks, for example. Such edges have SolidCraft's numbers now, and the place picked is checked
     against the name. Where they contradict each other, the step goes by the place and says so, or is refused.
   - The other way round, a design saved here with those versions can get the round on the other edge **in SolidCraft**,
-    and nothing says so there. Opened here, it is right or says so. To put the file right, pick the edge again and save.
+    and nothing says so there. Opened here, it is right or says so. To put the file right, select
+    the step that has the note, choose *Change what it is made on*, press OK and save.
   - A step that picks a corner on a round rim, where a cut lies flush with the rim's face, could land in another place,
     for example a mirror through such a corner. It is refused now where the corner found isn't the one picked.
   - A measuring dimension with a name, in a design made in SolidCraft, lost the name when it was made to drive the

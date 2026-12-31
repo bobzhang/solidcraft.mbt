@@ -104,6 +104,82 @@ fn called(face : @build.FaceName, name : String) -> Bool {
 }
 
 ///|
+/// What the step whose tool is filled says of picks that were not found by their names alone.
+let found_by_place : Ref[Array[String]] = Ref([])
+
+///|
+/// Whether the step went by the place picked, not by this name: of names that differ only in a
+/// number, another edge or face can have it now. A long name is shortened where it is told.
+fn by_place(name : String) -> Bool {
+  name != "" &&
+  found_by_place.val.any(note => {
+    guard note.split("`").to_array() is [_, told, ..] else { return false }
+    match told.split_once("…") {
+      Some((start, end)) => name.has_prefix(start) && name.has_suffix(end)
+      None => told == name
+    }
+  })
+}
+
+///|
+/// The name without the numbers that only an order gives: `~2`, and those of faces without a role.
+fn unnumbered(name : String) -> String {
+  let out = StringBuilder()
+  let mut dropped = false
+  for i, c in name {
+    if c is ('0'..<='9') {
+      let before = name[:i]
+      dropped = dropped || before.has_suffix("~") || before.has_suffix(":face:")
+      if dropped {
+        continue
+      }
+    }
+    dropped = false
+    out.write_char(c)
+  }
+  out.to_string()
+}
+
+///|
+/// `kept` with the present names of what the step went by the place for. `now` is the step as its
+/// tool makes it, on the same picks but where `kept` was changed.
+fn renamed(kept : Json, now : Json) -> Json {
+  match (kept, now) {
+    (Object(own), Object(new)) => {
+      let out = own.copy()
+      for key, value in own {
+        guard new.get(key) is Some(other) else { continue }
+        match key {
+          "edge_names" | "face_names" =>
+            if value != other &&
+              list_of(Some(value)).any(n => by_place(text_of(Some(n)))) {
+              out[key] = other
+              let places = if key == "edge_names" { "edges" } else { "faces" }
+              if own.contains(places) && new.get(places) is Some(at) {
+                out[places] = at
+              }
+            }
+          "name" =>
+            if own.get("type") is Some(String("edge" | "face")) &&
+              own.get("type") == new.get("type") &&
+              by_place(text_of(Some(value))) {
+              out[key] = other
+            }
+          _ =>
+            if !(key is ("edges" | "faces")) {
+              out[key] = renamed(value, other)
+            }
+        }
+      }
+      Json::object(out)
+    }
+    (Array(own), Array(new)) if own.length() == new.length() =>
+      Json::array(own.mapi((i, one) => renamed(one, new[i])))
+    _ => kept
+  }
+}
+
+///|
 /// How far beside a face or an edge a saved point may be, as a part of the body's size, when no
 /// name says that it is this one.
 const BESIDE : Double = 0.0001
@@ -123,7 +199,10 @@ fn face_again(
 ) -> Json? {
   guard vec(at) is Some(saved) else { return None }
   let mut best : (Double, Json)? = None
-  for named in [true, false] {
+  // As the step finds it: by the place where it says so, else by the name, else what is there.
+  let like = if by_place(name) { Some(unnumbered(name)) } else { None }
+  for way in 0..<3 {
+    let named = way == 1
     for b in s.shown {
       guard (body == "" || b.name == body || b.title == body) &&
         b.brep is Some(brep) &&
@@ -136,7 +215,11 @@ fn face_again(
       for t, triangle in mesh.triangles {
         let face = mesh.face_of_triangle[t]
         guard b.faces.get(face) is Some(own) &&
-          (!named || (name != "" && called(own, name))) &&
+          (match way {
+            0 => like == Some(unnumbered(own.name))
+            1 => name != "" && called(own, name)
+            _ => true
+          }) &&
           (!flat || brep.faces[face].surface is (Plane(..) | PlaneThrough(..))) else {
           continue
         }
@@ -185,7 +268,10 @@ fn face_again(
 fn edge_again(s : Session, at : Json?, name : String) -> Json? {
   guard vec(at) is Some(saved) else { return None }
   let mut best : (Double, Json)? = None
-  for named in [true, false] {
+  // As the step finds it: by the place where it says so, else by the name, else what is there.
+  let like = if by_place(name) { Some(unnumbered(name)) } else { None }
+  for way in 0..<3 {
+    let named = way == 1
     for b in s.shown {
       guard b.brep is Some(brep) &&
         (Some(@tess.tessellate(brep, quality)) catch { _ => None })
@@ -196,7 +282,11 @@ fn edge_again(s : Session, at : Json?, name : String) -> Json? {
       let p = b.place.point(saved)
       let near = BESIDE * @tess.body_size(brep)
       for e, line in mesh.edges {
-        guard !named || (name != "" && names.get(e) == Some(name)) else {
+        guard (match way {
+          0 => like is Some(_) && names.get(e).map(unnumbered) == like
+          1 => name != "" && names.get(e) == Some(name)
+          _ => true
+        }) else {
           continue
         }
         for i in 1..<line.length() {
@@ -397,6 +487,9 @@ fn corner_again(s : Session, at : Json) -> Json? {
 /// The step at `index`, as a filled tool. The bodies shown are those before it.
 fn form_of(s : Session, index : Int32) -> (String, Form) raise {
   let fields = s.model.design.feature_fields(step_at(s, index))
+  found_by_place.val = s.model.features()[index].notes.filter(n => {
+    n.contains("was found by geometry")
+  })
   let kind = text_of(fields.get("type"))
   let form = { values: Map([]), picks: Map([]), lost: [], other: [], }
   let values = form.values
@@ -1566,6 +1659,10 @@ fn remake(s : Session, index : Int32, text : String) -> Unit raise {
       }
     }
   }
+  let fields = match renamed(Json::object(fields), Json::object(now)) {
+    Object(fields) => fields
+    _ => fields
+  }
   if fields == kept {
     return
   }
@@ -1665,7 +1762,8 @@ fn keep_pick(
 
 ///|
 /// The step at `index` as its tool would have been filled in to make it, as JSON for the page:
-/// `kind`, `fields`, its picks, and what is `lost` or `other`. The model is then as it was before
+/// `kind`, `fields`, its picks, what is `lost` or `other`, and `renames` when a pick was not found
+/// by its name alone, so that the step gets its present name. The model is then as it was before
 /// the step. `error` says why the tool can't be opened for it.
 #export_name("step_form")
 pub fn step_form(index : Int32) -> String {
@@ -1686,6 +1784,9 @@ pub fn step_form(index : Int32) -> String {
     out["fields"] = Json::object(form.values)
     out["lost"] = words(form.lost)
     out["other"] = words(form.other)
+    if !found_by_place.val.is_empty() {
+      out["renames"] = Json::boolean(true)
+    }
     Json::object(out).stringify()
   } catch {
     e => {

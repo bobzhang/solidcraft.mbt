@@ -505,6 +505,29 @@ if (!names.length) {
   console.log(wrong.length ? `a further copy of a part: not so: ${wrong.join("; ")}` : "a further copy of a part is painted as the part, and so is what it touches others with");
   if (wrong.length) failed++;
 }
+// A step saved with the number another edge or face has now goes by the place: its tool marks that one, and OK gives the step its present name.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;
+  const design = {"format":"solidcraft/99","name":"like","units":"mm","next_id":5,"params":[],"features":[{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,0,1]}},"sketch":{"constraints":[],"counters":{"p":3,"c":99,"l":99,"a":99},"curves":[{"type":"line","a":1,"b":2,"id":"c1","construction":false}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[14.94,0.0]},{"fixed":false,"id":"p2","pos":[11.95,15.71]}]},"id":1,"suppressed":false,"name":"S1"},{"type":"surface_revolve","sketch":1,"curves":["c1"],"whole_curves":true,"faced":true,"stays_surface":true,"axis":{"type":"sketch_axis","axis":"y"},"angle":"200","body_names":["Sheet"],"id":2,"suppressed":false,"name":"S2"},{"type":"reverse_normal","body":"Sheet","id":3,"suppressed":false,"name":"S3"},{"type":"thicken","bodies":["Sheet"],"thickness":"1.5","operation":"new_body","body_names":["Slab"],"id":4,"suppressed":false,"name":"S4"}]};
+  const rim = [-1.8192166449125102, -10.317290284238247, 15.429547348206588], [old, now] = [2, 3].map(k => `F4:blend(F2:side:c1~${k})`), edge = name => `${name}|F4:inner(F2:side:c1)`;
+  const round = (...names) => ({ type: "fillet", edges: names.map(() => rim), edge_names: names, radius: "0.3" }), offset = name => ({ type: "offset_face", body: "Slab", faces: [[-1.947, -11.043, 15.57]], face_names: [name], distance: "0.5" });
+  const look = async last => {
+    const e = (await WebAssembly.instantiate(module, {})).exports, text = Buffer.from(J({ ...design, next_id: 9, features: [...design.features, { id: 7, name: "Last", suppressed: false, ...last }] }));
+    e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "like") === "");
+    const state = () => { const s = JSON.parse(e.state()); return { note: s.features.at(-1).note || "", body: J(JSON.parse(e.measures()).at(-1)) }; }, first = state(), form = JSON.parse(e.step_form(4));
+    const ok = change => { const why = e.redefine(4, J({ kind: form.kind, fields: { ...form.fields, ...change }, edges: form.edges, face: form.face, more: form.more, untouched: {} }), 5), f = JSON.parse(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString()).features.at(-1); return { why, names: f.edge_names || f.face_names, places: (f.edges || f.faces).length, ...state() }; };
+    return { first, form, ok };
+  };
+  for (const [what, was, is, pick, change] of [["edge", round(edge(old)), round(edge(now)), "edges", "radius"], ["edge twice", round(edge(old), edge(now)), round(edge(now)), "edges", "radius"], ["face", offset(old), offset(now), "face", "distance"]]) {
+    const a = await look(was), b = await look(is), names = J(is.edge_names || is.face_names);
+    check(`${what}: the step says so`, /found by geometry/.test(a.first.note) && !b.first.note && a.first.body === b.first.body);
+    check(`${what}: marked in the tool: ${J(a.form[pick])}`, a.form.renames && !b.form.renames && J([a.form[pick]].flat().map(x => [x.body, x.edge ?? x.face])) === J([b.form[pick]].flat().map(x => [x.body, x.edge ?? x.face])));
+    const plain = a.ok({}); check(`${what}: OK: ${J([plain.why, plain.names, plain.note])}`, plain.why === "" && J(plain.names) === names && plain.places === 1 && !plain.note && plain.body === b.first.body);
+    const other = (await look(was)).ok({ [change]: "0.2" }), same = b.ok({ [change]: "0.2" }); check(`${what}: another size: ${J([other.why, other.names, other.note])}`, other.why === "" && J(other.names) === names && other.places === 1 && !other.note && other.body === same.body);
+  }
+  console.log(wrong.length ? `a step that goes by the place: not so: ${wrong.join("; ")}` : "a step that goes by the place picked is shown there, and gets the present name with OK");
+  if (wrong.length) failed++;
+}
 if (!names.length) {
   const wrong = await (await import("./check-stops.mjs")).stopping();
   console.log(wrong.length ? `when the engine stops: not so: ${wrong.join("; ")}` : "when the engine stops, the design and the open sketch are there again as they were");
