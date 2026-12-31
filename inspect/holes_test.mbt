@@ -375,3 +375,19 @@ test "what is left of a round wall is named, whatever made it" {
   )
   assert_eq(named(two), 1)
 }
+
+///|
+/// Scaling takes a cut thread's size away, and with it what tells that the strips it left are a hole.
+test "the hole of a cut thread is named after scaling" {
+  let steps = [
+    "{\"id\":2,\"name\":\"Bore\",\"participants\":[\"Plate\"],\"type\":\"cylinder\",\"base\":[30,20,-1],\"axis\":[0,0,1],\"radius\":\"4.4585\",\"height\":\"40\",\"operation\":\"cut\"}",
+    "{\"id\":3,\"name\":\"Thread\",\"type\":\"thread\",\"face\":[34.4585,20,5],\"modeled\":true,\"designation\":\"M10x1\",\"tip\":\"end\"}",
+    "{\"id\":4,\"name\":\"Scale\",\"type\":\"scale\",\"bodies\":[\"Plate\"],\"origin\":[0,0,0],\"factor\":\"1.5\"}",
+  ]
+  let before = @inspect.holes_of(holed(steps[:2].to_owned()))
+  assert_eq((before.holes.length(), before.broken.length()), (1, 0))
+  let after = @inspect.holes_of(holed(steps))
+  assert_eq(after.holes.length(), 0)
+  guard after.broken is [left] else { fail("not named") }
+  assert_eq(left.source.1, "Bore")
+}

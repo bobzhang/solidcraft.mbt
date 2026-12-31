@@ -107,7 +107,9 @@ fn Run::found_faces(
   let name = face_written_now(name)
   let on = text_in(fields, "body")
   let mut loose = false
+  let mut exact = false
   let out = []
+  let bands = []
   for body in self.bodies {
     if on is Some(on) && on != body.name {
       continue
@@ -116,10 +118,22 @@ fn Run::found_faces(
       loose = true
       continue
     }
+    if name.contains(":blend(") {
+      let by = self.seen_from(f, body)
+      let p = into_body(by, at)
+      if table.former_band(name, p) is Some(i) {
+        let face = table.brep.faces[i]
+        bands.push({ body, brep: table.brep, face, by, at: p, })
+      }
+    }
     for i, face in table.brep.faces {
       match table.level(i, name) {
         None => ()
         Some(level) if level.exactly() => {
+          if level is Exact &&
+            !table.faces.any(n => n.name != name && n.before() == name) {
+            exact = true
+          }
           let by = self.seen_from(f, body)
           out.push({ body, brep: table.brep, face, by, at: into_body(by, at), })
         }
@@ -127,11 +141,16 @@ fn Run::found_faces(
       }
     }
   }
+  if !exact && bands is [band] {
+    say_of_pick("face", name)
+    return [band]
+  }
   // The body named may be another piece than SolidCraft names so.
   let other = on is Some(on) &&
     self.find(on) is Some(i) &&
     self.bodies[i].name_note is Some(_)
-  if loose || (out.is_empty() && (needs_more(name) || self.unsure || other)) {
+  if (loose && !exact) ||
+    (out.is_empty() && (needs_more(name) || self.unsure || other)) {
     raise NotCovered("finding the face `\{elided(name)}` again")
   }
   if out.is_empty() {

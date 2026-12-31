@@ -17,7 +17,7 @@ fn Sketch::is_offset_output(self : Sketch, id : String) -> Bool {
 
 ///|
 /// Every point a constraint touches: its own and those of its curves.
-fn Sketch::constraint_points(
+pub fn Sketch::constraint_points(
   self : Sketch,
   kind : ConstraintKind,
 ) -> Array[Int32] {

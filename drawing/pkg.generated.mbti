@@ -40,6 +40,8 @@ pub fn default_template(Bool) -> String
 
 pub fn diagonal_signs(String) -> (Double, Double)?
 
+pub fn drafting_profiles() -> Array[(String, String)]
+
 pub fn drawings_in(@json.Json, files? : (String) -> Bytes? raise DrawingError) -> Array[Drawing] raise DrawingError
 
 pub fn drawings_of(@design.Design) -> Array[Drawing] raise DrawingError
@@ -138,6 +140,16 @@ pub fn BorderProfile::iso() -> Self
 pub fn BorderProfile::layout(Self, Paper) -> SheetLayout raise DrawingError
 pub fn BorderProfile::read(@json.Json) -> Self raise DrawingError
 
+pub struct BreakPreview {
+  normal : @values.Vec2
+  axis : @values.Vec2
+  shortening_mm : Double
+  bands : Array[Band]
+  gaps : Array[(Double, Double)]
+  lines : Array[(@values.Vec2, @values.Vec2)]
+  points : Array[@values.Vec2?]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct BuiltIn {
   name : String
@@ -178,6 +190,12 @@ pub(all) enum CellPart {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum ColumnPart {
+  Say(String)
+  Value(String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Covered {
   Yes
   No
@@ -202,6 +220,26 @@ pub(all) struct Dashes {
   phase : Double
 }
 
+pub(all) struct DimensionChanges {
+  offset_mm : Double?
+  text_at : @values.Vec2??
+  decimals : Int32?
+  text_height_mm : Double??
+  length_format : LengthFormat??
+  override_text : String?
+  first_end : EndStyle??
+  second_end : EndStyle??
+  tolerance : @sketch.DimensionTolerance??
+  role : Role?
+  direction : String?
+  as_model : Bool?
+  other_side : Bool?
+  diameter : Bool?
+  remove_targets : Array[Int32]
+  add_targets : Array[Picked]
+}
+pub fn DimensionChanges::none() -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum DimensionSlot {
   A
@@ -211,6 +249,15 @@ pub(all) enum DimensionSlot {
   Origin
   Point(Int32)
 }
+
+pub struct DimensionSnaps {
+  unit : @values.Vec2
+  across : Array[(Double, SnapKind)]
+  along : Array[(Double, SnapKind)]
+  text : @values.Vec2
+  reach : Double?
+}
+pub fn DimensionSnaps::snapped(Self, @values.Vec2, Double) -> (@values.Vec2, SnapKind?, SnapKind?)
 
 pub struct Drawing {
   id : UInt64
@@ -237,9 +284,10 @@ pub fn Drawing::add_fill(Self, UInt64, FillOutline, FillLook, IdSource, model? :
 pub fn Drawing::add_flat(Self, UInt64, String, FlatLie, Scale?, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_image(Self, UInt64, Bytes, @geom.Aabb2, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_model_dimensions(Self, UInt64, @build.Model, Bodies, IdSource, lettering? : Lettering, sketch? : UInt64, feature? : UInt64, body? : String) -> (Self, ModelDimensions) raise DrawingError
+pub fn Drawing::add_overall(Self, UInt64, String, height~ : Bool, path? : Array[UInt64], NewDimension, Bodies, IdSource, lettering? : Lettering) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_parts_list(Self, UInt64, ListLook, () -> Result[Subject, DrawingError], Lettering?, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_pattern(Self, BuiltInPattern, IdSource) -> (Self, UInt64) raise DrawingError
-pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_projected(Self, UInt64, Beside, @values.Vec2?, Bodies, IdSource, axonometry? : Axonometry) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision(Self, Map[String, String], IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision_table(Self, UInt64, () -> Result[Subject, DrawingError], Lettering?, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_revision_tag(Self, UInt64, UInt64, @values.Vec2, IdSource, size? : Double, text? : String) -> (Self, UInt64) raise DrawingError
@@ -257,11 +305,19 @@ pub fn Drawing::automatic_marks(Self, UInt64) -> Int32? raise DrawingError
 pub fn Drawing::boundary(Self, UInt64, Bodies) -> @geom.Aabb2 raise DrawingError
 pub fn Drawing::break_between(Self, UInt64, @values.Vec2, @values.Vec2, @values.Vec2, Double, Bodies) -> ViewBreaks raise DrawingError
 pub fn Drawing::break_view(Self, UInt64, ViewBreaks?, Bodies) -> (Self, Double) raise DrawingError
+pub fn Drawing::change_balloon(Self, UInt64, list? : UInt64?, along? : Double?, tip? : @values.Vec2?) -> Self raise DrawingError
+pub fn Drawing::change_dimension(Self, UInt64, DimensionChanges, Bodies) -> Self raise DrawingError
+pub fn Drawing::change_sheet(Self, UInt64, SheetChanges) -> (Self, Array[String]) raise DrawingError
+pub fn Drawing::change_table(Self, UInt64, TableChanges) -> Self raise DrawingError
+pub fn Drawing::change_view(Self, UInt64, ViewChanges, Bodies) -> Self raise DrawingError
 pub fn Drawing::check_template(Self) -> Unit raise DrawingError
 pub fn Drawing::copy_view_to_sheet(Self, UInt64, UInt64, @values.Vec2?, Bool?, IdSource) -> (Self, Array[UInt64]) raise DrawingError
 pub fn Drawing::define_symbol(Self, String, Array[SymbolPiece], IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::dimension_snaps(Self, UInt64, SheetPicture, Bodies, Lettering) -> DimensionSnaps? raise DrawingError
 pub fn Drawing::dimension_spacing(Self) -> Double
 pub fn Drawing::dimensions(Self) -> Array[UInt64]
+pub fn Drawing::drag_dimension(Self, UInt64, @values.Vec2, Bodies, Lettering) -> Self raise DrawingError
+pub fn Drawing::faces_for(Self, UInt64, DimensionSlot, Bodies) -> Array[FittingFace] raise DrawingError
 pub fn Drawing::files(Self) -> Array[(String, Bytes)]
 pub fn Drawing::fill_outlines(Self, UInt64, model? : @build.Model) -> (Array[FillOutline], Int32) raise DrawingError
 pub fn Drawing::fills(Self) -> Array[DrawnFill] raise DrawingError
@@ -269,17 +325,20 @@ pub fn Drawing::from_template(Self, String, Array[UInt64], IdSource) -> Self rai
 pub fn Drawing::gdt_choices(Self, Bool) -> Array[(String, String)]
 pub fn Drawing::gdt_findings(Self) -> Array[(UInt64, String)] raise DrawingError
 pub fn Drawing::import_patterns(Self, String, PatternUnits, IdSource, scale? : Double) -> (Self, Array[UInt64]) raise DrawingError
+pub fn Drawing::inspect(Self, UInt64, SheetPicture, @build.Model, () -> Result[Bodies, DrawingError], () -> Result[Subject, DrawingError]) -> @json.Json raise DrawingError
 pub fn Drawing::issue_revision(Self, UInt64) -> Self raise DrawingError
 pub fn Drawing::issued_revisions(Self) -> Array[ShownRevision] raise DrawingError
 pub fn Drawing::keep_numbers(Self, UInt64, @build.Model) -> Unit raise DrawingError
 pub fn Drawing::layout(Self, Sheet) -> SheetLayout? raise DrawingError
 pub fn Drawing::leave_out_mark(Self, UInt64, Picked, Bodies) -> Self raise DrawingError
 pub fn Drawing::lined_up_with(Self, UInt64) -> Array[UInt64]
+pub fn Drawing::lost_balloons(Self, Bodies) -> Array[(UInt64, String)] raise DrawingError
 pub fn Drawing::lost_ends(Self, UInt64, Bodies) -> Array[LostEnd] raise DrawingError
 pub fn Drawing::move_balloon(Self, UInt64, @values.Vec2) -> Self raise DrawingError
 pub fn Drawing::move_dimension(Self, UInt64, @values.Vec2, Bodies) -> Self raise DrawingError
 pub fn Drawing::move_gdt(Self, UInt64, @values.Vec2) -> Self raise DrawingError
 pub fn Drawing::move_note(Self, UInt64, @values.Vec2) -> Self raise DrawingError
+pub fn Drawing::move_objects(Self, Array[UInt64], @values.Vec2, Bodies, Lettering, labels? : Array[UInt64], picture? : SheetPicture) -> MovedObjects raise DrawingError
 pub fn Drawing::move_revision_tag(Self, UInt64, @values.Vec2) -> Self raise DrawingError
 pub fn Drawing::move_table(Self, UInt64, @values.Vec2) -> Self raise DrawingError
 pub fn Drawing::move_view(Self, UInt64, @values.Vec2, apart? : Bool) -> Self raise DrawingError
@@ -295,6 +354,7 @@ pub fn Drawing::patterns(Self) -> Array[(UInt64, String, String)] raise DrawingE
 pub fn Drawing::pick(Self, UInt64, @values.Vec2, Bodies) -> Picked? raise DrawingError
 pub fn Drawing::picture(Self, UInt64, () -> Result[Bodies, DrawingError], () -> Result[Subject, DrawingError], Lettering?) -> SheetPicture raise DrawingError
 pub fn Drawing::place_symbol(Self, UInt64, UInt64, @values.Vec2, IdSource, scale? : Double, angle? : Double, answers? : Map[String, String], pick? : (Picked, Bodies)) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::projection_for(Self, UInt64, @values.Vec2, axonometry? : Axonometry) -> ProjectionFor raise DrawingError
 pub fn Drawing::properties(Self) -> Map[String, @json.Json]
 pub fn Drawing::read(@json.Json, files? : (String) -> Bytes? raise DrawingError) -> Self raise DrawingError
 pub fn Drawing::read_dimension(Self, UInt64, Bodies) -> Reading raise DrawingError
@@ -339,6 +399,7 @@ pub fn Drawing::set_parts_list(Self, UInt64, ListLook) -> Self raise DrawingErro
 pub fn Drawing::set_properties(Self, Map[String, @json.Json]) -> (Self, Array[String]) raise DrawingError
 pub fn Drawing::set_revision(Self, UInt64, Map[String, String], hidden? : Bool) -> Self raise DrawingError
 pub fn Drawing::set_revision_tag(Self, UInt64, size? : Double, text? : String) -> Self raise DrawingError
+pub fn Drawing::set_settings(Self, DrawingSettings) -> Self raise DrawingError
 pub fn Drawing::set_sketch(Self, UInt64, @sketch.Sketch) -> Self raise DrawingError
 pub fn Drawing::set_style(Self, UInt64, VisualStyle?) -> Self raise DrawingError
 pub fn Drawing::set_symbol(Self, UInt64, name? : String, pieces? : Array[SymbolPiece]) -> Self raise DrawingError
@@ -346,9 +407,11 @@ pub fn Drawing::set_symbol_place(Self, UInt64, at? : @values.Vec2, scale? : Doub
 pub fn Drawing::set_view(Self, UInt64, ViewSettings) -> Self raise DrawingError
 pub fn Drawing::sheet(Self, UInt64) -> Sheet?
 pub fn Drawing::sketches(Self) -> Array[DrawnSketch] raise DrawingError
+pub fn Drawing::status(Self, Array[SheetPicture], @build.Model) -> (Array[Standing], Array[Standing]) raise DrawingError
 pub fn Drawing::style_of(Self, UInt64) -> VisualStyle raise DrawingError
 pub fn Drawing::symbol_places(Self) -> Array[SymbolPlace] raise DrawingError
 pub fn Drawing::symbols(Self) -> Array[OwnSymbol] raise DrawingError
+pub fn Drawing::table_columns(Self, UInt64) -> Array[TableColumn] raise DrawingError
 pub fn Drawing::to_file(Self) -> Bytes raise DrawingError
 pub fn Drawing::to_json(Self) -> @json.Json
 pub fn Drawing::usual_offsets(Self, Bodies, Lettering) -> Array[(UInt64, Double, Double)]
@@ -359,6 +422,23 @@ pub struct DrawingCheck {
   findings : Array[Finding]
   coverage : Array[FeatureCoverage]
 }
+
+pub(all) struct DrawingSettings {
+  name : String?
+  profile : String?
+  language : String?
+  units : String?
+  projection : Projection?
+  deferred : Bool?
+  font : String?
+  text_height_mm : Double?
+  line_group : LineGroup?
+  tangent_edges : Bool?
+  revisions_from : Int32?
+  letters_again : Bool?
+  length_format : LengthFormat?
+}
+pub fn DrawingSettings::none() -> Self
 
 pub struct DrawnFill {
   id : UInt64
@@ -375,6 +455,16 @@ pub struct DrawnSketch {
   view : UInt64?
   sketch : @sketch.Sketch
   format : Bool
+}
+
+pub(all) enum EndStyle {
+  FilledArrow
+  ClosedArrow
+  OpenArrow
+  Oblique
+  Dot
+  OpenCircle
+  Nothing
 }
 
 #derive(Eq, @debug.Debug)
@@ -454,6 +544,14 @@ pub(all) enum FindingKind {
 }
 pub fn FindingKind::name(Self) -> String
 
+pub struct FittingFace {
+  body : String
+  name : String
+  value : Double
+  lines : Array[Array[@values.Vec2]]
+  picked : Picked
+}
+
 pub(all) enum FlatLie {
   Turned(Int32)
   LongestEdge
@@ -500,6 +598,13 @@ pub(all) struct Group {
   object : UInt64
   kind : ObjectKind
   items : Array[Item]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hit {
+  object : UInt64
+  kind : ObjectKind
+  on_edge : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -561,6 +666,24 @@ pub(all) enum Item {
   Picture(Picture)
 }
 
+pub(all) struct LabelChanges {
+  letter : String?
+  words : String?
+  scale_words : String?
+  name : String?
+  show_letter : Bool?
+  show_scale : Bool?
+  shown : Bool?
+  offset : @values.Vec2??
+}
+pub fn LabelChanges::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LengthFormat {
+  Decimal
+  FractionalInch(Int32)
+}
+
 pub struct Lettering {
   own : @fonts.Font
   symbols : @fonts.Font
@@ -608,6 +731,12 @@ pub(all) enum ModelDimension {
 pub struct ModelDimensions {
   added : Array[(UInt64, ModelDimension)]
   skipped : Array[(ModelDimension, SkipReason, String)]
+}
+
+pub struct MovedObjects {
+  drawing : Drawing
+  moved : Array[UInt64]
+  stayed : Array[(UInt64, String)]
 }
 
 #derive(Eq, @debug.Debug)
@@ -746,6 +875,16 @@ pub(all) enum Projection {
 pub fn Projection::name(Self) -> String
 pub fn Projection::of_name(String) -> Self?
 
+pub struct ProjectionFor {
+  beside : Beside
+  lined_up : Bool
+  named : NamedView?
+  looks : @values.Vec3
+  x : @values.Vec3
+  y : @values.Vec3
+  scale : Scale
+}
+
 pub struct Reading {
   value : Double
   members : Array[Double]
@@ -792,11 +931,30 @@ pub(all) struct Restyled {
   lost : Array[String]
 }
 
+pub(all) enum Role {
+  Normal
+  Auxiliary
+  Exact
+}
+
 pub struct Room {
   space : @geom.Aabb2
   block : @geom.Aabb2?
 }
 pub fn Room::holds(Self, @geom.Aabb2) -> Bool
+
+pub(all) enum RowsBallooned {
+  AnyRow
+  BalloonOnSheet
+  BalloonInDrawing
+}
+
+pub(all) enum RowsShown {
+  AllRows
+  OnlyParts
+  OnlyAssemblies
+  OnlyPurchased
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Scale {
@@ -850,6 +1008,28 @@ pub struct Sheet {
   saved_zones : Bool
 }
 
+pub(all) enum SheetBlock {
+  BuiltIn
+  Compact
+  NoBlock
+}
+
+pub(all) struct SheetChanges {
+  name : String?
+  paper : Paper?
+  title_block : SheetBlock?
+  typed : Array[(String, String?)]
+  dpi : Double?
+  scale : Scale??
+  line_group : LineGroup??
+  terminator : EndStyle??
+  uncounted : Bool?
+  unprinted : Bool?
+  margins : (Double?, Double?, Double?, Double?)
+  filing_margin : Bool?
+}
+pub fn SheetChanges::none() -> Self
+
 #derive(Eq, @debug.Debug)
 pub struct SheetLayout {
   size : @values.Vec2
@@ -883,6 +1063,7 @@ pub struct SheetPicture {
   gdt : Array[ShownGdt]
   // private fields
 }
+pub fn SheetPicture::hit(Self, @values.Vec2, Double) -> Hit?
 pub fn SheetPicture::to_dxf(Self) -> String raise DrawingError
 pub fn SheetPicture::to_svg(Self) -> String raise DrawingError
 
@@ -898,6 +1079,8 @@ pub struct ShownCell {
   box : @geom.Aabb2
   replaced : String?
   too_wide : Bool
+  too_high : Bool
+  text : String
 }
 
 pub struct ShownCentre {
@@ -913,6 +1096,9 @@ pub struct ShownDimension {
   box : @geom.Aabb2
   decimals : Int32
   text : String
+  extensions : Array[Array[@values.Vec2]]
+  lines : Array[Array[@values.Vec2]]
+  boxes : Array[Array[@values.Vec2]]
 }
 
 pub struct ShownGdt {
@@ -928,6 +1114,7 @@ pub struct ShownNote {
   id : UInt64
   view : UInt64?
   box : @geom.Aabb2
+  text_box : @geom.Aabb2?
   text : String
   fields : Bool
 }
@@ -948,6 +1135,7 @@ pub struct ShownTable {
   id : UInt64
   kind : String
   box : @geom.Aabb2
+  heading : Array[ShownCell]
   rows : Array[ShownRow]
 }
 
@@ -982,9 +1170,24 @@ pub(all) enum SkipReason {
 }
 pub fn SkipReason::name(Self) -> String
 
+#derive(Eq, @debug.Debug)
+pub(all) enum SnapKind {
+  PartOffset
+  Spacing(Int32)
+  Fraction(Int32, Int32)
+  Centre
+}
+
 pub struct Source {
   id : UInt64
   path : String?
+}
+
+pub struct Standing {
+  id : UInt64
+  sheet : UInt64
+  status : String
+  why : String?
 }
 
 type Subject
@@ -1012,6 +1215,36 @@ pub struct SymbolPlace {
   scale : Double
   angle : Double
   answers : Map[String, String]
+}
+
+pub(all) struct TableChanges {
+  sheet : UInt64?
+  columns : Array[TableColumn]?
+  heading_below : Bool?
+  row_height_mm : Double?
+  cap_mm : Double?
+  rows : RowsShown?
+  ballooned : RowsBallooned?
+  contains : Array[(String, String)]?
+  corner : (TableCorner, @values.Vec2)?
+}
+pub fn TableChanges::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TableColumn {
+  name : String
+  heading : String
+  shows : Array[ColumnPart]
+  width_mm : Double?
+  align : TextAlign
+  printed : Bool
+}
+
+pub(all) enum TableCorner {
+  TopLeft
+  TopRight
+  BottomLeft
+  BottomRight
 }
 
 #derive(Eq, @debug.Debug)
@@ -1092,6 +1325,30 @@ pub(all) struct ViewBreaks {
   axis : @values.Vec2
   bands : Array[Band]
 }
+pub fn ViewBreaks::preview(Self, Scale, lines? : Array[(@values.Vec2, @values.Vec2)], points? : Array[@values.Vec2]) -> BreakPreview raise DrawingError
+
+pub(all) struct ViewChanges {
+  name : String?
+  scale : Scale??
+  style : VisualStyle??
+  reference_style : VisualStyle??
+  reference_hides_model : Bool??
+  reference_shown_percent : Double?
+  tangent_edges : Bool??
+  line_group : LineGroup??
+  linked : Bool?
+  rotation : Double?
+  lay : FlatLie?
+  place : ViewPlace?
+  direction : NamedView?
+  axonometry : Axonometry?
+  line : CuttingLine?
+  region : Region?
+  on_paper : Bool
+  border : Bool?
+  label : LabelChanges
+}
+pub fn ViewChanges::none() -> Self
 
 pub struct ViewFrame {
   basis : @values.Plane
@@ -1153,7 +1410,7 @@ pub struct ViewPiece {
 }
 
 #derive(Eq, @debug.Debug)
-pub enum ViewPlace {
+pub(all) enum ViewPlace {
   At(@values.Vec2)
   Aligned(Double)
 }

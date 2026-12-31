@@ -1,0 +1,161 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/clouds"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/inspect",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/meshio",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MAX_FILE : Int32 = 536870912
+
+pub const MAX_FILTERS : Int32 = 8
+
+pub const MAX_POINTS : Int32 = 20_000_000
+
+pub const MAX_SIZE : Double = 16.0
+
+pub const MIN_SIZE : Double = 0.5
+
+pub const USUAL_POINTS : Int32 = 5_000_000
+
+pub fn delete(@design.Design, UInt64) -> Unit raise @timeline.Refused
+
+pub fn edit(@design.Design, UInt64, name? : String, visible? : Bool, unit? : String, up? : Up, matrix? : @json.Json, tolerance? : Double, point_size? : Double, color_by? : String, color? : Color?, color_range? : (Double, Double)?, filters? : Array[Filter], known? : ArrayView[PointCloud]) -> PointCloud raise @timeline.Refused
+
+pub let file_endings : ReadOnlyArray[String]
+
+pub fn insert(@design.Design, BytesView, String, name? : String, unit? : String, up? : Up, most? : Int32, center? : Bool, point_size? : Double, color_by? : String, color? : Color?, color_range? : (Double, Double)?, filters? : Array[Filter]) -> Read raise @timeline.Refused
+
+pub fn is_cloud(String) -> Bool
+
+pub fn label_color(Double) -> (Byte, Byte, Byte)
+
+pub fn point_clouds(@design.Design, known? : ArrayView[PointCloud]) -> Array[PointCloud] raise @timeline.Refused
+
+pub fn ramp(Double) -> (Byte, Byte, Byte)
+
+pub fn read(BytesView, String, scale? : Double, most? : Int32) -> Scanned raise @timeline.Refused
+
+pub fn reload(@design.Design, UInt64, BytesView, file? : String) -> Read raise @timeline.Refused
+
+pub let units : ReadOnlyArray[(String, Double)]
+
+pub fn usual_unit(String) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Color {
+  r : Float
+  g : Float
+  b : Float
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ColorBy {
+  File
+  Single
+  Height
+  Property
+}
+pub fn ColorBy::key(Self) -> String
+
+pub struct Drawn {
+  origin : @values.Vec3
+  dots : Array[Float]
+  dot_colors : Array[Byte]
+  lines : Array[Float]
+  line_colors : Array[Byte]
+  triangles : Array[Float]
+  triangle_colors : Array[Byte]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Filter {
+  property : String
+  keep : Keep
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Keep {
+  Range(Double, Double)
+  Values(Array[Int32])
+}
+
+pub struct Picked {
+  index : Int32
+  point : @values.Vec3
+  depth : Double
+  away : Double
+}
+
+pub struct PointCloud {
+  id : UInt64
+  name : String
+  file : String
+  origin : @values.Vec3
+  points : Array[Float]
+  colors : Bytes
+  source_points : UInt64
+  units : String
+  up : Up
+  transform : @joints.Mat
+  point_size : Double
+  color_by : ColorBy
+  color : Color?
+  height_range : (Double, Double)?
+  visible : Bool
+  complex : @meshio.Complex
+  color_property : String?
+  filters : Array[Filter]
+  source : String
+  max_points : UInt64?
+  // private fields
+}
+pub fn PointCloud::bounds(Self) -> (@values.Vec3, @values.Vec3)?
+pub fn PointCloud::color_of(Self, Int32, (Double, Double)?) -> (Byte, Byte, Byte)
+pub fn PointCloud::color_range(Self) -> (Double, Double)?
+pub fn PointCloud::deviation(Self, @build.Model, String, faces? : ArrayView[Int32], tolerance? : Double, samples? : Int32, signed? : Bool, worst? : Int32) -> @inspect.ScanDeviation raise @timeline.Refused
+pub fn PointCloud::drawn(Self) -> Drawn raise @timeline.Refused
+pub fn PointCloud::heights(Self) -> (Double, Double)?
+pub fn PointCloud::isolated_points(Self) -> Int32
+pub fn PointCloud::length(Self) -> Int32
+pub fn PointCloud::matrix(Self) -> Array[Double]
+pub fn PointCloud::pick(Self, @values.Vec3, @values.Vec3, radius~ : Double, spread? : Double, farthest? : Double) -> Picked?
+pub fn PointCloud::point(Self, Int32) -> @values.Vec3
+pub fn PointCloud::precision(Self) -> Double
+pub fn PointCloud::property_names(Self) -> Array[String]
+pub fn PointCloud::span(Self, String) -> (Double, Double)?
+
+pub struct Read {
+  cloud : PointCloud
+  said : Array[String]
+}
+
+pub struct Scanned {
+  origin : @values.Vec3
+  points : Array[Float]
+  colors : Bytes
+  source_points : UInt64
+  complex : @meshio.Complex
+  said : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Up {
+  Z
+  Y
+}
+
+// Type aliases
+
+// Traits

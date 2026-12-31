@@ -132,6 +132,31 @@ fn asked_bodies(fields : Map[String, Json]) -> @inspect.Among raise Unfit {
 }
 
 ///|
+/// The bodies to compare. With `unchosen` nobody chose `bodies`, they are those in sight: the
+/// envelopes of components are then left out, as they are where no bodies are named.
+fn asked_among(
+  model : @build.Model,
+  fields : Map[String, Json],
+) -> @inspect.Among raise {
+  let among = asked_bodies(fields)
+  if !flag_in(fields, "unchosen") || flag_in(fields, "envelopes") {
+    return among
+  }
+  let made = model.envelopes()
+  if made.is_empty() {
+    return among
+  }
+  let boxes = Set::from_iter(
+    model.bodies().iter().filter(b => made.contains(b.name)).map(b => b.title),
+  )
+  let bodies = among.bodies.filter(title => !boxes.contains(title))
+  if bodies.is_empty() && !among.bodies.is_empty() {
+    raise Unfit("Only envelopes of components are shown.")
+  }
+  { ..among, bodies, }
+}
+
+///|
 fn point_json(p : @values.Vec3) -> Json {
   [p.x, p.y, p.z]
 }
@@ -222,7 +247,7 @@ fn unchecked_json(list : Array[@inspect.Unchecked]) -> Json {
 fn interference(model : @build.Model, fields : Map[String, Json]) -> Json raise {
   let found = @inspect.interference(
     model,
-    among=asked_bodies(fields),
+    among=asked_among(model, fields),
     threads={
       ignore: flag_in(fields, "ignore_threads"),
       from_drill: flag_in(fields, "threads_from_drill"),
@@ -407,9 +432,10 @@ fn clearance(model : @build.Model, fields : Map[String, Json]) -> Json raise {
   if flag_in(fields, "estimate") {
     let pairs = @inspect.clearance_pairs(
       model,
-      among=asked_bodies(fields),
+      among=asked_among(model, fields),
       gap=number_or(fields, "clearance", 0.0),
       nearest=nearest.to_int(),
+      envelopes=flag_in(fields, "envelopes"),
     )
     let answer : Map[String, Json] = {
       "pairs": Json::number(pairs.to_double()),
@@ -423,7 +449,7 @@ fn clearance(model : @build.Model, fields : Map[String, Json]) -> Json raise {
   }
   let found = @inspect.clearance(
     model,
-    among=asked_bodies(fields),
+    among=asked_among(model, fields),
     gap=number_or(fields, "clearance", 0.0),
     least=number_or(fields, "min_volume", 0.01),
     touching=number_or(fields, "tolerance", 1.0e-6),

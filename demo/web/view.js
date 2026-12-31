@@ -2,12 +2,13 @@
 // the ambient occlusion with its blur, the projected ground shadow, the outlines and the grid
 // steps follow crates/viewport-gpu/shaders/viewport.wgsl, src/view/ground_shadow.rs and
 // crates/viewport/src/grid.rs of SolidCraft; the drawing code around them is this demo's own.
-import { Camera, V, VIEWS, between, matInv, matMul } from "./camera.js";
+import { Camera, V, VIEWS, between, frame, matInv, matMul, setFrame, sideOf } from "./camera.js";
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp usampler2D; precision highp sampler2D;
 `;
-// Four texels a body: colour and opacity (0: not shown), flags, where the colours of its faces
+// Four texels a body: colour and opacity (0: not shown), flags (picked, an open sheet, without its
+// edges; opacity 0: turned off, clicked through), where the colours of its faces
 // begin (opacity 0: none has its own), nothing. Then a texel a face; opacity 0: as the body.
 const BODY = `
 uniform sampler2D bodies;
@@ -28,15 +29,16 @@ bool gone(vec3 p){ for (int k = 0; k < cuts; k++) if (dot(cut[k].xyz, p) > cut[k
 const FACE_VS = HEAD + BODY + `
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uvec2 id;
 layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2; layout(location=6) in uint whose; layout(location=7) in float k;
-uniform mat4 vp; uniform int pass; // 0: opaque, 1: see-through
+uniform mat4 vp; uniform int pass; // 0: opaque, 1: see-through, 2: turned off, 3 and 4: as 0 and 1 without those
 out float bend; // the greatest curvature there, below 0 where it isn't known
 out vec3 wn; out vec3 wp; flat out uvec2 vid; flat out vec4 color; flat out vec4 flags;
 void main(){
   uint b = id.x + whose; vec4 q = vec4(p, 1.0);
-  color = faceColor(b, id.y); flags = bodyFlags(b); vid = uvec2(b, id.y); bend = k;
+  bool own = id.x != 0xffffffffu; // else it is of no body, as a weld
+  color = own ? faceColor(b, id.y) : vec4(1.0); flags = own ? bodyFlags(b) : vec4(0.0); vid = uvec2(b, id.y); bend = k;
   wn = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)); wp = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
-  bool glass = color.a < 0.996;
-  gl_Position = (color.a <= 0.0 || glass != (pass == 1)) ? vec4(2.0,2.0,2.0,1.0) : vp * vec4(wp,1.0);
+  bool glass = color.a < 0.996, off = own && flags.a < 0.5, wrong = pass == 2 ? !off : (glass != (pass == 1 || pass == 4) || (pass > 2 && off));
+  gl_Position = (color.a <= 0.0 || wrong) ? vec4(2.0,2.0,2.0,1.0) : vp * vec4(wp,1.0);
 }`;
 const PRE_FS = HEAD + CUT + `
 in vec3 wn; in vec3 wp; flat in uvec2 vid; flat in vec4 color; flat in vec4 flags;
@@ -154,6 +156,7 @@ out float across; out vec3 wp; flat out vec4 color;
 vec3 inWorld(vec3 p){ vec4 q = vec4(p, 1.0); return vec3(dot(turn[0], q), dot(turn[1], q), dot(turn[2], q)); }
 void main(){
   color = id == 0xffffffffu ? vec4(1.0) : bodyColor(id + whose); // that one is of no body
+  if (id != 0xffffffffu && bodyFlags(id + whose).b > 0.5) color.a = 0.0;
   vec4 A = at(a), B = at(b);
   if (color.a <= 0.0 || A.w <= 0.0 || B.w <= 0.0) { gl_Position = vec4(2.0,2.0,2.0,1.0); across = 0.0; wp = vec3(0.0); return; }
   vec2 d = (B.xy / B.w - A.xy / A.w) / px;
@@ -237,6 +240,13 @@ const QUAD_VS = HEAD + `
 uniform mat4 vp; uniform vec4 rect; uniform float z; out vec2 uv; out vec2 at;
 void main(){ vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); uv = c; at = rect.xy + c * rect.zw; gl_Position = vp * vec4(at, z, 1.0); }`;
 const SHADOW_FS = HEAD + `in vec2 uv; uniform sampler2D src; uniform float dark; out vec4 o; void main(){ o = vec4(0.0,0.0,0.0, texture(src, uv).r * dark); }`;
+/** Scanned points, and the lines and triangles between them. `at` is the place seen from `back`, to shade the triangles by. */
+const CLOUD_VS = `#version 300 es
+layout(location = 0) in vec3 p; layout(location = 1) in vec3 color; uniform mat4 vp; uniform vec3 shift; uniform float size; out vec3 ink; out vec3 at;
+void main() { at = p + shift; ink = color; gl_Position = vp * vec4(at, 1.0); gl_PointSize = size; }`;
+const CLOUD_FS = `#version 300 es
+precision highp float; in vec3 ink; in vec3 at; uniform vec3 back; uniform int faces; out vec4 o;
+void main() { float k = 1.0; if (faces == 1) { vec3 n = cross(dFdx(at), dFdy(at)); k = 0.55 + 0.45 * abs(dot(n / max(length(n), 1e-20), back)); } o = vec4(ink * k, 1.0); }`;
 /** A picture on a plane: its corners as bottom left, bottom right, top left, top right, and the way its file has it turned (EXIF, 1 to 8). */
 const PICTURE_VS = HEAD + `
 uniform mat4 vp; uniform vec3 c[4]; uniform float lift; uniform int turned; out vec2 uv;
@@ -268,6 +278,8 @@ const rgb = c => c.map(x => x / 255);
 /** The box around two, either of which may be null. */
 const around = (a, b) => (a && b ? { min: a.min.map((x, k) => Math.min(x, b.min[k])), max: a.max.map((x, k) => Math.max(x, b.max[k])) } : a || b);
 const EDGE_WIDTH = 1.3, AO_STILL = 32, AO_MOVING = 8, SHADOW = 256;
+// Milliseconds a picture waits for its turn, over the last ones, from which turning several views together is too slow.
+const LATE = 120;
 const NONE = 0xffffffff;
 const STAY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** From how many places on the copies of a body are drawn from one mesh on the graphics card. */
@@ -309,8 +321,9 @@ export class View {
     this.picked = [NONE, NONE];
     this.cuts = []; // {normal, at, stripes}: what is past any of the planes is left out
     this.shading = null; // what the surfaces are looked at for, see setShading
-    this.lines = []; this.tints = []; // see draw
+    this.lines = []; this.tints = []; this.beads = []; this.wires = []; this.still = []; // see draw
     this.pictures = []; // see setPictures
+    this.clouds = []; // see setClouds
     this.onCamera = () => {};
     this.programs = {};
     this.dirty = { scene: true, looks: true, shadow: true, frame: true };
@@ -357,6 +370,7 @@ export class View {
     this.#program("shadow", QUAD_VS, SHADOW_FS);
     this.#program("grid", QUAD_VS, GRID_FS);
     this.#program("picture", PICTURE_VS, PICTURE_FS);
+    this.#program("cloud", CLOUD_VS, CLOUD_FS);
     const gl = this.gl;
     this.shadowTex = [0, 1].map(() => this.#texture(gl.R8, SHADOW, SHADOW, gl.LINEAR));
     this.shadowFb = this.shadowTex.map(t => this.#framebuffer([t]));
@@ -411,7 +425,7 @@ export class View {
     if (this.shading) this.shading.plate = null;
     this.dirty.scene = this.dirty.looks = this.dirty.shadow = true;
     if (this.marks?.length) this.mark(this.marks);
-    if (this.drawn) this.draw(this.drawn);
+    if (this.drawn || this.beads.length || this.still.length || this.wires.length) this.draw(this.drawn || {});
     this.redraw();
   }
   setLooks(looks) {
@@ -601,7 +615,7 @@ export class View {
       const a = i * 16;
       d[a] = l.color[0]; d[a + 1] = l.color[1]; d[a + 2] = l.color[2];
       d[a + 3] = l.shown ? Math.max(1, Math.round(l.opacity * 255)) : 0;
-      d[a + 4] = l.picked ? 255 : 0; d[a + 5] = l.sheet ? 255 : 0;
+      d[a + 4] = l.picked ? 255 : 0; d[a + 5] = l.sheet ? 255 : 0; d[a + 6] = l.edgeless ? 255 : 0; d[a + 7] = l.off ? 0 : 255;
       if (begin[i] == null) return;
       d.set([begin[i] & 255, (begin[i] >> 8) & 255, begin[i] >> 16, 255], a + 8);
       for (const [f, color, opacity] of l.faces) d.set([...color, Math.max(1, Math.round(opacity * 255))], (begin[i] + f) * 4);
@@ -610,6 +624,7 @@ export class View {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2048, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    this.offs = this.looks.some(l => l.shown && l.off);
     this.glass = this.looks.some(l => l.shown && (l.opacity < 0.996 || l.faces?.some(f => f[2] < 0.996)));
     this.box = this.bounds();
   }
@@ -690,20 +705,27 @@ export class View {
       this.settle = setTimeout(() => { this.moving = false; this.redraw(); }, 160);
     }
     if (this.queued) return;
-    this.queued = requestAnimationFrame(now => { this.queued = 0; this.#frame(now); });
+    this.queuedAt = performance.now();
+    this.queued = requestAnimationFrame(now => { this.queued = 0; this.waited = performance.now() - this.queuedAt; this.#frame(now); });
   }
 
-  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn. */
-  picture(width, height, cam) {
+  /** Draw now, not at the next frame. */
+  now() { cancelAnimationFrame(this.queued); this.queued = 0; this.#frame(performance.now()); }
+  /** How wide and high a picture may be. */
+  most() { const gl = this.gl; return Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS)); }
+  /** The scene from the camera `cam` as RGBA pixels, rows from top to bottom; null when nothing can be drawn.
+      `dpr`: how many pixels a line one wide takes; `clean`: without what is selected. */
+  picture(width, height, cam, { dpr = 1, clean = false } = {}) {
     if (this.lost) return null;
-    const { cam: was, anim, moving, hover } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
+    const { cam: was, anim, moving, hover, picked, marked } = this, gl = this.gl, up = new Uint8Array(width * height * 4), px = new Uint8Array(up.length), row = width * 4;
     this.setHover(null);
-    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height } });
+    Object.assign(this, { cam, anim: null, moving: false, exact: { width, height, dpr } }, clean && { picked: [NONE, NONE], marked: null });
     try {
       this.#frame(performance.now());
+      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return null;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, up);
-    } finally { Object.assign(this, { cam: was, anim, moving, exact: null }); this.setHover(hover); this.redraw(); }
+    } finally { Object.assign(this, { cam: was, anim, moving, exact: null, picked, marked }); this.setHover(hover); this.redraw(); }
     for (let y = 0; y < height; y++) px.set(up.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
     return px;
   }
@@ -744,14 +766,15 @@ export class View {
 
   #frame(now) {
     if (this.lost) return;
-    if (this.anim) {
+    if (this.anim && !this.exact) {
       const t = Math.min((now - this.anim.start) / this.anim.time, 1);
       this.cam = between(this.anim.from, this.anim.to, t);
       if (t >= 1) { this.cam = this.anim.to; this.anim = null; }
       this.redraw(true);
     }
-    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? 1 : Math.min(devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(css.width * dpr)), h = Math.max(1, Math.round(css.height * dpr));
+    if (this.others?.length && !this.exact) this.#others();
+    const gl = this.gl, css = this.exact || this.canvas.getBoundingClientRect(), dpr = this.exact ? this.exact.dpr : Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
+    const w = Math.max(1, Math.round(this.exact ? css.width : css.width * dpr)), h = Math.max(1, Math.round(this.exact ? css.height : css.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     this.#targets(w, h);
     if (this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
@@ -760,7 +783,7 @@ export class View {
     if (this.dirty.shadow && box) { this.#shadowMap(); this.dirty.shadow = false; }
 
     const diag = box ? V.len(V.sub(box.max, box.min)) : 100;
-    const [near, far] = this.cam.clipBounds(around(box, this.pictured)), aspect = w / h;
+    const [near, far] = this.cam.clipBounds(around(around(box, this.pictured), this.clouded)), aspect = w / h;
     const vp = matMul(this.cam.proj(aspect, near, far), this.cam.view(this.origin)), inv = matInv(vp);
     const VP = new Float32Array(vp), back = this.cam.back();
     this.vp = vp;
@@ -777,7 +800,8 @@ export class View {
     let at = this.#use("pre", { bodies: this.bodyTex });
     gl.uniformMatrix4fv(at.vp, false, VP);
     this.#cut(at, cut);
-    for (const pass of this.glass ? [0, 1] : [0]) { gl.uniform1i(at.pass, pass); this.#drawFaces(); }
+    // What is turned off is there for a click only where nothing else is.
+    for (const pass of [...(this.offs ? [2, 3] : [0]), ...(this.glass ? [this.offs ? 4 : 1] : [])]) { gl.uniform1i(at.pass, pass); this.#drawFaces(); if (pass === 2) gl.clearBufferfv(gl.DEPTH, 0, [1]); }
 
     const ao = this.style.ao && this.style.faces && box && inv;
     if (ao) {
@@ -841,6 +865,7 @@ export class View {
         gl.depthFunc(gl.LEQUAL);
       }
     }
+    this.#drawClouds(VP, back, dpr);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     const ground = (box ? Math.min(box.min[2], 0) : 0) - 1e-3 * (1 + diag);
@@ -851,7 +876,7 @@ export class View {
       this.#grid(VP, theme, h / dpr);
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
-    if (this.style.shadow && this.style.faces && box && this.cam.pitch > 0) {
+    if (this.style.shadow && this.style.faces && box && this.cam.back()[2] > 0) {
       at = this.#use("shadow", { src: this.shadowTex[0] });
       gl.uniformMatrix4fv(at.vp, false, VP);
       gl.uniform4f(at.rect, ...this.shadowRect);
@@ -864,7 +889,11 @@ export class View {
     const lift = (diag * 1.5e-3 * 2) / (far - near) * (this.cam.fov > 0 ? (near * far) / Math.max(this.cam.distance, near) ** 2 : 1);
     this.#drawPictures(VP, lift / 2);
     if (this.style.edges) this.#lines(b.parts, VP, w, h, EDGE_WIDTH * dpr, [...rgb(this.style.faces ? theme.edge : this.theme === "dark" ? [200, 206, 216] : theme.edge), 1], cut);
-    for (const l of this.lines) this.#lines([l], VP, w, h, l.width * dpr, [...rgb(l.color), 1], l.over ? [] : cut, lift);
+    for (const l of this.lines) {
+      if (l.through) gl.disable(gl.DEPTH_TEST);
+      this.#lines([l], VP, w, h, l.width * dpr, [...rgb(l.color), 1], l.over ? [] : cut, lift);
+      if (l.through) gl.enable(gl.DEPTH_TEST);
+    }
     if (this.marked) {
       gl.disable(gl.DEPTH_TEST);
       this.#lines([{ lines: this.marked.vao, ne: this.marked.n }], VP, w, h, 3.2 * dpr, [...rgb([0, 127, 255]), 1]);
@@ -879,8 +908,26 @@ export class View {
     }
     gl.depthMask(true);
     gl.bindVertexArray(null);
+    if (this.exact) return;
     this.onCamera(this.cam);
     this.onFrame?.();
+  }
+  /** The scene again in the other views, `{ canvas, cam }`: when the picture rests, or as they turn with this one. */
+  #others() {
+    this.onTurn?.(this.cam);
+    if (!this.moving) this.settled?.();
+    if (this.moving && (this.behind || !this.together?.())) return;
+    // Turning together goes on while the pictures keep up: a picture that waits long has others before it.
+    if (this.moving) { this.late = (this.late || 0) * 0.75 + (this.waited || 0) * 0.25; if (this.late > LATE) { this.late = 0; this.behind = true; this.onBehind?.(); return; } }
+    const { cam } = this, dpr = Math.min(devicePixelRatio || 1, this.coarse ? 1 : 2);
+    for (const o of this.others) {
+      const r = o.canvas.getBoundingClientRect(), width = Math.round(r.width * dpr), height = Math.round(r.height * dpr);
+      if (!width || !height) continue;
+      Object.assign(this, { cam: o.cam, exact: { width, height, dpr } });
+      try { this.#frame(performance.now()); } finally { Object.assign(this, { cam, exact: null }); }
+      if (o.canvas.width !== width || o.canvas.height !== height) Object.assign(o.canvas, { width, height });
+      o.canvas.getContext("2d").drawImage(this.canvas, 0, 0);
+    }
   }
 
   #lineBuffer(data) {
@@ -921,9 +968,9 @@ export class View {
     for (const l of this.lines) { gl.deleteVertexArray(l.lines); gl.deleteBuffer(l.b); }
     for (const l of this.tints) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.b); }
     this.lines = []; this.tints = [];
-    if (this.drawn && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
+    if ((this.drawn || this.beads.length || this.still.length || this.wires.length) && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
     const o = this.origin, own = this.base?.meshes || this.meshes;
-    for (const same of Map.groupBy(lines, l => [l.color, l.width, !!l.over].join()).values()) {
+    for (const same of Map.groupBy([...(this.still || []), ...this.wires, ...lines], l => [l.color, l.width, !!l.over, !!l.through].join()).values()) {
       const n = same.reduce((n, l) => n + Math.max(0, l.points.length - 1), 0), f = new Float32Array(n * 7), u = new Uint32Array(f.buffer);
       let at = 0;
       for (const { body = 0xffffffff, points: P } of same) for (let k = 1; k < P.length; k++, at += 7) {
@@ -931,12 +978,12 @@ export class View {
         u[at + 6] = body;
       }
       if (!n) continue;
-      const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false } = same[0];
-      this.lines.push({ lines: vao, b, ne: n, color, width, over });
+      const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false, through = false } = same[0];
+      this.lines.push({ lines: vao, b, ne: n, color, width, over, through });
     }
-    for (const { body, faces, places, color } of tints) {
+    for (const { body = 0xffffffff, faces, places, color } of [...tints, ...this.beads]) {
       const m = own.get(body), corners = [];
-      if (!m) continue;
+      if (!m && !places) continue;
       if (places) places.forEach((q, i) => corners.push(i)); else for (const v of m.triangles) if (faces.has(m.faces[v])) corners.push(v);
       const buf = new ArrayBuffer(corners.length * 28), f = new Float32Array(buf), s = new Int16Array(buf), u = new Uint32Array(buf);
       if (places) corners.forEach(i => {
@@ -960,6 +1007,12 @@ export class View {
     }
     this.redraw();
   }
+  /** Welds, drawn until the next call whatever else `draw` shows: [{ places, color }], the corners of triangles. */
+  /** Lines drawn until the next call whatever else `draw` shows, as its `lines`. */
+  setStill(list) { this.still = list; this.draw(this.drawn || {}); }
+  /** The same for the cable routes. */
+  setWires(list) { this.wires = list; this.draw(this.drawn || {}); }
+  setBeads(list) { this.beads = list; this.draw(this.drawn || {}); }
   #drawTints(VP, back, cut) {
     if (!this.tints.length) return;
     const gl = this.gl, at = this.#use("tint", { bodies: this.bodyTex });
@@ -980,6 +1033,41 @@ export class View {
     const all = list.flatMap(p => p.quads.flat());
     this.pictured = all.length ? { min: [0, 1, 2].map(k => Math.min(...all.map(v => v[k]))), max: [0, 1, 2].map(k => Math.max(...all.map(v => v[k]))) } : null;
     this.redraw();
+  }
+  /** Point clouds: { drawn, size, min, max, through }, `through` where bodies don't hide it. `drawn` keeps its buffers as long as it is the same: { origin, and dots, lines,
+   *  triangles as { positions, colors } }, positions from `origin`, colours up to 255; `size` in pixels of the page. */
+  setClouds(list) {
+    const gl = this.gl, had = new Map(this.clouds.map(c => [c.drawn, c.parts]));
+    const part = ({ positions, colors }, mode) => {
+      const vao = gl.createVertexArray(), buffers = [positions, colors].map((data, i) => {
+        const b = gl.createBuffer();
+        gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, i ? gl.UNSIGNED_BYTE : gl.FLOAT, !!i, 0, 0);
+        return b;
+      });
+      gl.bindVertexArray(null);
+      return { vao, buffers, mode, n: positions.length / 3 };
+    };
+    this.clouds = list.map(c => ({ ...c, parts: had.get(c.drawn) || [[c.drawn.dots, gl.POINTS], [c.drawn.lines, gl.LINES], [c.drawn.triangles, gl.TRIANGLES]].filter(([d]) => d.positions.length).map(p => part(...p)) }));
+    for (const [drawn, parts] of had) if (!list.some(c => c.drawn === drawn)) for (const p of parts) { gl.deleteVertexArray(p.vao); p.buffers.forEach(b => gl.deleteBuffer(b)); }
+    this.clouded = list.reduce((all, c) => around(all, c), null);
+    this.redraw();
+  }
+  #drawClouds(VP, back, dpr) {
+    if (!this.clouds.length) return;
+    const gl = this.gl, at = this.#use("cloud");
+    gl.uniformMatrix4fv(at.vp, false, VP);
+    gl.uniform3f(at.back, ...back);
+    for (const c of this.clouds) {
+      gl.uniform3f(at.shift, ...V.sub(c.drawn.origin, this.origin));
+      // What a body hides, first and smaller.
+      for (const hidden of c.through ? [1, 0] : [0]) {
+        gl.uniform1f(at.size, Math.max(1, c.size * dpr * (hidden ? 0.5 : 1)));
+        if (hidden) { gl.disable(gl.DEPTH_TEST); gl.depthMask(false); }
+        for (const p of c.parts) { gl.uniform1i(at.faces, p.mode === gl.TRIANGLES ? 1 : 0); gl.bindVertexArray(p.vao); gl.drawArrays(p.mode, 0, p.n); }
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+      }
+    }
   }
   #pictureTexture(image) {
     const gl = this.gl, t = gl.createTexture(), finer = gl.getExtension("EXT_texture_filter_anisotropic");
@@ -1175,7 +1263,7 @@ export class View {
   }
   aspect() { const r = this.canvas.getBoundingClientRect(); return r.width / Math.max(r.height, 1); }
   fit(only, time) {
-    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only) || (only ? null : this.pictured)); // where it is turning to
+    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only) || (only ? null : around(this.pictured, this.clouded))); // where it is turning to
     if (c) time === 0 ? ((this.anim = null), (this.cam = c), this.redraw()) : this.moveTo(c, time);
   }
   /** `c` moved to show the box in the part of the canvas that no panel covers. */
@@ -1192,16 +1280,14 @@ export class View {
   }
   /** Look straight along `normal` at `at`; upwards or downwards with the screen turned as it is. */
   square(normal, at) {
-    const c = (this.anim?.to || this.cam).copy(), n = V.unit(normal);
-    c.pitch = Math.asin(Math.min(1, Math.max(-1, n[2])));
-    if (Math.hypot(n[0], n[1]) > 1e-9) c.yaw = Math.atan2(-n[0], -n[1]);
+    const c = (this.anim?.to || this.cam).copy().aim(normal);
     if (at) c.target = [...at];
     this.moveTo(c);
   }
   look(name) {
     const c = (this.anim?.to || this.cam).copy();
     c.setView(name);
-    this.moveTo((name === "home" && this.framed(c, this.bounds())) || c);
+    this.moveTo((name === "home" && this.framed(c, this.bounds() || around(this.pictured, this.clouded))) || c);
   }
 }
-export { V, VIEWS };
+export { V, VIEWS, frame, setFrame, sideOf };
