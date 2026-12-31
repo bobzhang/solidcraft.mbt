@@ -268,6 +268,44 @@ fn Net::uses(self : Net) -> Array[Int32] raise SheetError {
 }
 
 ///|
+/// Which of `walls`, faces' loops each with the place of one shared edge, the outline runs into from
+/// the first at the corner `v`: another face's loop has their edges there one after the other.
+fn Net::visited_with(
+  self : Net,
+  walls : Array[(Array[NUse], Int32)],
+  v : Int32,
+) -> Int32? raise SheetError {
+  // the edge beside the shared one at `v`
+  let beside : Array[Int32] = []
+  for x in walls {
+    let (l, k) = x
+    let u = at(l, k)
+    let (a, b) = at(self.edges, u.edge).ends
+    let leaves = (if u.forward { a } else { b }) == v
+    let n = l.length()
+    beside.push(at(l, if leaves { (k + n - 1) % n } else { (k + 1) % n }).edge)
+  }
+  let mut found = None
+  for f in self.faces {
+    for l in f.loops {
+      for k, u in l {
+        let next = at(l, (k + 1) % l.length())
+        let (a, b) = at(self.edges, u.edge).ends
+        guard (if u.forward { b } else { a }) == v else { continue }
+        for j in 1..<beside.length() {
+          if (u.edge == beside[0] && next.edge == beside[j]) ||
+            (u.edge == beside[j] && next.edge == beside[0]) {
+            guard found is None || found == Some(j) else { return None }
+            found = Some(j)
+          }
+        }
+      }
+    }
+  }
+  found
+}
+
+///|
 /// Parts of the sheet that touch along an edge, as two hems at a corner do, part there: each gets
 /// an edge of its own, and corners of its own where nothing else holds them together, as the
 /// original's kernel sews them. `owner` is the piece each face bounds: the two faces of one piece
@@ -303,14 +341,25 @@ fn Net::parted(
     let of = if uses.all(x => x.0 == uses[0].0) { ring } else { owner }
     // a piece with two faces here, and what is left
     let mut pair : (Int32, Int32)? = None
-    for i in 0..<4 {
-      for j in (i + 1)..<4 {
-        if at(of, uses[i].4) == at(of, uses[j].4) {
-          if pair is None {
-            pair = Some((i, j))
-          }
-          if uses.filter(x => at(of, x.4) == at(of, uses[i].4)).length() != 2 {
-            raise touch()
+    if uses.all(x => at(of, x.4) == at(of, uses[0].4)) {
+      // one outline that comes to this point twice: the walls of one visit go together
+      let walls = uses.map(x => (x.1, x.2))
+      let (v, w) = at(self.edges, e).ends
+      guard self.visited_with(walls, v) is Some(j) &&
+        self.visited_with(walls, w) == Some(j) else {
+        raise touch()
+      }
+      pair = Some((0, j))
+    } else {
+      for i in 0..<4 {
+        for j in (i + 1)..<4 {
+          if at(of, uses[i].4) == at(of, uses[j].4) {
+            if pair is None {
+              pair = Some((i, j))
+            }
+            if uses.filter(x => at(of, x.4) == at(of, uses[i].4)).length() != 2 {
+              raise touch()
+            }
           }
         }
       }

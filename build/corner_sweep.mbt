@@ -33,18 +33,58 @@ fn tool_volume(tool : Tool) -> Double raise Failure {
 }
 
 ///|
-/// The region swept along a path with corners, twisted, sized, kept to a direction or railed;
-/// `None` where `loft` sweeps the path whole.
+/// The region swept along a path with corners, twisted, sized, kept to a direction or railed, or along one with
+/// a free-form curve; `None` where `loft` sweeps the path whole.
 fn cornered_tool(
   ss : Solved,
   region : @values.Region2,
   route : Route,
-  control : @loft.SweepControl,
+  control : @loft.SweepControl?,
 ) -> Tool? raise Failure {
-  let runs = @loft.sweep_cornered(ss.plane, region, route.spans(), control) catch {
-    e => raise loft_failure(e, "sweeping:")
+  match (control, route) {
+    (Some(control), _) => {
+      let runs = @loft.sweep_cornered(ss.plane, region, route.spans(), control) catch {
+        e => raise loft_failure(e, "sweeping:")
+      }
+      match runs {
+        Some(runs) => Some(joined_runs(ss, region, runs))
+        None => None
+      }
+    }
+    (None, Drawn(path)) => {
+      let sewn = (closely : Bool) => {
+        let made = @loft.sweep_spline_sewn(ss.plane, region, path, closely~)
+        made.map(made => {
+          let tool : Tool = {
+            brep: made.brep,
+            roles: swept_roles(ss, region, made.origins),
+            prism: None,
+          }
+          tool
+        })
+      }
+      // the walls sewn; where they don't meet that closely the runs joined as bodies; where that isn't
+      // possible the walls sewn as a sheet's are
+      sewn(true) catch {
+        _ =>
+          @loft.sweep_spline_cornered(ss.plane, region, path).map(runs => {
+            joined_runs(ss, region, runs)
+          }) catch {
+            _ => sewn(false) catch { e => raise loft_failure(e, "sweeping:") }
+          }
+      }
+    }
+    (None, Spatial(_)) => None
   }
-  guard runs is Some(runs) else { return None }
+}
+
+///|
+/// The runs of a sweep, each ended in its corners, joined in one.
+fn joined_runs(
+  ss : Solved,
+  region : @values.Region2,
+  runs : Array[@loft.CorneredRun],
+) -> Tool raise Failure {
   let mut parts : Array[Tool] = []
   let mut due = 0.0
   for i, run in runs {
@@ -91,5 +131,5 @@ fn cornered_tool(
       "sweeping: a sweep whose runs meet beyond their corners",
     )
   }
-  Some(parts[0])
+  parts[0]
 }

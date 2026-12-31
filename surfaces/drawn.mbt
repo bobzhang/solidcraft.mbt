@@ -516,7 +516,18 @@ fn Trail::fitted(
   span : (Double, Double),
   ends : (@values.Vec2, @values.Vec2),
 ) -> (Form, Form) raise SurfacesError {
-  let (s0, s1) = span
+  // a curve through a corner of the face may have that point several times over
+  let stands = (s : Double, q : @values.Vec2) => {
+    chart.point(self.at(chart, tool, s)).dist(chart.point(q)) <= 1.0e-9
+  }
+  let mut s0 = span.0
+  let mut s1 = span.1
+  while s0.floor() + 1.0 < s1 && stands(s0.floor() + 1.0, ends.0) {
+    s0 = s0.floor() + 1.0
+  }
+  while s1.ceil() - 1.0 > s0 && stands(s1.ceil() - 1.0, ends.1) {
+    s1 = s1.ceil() - 1.0
+  }
   let paces : Array[(Double, Pace)] = []
   let count = fmin(fmax((s1 - s0).ceil(), 2.0), 24.0).to_int()
   let places = Array::makei(count + 1, i => {
@@ -536,7 +547,27 @@ fn Trail::fitted(
   for i, x in spots {
     let before = at(spots, if i == 0 { 0 } else { i - 1 }).2
     let after = at(spots, if i == count { count } else { i + 1 }).2
-    paces.push((x.0, pace(chart, tool, x.1, after - before)))
+    // at a corner the face's parameters may run at another pace on its other side: read just inside
+    let inside = if i == 0 && s0 != span.0 {
+      Some(at(spots, 1).1)
+    } else if i == count && s1 != span.1 {
+      Some(at(spots, count - 1).1)
+    } else {
+      None
+    }
+    let on = match inside {
+      Some(q) => {
+        let read = pace(
+          chart,
+          tool,
+          x.1 + (q - x.1).scale(1.0e-9),
+          after - before,
+        )
+        { ..read, uv: x.1, point: x.2, }
+      }
+      None => pace(chart, tool, x.1, after - before)
+    }
+    paces.push((x.0, on))
   }
   // each stretch halved until its middle and quarters lie on both surfaces
   let out = [at(paces, 0)]

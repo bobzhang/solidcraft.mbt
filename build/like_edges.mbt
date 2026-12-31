@@ -237,7 +237,9 @@ fn EdgeTable::picked_otherwise(
       Some(One({ edge, point: near, verified: false, on_point: true, }))
     }
     None => {
-      if !(named < self.reach()) &&
+      // away from the pick, or where the pick is on another as well
+      let slack = fmax(self.size * 1.0e-6, 1.0e-6)
+      if (!(named < self.reach()) || like.any(x => x.1 <= 2.0 * named + slack)) &&
         former_edge_names(self.brep, self.faces).get(i) != Some(name) {
         say_of_pick("edge", name)
       }
@@ -292,7 +294,9 @@ fn FaceFinder::picked_otherwise(
       At(body, one)
     }
     None => {
-      if named > reach && table.faces[i].before() != name {
+      let slack = fmax(table.size * 1.0e-6, 1.0e-6)
+      if (named > reach || like.any(x => x.1 <= 2.0 * named + slack)) &&
+        table.faces[i].before() != name {
         say_of_pick("face", name)
       }
       At(body, i)

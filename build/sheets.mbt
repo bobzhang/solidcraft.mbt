@@ -569,12 +569,12 @@ fn Run::stitch_step(self : Run, f : Feature) -> Unit raise Failure {
       self.counter = number
     }
   }
-  let key = "stitch|\{f.id}|\{keyed(sources.map(s => s.revision))}|\{bits(tolerance)}\{self.naming_key(name)}"
+  let key = "stitch|\{f.id}|\{self.places_key()}|\{keyed(sources.map(s => s.revision))}|\{bits(tolerance)}\{self.naming_key(name)}"
   let shape = self.one(key, () => {
     let made = @surfaces.stitch(sources.filter_map(s => s.brep), tolerance) catch {
       e => raise sheet_failure(e, "stitching")
     }
-    let shape = self.remade(f, name, made, sources)
+    let shape = self.remade_by_place(f, name, made)
     let open = @surfaces.boundary_edges(made.body)
     if open > 0 {
       { ..shape, said: "open:\{open}", }
@@ -1294,12 +1294,12 @@ fn Run::surface_extend_step(self : Run, f : Feature) -> Unit raise Failure {
     _ => raise Failure::NotCovered("extending a surface up to this")
   }
   let neighbours = is_on(f.fields, "neighbours")
-  let key = "extend|\{f.id}|\{body.shape.revision}|\{edges.map(vec_key).join(" ")}|\{f.text("mode", "natural")}|\{bits(angle)}|\{limit_key}|\{neighbours}\{self.naming_key(name)}"
+  let key = "extend|\{f.id}|\{self.places_key()}|\{body.shape.revision}|\{edges.map(vec_key).join(" ")}|\{f.text("mode", "natural")}|\{bits(angle)}|\{limit_key}|\{neighbours}\{self.naming_key(name)}"
   let shape = self.one(key, () => {
     let made = @surfaces.extend_sheet(brep, edges, mode, limit, neighbours~) catch {
       e => raise sheet_failure(e, "extending a surface")
     }
-    self.remade(f, name, made, [body.shape])
+    self.remade_by_place(f, name, made)
   })
   if shape.said != "" {
     self.notes.push(shape.said)

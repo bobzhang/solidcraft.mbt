@@ -213,18 +213,12 @@ fn Run::surface_network_step(self : Run, f : Feature) -> Unit raise Failure {
     raise Failure::NotCovered("`\{name}`, which this step works on,")
   }
   let joined = self.one(
-    "\{key}|join|\{shape.revision}\{self.naming_key(name)}",
+    "\{key}|join|\{self.places_key()}|\{shape.revision}\{self.naming_key(name)}",
     () => {
-      let sheet = Shape::new(
-        Some(tool.brep),
-        tool.brep.faces.mapi((k, _) => {
-          FaceName::unverified("F\{f.id}:face:\{k}")
-        }),
-      )
       let made = @surfaces.boundary_join(target, tool.brep) catch {
         e => raise network_failure(e)
       }
-      self.remade(f, name, made, [shape, sheet])
+      self.remade_by_place(f, name, made)
     },
   )
   self.change(i, joined)

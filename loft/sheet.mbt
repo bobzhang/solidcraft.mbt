@@ -288,6 +288,7 @@ pub fn loft_sheet(
   faced~ : Bool = true,
   rails~ : Array[Array[@values.Vec3]] = [],
   leaning~ : Bool = false,
+  by_curve~ : Bool = false,
 ) -> Sheet raise LoftError {
   let closed = sheet_sections(sections)
   if !(continuity is (G0, G0)) {
@@ -299,9 +300,9 @@ pub fn loft_sheet(
   }
   // each section as the skin takes it, and which side of the first one is out
   let (through, first, reversed) = if closed {
-    closed_through(sections)
+    closed_through(sections, !by_curve)
   } else {
-    open_through(sections)
+    open_through(sections, !by_curve)
   }
   let ends = Ends::of(continuity, leave, reversed)
   if !rails.is_empty() {
@@ -368,6 +369,7 @@ pub fn loft_sheet(
     } else {
       None
     },
+    by_curve~,
   )
   if reversed {
     { ..sheet, segments: sheet.segments.map(s => s.rev()), }
@@ -381,6 +383,7 @@ pub fn loft_sheet(
 /// counter-clockwise about, and whether they are the given ones' reverse.
 fn closed_through(
   sections : Array[SheetSection],
+  smoothed : Bool,
 ) -> (Array[Section], @values.Vec3?, Bool) raise LoftError {
   let profiles : Array[Profile] = []
   for s in sections {
@@ -393,7 +396,7 @@ fn closed_through(
   }
   let (planes, matched, reversed) = matched_loops(profiles)
   let matched = at(matched, 0)
-  let runs = section_runs(planes, matched, rails=true)
+  let runs = section_runs(planes, matched, smoothed~, rails=true)
   let through = planes.mapi((s, plane) => {
     let l = runs[s]
     let n = l.length()
@@ -413,6 +416,7 @@ fn closed_through(
 /// first one's normal, where it has a plane; and `false`: they are in the given order.
 fn open_through(
   sections : Array[SheetSection],
+  smoothed : Bool,
 ) -> (Array[Section], @values.Vec3?, Bool) raise LoftError {
   let mut most = 0
   for s in sections {
@@ -474,7 +478,7 @@ fn open_through(
     given.push({ pieces: pieces.map(x => x.curve), joins: joined, })
     numbers.push(pieces.map(x => x.number))
   }
-  let runs = loft_runs(given, false, true)
+  let runs = loft_runs(given, false, smoothed)
   let normal = (k : Int32) => {
     match sections[k] {
       Planar(plane~, ..) => Some(plane.normal())
@@ -510,14 +514,19 @@ fn open_walls(
   sections : Array[Section],
   skin : Skin,
   up : @values.Vec3?,
+  by_curve~ : Bool = false,
 ) -> Sheet raise LoftError {
   let corners : Array[Double] = []
+  let seams : Array[Double] = []
   for s in sections {
     let runs = at(s.loops, 0)
     let mut v = 0.0
     for i in 1..<runs.length() {
       let k = runs[i - 1].curve.knots
       v = v + k[k.length() - 1] - k[0]
+      if by_curve && !seams.contains(v) {
+        seams.push(v)
+      }
       if runs[i - 1].curve.is_straight() &&
         runs[i].curve.is_straight() &&
         !corners.contains(v) {
@@ -525,7 +534,7 @@ fn open_walls(
       }
     }
   }
-  let pieces = skin.pieces(corners)
+  let pieces = skin.pieces(corners, seams~)
   refuse_crossing_walls(pieces)
   let work = Work::new()
   let outward : Array[Bool] = []

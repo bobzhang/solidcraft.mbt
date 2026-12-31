@@ -100,7 +100,18 @@ fn[T] Bodies::on_surface(
     raise Invalid("face `\{face.name}` is in several pieces now")
   }
   let faces = Array::makei(surfaces.length(), i => i).filter(on)
-  ({ part, brep, caster: self.caster(part, brep), faces, tol, }, first)
+  (
+    {
+      part,
+      brep,
+      caster: self.caster(part, brep),
+      faces,
+      tol,
+      named: self.named(part),
+      known: Map([]),
+    },
+    first,
+  )
 }
 
 ///|
@@ -202,15 +213,117 @@ fn edge_crossings(
 }
 
 ///|
+const FREE_FACE : String = "telling what lies on a free-form face"
+
+///|
 /// Whether a point, in the body's own frame, lies on one of the faces.
 fn OnFaces::holds(
   self : OnFaces,
   p : Vec3,
   tol : Double,
 ) -> Bool raise DrawingError {
-  self.faces.any(f => self.caster.on_face(f, p, tol)) catch {
-    e => raise kernel_said(e)
+  for f in self.faces {
+    let on = self.caster.on_face(f, p, tol) catch { e => raise kernel_said(e) }
+    if on {
+      return true
+    }
+    if self.knows(f) {
+      continue
+    }
+    guard ball_of(self.brep.faces[f]) is Some((center, radius)) else {
+      raise NotYet(FREE_FACE)
+    }
+    if (p.dist(center) - radius).abs() > tol {
+      continue
+    }
+    guard self.within_patch(f, center, p) is Some(within) else {
+      raise NotYet(FREE_FACE)
+    }
+    if within {
+      return true
+    }
   }
+  false
+}
+
+///|
+/// Whether the caster finds the points of a face, which it doesn't on every spline form: those of
+/// its edges are on it.
+fn OnFaces::knows(self : OnFaces, f : Int32) -> Bool {
+  if self.known.get(f) is Some(known) {
+    return known
+  }
+  let edges = { ..self, faces: [f], }.edges()
+  let known = (edges.is_empty() ||
+  edges.any(e => {
+    match self.named.points(e, 3) {
+      [_, middle, ..] => self.caster.on_face(f, middle, 1.0e-3)
+      _ => false
+    }
+  })) catch {
+    _ => false
+  }
+  self.known[f] = known
+  known
+}
+
+///|
+/// Whether `p` is seen from the centre of a ball within the edges of patch `f` of it, or on them;
+/// none where the patch isn't well within half the ball.
+fn OnFaces::within_patch(
+  self : OnFaces,
+  f : Int32,
+  center : Vec3,
+  p : Vec3,
+) -> Bool? {
+  let least = 0.05
+  let lines = []
+  let mut sum = vec3(0.0, 0.0, 0.0)
+  for e in { ..self, faces: [f], }.edges() {
+    let line = []
+    for q in self.named.points(e, RIM_STEPS) {
+      guard (q - center).normalized() is Some(way) else { return None }
+      line.push(way)
+      sum = sum + way
+    }
+    lines.push(line)
+  }
+  guard !lines.is_empty() &&
+    sum.normalized() is Some(middle) &&
+    (p - center).normalized() is Some(at) &&
+    lines.all(line => line.all(q => q.dot(middle) > least)) else {
+    return None
+  }
+  if at.dot(middle) <= least {
+    return Some(false)
+  }
+  if !clear_of(lines, at, 1.0e-5, slack=0.005) {
+    return Some(true)
+  }
+  // Great circles are straight lines on the plane square to the middle.
+  let aside = if middle.x.abs() < 0.9 {
+    vec3(1.0, 0.0, 0.0)
+  } else {
+    vec3(0.0, 1.0, 0.0)
+  }
+  guard middle.cross(aside).normalized() is Some(u) else { return None }
+  let v = middle.cross(u)
+  let flat = (q : Vec3) => {
+    let far = q.dot(middle)
+    vec2(q.dot(u) / far, q.dot(v) / far)
+  }
+  let at = flat(at)
+  let mut inside = false
+  for line in lines {
+    for i in 1..<line.length() {
+      let (a, b) = (flat(line[i - 1]), flat(line[i]))
+      if (a.y > at.y) != (b.y > at.y) &&
+        at.x < a.x + (b.x - a.x) * ((at.y - a.y) / (b.y - a.y)) {
+        inside = !inside
+      }
+    }
+  }
+  Some(inside)
 }
 
 ///|
