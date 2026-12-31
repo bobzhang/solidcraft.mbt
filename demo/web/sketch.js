@@ -52,7 +52,7 @@ export const SKETCH_TOOLS = {
   airfoil: { menu: "Shapes", title: "Insert a wing section", tip: "The points of a .dat file as an outline, for wings and propellers", hint: "Choose the file, then click where it goes.", ask: [["chord", "Length from nose to tail"], ["pivot", "Held at this share of it (0 nose, 1 tail)"], ["spin", "Turned by (degrees)"], ["flipped", "Upside down"], ["merge", "Leaves out points closer than (mm)"]] },
   profile: { menu: "Shapes", title: "Insert Profile", tip: "The section of a tube, an angle or a beam", hint: "Choose the section, then click where it goes.", ask: [...CHOICES, ["anchor", "The place clicked is", ANCHORS], ["spun", "Turned by"], ["held_fast", "Fix it, so that it keeps its shape"]] },
   ellipse: { menu: "Shapes", title: "Ellipse", key: "v", tip: "From its middle and its two axes", hint: "Click the middle, the end of one axis, then a point the curve goes through." },
-  trim: { menu: "Edit", title: "Trim", key: "t", tip: "Cut a piece away, up to the next crossings", hint: "Point at a piece: what would go is red. Click to cut it away." },
+  trim: { menu: "Edit", title: "Trim", key: "t", tip: "Cut a piece away, up to the next crossings", hint: "Point at a piece: what would go is red. Click to cut it away, or drag a line across all that should go." },
   extend: { menu: "Edit", title: "Extend", key: "e", tip: "Let a line or arc run on to the next curve", hint: "Point near the end of a line or an arc: what would come is shown. Click to add it." },
   break: { menu: "Edit", title: "Break", key: "b", tip: "Cut a curve in pieces where others cross it", hint: "Click a curve to break it at the crossings on either side." },
   fillet: { menu: "Edit", title: "Fillet", key: "g", tip: "Round a corner", hint: "Click a corner, or two curves one after the other.", ask: [["radius", "Radius"]] },
@@ -153,6 +153,7 @@ export class Sketcher {
     this.unit = "mm"; this.unitSize = 1;
     this.input = document.createElement("input");
     Object.assign(this.input, { type: "text", id: "size", spellcheck: false, hidden: true, ariaLabel: "Size" });
+    this.input.dataset.sum = "";
     canvas.parentElement.append(this.input);
     this.#listen();
     this.reset();
@@ -177,15 +178,18 @@ export class Sketcher {
     const { plane } = this.state, n = V.cross(plane.x, plane.y), c = this.view.cam.copy();
     // From the side where X runs to the right, as in the named views.
     const side = Math.abs(n[1]) > 0.9 ? [0, -1, 0] : n;
-    c.pitch = Math.max(-1, Math.min(1, side[2])) * (Math.PI / 2) * (Math.abs(side[2]) > 0.999999 ? 1 - 1e-6 : 0) || Math.asin(Math.max(-1, Math.min(1, side[2])));
-    c.yaw = Math.abs(side[2]) > 0.999999 ? 0 : Math.atan2(-side[0], -side[1]);
+    c.yaw = 0;
+    c.aim(side);
+    c.pitch = Math.max(-1, Math.min(1, c.pitch / (Math.PI / 2 - 1e-6))) * (Math.PI / 2 - 1e-6);
     c.setFov(0);
     const { origin, x, y } = plane, flat = p => { const d = V.sub(p, origin); return [V.dot(d, x), V.dot(d, y)]; };
-    const pts = [...this.state.curves.flatMap(k => k.path), ...this.around.map(flat)];
+    // Its sizes stand beside it, and are to be seen too.
+    const sizes = this.state.view?.hide_dimensions ? [] : (this.state.constraints || []).filter(k => k.value != null && k.draw?.text).map(k => k.draw.text);
+    const pts = [...this.state.curves.flatMap(k => k.path), ...this.around.map(flat), ...sizes];
     const at = pts.length ? pts : [[-40, -25], [40, 25]], xs = at.map(p => p[0]), ys = at.map(p => p[1]);
     const a = [Math.min(...xs), Math.min(...ys)], b = [Math.max(...xs), Math.max(...ys)];
     c.target = this.world([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-    const r = this.view.canvas.getBoundingClientRect(), cover = { left: 0, right: 0, ...this.view.covered?.(), ...(r.width > 700 && { right: 322 }) }, wide = Math.max(r.width - cover.left - cover.right, 200) / Math.max(r.height, 1);
+    const r = this.view.canvas.getBoundingClientRect(), cover = { left: 0, right: 0, ...this.view.covered?.(), ...(r.width > 700 && !this.view.tiled && { right: 322 }) }, wide = Math.max(r.width - cover.left - cover.right, 200) / Math.max(r.height, 1);
     c.distance = Math.max((b[1] - a[1]) / 2, (b[0] - a[0]) / 2 / wide, 5) * 1.35 / 0.4;
     const [right] = c.basis();
     c.target = V.add(c.target, V.mul(right, ((cover.right - cover.left) / 2 / Math.max(r.height, 1)) * 2 * c.halfHeight()));
@@ -212,11 +216,12 @@ export class Sketcher {
     if (!uv) return null;
     const reach = NEAR * this.px(), s = this.state, off = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     let best = null, d = reach;
-    if (!lines) s.points.forEach((p, i) => { const e = off(p.at, uv); if (e < d && !skip?.has(i)) { d = e; best = i; } });
+    if (!lines) s.points.forEach((p, i) => { if (p.gone) return; const e = off(p.at, uv); if (e < d && !skip?.has(i)) { d = e; best = i; } });
     if (best != null) return { x: s.points[best].at[0], y: s.points[best].at[1], p: best };
     d = reach * (lines ? 1.2 : 0.8);
     let on = null;
     s.curves.forEach((c, i) => {
+      if (c.gone) return;
       const path = whole(c);
       for (let k = 1; k < path.length; k++) {
         const [a, b] = [path[k - 1], path[k]], l2 = off(a, b) ** 2;
@@ -227,7 +232,7 @@ export class Sketcher {
     });
     if (on) return on;
     if (exact) return { x: uv[0], y: uv[1] };
-    const g = this.grid(), round = v => +(Math.round(v / g) * g).toFixed(9), at = { x: round(uv[0]), y: round(uv[1]) };
+    const g = this.grid(), round = v => +(s.view?.no_snap ? v : Math.round(v / g) * g).toFixed(9), at = { x: round(uv[0]), y: round(uv[1]) };
     if (from) {
       const [dx, dy] = [uv[0] - from.x, uv[1] - from.y];
       if (Math.abs(dy) < Math.max(Math.abs(dx) * 0.07, 0)) return { x: at.x, y: from.y, level: "h" };
@@ -236,9 +241,13 @@ export class Sketcher {
     return at;
   }
 
-  use(tool) { this.finish(); const { acts } = SKETCH_TOOLS[tool]; if (acts) return acts === true ? this.do({ do: tool }) : this[acts](); this.tool = tool; this.rewrites = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
+  use(tool) { this.finish(); const { acts } = SKETCH_TOOLS[tool]; if (acts) return acts === true ? this.do({ do: tool }) : this[acts](); this.tool = tool; this.rewrites = this.relinks = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
   clear() { this.points.clear(); this.curves.clear(); this.marks.clear(); }
-  do(op, after) { this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
+  /** The lines of the link follow what is clicked next instead. */
+  relink(link) { const cuts = this.state.links?.[link]?.cuts; if (cuts) this.sizes.cuts = "face"; this.use(cuts ? "intersect" : "project"); this.relinks = link; this.changed(); }
+  do(op, after) {
+    if (this.relinks && ["project", "intersect"].includes(op.do)) { const link = this.relinks, then = after; op = { ...op, do: "relink", link }; after = ok => { if (ok) this.use("select"); then?.(ok); }; }
+    this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
   take(state) { if (!state || !this.on) return; this.state = state; for (const set of [this.points, this.curves]) for (const i of set) if (i >= (set === this.points ? state.points : state.curves).length) set.delete(i); this.redraw(); }
   step(back) { this.placed = []; this.over = null; this.finish(); this.call({ call: "step", arg: back }, s => { this.clear(); this.ready = false; this.take(s); this.changed(); this.preview(); }); }
   constrain(kind) { this.do({ do: "constrain", kind, curves: [...this.curves], points: [...this.points] }, ok => ok && (this.clear(), this.redraw(), this.changed())); }
@@ -278,8 +287,8 @@ export class Sketcher {
   all() {
     if (this.tool !== "select" && !SKETCH_TOOLS[this.tool].picks) this.use("select");
     const s = this.state, used = new Set(s.curves.flatMap(c => c.points));
-    s.curves.forEach((_, i) => this.curves.add(i));
-    s.points.forEach((_, i) => { if (i && !used.has(i)) this.points.add(i); });
+    s.curves.forEach((c, i) => { if (!c.gone) this.curves.add(i); });
+    s.points.forEach((p, i) => { if (i && !p.gone && !used.has(i)) this.points.add(i); });
     this.redraw(); this.changed(); this.preview();
   }
   escape() {
@@ -335,6 +344,7 @@ export class Sketcher {
     if (this.on && SKETCH_TOOLS[this.tool].types) return this.#typed();
     if (!this.pointer || !this.on) return null;
     const [cx, cy] = this.pointer, t = this.tool, z = this.sizes, at = c => ({ x: c.x, y: c.y });
+    if (this.stroke?.on) return this.stroke.length > 1 ? { do: "trim_path", points: this.stroke.map(([x, y]) => ({ x, y })) } : null;
     if (t === "trim" || t === "extend" || t === "break") { const c = this.curveAt(cx, cy); return c && { do: t, c: c.c, at: at(c) }; }
     if (t === "fillet" || t === "chamfer") {
       const size = t === "fillet" ? { radius: z.radius } : { distance: z.cut, second: z.second, slant: z.slant }, a = this.placed[0], p = !a && this.cornerAt(cx, cy);
@@ -504,6 +514,7 @@ export class Sketcher {
       if (e.button || e.shiftKey) { pan = [e.clientX, e.clientY]; return; }
       this.finish();
       this.press = { x: e.clientX, y: e.clientY };
+      this.stroke = this.tool === "trim" ? [this.plane(e.clientX, e.clientY)] : null;
       if (this.tool === "select") {
         const label = this.#label(e.clientX, e.clientY);
         if (label?.size) { this.drag = { label: label.id, began: false, busy: false, next: null }; return; }
@@ -525,6 +536,13 @@ export class Sketcher {
       }
       if (pan) { this.view.anim = null; this.view.cam.pan(e.clientX - pan[0], e.clientY - pan[1], h); pan = [e.clientX, e.clientY]; return this.view.redraw(true); }
       this.pointer = [e.clientX, e.clientY];
+      if (this.stroke && this.press && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 4) this.stroke.on = true;
+      if (this.stroke?.on) {
+        const uv = this.plane(e.clientX, e.clientY), last = this.stroke.at(-1);
+        if (uv && last && Math.hypot(uv[0] - last[0], uv[1] - last[1]) > 3 * this.px() && this.stroke.length < 1999) this.stroke.push(uv);
+        this.snap = null; this.preview();
+        return this.redraw();
+      }
       if (this.box) { this.box.splice(2, 2, e.clientX, e.clientY); return this.redraw(); }
       if (this.drag && (this.drag.began || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 3)) {
         const at = this.drag.label ? (([x, y]) => ({ x, y }))(this.plane(e.clientX, e.clientY) || []) : this.find(e.clientX, e.clientY, { skip: new Set([this.drag.p]) }) || {};
@@ -544,7 +562,9 @@ export class Sketcher {
       if (pinch) { if (!fingers.size) pinch = null; this.press = null; return; }
       if (pan) { pan = null; return; }
       if (!this.on || !this.press) return;
-      const moved = Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 4;
+      const moved = Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 4, stroke = this.stroke;
+      this.stroke = null;
+      if (stroke?.on) { this.press = null; this.want = ""; this.seen = null; this.redraw(); if (e.type === "pointerup" && stroke.length > 1) this.do({ do: "trim_path", points: stroke.map(([x, y]) => ({ x, y })) }); return; }
       this.press = null;
       const box = this.box;
       this.box = null;
@@ -563,6 +583,9 @@ export class Sketcher {
       if (hit?.size) return this.type(hit.id);
       if (this.tool === "line") { this.placed = []; this.redraw(); }
       if (this.many()) this.endSpline();
+      // All that hangs together with the curve.
+      const c = this.tool === "select" && !hit && this.find(e.clientX, e.clientY, { exact: true })?.c;
+      if (Number.isInteger(c)) this.call({ call: "chain", arg: c }, list => { if (!this.on || !Array.isArray(list)) return; for (const i of list) if (!this.state.curves[i].gone) this.curves.add(i); this.redraw(); this.changed(); this.preview(); });
     });
     this.input.addEventListener("keydown", e => {
       e.stopPropagation();
@@ -579,11 +602,12 @@ export class Sketcher {
     const meets = (p, q) => { let from = 0, till = 1; for (const [a, d, lo, hi] of [[p[0], q[0] - p[0], l, r], [p[1], q[1] - p[1], t, b]]) { if (!d) { if (a < lo || a > hi) return false; continue; } const u = (lo - a) / d, v = (hi - a) / d; from = Math.max(from, Math.min(u, v)); till = Math.min(till, Math.max(u, v)); } return from <= till; };
     const held = new Set();
     s.curves.forEach((c, i) => {
+      if (c.gone) return;
       const line = whole(c).map(to);
       if (x1 < x0 ? line.some((q, k) => (k ? meets(line[k - 1], q) : inside(q))) : !c.endless && line.every(inside)) this.curves.add(i);
       if (this.curves.has(i)) for (const p of c.points) held.add(p);
     });
-    s.points.forEach((p, i) => { if (i && !held.has(i) && inside(to(p.at))) this.points.add(i); });
+    s.points.forEach((p, i) => { if (i && !p.gone && !held.has(i) && inside(to(p.at))) this.points.add(i); });
     this.error = "";
     this.changed(); this.preview();
   }
@@ -593,13 +617,13 @@ export class Sketcher {
     if (x == null) return;
     if (d.busy) { d.next = [x, y]; return; }
     d.busy = true;
-    this.call(d.label ? { call: "label", arg: [d.label, x, y] } : { call: "drag", arg: [d.p, x, y, phase] }, s => { d.busy = false; this.take(s); if (d.next && this.drag === d) { const [a, b] = d.next; d.next = null; this.#pull(a, b, 1); } });
+    this.call(d.label ? { call: "label", arg: [d.label, x, y, phase] } : { call: "drag", arg: [d.p, x, y, phase] }, s => { d.busy = false; this.take(s); if (d.next && this.drag === d) { const [a, b] = d.next; d.next = null; this.#pull(a, b, 1); } });
   }
   #drop(phase) {
     const d = this.drag, at = d.last || {};
     this.drag = null;
     if (!d.began) return;
-    if (d.label) return this.call({ call: "label", arg: [d.label, at.x, at.y] }, s => this.take(s));
+    if (d.label) return this.call({ call: "label", arg: [d.label, at.x ?? 0, at.y ?? 0, at.x == null ? 3 : phase] }, s => { this.take(s); this.changed(); });
     this.call({ call: "drag", arg: [d.p, at.x ?? 0, at.y ?? 0, phase] }, s => {
       this.take(s);
       // Let go on another point or on a curve, it stays there.
@@ -717,7 +741,7 @@ export class Sketcher {
     const to = uv => this.view.cam.toScreen(this.world(uv, s.plane), w, h);
     const path = (pts, close) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...to(p)) : g.moveTo(...to(p)))); if (close) g.closePath(); };
     // Closed regions.
-    s.profiles.forEach((r, i) => {
+    if (!(this.on && s.view?.hide_profile)) s.profiles.forEach((r, i) => {
       g.beginPath();
       for (const loop of r.loops) { loop.forEach((p, j) => (j ? g.lineTo(...to(p)) : g.moveTo(...to(p)))); g.closePath(); }
       const picked = this.shape && this.regions?.has(i);
@@ -727,6 +751,7 @@ export class Sketcher {
     });
     if (this.on) this.#axes(g, to, w, h);
     s.curves.forEach((c, i) => {
+      if (c.gone) return;
       path(whole(c));
       g.strokeStyle = this.curves.has(i) || this.line === c.id || (this.shape && this.lines?.has(c.id)) ? ink.pick : c.linked ? ink.linked : c.construction ? ink.soft : c.done || !this.on ? ink.done : ink.free;
       g.lineWidth = this.curves.has(i) || this.line === c.id || (this.shape && this.lines?.has(c.id)) ? 3 : 2;
@@ -736,16 +761,18 @@ export class Sketcher {
     g.setLineDash([]);
     if (!this.on) return;
     this.hits = [];
-    this.#dims(g, to, ink);
-    this.#marks(g, to, ink);
+    if (!s.view?.hide_dimensions) this.#dims(g, to, ink);
+    if (!s.view?.hide_constraints) this.#marks(g, to, ink);
     s.points.forEach((p, i) => {
+      if (p.gone) return;
       const [x, y] = to(p.at), on = this.points.has(i);
       g.beginPath(); g.arc(x, y, on ? 5 : i ? 3.2 : 4.5, 0, 7);
       g.fillStyle = on ? ink.pick : i ? (p.done ? ink.done : ink.free) : "#0000"; g.fill();
       if (!i) { g.strokeStyle = ink.done; g.lineWidth = 1.5; g.stroke(); }
     });
-    if (this.tool === "select") for (const [list, color] of [[s.open, ink.pick], [s.untied, ink.bad]]) for (const i of list || []) { g.beginPath(); g.arc(...to(s.points[i].at), 8, 0, 7); g.strokeStyle = color; g.lineWidth = 1.5; g.stroke(); }
+    if (this.tool === "select") for (const [list, color] of [[s.open, ink.pick], [s.untied, ink.bad]]) for (const i of list || []) { if (s.points[i].gone) continue; g.beginPath(); g.arc(...to(s.points[i].at), 8, 0, 7); g.strokeStyle = color; g.lineWidth = 1.5; g.stroke(); }
     this.#ghost(g, to, ink);
+    if (this.stroke?.on) { path(this.stroke); g.strokeStyle = ink.bad; g.lineWidth = 1.5; g.setLineDash([5, 4]); g.stroke(); g.setLineDash([]); }
     if (this.box) {
       const [x0, y0, x1, y1] = this.box, r = this.size()[2];
       g.setLineDash(x1 < x0 ? [5, 4] : []); g.strokeStyle = ink.pick; g.lineWidth = 1; g.fillStyle = "#ff9d2e1c";
@@ -769,6 +796,7 @@ export class Sketcher {
   }
   /** What is drawn of a construction, on the screen. */
   #drawn(c, w, h) {
+    if (c.extent) { const [a, b, d, e] = c.extent; return [[a, b], [d, b], [d, e], [a, e]].map(([u, v]) => this.view.cam.toScreen(c.at.map((o, i) => o + c.x[i] * u + c.y[i] * v), w, h)); }
     const r = this.#reach(), from = this.#middle(c), at = (u, v = 0) => this.view.cam.toScreen(from.map((o, i) => o + (c.kind === "axis" ? c.along[i] * u * 1.6 : c.x[i] * u + c.y[i] * v)), w, h);
     if (c.kind === "point") return [this.view.cam.toScreen(c.at, w, h)];
     return c.kind === "axis" ? [at(-r), at(r)] : [at(-r, -r), at(r, -r), at(r, r), at(-r, r)];
@@ -807,12 +835,13 @@ export class Sketcher {
     }
     return best;
   }
-  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. */
+  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. With `full` false only a ring. */
   #spots(g, w, h) {
     const color = document.documentElement.dataset.theme === "light" ? "#b25c00" : "#ffb45c";
-    for (const { at, text } of this.spots) {
+    for (const { at, text, full } of this.spots) {
       const [x, y] = this.view.cam.toScreen(at, w, h);
-      g.fillStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : 3.5, 0, 7); g.fill();
+      g.fillStyle = g.strokeStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : full == null ? 3.5 : full ? 6 : 4, 0, 7);
+      if (full === false) { g.lineWidth = 1.6; g.stroke(); } else g.fill();
       if (text?.length > 2) {
         g.font = "600 12px system-ui"; g.textAlign = "left"; g.textBaseline = "middle";
         const wide = g.measureText(text).width; g.beginPath(); g.roundRect(x + 8, y - 10, wide + 12, 20, 5); g.fill(); g.fillStyle = "#1b1f27"; g.fillText(text, x + 14, y + 0.5);
@@ -857,7 +886,9 @@ export class Sketcher {
         const a = to(tip), b = to([tip[0] + dir[0] * 100 * this.px(), tip[1] + dir[1] * 100 * this.px()]), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = (b[0] - a[0]) / l, y = (b[1] - a[1]) / l;
         g.beginPath(); g.moveTo(...a); g.lineTo(a[0] - x * 9 - y * 3, a[1] - y * 9 + x * 3); g.lineTo(a[0] - x * 9 + y * 3, a[1] - y * 9 - x * 3); g.closePath(); g.fill();
       }
-      this.#text(g, to(c.draw.text), c.value, color, { id: c.id, size: true });
+      this.#text(g, to(c.draw.text), c.written || c.value, color, { id: c.id, size: true });
+      // A theoretically exact size stands in a box.
+      if (c.noted?.role === "exact") { const b = this.hits.at(-1); g.strokeStyle = color; g.lineWidth = 1; g.strokeRect(b.x - b.w + 0.5, b.y - 9.5, b.w * 2 - 1, 19); }
     }
   }
   #text(g, [x, y], text, color, hit) {
@@ -881,7 +912,7 @@ export class Sketcher {
       this.hits.push({ id: c.id, x: X, y: Y, w: 8, h: 8 });
     };
     for (const c of s.constraints) {
-      if (c.value != null || c.label === "coincident" || c.label === "pattern" || held.get(c.id) === false) continue;
+      if (c.value != null || c.label === "coincident" || c.label === "pattern" || held.get(c.id) === false || (c.curves.length && c.curves.every(i => s.curves[i].gone))) continue;
       if (c.curves.length && !(c.points.length && c.label !== "symmetric")) for (const i of c.curves) { const p = s.curves[i].path; put(c, s.curves[i].kind === "line" ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2] : p[p.length >> 3], "c" + i); }
       else if (c.points.length) put(c, s.points[c.points[0]].at, "p" + c.points[0]);
     }
