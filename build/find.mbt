@@ -351,12 +351,19 @@ fn EdgeTable::locate(
   name : String,
   near : @values.Vec3,
 ) -> Lookup {
-  let found = self.locate_one(name, near)
-  // Its number, or that of an edge its faces are made from, is another one than the name's.
+  let found = match self.locate_one(name, near) {
+    Gone | Unsure as lost => self.formerly(name, near).unwrap_or(lost)
+    found => found
+  }
+  // Its number, or that of an edge its faces are made from, is another one than the name's; or
+  // the pieces are named otherwise, and the pick is on another edge.
   if found is One(hit) &&
     self.names[hit.edge] != name &&
     name.contains("~") &&
-    order_out(self.names[hit.edge], false) == order_out(name, false) {
+    (
+      order_out(self.names[hit.edge], false) == order_out(name, false) ||
+      (!hit.on_point && self.through(near) is Some(other) && other != hit.edge)
+    ) {
     say_of_pick("edge", name)
   }
   found

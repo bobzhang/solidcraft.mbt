@@ -199,7 +199,7 @@ fn exchanged_field(field : @network.OffsetField) -> @network.OffsetField {
 fn Run::edit_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let doing = "Edit Face"
   f.only(doing, [
-    "body", "face", "field", "made_on", "freeform", "face_name", "plain_face_name",
+    "body", "face", "field", "made_on", "freeform", "face_names", "plain_face_names",
   ])
   let kept = field_kept(f)
   let freeform = match field(f.fields, "freeform") {
@@ -221,19 +221,18 @@ fn Run::edit_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let lost = (why : String) => {
     Failure::Invalid("Edit Face can't follow its face: \{why}")
   }
-  let written = f.text("face_name", "")
-  let face = if written != "" {
-    face_at(body.shape, p, written)
-  } else {
-    match finder.faces_held(i, p) {
-      Ok(face) => face
-      Err(0) =>
-        raise lost("it is gone from `\{name}` (no face where it was picked)")
-      Err(n) =>
-        raise lost(
-          "it was split or merged, \{n} faces of `\{name}` now meet where it was picked; edit the face again",
-        )
-    }
+  let face = match self.named_picks(f, i, [p], f.names("face_names")) {
+    [Some(face)] => face
+    _ =>
+      match finder.faces_held(i, p) {
+        Ok(face) => face
+        Err(0) =>
+          raise lost("it is gone from `\{name}` (no face where it was picked)")
+        Err(n) =>
+          raise lost(
+            "it was split or merged, \{n} faces of `\{name}` now meet where it was picked; edit the face again",
+          )
+      }
   }
   if finder.halves(i, face).length() > 1 {
     raise NotCovered("editing a wall all round held in halves")

@@ -143,14 +143,13 @@ fn Run::surface_rebuild_step(self : Run, f : Feature) -> Unit raise Failure {
   let body = self.bodies[i]
   let finder = FaceFinder::new(self, f)
   let brep = finder.table(i).brep
-  let names = f.names("face_names")
+  let points = points_of(f, "faces")
+  let named = self.named_picks(f, i, points, f.names("face_names"))
   let picked = []
-  for k, p in points_of(f, "faces") {
-    let written = names.get(k).unwrap_or("")
-    let face = if written == "" {
-      finder.one_face_at(i, p, doing)
-    } else {
-      face_at(body.shape, p, written)
+  for k, p in points {
+    let face = match named[k] {
+      Some(face) => face
+      None => finder.one_face_at(i, p, doing)
     }
     if !picked.contains(face) {
       picked.push(face)
@@ -177,15 +176,15 @@ fn Run::surface_rebuild_step(self : Run, f : Feature) -> Unit raise Failure {
       (u, v)
     }
   }
+  let edits = picked.map(face => {
+    let e : @surfaces.FaceRebuild = {
+      face,
+      degree: pair(face, degree),
+      spans: pair(face, spans),
+    }
+    e
+  })
   let make = () => {
-    let edits = picked.map(face => {
-      let e : @surfaces.FaceRebuild = {
-        face,
-        degree: pair(face, degree),
-        spans: pair(face, spans),
-      }
-      e
-    })
     @surfaces.rebuild_faces(brep, edits, tolerance, keep) catch {
       Refused(why) => raise Invalid("\{doing}: \{why}")
       e => raise sheet_failure(e, "rebuilding a surface")
@@ -208,6 +207,12 @@ fn Run::surface_rebuild_step(self : Run, f : Feature) -> Unit raise Failure {
   if larger > 0 {
     self.notes.push(
       "the rebuilt net is larger than its input on \{larger} of \{picked.length()} face(s)",
+    )
+  }
+  let sector = @surfaces.moves_flat_sector(brep, edits) catch { _ => false }
+  if sector {
+    self.notes.push(
+      "SolidCraft may refuse this rebuild: it moves the edge of a flat face turned part of the way round",
     )
   }
   self.change(i, shape)

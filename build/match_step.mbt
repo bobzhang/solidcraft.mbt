@@ -33,7 +33,7 @@ fn Run::surface_match_step(self : Run, f : Feature) -> Unit raise Failure {
     json => continuity_order(json)
   }
   let picks = points_of(f, "faces")
-  let key = "match|\{f.id}|\{body.shape.revision}|\{target.shape.revision}|\{picks.map(vec_key).join(" ")}|\{edges.map(vec_key).join(" ")}|\{order}\{self.naming_key(name)}"
+  let key = "match|\{f.id}|\{self.places_key()}|\{body.shape.revision}|\{target.shape.revision}|\{picks.map(vec_key).join(" ")}|\{edges.map(vec_key).join(" ")}|\{order}\{self.naming_key(name)}"
   let shape = self.one(key, () => {
     let doing = "matching a surface"
     let picks = if picks.is_empty() {
@@ -54,7 +54,7 @@ fn Run::surface_match_step(self : Run, f : Feature) -> Unit raise Failure {
     let made = @surfaces.match_surface(brep, picks, beside, edges, order) catch {
       e => raise sheet_failure(e, doing)
     }
-    self.remade(f, name, made, [body.shape, target.shape])
+    self.remade_by_place(f, name, made, [body.shape, target.shape])
   })
   self.change(i, shape)
   self.bodies[i] = { ..self.bodies[i], sheet: body.sheet, }

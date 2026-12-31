@@ -11,9 +11,9 @@ fn Run::sweep_chains(
   route : Route,
   control : @loft.SweepControl?,
 ) -> Unit raise Failure {
-  if control is Some(_) {
-    raise NotCovered(
-      "a surface sweep of open or several chains with a twist, a scale, a direction or rails",
+  if control is Some(c) && !only_moves(c) && route.has_corner() {
+    raise Invalid(
+      "not supported yet: SMLib sweep with a twist, an end scale, guide rails or an orientation direction along a path with corners",
     )
   }
   let whole = is_on(f.fields, "whole_curves")
@@ -25,14 +25,26 @@ fn Run::sweep_chains(
     picks_key(f),
     whole.to_string(),
     route.key(),
+    control_key(control),
   ].join("|")
   guard self.keep(key, () => {
       let one = if whole { one_curve_of(ss) } else { (_, _) => false }
       let made = try {
-        match route {
-          Drawn(path) =>
+        match (route, control) {
+          (_, Some(c)) =>
+            if only_moves(c) {
+              @loft.sweep_sheet_parallel(
+                ss.plane,
+                chains,
+                route.spans(),
+                one_curve=one,
+              )
+            } else {
+              @loft.sweep_sheet_controlled(ss.plane, chains, route.spans(), c)
+            }
+          (Drawn(path), None) =>
             @loft.sweep_sheet(ss.plane, chains, path, one_curve=one)
-          Spatial(path) =>
+          (Spatial(path), None) =>
             @loft.sweep_sheet_along(ss.plane, chains, path, one_curve=one)
         }
       } catch {
