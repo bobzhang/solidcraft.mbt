@@ -408,11 +408,14 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
   partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
   weren't affected in the designs we tried, and three designs with straight edges weren't either.
-- **A chamfer with two different distances, or with a distance and an angle, can be wrong without a word on some round rims.**
+- **A chamfer with two different distances, or with a distance and an angle, can be wrong without a word on some edges.**
   The page's own Chamfer tool makes only chamfers with one distance, so this concerns designs from SolidCraft that are
   opened here, and programs that use the packages. One distance was right in all the designs we tried, but for the rare case at the end.
+  - On a straight edge whose two faces lean alike, mostly after a Move step has turned the body: the two sizes can be the
+    wrong way round. This happened in 56 of 312 designs made to try it. The volume is often the same then, so look at the edge.
   - On the rim of a circle that was drawn and extruded, as a hole or a boss, at an upright wall, and on bodies revolved
-    about a level axis: the two sizes can be the wrong way round. This happened in 36 of 87 such designs. Holes made with the
+    about a level axis: the two sizes can be the wrong way round. This happened in 36 of 87 such designs, and in 10 of 24
+    with a part of a circle. Holes made with the
     Hole step, cylinders, and circles about an upright axis were right.
   - On the rim of a ball-shaped or ring-shaped pocket: an angle takes off another amount, and two distances can be the wrong
     way round when the picked point lies where two pieces of the rim meet.
