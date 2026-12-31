@@ -63,7 +63,7 @@ export default page => {
       el("h3", { textContent: "Assemble Mode" }),
       p("Drag a part to move it: freely, or as its joints let it. With Alt it turns."),
       joints().scoped(),
-      p("Make joints before you drag parts freely: a free drag adds a step to the history, and while it is there joints can't be changed here yet. Steps that make or change shapes wait until you finish."),
+      p("A free drag adds a step to the history; joints can still be made and moved after it. Steps that make or change shapes wait until you finish."),
       ...(changes ? [p(`${changes} ${changes === 1 ? "change" : "changes"} so far.`)] : []),
       ...(told ? [p(told, "", "assemble-told")] : []), p(why, "bad", "assemble-why"),
       el("div", { className: "end" }, page.button("Cancel", () => end("cancel")), page.button("Finish", () => end("finish"), true)),

@@ -640,6 +640,20 @@ if (!names.length) {
   console.log(wrong.length ? `what is shown of a sketch: not so: ${wrong.join("; ")}` : "a sketch's view, frozen and hidden outlines, tolerances and a trim along a line are kept, and each can be undone");
   if (wrong.length) failed++;
 }
+// Lines that follow another edge from now on keep what is constrained to them; what leaves other lines is refused.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, box = (id, name, corner) => ({ type: "box", id, name: `Box${id}`, suppressed: false, corner, length: "20", width: "10", height: "5", operation: "new_body", body_names: [name] });
+  const start = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "links") === ""); e.state(); return e; };
+  const e = await start(Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "links", units: "mm", next_id: 9, params: [], features: [box(1, "A", [0, 0, 0]), box(2, "B", [50, 7, 0])] })));
+  const act = o => e.sketch_do(JSON.stringify(o)), sketch = () => JSON.parse(e.sketch_state()), follows = () => JSON.parse(e.sketch_follows()), top = i => { const { key } = JSON.parse(e.state()).bodies[i]; return { face: { body: key, face: JSON.parse(e.faces(i)).findIndex(f => /\+z/.test(f.name)), point: i ? [55, 12, 5] : [5, 5, 5] } }; }, right = () => Math.max(...sketch().curves.filter(c => c.linked).flatMap(c => c.path.map(p => p[0])));
+  const a = top(0), b = top(1); check("an outline", [e.sketch_begin('{"plane":"XY"}'), act({ do: "project", ...a }), act({ do: "line", points: [{ x: 3, y: 30 }, { x: 9, y: 34 }] }), act({ do: "constrain", kind: "parallel", curves: [0, 4], points: [] })].every(x => x === ""));
+  check("told", follows().length === 1 && follows()[0].name === "A" && follows()[0].curves.length === 4 && right() === 20);
+  const link = follows()[0].id; check("another face", act({ do: "relink", link, ...b }) === "" && right() === 70 && follows()[0].name === "B" && sketch().constraints.length === 1 && sketch().curves.length === 5);
+  const kept = sketch(); check("one edge for four is refused", act({ do: "relink", link, edge: { body: b.face.body, edge: 0 } }) !== "" && JSON.stringify(sketch()) === JSON.stringify(kept)); check("kept", e.sketch_end(true) === ""); e.state();
+  const again = await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))); again.sketch_begin(JSON.stringify({ sketch: String(JSON.parse(again.state()).features.at(-1).id) })); check("in the file", JSON.parse(again.sketch_follows())[0].name === "B");
+  console.log(wrong.length ? `lines that follow another edge: not so: ${wrong.join("; ")}` : "lines that follow another edge keep what is constrained to them");
+  if (wrong.length) failed++;
+}
 // A step saved with the number another edge or face has now goes by the place: its tool marks that one, and OK gives the step its present name.
 {
   const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;

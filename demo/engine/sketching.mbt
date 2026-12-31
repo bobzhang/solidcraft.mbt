@@ -159,7 +159,7 @@ pub fn sketch_do(text : String) -> String {
     if !report.ok() {
       raise Unfit(failure(k, report))
     }
-    if what != "link" && !links_held(kept.0, k.sketch) {
+    if !(what is ("link" | "relink")) && !links_held(kept.0, k.sketch) {
       raise Unfit(
         "These lines follow a body or are letters, so they go or stay together. Break the link to change them.",
       )
@@ -1207,6 +1207,14 @@ pub fn sketch_state() -> String {
   guard sketching.val is Some(k) else { return "null" }
   let out = drawing(k)
   out["new"] = Json::boolean(k.index is None)
+  out["follows"] = Json::boolean(
+    k.sketch.curves.any(c => {
+      c.link is Some(id) && !(k.sketch.link(id) is Some({ kind: Text, .. }))
+    }) ||
+    k.sketch.points.any(p => {
+      p.link is Some(id) && !(k.sketch.link(id) is Some({ kind: Text, .. }))
+    }),
+  )
   out["free"] = whole(k.report.shown_dof())
   out["note"] = Json::string(told.val)
   let ends = @sketchedit.loose_ends(k.sketch)

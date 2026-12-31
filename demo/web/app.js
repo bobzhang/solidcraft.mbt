@@ -292,9 +292,10 @@ function exportAs(kind) {
   const lacks = b => b.note && !((b.undrawn || b.partly) && kind === "step"); // (a STEP file needs no triangles)
   const all = state.bodies.map((b, i) => [b, i]).filter(([b]) => shown(b)), out = all.filter(([b]) => lacks(b)).map(([b]) => b.name);
   const bodies = all.filter(([b]) => !lacks(b)).map(([, i]) => i);
-  if (!bodies.length) return note("No body is shown that could be exported.");
-  const names = list => list.slice(0, 5).join(", ") + (list.length > 5 ? ` and ${list.length - 5} more` : ""), faulty = bodies.filter(i => state.bodies[i].faulty).map(i => state.bodies[i].name);
-  ask({ type: "export", kind, bodies, note: [out.length && `Not in the file, because they could not be built or drawn: ${names(out)}.`, faulty.length && `Their shape is probably faulty in the file, as their volume can't be worked out: ${names(faulty)}.`].filter(Boolean).join(" ") }, "Exporting");
+  const names = list => list.slice(0, 5).join(", ") + (list.length > 5 ? ` and ${list.length - 5} more` : "");
+  if (!bodies.length) return note(`No body is shown that could be exported${out.length ? `, because they could not be built or drawn whole: ${names(out)}` : ""}.${kind !== "step" && all.some(([b]) => b.undrawn || b.partly) ? " A STEP file can have the ones that are built." : ""}`);
+  const faulty = bodies.filter(i => state.bodies[i].faulty).map(i => state.bodies[i].name);
+  ask({ type: "export", kind, bodies, note: [out.length && `Not in the file, because they could not be built or drawn whole: ${names(out)}.`, faulty.length && `Their shape is probably faulty in the file, as their volume can't be worked out: ${names(faulty)}.`].filter(Boolean).join(" ") }, "Exporting");
 }
 /** Undo and Redo pressed while one of them is at work: they follow it. */
 let stepping = false, presses = [];
@@ -1105,7 +1106,7 @@ function onEdge({ body, edge }) {
 }
 function paneSketch() {
   const k = sketcher, s = k.state, t = SKETCH_TOOLS[k.tool], drawn = s.curves.length > 0;
-  const out = [el("h3", { textContent: s.new ? "New sketch" : state.features.find(f => String(f.id) === k.editing)?.name || "Sketch" }), el("p", { className: "dim" }, ...(t.menu ? [el("b", { textContent: t.title }), ". "] : []), typeof t.hint === "function" ? t.hint(k.sizes) : t.hint)];
+  const out = [el("h3", { textContent: s.new ? "New sketch" : state.features.find(f => String(f.id) === k.editing)?.name || "Sketch" }), el("p", { className: "dim" }, ...(t.menu ? [el("b", { textContent: t.title }), ". "] : []), k.relinks ? "Click the edge or face these lines are to follow instead. They keep what is constrained to them." : typeof t.hint === "function" ? t.hint(k.sizes) : t.hint)];
   if (k.tool === "drawing") out.push(...drawingFile());
   if (k.tool === "airfoil") out.push(...wingFile());
   for (const [key, label, choices, when] of t.ask || []) {
@@ -1168,6 +1169,7 @@ function paneSketch() {
   if (follows.size && words == null) {
     const frozen = [...follows].every(id => s.links?.[id]?.frozen), link = more => k.do({ do: "link", curves: [...k.curves], ...more }, ok => { if (ok) { if (more.hidden) k.clear(); k.redraw(); k.changed(); } });
     does.push([frozen ? "Follow the body again" : "Freeze the link", () => link({ frozen: !frozen })], ["Hide these lines", () => link({ hidden: true })]);
+    if (follows.size === 1) does.push(["Follow another edge…", () => k.relink([...follows][0])]);
     if (frozen) out.push(el("p", { className: "dim", textContent: "Frozen: these lines stay as they are when the body changes." }));
   }
   const bent = k.curves.size === 1 && s.curves[[...k.curves][0]].spline, spline = (text, what) => does.push([text, () => k.do({ do: what, curves: [...k.curves] })]);
@@ -1176,7 +1178,7 @@ function paneSketch() {
   if (bent) spline("Other direction", "reverse");
   if (k.curves.size === 1 && s.offsets?.includes([...k.curves][0])) does.push(["Make the offset plain curves", () => k.do({ do: "offset_off", c: [...k.curves][0] })]);
   if (does.length) out.push(el("div", { className: "keyrow" }, ...does.map(([text, act]) => el("button", { className: "second", textContent: text, onclick: act }))));
-  if (k.tool === "select") out.push(...paneGroups(), paneSeen());
+  if (k.tool === "select") out.push(...paneGroups(), ...paneFollows(), paneSeen());
   const others = k.tool === "select" && !picked && !k.marks.size ? state.features.filter(f => f.type === "sketch" && f.status === "ok" && String(f.id) !== k.editing) : [];
   if (others.length) out.push(el("div", { className: "field" }, el("label", { htmlFor: "k-from", textContent: "Replace all of it with a copy of" }), el("select", { id: "k-from", onchange: e => e.target.value && k.do({ do: "replace", sketch: e.target.value }, ok => { if (ok) { k.clear(); k.redraw(); k.changed(); } }) }, el("option", { value: "", textContent: "Another sketch…" }), ...others.map(f => el("option", { value: String(f.id), textContent: f.name })))));
   out.push(el("div", { className: "end" }, el("button", { className: "second", textContent: "Cancel", onclick: () => endSketch(false) }), el("button", { className: "primary", textContent: "Finish", disabled: !drawn && !((s.points?.length || 0) > 1), onclick: () => endSketch(true) })));
@@ -1196,6 +1198,21 @@ function paneTolerance({ id, noted }) {
     pick("role", "It is", [["normal", "A size to keep to"], ["auxiliary", "Only told, in brackets"], ["exact", "Theoretically exact, in a box"]], () => { if (now.role !== "normal") now.tolerance = "none"; write(); }),
     type("count", "Stands for so many", "1"),
     ...(noted.moved ? [el("div", { className: "keyrow" }, el("button", { className: "second", textContent: "Text back to its place", onclick: () => k.do({ do: "annotate", id, reset: true }, () => { k.redraw(); k.changed(); }) }))] : [])];
+}
+/** What the lines of the sketch follow, asked of the engine while the section is open. */
+let followsOpen = false, follows = { of: null, list: [] };
+const SOURCES = { edge: "An edge of", view_edge: "An edge of", face: "A face of", body: "All of", vertex: "A corner of", sketch_curve: "A curve of", sketch_point: "A point of", construction_axis: "Axis", construction_plane: "Plane", construction_point: "Point", origin: "The origin", axis: "Axis", sketch_axis: "Axis", plane: "Plane" };
+function paneFollows() {
+  const k = sketcher, s = k.state;
+  if (!s.follows) return [];
+  if (followsOpen && follows.of !== s) k.call({ call: "follows" }, list => { if (k.state !== s) return; follows = { of: s, list: list || [] }; renderPane(); });
+  const pick = f => { k.clear(); for (const i of f.curves) k.curves.add(i); if (!f.curves.length) for (const i of f.points) k.points.add(i); k.redraw(); k.changed(); };
+  const chosen = f => f.curves.length ? f.curves.every(i => k.curves.has(i)) : f.points.some(i => k.points.has(i));
+  const says = f => [f.kind === "intersect" && "cut by the sketch", f.frozen && "frozen", f.hidden && "hidden", f.gone && "not there any more"].filter(Boolean).join(", ");
+  const frozen = follows.list.filter(f => f.frozen && !f.gone).map(f => f.id);
+  return [el("details", { id: "k-follows", open: followsOpen, ontoggle: e => { if (followsOpen === e.target.open) return; followsOpen = e.target.open; if (followsOpen) renderPane(); } }, el("summary", { textContent: "What it follows" }),
+    ...(followsOpen ? follows.list.map(f => el("div", { className: "keyrow" }, el("button", { className: "second", ariaPressed: String(chosen(f)), title: "Select its lines", onclick: () => pick(f), textContent: `${SOURCES[f.of] || "Something of"} ${f.name}`.trim() + (says(f) ? ` (${says(f)})` : "") }))) : []),
+    ...(followsOpen && frozen.length && !s.new ? [el("button", { className: "second", textContent: "Read the frozen ones again", title: "Put them where the bodies are now, once; they stay frozen", onclick: () => k.do({ do: "link", links: frozen, again: true }, () => { k.redraw(); k.changed(); }) })] : []))];
 }
 /** What of the sketch is drawn while it is open. */
 let seenOpen = false;
@@ -1705,6 +1722,7 @@ function paneAbout() {
   if (b.note) out.push(el("p", { className: "warn", textContent: b.note }));
   else if (b.nameNote) out.push(el("p", { className: "warn", textContent: b.nameNote }));
   if (b.looksNote) out.push(el("p", { className: "warn", textContent: b.looksNote }));
+  if (b.remark) out.push(el("p", { className: "dim", textContent: b.remark.replace(/^`[^`]*`: /, "") }));
   if (b.faulty || b.unmeasured) out.push(el("p", { className: "warn", id: "body-faulty", textContent: b.faulty || "This body can't be measured: " + b.unmeasured }));
   out.push(facts([["Component", comp?.name], ["Volume", b.volume != null ? unit3(b.volume) : b.faulty ? "not known" : b.area != null && "none: an open sheet"], ["Area", b.area != null && wide(b.area)], ["Size", size && size.map(x => inUnit(x)).join(" × ") + " " + units()], ["Faces, edges, corners", b.faces != null && `${b.faces}, ${b.edges}, ${b.vertices}`]]));
   out.push(paintRow(b), ...(selected.face != null ? [paintRow(b, selected.face)] : []));

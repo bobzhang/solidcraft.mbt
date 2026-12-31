@@ -73,14 +73,23 @@ fn link_flags(sk : @sketch.Sketch) -> Map[String, LinkFlags] {
 }
 
 ///|
-/// The links that are frozen or hidden, `{id: {"frozen", "hidden"}}`, for the page.
+/// The links that are frozen, hidden or cuts through a body, `{id: {"frozen", "hidden", "cuts"}}`, for the
+/// page.
 fn links_shown(sk : @sketch.Sketch) -> Json {
   let out : Map[String, Json] = Map([])
   for id, flags in link_flags(sk) {
     out[id] = Json::object({
       "frozen": Json::boolean(flags.frozen),
       "hidden": Json::boolean(flags.hidden),
+      "cuts": Json::boolean(sk.link(id) is Some({ kind: Intersect, .. })),
     })
+  }
+  for c in sk.curves {
+    if c.link is Some(id) &&
+      !out.contains(id) &&
+      sk.link(id) is Some({ kind: Intersect, .. }) {
+      out[id] = { "frozen": false, "hidden": false, "cuts": true }
+    }
   }
   Json::object(out)
 }
@@ -104,7 +113,8 @@ fn view_shown(sk : @sketch.Sketch) -> Json {
 
 ///|
 /// `view` turns one thing of the sketch's view, `"name"` as files have it, `"on"` or not; `link` sets
-/// what of `"frozen"` and `"hidden"` is given for the links of `"curves"`, or of `"links"` by their ids.
+/// what of `"frozen"` and `"hidden"` is given for the links of `"curves"`, or of `"links"` by their ids, or
+/// with `"again"` puts their lines where the bodies are now, frozen ones too, which stay frozen.
 /// False when it is neither.
 fn seen_so(
   k : Sketching,
@@ -146,6 +156,18 @@ fn seen_so(
       if asked.get("frozen") is Some(_) &&
         ids.any(id => k.sketch.link(id) is Some({ kind: Text, .. })) {
         raise Unfit("Letters follow nothing.")
+      }
+      if asked.get("again") is Some(True) {
+        guard k.index is Some(index) else {
+          raise Unfit("These lines are where the bodies are.")
+        }
+        let frozen = ids.filter(id => {
+          link_flags(k.sketch).get(id) is Some({ frozen: true, .. })
+        })
+        k.sketch = with_flags(k.sketch, frozen, { "frozen": false })
+        follow_again(k, index)
+        k.sketch = with_flags(k.sketch, frozen, { "frozen": true })
+        return true
       }
       let resumed = asked.get("frozen") is Some(False)
       k.sketch = with_flags(k.sketch, ids, asked)
@@ -327,6 +349,78 @@ fn with_flags(
     }),
   )
   @sketch.Sketch::from_json(Json::object(whole))
+}
+
+///|
+/// What the lines of the open sketch follow: `[{"id", "kind", "of", "name", "curves", "points", "frozen",
+/// "hidden", "gone"}]`, with `of` what files call the source, `name` its body or sketch, and `gone` when
+/// that body isn't there before the sketch any more.
+#export_name("sketch_follows")
+pub fn sketch_follows() -> String {
+  guard session.val is Some(s) &&
+    sketching.val is Some(k) &&
+    k.sketch.to_json() is Object({ "links": Array(links), .. }) else {
+    return "[]"
+  }
+  let steps = s.model.features()
+  let next = match k.index {
+    Some(i) => {
+      let id = s.model.design.sketches[i].id
+      steps.search_by(f => f.id == id).unwrap_or(0)
+    }
+    None => steps.length()
+  }
+  let bodies : Set[String] = Set([])
+  if next > 0 {
+    for b in steps[next - 1].after {
+      bodies.insert(b.name)
+    }
+  }
+  let out : Array[Json] = []
+  for link in links {
+    guard link
+      is Object({ "id": String(id), "source": Object(source), .. } as link) &&
+      !(link.get("kind") is Some(String("text"))) else {
+      continue
+    }
+    let name = match source {
+      { "body": String(body), .. } => body
+      { "sketch": Number(n, ..), .. } | { "feature": Number(n, ..), .. } =>
+        match steps.iter().find_first(f => f.id == n.to_uint64()) {
+          Some(f) => f.name
+          None => ""
+        }
+      { "name": String(name), .. } => name
+      _ => ""
+    }
+    let places = (n : Int32, on : (Int32) -> Bool) => {
+      Json::array(Array::makei(n, i => i).filter(on).map(whole))
+    }
+    let flag = (name : String) => Json::boolean(link.get(name) is Some(True))
+    out.push({
+      "id": Json::string(id),
+      "kind": link.get("kind").unwrap_or("project"),
+      "of": source.get("type").unwrap_or(""),
+      "name": Json::string(name),
+      "curves": places(k.sketch.curves.length(), i => {
+        k.sketch.curves[i].link is Some(own) && own == id
+      }),
+      "points": places(k.sketch.points.length(), i => {
+        k.sketch.points[i].link is Some(own) && own == id
+      }),
+      "frozen": flag("frozen"),
+      "hidden": flag("hidden"),
+      "gone": Json::boolean(
+        link.get("lost") is Some(True) ||
+        (
+          source.get("body") is Some(_) &&
+          !(link.get("placement") is Some(_)) &&
+          !bodies.contains(name)
+        ),
+      ),
+    })
+  }
+  Json::array(out).stringify()
 }
 
 ///|

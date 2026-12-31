@@ -241,9 +241,13 @@ export class Sketcher {
     return at;
   }
 
-  use(tool) { this.finish(); const { acts } = SKETCH_TOOLS[tool]; if (acts) return acts === true ? this.do({ do: tool }) : this[acts](); this.tool = tool; this.rewrites = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
+  use(tool) { this.finish(); const { acts } = SKETCH_TOOLS[tool]; if (acts) return acts === true ? this.do({ do: tool }) : this[acts](); this.tool = tool; this.rewrites = this.relinks = null; this.needs?.(tool); this.placed = []; this.error = ""; this.ready = false; this.want = ""; this.seen = null; const picks = SKETCH_TOOLS[tool].picks; if (tool !== "dimension" && !picks && tool !== "offset") this.clear(); if (tool === "mirror" || !picks) this.points.clear(); this.points.delete(0); this.marks.clear(); if (picks || tool === "offset") this.ready = this.curves.size + this.points.size > 0; this.redraw(); this.changed(); if (SKETCH_TOOLS[tool].types) this.preview(); }
   clear() { this.points.clear(); this.curves.clear(); this.marks.clear(); }
-  do(op, after) { this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
+  /** The lines of the link follow what is clicked next instead. */
+  relink(link) { const cuts = this.state.links?.[link]?.cuts; if (cuts) this.sizes.cuts = "face"; this.use(cuts ? "intersect" : "project"); this.relinks = link; this.changed(); }
+  do(op, after) {
+    if (this.relinks && ["project", "intersect"].includes(op.do)) { const link = this.relinks, then = after; op = { ...op, do: "relink", link }; after = ok => { if (ok) this.use("select"); then?.(ok); }; }
+    this.error = ""; this.call({ call: "do", arg: op }, (state, error) => { if (error) this.error = error; this.take(state); after?.(!error); this.changed(); this.preview(); }); }
   take(state) { if (!state || !this.on) return; this.state = state; for (const set of [this.points, this.curves]) for (const i of set) if (i >= (set === this.points ? state.points : state.curves).length) set.delete(i); this.redraw(); }
   step(back) { this.placed = []; this.over = null; this.finish(); this.call({ call: "step", arg: back }, s => { this.clear(); this.ready = false; this.take(s); this.changed(); this.preview(); }); }
   constrain(kind) { this.do({ do: "constrain", kind, curves: [...this.curves], points: [...this.points] }, ok => ok && (this.clear(), this.redraw(), this.changed())); }

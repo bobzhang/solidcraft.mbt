@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 683 can be done in it and 100 partly; designs made with 3 more open and rebuild. 343 are not there.
+Of 1129 commands that make sense in a web page, 683 can be done in it and 103 partly; designs made with 3 more open and rebuild. 340 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -15,7 +15,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Sketch | 170 | 136 | 9 | 1 | 24 | 0 |
+| Sketch | 170 | 136 | 12 | 1 | 21 | 0 |
 | Solid modelling | 50 | 39 | 8 | 0 | 3 | 0 |
 | Surfaces | 33 | 23 | 0 | 1 | 9 | 0 |
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 683 | 100 | 3 | 343 | 53 |
+| **All** | 1182 | 683 | 103 | 3 | 340 | 53 |
 
 ## Sketch
 
@@ -193,7 +193,9 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | 3-Point Rectangle | `sketch.rectangle.three_point` | page |  |
 | 2-Point Rectangle (R) | `sketch.rectangle.two_point` | page |  |
 | Redefine Sketch Plane | `sketch.redefine` | page |  |
+| Sketch References | `sketch.references` | partly | each outline with its body, and whether it is frozen, hidden or its body went; that a frozen one has fallen behind shows only when it is read again |
 | Remove Projection | `sketch.remove_link` | page |  |
+| Repair Link | `sketch.repair_link` | partly | for an outline that leaves the same kind of lines as the old one |
 | Replace Sketch | `sketch.replace` | page |  |
 | Resume Link | `sketch.resume_link` | page |  |
 | Sketch Scale | `sketch.scale` | page |  |
@@ -223,6 +225,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Transform (G) | `sketch.transform` | partly | As Move, Turn and Scale; stretching in one direction is missing. |
 | Trim (T) | `sketch.trim` | page |  |
 | Trim Along Path | `sketch.trim.path` | page |  |
+| Update References | `sketch.update_references` | partly | all the others are read whenever the design is worked out; places of joints are not captured with it, and linked files are read again from Components |
 | Dimension Tolerance | `sketch.dimension_tolerance` | page |  |
 | Sketch Color | `sketch.set_color` | page |  |
 | Make Group | `sketch.group.make` | page |  |
@@ -231,7 +234,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Edit Group Contents | `sketch.group.open` | page |  |
 | Close Group | `sketch.group.close` | page |  |
 
-Not there: `sketch.auto_project`, `sketch.brush_3d`, `sketch.constraint.on_plane`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.erase_ink`, `sketch.fit_curves_to_section`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.move_ink`, `sketch.move_points`, `sketch.paste_ink`, `sketch.project_to_surface`, `sketch.references`, `sketch.repair_link`, `sketch.scale_ink`, `sketch.spun_profile`, `sketch.unlink_curve_group`, `sketch.update_references`, `sketch.blend_curve3d`, `sketch.helix`, `sketch.constraint.pierce`.
+Not there: `sketch.auto_project`, `sketch.brush_3d`, `sketch.constraint.on_plane`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.erase_ink`, `sketch.fit_curves_to_section`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.move_ink`, `sketch.move_points`, `sketch.paste_ink`, `sketch.project_to_surface`, `sketch.scale_ink`, `sketch.spun_profile`, `sketch.unlink_curve_group`, `sketch.blend_curve3d`, `sketch.helix`, `sketch.constraint.pierce`.
 
 ## Solid modelling
 

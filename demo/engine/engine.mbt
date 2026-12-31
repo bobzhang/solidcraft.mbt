@@ -596,6 +596,9 @@ pub fn state() -> String {
     if b.face_looks_doubt is Some(why) {
       out["looksNote"] = Json::string(sentence(why))
     }
+    if b.remark is Some(what) {
+      out["remark"] = Json::string(sentence(what))
+    }
     Json::object(out)
   })
   let features = Array::from_iter(model.features().iter()).map(f => {

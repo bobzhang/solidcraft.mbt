@@ -259,6 +259,7 @@ async function handle(data) {
     if (CHANGES.has(data.call)) deadly.clear();
     if (data.call === "try") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_try(JSON.stringify(data.arg))) });
     if (data.call === "chain") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_chain(data.arg)) });
+    if (data.call === "follows") return postMessage({ type: "sketch", id: data.id, error: "", state: JSON.parse(engine.sketch_follows()) });
     if (data.call === "copy") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_copy(JSON.stringify(data.arg))) });
     postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(data.call === "shape" ? engine.sketch_shape(data.arg) : engine.sketch_state()) });
   } else if (data.type === "sketched") {
