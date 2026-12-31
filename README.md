@@ -400,7 +400,7 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   box cut only partway into the sheet (a pocket) are mixed up between the two programs. A dimension placed on one of these
   walls here sits on the opposite wall in SolidCraft, and the other way round, without a message: 20 mm from the edge can
-  become 30 mm. Notes do the same, and centre marks probably too. The size of the pocket itself stays right, and so do boxes cut all
+  become 30 mm. Notes, balloons and centre lines do the same. The size of the pocket itself stays right, and so do boxes cut all
   the way through. Before you use such a drawing, check every dimension from a pocket's wall to something else.
 - **A step that takes a piece of a round rim can take too long a piece, without a word.** This happens where a cut or a
   joined body ends flush on the face around a hole or a boss and crosses its rim, also when it takes nothing away.
