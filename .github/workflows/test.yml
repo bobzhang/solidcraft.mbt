@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 1.0.0-rc3 is the current pinned baseline; also test pre-release.
-        moonbit: ["1.0.0-rc3+59b6157b9", pre-release]
+        # 1.0.0-rc3 is the current pinned baseline; also test pre-release, but not on the branches of unfinished work.
+        moonbit: ${{ fromJSON(startsWith(github.ref, 'refs/heads/try/') && '["1.0.0-rc3+59b6157b9"]' || '["1.0.0-rc3+59b6157b9", "pre-release"]') }}
         target: [wasm-gc, js, wasm, native]
         part: [build, sketches, cuts, walls, rest]
     name: ${{ matrix.moonbit }} ${{ matrix.target }} ${{ matrix.part }}
