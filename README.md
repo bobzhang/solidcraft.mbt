@@ -409,7 +409,8 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
   weren't affected in the designs we tried, and three designs with straight edges weren't either.
 - **A chamfer with two different distances, or with a distance and an angle, can be wrong without a word on some round rims.**
-  Chamfers with one distance were right in all the designs we tried, but for the rare case at the end.
+  The page's own Chamfer tool makes only chamfers with one distance, so this concerns designs from SolidCraft that are
+  opened here, and programs that use the packages. One distance was right in all the designs we tried, but for the rare case at the end.
   - On the rim of a circle that was drawn and extruded, as a hole or a boss, at an upright wall, and on bodies revolved
     about a level axis: the two sizes can be the wrong way round. This happened in 36 of 87 such designs. Holes made with the
     Hole step, cylinders, and circles about an upright axis were right.
