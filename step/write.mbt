@@ -106,6 +106,7 @@ const MAX_LEVELS : Int32 = 65
 pub fn write(
   parts : Array[Part],
   header~ : Header = Header::new(),
+  brief~ : Bool = false,
 ) -> String raise StepError {
   let mut name = header.file_name
   for suffix in [".step", ".stp"] {
@@ -113,15 +114,18 @@ pub fn write(
       name = name[:name.length() - suffix.length()].to_owned()
     }
   }
-  write_products([{ name, parts, children: [], }], 0, header~)
+  write_products([{ name, parts, children: [], }], 0, header~, brief~)
 }
 
 ///|
 /// The text of a STEP file (AP242) of an assembly: `products[root]` and all it holds.
+/// With `brief`, edges between planes are without their curves in the planes' own coordinates, which
+/// any reader finds from the edge: a text half as long where all is flat.
 pub fn write_products(
   products : Array[Product],
   root : Int32,
   header~ : Header = Header::new(),
+  brief~ : Bool = false,
 ) -> String raise StepError {
   let n = products.length()
   guard root >= 0 && root < n else { raise Refused("nothing to export") }
@@ -159,7 +163,7 @@ pub fn write_products(
       uncertainty = fmax(uncertainty, accuracy(b.body))
     }
   }
-  let w = Writer::after(head(header))
+  let w = Writer::after(head(header), brief~)
   let app = w.add_distinct("APPLICATION_CONTEXT", [
     Text("managed model based 3d engineering"),
   ])

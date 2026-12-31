@@ -396,7 +396,16 @@ fn blend_group(
     e if e.is_too_large() || e.is_a_corner() || e.is_hidden() || e is Refused(_) =>
       // beside another blend the original rolls past, whatever is asked
       blend_swallowing(body, cuts, warning, keep_edges) catch {
-        _ => blend_swallowing(body, cuts, warning, keep_edges, past=true)
+        _ =>
+          blend_swallowing(body, cuts, warning, keep_edges, past=true) catch {
+            why =>
+              chamfer_between_valleys(body, cuts, warning) catch {
+                _ =>
+                  chamfer_on_a_profile(body, cuts, warning) catch {
+                    _ => raise why
+                  }
+              }
+          }
       }
     e => raise e
   }
@@ -406,6 +415,29 @@ fn blend_group(
 /// The blends by the kind of their edges, or, where straight and curved ones or two curved ones
 /// meet round a flat face, all that go round it together.
 fn blend_these(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  keep_edges : Bool,
+  styled~ : Bool = false,
+  curvature~ : Bool = false,
+) -> Dressed raise DressError {
+  blend_as_recorded(body, cuts, warning, keep_edges, styled~, curvature~) catch {
+    // (the wedge of a chain of chamfers isn't read at a flat wall that is recorded as a free one)
+    NotCovered(_) as e if !styled &&
+      (cuts.length() == 1 || cuts.iter().all(c => c.2 is Round(_))) => {
+      guard with_walls_flat(body, cuts) is Some(body) else { raise e }
+      blend_as_recorded(body, cuts, warning, keep_edges, curvature~) catch {
+        _ => raise e
+      }
+    }
+    e => raise e
+  }
+}
+
+///|
+/// The same with every face as it is recorded.
+fn blend_as_recorded(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
   warning : String,
@@ -524,7 +556,10 @@ fn blend_by_kind(
       e if e.is_a_corner() && !styled =>
         blend_apart(body, straight, warning, keep_edges) catch {
           Refused(why) => raise Refused(why)
-          _ => raise e
+          _ =>
+            blend_runs(done, draft, cuts, draft.lone_runs(straight)) catch {
+              _ => raise e
+            }
         }
       e => {
         guard !styled else { raise e }
@@ -632,7 +667,25 @@ fn blend_runs(
           a == f || a == g || b == f || b == g
         })
       })
-    let next = blend_run(done.body, here, beside~)
+    // a chamfer all round a ball's or a torus' circle is one band, across the wall's seam too
+    let round = here
+      .iter()
+      .all(c => {
+        guard c.2 is Flat(_, _) else { return false }
+        let (a, b) = now.edge_faces(c.1) catch { _ => return false }
+        [a, b]
+        .iter()
+        .any(f => {
+          now.faces.get(f) is Some({ surface: Sphere(..) | Torus(..), .. })
+        })
+      })
+    let next = if round {
+      blend_rim_past(done.body, here, "") catch {
+        _ => blend_run(done.body, here, beside~)
+      }
+    } else {
+      blend_run(done.body, here, beside~)
+    }
     let faces : Array[FaceFrom] = []
     for f in next.faces {
       faces.push(
@@ -772,11 +825,25 @@ pub fn chamfer(
     e => raise e
   }
   let slanted = draft.on_a_slanted_cone(cuts) catch { _ => false }
-  if slanted {
+  let held = draft.held_on_a_free_wall(cuts) catch { _ => false }
+  let flush = draft.kept_beside_another(cuts) catch { _ => false }
+  let thin = draft.thin_on_a_cone(cuts) catch { _ => false }
+  let note = if thin {
+    THIN_ON_A_CONE_NOTE
+  } else if slanted {
+    SLANTED_CONE_NOTE
+  } else if held {
+    FREE_WALL_NOTE
+  } else if flush {
+    FLUSH_NOTE
+  } else {
+    ""
+  }
+  if note != "" {
     let warning = if made.warning == "" {
-      SLANTED_CONE_NOTE
+      note
     } else {
-      made.warning + "; " + SLANTED_CONE_NOTE
+      made.warning + "; " + note
     }
     return { ..made, warning, }
   }

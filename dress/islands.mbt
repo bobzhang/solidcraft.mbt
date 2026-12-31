@@ -1264,6 +1264,14 @@ fn blend_all(
       Refused(why) => raise Refused(why)
       e if !styled =>
         blend_rim_past(b, c, warning) catch {
+          _ if e.is_a_corner() || e.is_too_large() =>
+            blend_rim_seamless(b, c, warning) catch {
+              _ if c.iter().all(c => c.2 is Round(_)) =>
+                blend_sewn_layers(b, c, warning, before) catch {
+                  _ => raise e
+                }
+              _ => raise e
+            }
           _ if c.iter().all(c => c.2 is Round(_)) =>
             blend_sewn_layers(b, c, warning, before) catch {
               _ => raise e
