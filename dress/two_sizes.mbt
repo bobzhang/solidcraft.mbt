@@ -13,6 +13,7 @@ fn Draft::sides_are_clear(
   picked : Array[(Int32, Int32)],
   flip : Bool,
   chained : Bool,
+  exact_walls : Bool,
 ) -> Unit raise DressError {
   let hidden = self.hidden_edges()
   let firsts = (picked : Array[(Int32, Int32)]) => {
@@ -39,7 +40,7 @@ fn Draft::sides_are_clear(
     guard picks.points.get(c.0) is Some(p) else {
       raise NotCovered(PICKED_AT_A_JOINT)
     }
-    if self.falls_to_rounding(c.1) {
+    if self.falls_to_rounding(c.1, exact_walls) {
       let mut set = false
       if chained {
         for f in chain_of(self, [c]) {
@@ -81,6 +82,7 @@ const PICKED_AT_A_JOINT : String = "a rim with two sizes or an angle picked wher
 fn Draft::falls_to_rounding(
   self : Draft,
   edge : Int32,
+  exact_walls : Bool,
 ) -> Bool raise DressError {
   let (a, b) = self.leans(edge)
   let flat = (f : Int32) => at(self.faces, f).surface is Plane(..)
@@ -90,10 +92,13 @@ fn Draft::falls_to_rounding(
   } else if straight && flat(a.0) && flat(b.0) {
     false
   } else {
-    // (beside an upright spline wall it is 0 to the digit; a round wall is a rational surface in
-    // SolidCraft, whose normal is rounded: a mirrored one goes the other way)
+    // (beside an upright wall it is 0 to the digit, unless the wall is round and was mirrored)
     let even = (f : Int32) => {
-      at(self.faces, f).surface is (Plane(..) | PlaneThrough(..) | Spline(..))
+      match at(self.faces, f).surface {
+        Plane(..) | PlaneThrough(..) | Spline(..) => true
+        Cylinder(..) => exact_walls
+        _ => false
+      }
     }
     !(a.1 == 0.0 &&
     b.1 == 0.0 &&
@@ -101,12 +106,4 @@ fn Draft::falls_to_rounding(
     even(b.0) &&
     at(self.edges, edge).is_straight())
   }
-}
-
-///|
-/// Whether edge `e` runs round a ball or a torus, where a chamfer's angle is measured on the curve.
-fn Draft::beside_a_ball(self : Draft, e : Int32) -> Bool raise DressError {
-  let (a, b) = self.edge_faces(e)
-  at(self.faces, a).surface is (Sphere(..) | Torus(..)) ||
-  at(self.faces, b).surface is (Sphere(..) | Torus(..))
 }

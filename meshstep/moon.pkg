@@ -1,0 +1,12 @@
+import {
+  "bobzhang/solidcraft/facets",
+  "bobzhang/solidcraft/meshfix",
+  "bobzhang/solidcraft/step",
+  "bobzhang/solidcraft/trimesh",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "bobzhang/solidcraft/step",
+  "moonbitlang/core/encoding/utf8",
+} for "test"

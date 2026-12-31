@@ -788,7 +788,9 @@ fn Seats::edge_index(
   let table = self.finder.table(body)
   guard name is Some(name) else { return table.edge_at(pick) }
   // A joint has no notes to say that it goes by the pick.
-  let (found, said) = overhearing(() => table.locate_named(name, pick))
+  let (found, said) = overhearing(() => {
+    table.of_former_band(name, pick, table.locate_named(name, pick))
+  })
   match found {
     One(_) if !said.is_empty() =>
       raise NotCovered("finding the edge `\{elided(name)}` again")

@@ -108,11 +108,21 @@ fn called(face : @build.FaceName, name : String) -> Bool {
 let found_by_place : Ref[Array[String]] = Ref([])
 
 ///|
+/// Why it was refused, where the place picked can't tell which edge or face it is.
+let found_unsure : Ref[Array[String]] = Ref([])
+
+///|
 /// Whether the step went by the place picked, not by this name: of names that differ only in a
-/// number, another edge or face can have it now. A long name is shortened where it is told.
+/// number, another edge or face can have it now.
 fn by_place(name : String) -> Bool {
+  told_in(found_by_place.val, name)
+}
+
+///|
+/// Whether one of these texts tells of the name. A long one is shortened there.
+fn told_in(texts : Array[String], name : String) -> Bool {
   name != "" &&
-  found_by_place.val.any(note => {
+  texts.any(note => {
     guard note.split("`").to_array() is [_, told, ..] else { return false }
     match told.split_once("…") {
       Some((start, end)) => name.has_prefix(start) && name.has_suffix(end)
@@ -197,7 +207,9 @@ fn face_again(
   facing? : @values.Vec3,
   placed~ : Bool = true,
 ) -> Json? {
-  guard vec(at) is Some(saved) else { return None }
+  guard vec(at) is Some(saved) && !told_in(found_unsure.val, name) else {
+    return None
+  }
   let mut best : (Double, Json)? = None
   // As the step finds it: by the place where it says so, else by the name, else what is there.
   let like = if by_place(name) { Some(unnumbered(name)) } else { None }
@@ -266,7 +278,9 @@ fn face_again(
 ///|
 /// The edge a step names, by the names of its two faces and the point saved.
 fn edge_again(s : Session, at : Json?, name : String) -> Json? {
-  guard vec(at) is Some(saved) else { return None }
+  guard vec(at) is Some(saved) && !told_in(found_unsure.val, name) else {
+    return None
+  }
   let mut best : (Double, Json)? = None
   // As the step finds it: by the place where it says so, else by the name, else what is there.
   let like = if by_place(name) { Some(unnumbered(name)) } else { None }
@@ -281,10 +295,25 @@ fn edge_again(s : Session, at : Json?, name : String) -> Json? {
       let names = b.edge_names()
       let p = b.place.point(saved)
       let near = BESIDE * @tess.body_size(brep)
+      let called = if name != "" &&
+        (if named { names.search(name) is None } else { like is Some(_) }) {
+        // A number in the name may be another one than here, and the pick no longer on its edge.
+        match b.locate_edge(name, p).0 {
+          At(e, ..) => Some(e)
+          _ => None
+        }
+      } else {
+        None
+      }
       for e, line in mesh.edges {
         guard (match way {
-          0 => like is Some(_) && names.get(e).map(unnumbered) == like
-          1 => name != "" && names.get(e) == Some(name)
+          0 =>
+            like is Some(_) &&
+            (match called {
+              Some(found) => found == e
+              None => names.get(e).map(unnumbered) == like
+            })
+          1 => name != "" && (names.get(e) == Some(name) || called == Some(e))
           _ => true
         }) else {
           continue
@@ -487,6 +516,11 @@ fn corner_again(s : Session, at : Json) -> Json? {
 /// The step at `index`, as a filled tool. The bodies shown are those before it.
 fn form_of(s : Session, index : Int32) -> (String, Form) raise {
   let fields = s.model.design.feature_fields(step_at(s, index))
+  found_unsure.val = match s.model.features()[index].outcome {
+    NotCovered(what) if what.has_prefix("finding the edge `") ||
+      what.has_prefix("finding the face `") => [what]
+    _ => []
+  }
   found_by_place.val = s.model.features()[index].notes.filter(n => {
     n.contains("was found by geometry")
   })
@@ -1268,6 +1302,7 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
     "construction_axis" | "construction_point" =>
       def_form(s, kind, fields, form)
     "sketch" => raise Unfit("Open the sketch to change it.")
+    "shaft_spline" => spline_form(s, fields, form)
     _ =>
       if !shaping_form(s, kind, fields, form) &&
         !surface_form(s, kind, fields, form) &&
@@ -1562,6 +1597,9 @@ fn fields_of_pick(name : String) -> Array[String] {
     "coped" => ["member"]
     "mates" => ["tools"]
     "a" | "b" => [name, "face_names"]
+    "spline_shaft" | "spline_shaft_start" =>
+      ["shaft", "shaft_start", "face_names"]
+    "spline_bore" | "spline_bore_start" => ["bore", "bore_start", "face_names"]
     _ => ["plane", "def"]
   }
 }

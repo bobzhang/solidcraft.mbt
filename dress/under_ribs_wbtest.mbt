@@ -197,3 +197,53 @@ test "the walls beside a window are no ribs under its top" {
     assert_true((v - 7932.9365333333).abs() < 1.0e-5)
   }
 }
+
+///|
+/// The step's own foot is one of the walls that stand on the side face, so there are ribs on both.
+test "a rib on a step lower than the chamfer is wide" {
+  as_the_app(
+    "f451800",
+    chamfer(
+      all_of([
+        Box((0.0, 0.0, 0.0), (34.0, 17.0, 21.0)),
+        Box((0.0, -0.77, 0.0), (20.47, 2.0, 21.0)),
+        Box((0.0, -2.77, 4.78), (19.115, 2.385, 1.19)),
+      ]),
+      at_points([(20.47, -0.77, 1.0)]),
+      1.54,
+      tangent_chain=true,
+    ).body,
+    (12489.591799999998, 3454.548166607146),
+    (15, 37, 24),
+  )
+  as_the_app(
+    "f451806",
+    chamfer(
+      all_of([
+        Box((0.0, 0.0, 0.0), (33.0, 19.0, 19.0)),
+        Box((0.0, -0.79, 0.0), (23.45, 2.0, 19.0)),
+        Box((0.0, -2.79, 5.8), (22.892, 2.395, 0.74)),
+      ]),
+      at_points([(23.45, -0.79, 1.0)]),
+      1.8,
+      tangent_chain=true,
+    ).body,
+    (12268.08466, 3408.54326383316),
+    (15, 37, 24),
+  )
+  as_the_app(
+    "f451882",
+    chamfer(
+      all_of([
+        Box((0.0, 0.0, 0.0), (38.0, 18.0, 21.0)),
+        Box((0.0, -0.92, 0.0), (14.59, 2.0, 21.0)),
+        Box((0.0, -2.92, 14.84), (12.415, 2.46, 1.34)),
+      ]),
+      at_points([(14.59, -0.92, 1.0)]),
+      2.98,
+      tangent_chain=true,
+    ).body,
+    (14585.906800000002, 3883.6440847333083),
+    (15, 37, 24),
+  )
+}
