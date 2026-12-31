@@ -395,7 +395,7 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.** The first eleven can give another result than SolidCraft without a word; they were found on 31 December and 1 January.
+**Limits to know of.** The first twelve can give another result than SolidCraft without a word; they were found on 31 December and 1 January.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
@@ -421,6 +421,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - **Offset Face can build a body that SolidCraft refuses, without a word,** where the moved face ends exactly on another
   edge. We found it in three blocks with a ball or a cone cut out; in two of them we also saw that one face isn't drawn.
   Move the face a little less or more. The next version refuses this step with a message.
+- **A round or chamfer from a SolidCraft design that picks an edge at a corner where a smooth edge ends too.** If it picks
+  several edges, SolidCraft may leave that one out with a note, while here it is blended without a word: on a block of
+  40 × 30 × 8 mm with a corner rounded at 4 mm, a chamfer of 0.3 mm leaves 9,570.73 mm³ there and 9,567.67 mm³ here. Six
+  of 28 such designs came out different. Edges picked on this page aren't stored that way.
 - **Some chamfers on a sweep or a pipe along a straight line drawn as a spline have another size than in SolidCraft, without a
   word.** Between a flat side wall of a sweep and a ball or a cylinder lying along the wall they take off up to 2.2 times as
   much; beside a round wall of the sweep 15 to 22% less. Beside a flat cut along a pipe they take off 21% less on the outer wall and
