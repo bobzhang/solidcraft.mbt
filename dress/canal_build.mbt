@@ -116,10 +116,21 @@ fn Draft::canals(
   beside~ : Bool = false,
 ) -> Array[Canal] raise DressError {
   // straight lines of a curved wall by themselves have an exact blend, not made here
+  // (a free wall may curve away from its straight edge)
+  let free = (edge : Int32) => {
+    let (a, b) = self.edge_faces(edge) catch { _ => return false }
+    [a, b]
+    .iter()
+    .any(f => {
+      self.faces.get(f)
+      is Some({ surface: Spline(..) | RationalSpline(..), .. })
+    })
+  }
   guard run
     .iter()
     .any(c => {
       !(self.edges.get(c.1) is Some({ curve: Line(..), .. })) ||
+      free(c.1) ||
       (self.flat_beside(c.1) catch { _ => None }) is None
     }) else {
     raise NotCovered("an edge along its wall's lines")
@@ -186,7 +197,17 @@ fn Draft::held_offsets(
   canals : Array[Canal],
   beside : Bool,
 ) -> Array[Canal] raise DressError {
-  if at(canals, 0).cut is Round(_) || (canals.length() < 2 && !beside) {
+  if at(canals, 0).cut is Round(_) {
+    return canals
+  }
+  let on_free = (c : Canal) => {
+    self.faces.get(c.wall)
+    is Some({ surface: Spline(..) | RationalSpline(..), .. })
+  }
+  // a ball or a torus: beside it the setback is measured on its curve (`offsets_on_curves`)
+  let on_ball = (c : Canal) => !c.ruled && !on_free(c)
+  let free = canals.iter().any(c => !c.ruled)
+  if !free && canals.length() < 2 && !beside {
     return canals
   }
   // a chain goes on where the edges do, within 10 degrees
@@ -210,6 +231,26 @@ fn Draft::held_offsets(
     }
   }
   let alone = !beside && chain.iter().all(k => k == at(chain, 0))
+  if free {
+    // (all of a run share its flat face)
+    let out = canals.copy()
+    for k in 0..<canals.length() {
+      let own = Array::makei(chain.length(), i => i).filter(i => chain[i] == k)
+      if own.is_empty() {
+        continue
+      }
+      let mine = own.map(i => at(canals, i))
+      let made = if mine.iter().any(on_ball) {
+        self.offsets_on_curves(mine)
+      } else {
+        self.one_offset(mine, !alone)
+      }
+      for n, i in own {
+        out[i] = at(made, n)
+      }
+    }
+    return out
+  }
   let out = canals.copy()
   let kept : Array[(Double, Double)] = []
   for k in 0..<canals.length() {
@@ -222,7 +263,21 @@ fn Draft::held_offsets(
     if own.is_empty() {
       continue
     }
-    let made = self.held_along(own.map(i => at(canals, i)), alone)
+    let mine = own.map(i => at(canals, i))
+    let made = self.held_along(mine, alone) catch {
+      // a wall lofted between straight edges leans ever more along them
+      NotCovered(_) as e => {
+        guard mine
+          .iter()
+          .all(c => {
+            at(self.faces, c.wall).surface is (Spline(..) | RationalSpline(..))
+          }) else {
+          raise e
+        }
+        self.one_offset(mine, !alone)
+      }
+      e => raise e
+    }
     for n, i in own {
       let c = at(made, n)
       let mut held = c.held
@@ -245,8 +300,190 @@ fn Draft::held_offsets(
 }
 
 ///|
+/// The chamfers of a chain round balls and tori whose axis is the flat face's: the setbacks lie
+/// straight from the edge to the feet on the faces' curves, and the two offsets that gives are the
+/// same all along (`exact_section`). The whole chain takes them, or none of it does
+/// (`chain_takes_curved`); what it does then isn't followed.
+fn Draft::offsets_on_curves(
+  self : Draft,
+  canals : Array[Canal],
+) -> Array[Canal] raise DressError {
+  let unlike = NotCovered("a chamfer beside a wall curved both ways")
+  let most = 0.5 * self.tolerance
+  let mut first : (Double, Double)? = None
+  for c in canals {
+    guard at(self.faces, c.wall).surface is (Sphere(..) | Torus(..)) &&
+      same_cut(c.cut, at(canals, 0).cut) else {
+      raise unlike
+    }
+    for k in 0..<=8 {
+      let (r1, r2) = c.offsets_on_curve(k.to_double() / 8.0)
+      match first {
+        None => first = Some((r1, r2))
+        Some((a, b)) =>
+          if (a - r1).abs() > most || (b - r2).abs() > most {
+            raise unlike
+          }
+      }
+    }
+  }
+  canals.map(c => { ..c, held: first, found: Map([]), })
+}
+
+///|
+/// The chamfers of a chain beside free walls, which keep the two offsets that their distances ask
+/// for at one wedge, as far as the wedge is the same all along (`prepare_chamfers_along`): that of
+/// an edge between flat faces if there is one, else the narrowest, of the edges' middles where the
+/// chain is open and of all places where it closes (`chain_wedge`). Where the offsets would differ
+/// by more than half the body's tolerance, a single edge and a closed chain without one between
+/// flat faces keep their setbacks at every station instead, and an open chain its one pair. A
+/// chain that shares a face with another blend of the step (`shares`) keeps its one pair too, but
+/// for a closed one whose edges' narrowest wedges differ already.
+fn Draft::one_offset(
+  self : Draft,
+  canals : Array[Canal],
+  shares : Bool,
+) -> Array[Canal] raise DressError {
+  let unlike = NotCovered("a chamfer beside a wall curved both ways")
+  let ends : Array[Int32] = []
+  for c in canals {
+    let (a, b) = at(self.edges, c.edge).ends
+    ends.push(a)
+    ends.push(b)
+  }
+  let closed = ends
+    .iter()
+    .all(v => ends.iter().filter(w => w == v).count() == 2)
+  // how the outward normals lean on each other: the least where the wedge is narrowest
+  let mut low = @double.infinity
+  let mut high = -low
+  let mut middle = low
+  let mut widest = high
+  let flat : Array[Double] = []
+  for c in canals {
+    let mut least = @double.infinity
+    guard same_cut(c.cut, at(canals, 0).cut) else { raise unlike }
+    for k in 0..<=32 {
+      let q = c.lean_at(c.start + (c.end - c.start) * k.to_double() / 32.0)
+      low = fmin(low, q)
+      high = fmax(high, q)
+      least = fmin(least, q)
+      if k == 16 {
+        middle = fmin(middle, q)
+        if at(self.faces, c.wall).surface is Plane(..) {
+          flat.push(q)
+        }
+      }
+    }
+    widest = fmax(widest, least)
+  }
+  let cut = at(canals, 0).cut
+  let (a0, b0) = cut.offsets(low)
+  let (a1, b1) = cut.offsets(high)
+  let most = 0.5 * self.tolerance
+  let alike = (a1 - a0).abs() <= most && (b1 - b0).abs() <= most
+  // (what unequal setbacks do where they would fold isn't followed)
+  guard alike || (cut is Flat(a, b) && a == b) else { raise unlike }
+  let apart = closed && (cut.offsets(widest).0 - a0).abs() > most
+  if !alike &&
+    (apart || !shares) &&
+    (canals.length() == 1 || (closed && flat.is_empty())) {
+    return canals.map(c => { ..c, by_feet: true, found: Map([]), })
+  }
+  guard flat.iter().all(q => (q - at(flat, 0)).abs() < 1.0e-12) else {
+    raise unlike
+  }
+  let own = cut.offsets(
+    flat.get(0).unwrap_or(if closed { low } else { middle }),
+  )
+  canals.map(c => { ..c, held: Some(own), found: Map([]), })
+}
+
+///|
 /// What the design is told where the original may take another road.
-const SLANTED_CONE_NOTE : String = "this chamfer keeps its distance all along the slanted edge, and SolidCraft may make it slightly differently"
+const SLANTED_CONE_NOTE : String = "this chamfer keeps its distance all along the slanted edge, and SolidCraft may make parts of it narrower or wider"
+
+///|
+/// The same on a wall curved both ways.
+const FREE_WALL_NOTE : String = "this chamfer keeps its distance all along an edge whose faces open at a changing angle, and SolidCraft may make parts of it narrower or wider"
+
+///|
+/// Where the original may have a rim in more pieces than this port's record.
+const FLUSH_NOTE : String = "if an earlier cut or join lies flush with this chamfered rim, SolidCraft may make the chamfer slightly differently"
+
+///|
+/// Whether one of the chamfers `cuts` goes all round a free wall whose wedge changes, with one pair
+/// of offsets because another blend of the step has a face with it. The original keeps the corners
+/// of a flush tool on such a rim (its app: a box that takes nothing off, its top in the rim's
+/// plane), so that the rim has several edges and is solved at every station instead
+/// (`shares_a_face_with_another`), up to 4e-4 of the volume away. The record here doesn't show it.
+fn Draft::kept_beside_another(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+) -> Bool raise DressError {
+  for c in cuts {
+    let (a, b) = self.edge_faces(c.1)
+    guard c.2 is Flat(_, _) &&
+      at(self.edges, c.1).ends.0 == at(self.edges, c.1).ends.1 &&
+      self.flat_beside(c.1) is Some(_) &&
+      cuts
+      .iter()
+      .any(o => {
+        guard o.1 != c.1 else { return false }
+        let (f, g) = self.edge_faces(o.1) catch { _ => return true }
+        f == a || f == b || g == a || g == b
+      }) else {
+      continue
+    }
+    // alone it would be solved at every station, with other offsets where the wedge is another
+    let canals = self.canals([c]) catch { _ => [] }
+    for k in canals {
+      guard at(self.faces, k.wall).surface is (Spline(..) | RationalSpline(..)) else {
+        continue
+      }
+      let mut low = @double.infinity
+      let mut high = -low
+      for i in 0..<=32 {
+        let q = k.lean_at(k.start + (k.end - k.start) * i.to_double() / 32.0)
+        low = fmin(low, q)
+        high = fmax(high, q)
+      }
+      let (a, _) = c.2.offsets(low)
+      let (b, _) = c.2.offsets(high)
+      if (a - b).abs() > 0.5 * self.tolerance {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Whether one of the chamfers `cuts` keeps its setbacks along a single open edge of a free wall,
+/// apart from the others. The original tries that too and keeps one offset where its trace fails
+/// (`held_or_one_offset`): on a loft that is its own mirror image its app makes one of two
+/// mirrored edges so and the other not, and the one as `one_offset` with one pair does, to 1e-11.
+fn Draft::held_on_a_free_wall(
+  self : Draft,
+  cuts : Array[(Int32, Int32, Cut)],
+) -> Bool raise DressError {
+  for c in cuts {
+    let e = at(self.edges, c.1)
+    let (a, b) = self.edge_faces(c.1)
+    let mut alone = e.ends.0 != e.ends.1
+    for o in cuts {
+      guard o.1 != c.1 else { continue }
+      let (f, g) = self.edge_faces(o.1)
+      alone = alone && f != a && f != b && g != a && g != b
+    }
+    guard alone && self.flat_beside(c.1) is Some(_) else { continue }
+    let canals = self.canals([c]) catch { _ => [] }
+    if canals.iter().any(k => k.by_feet) {
+      return true
+    }
+  }
+  false
+}
 
 ///|
 /// Whether the chamfers `cuts` have an open chain that keeps its setbacks along the slanted cut
@@ -802,6 +1039,8 @@ fn blend_canals_on(
       let mut a = s0
       let mut b = s0
       let on_wall = (part(c.whole.0), part(c.whole.1))
+      // (two free walls keep to their common edge only as well as they were fitted)
+      let slack = if c.own is Some(_) { 1.0e-6 } else { 1.0e-9 }
       for i in 0..<=64 {
         let x = i.to_double() / 64.0
         let s = root_near(
@@ -822,8 +1061,8 @@ fn blend_canals_on(
         b = fmax(b, s)
         guard i < 64 ||
           (
-            s >= fmin(on_wall.0, on_wall.1) - 1.0e-9 &&
-            s <= fmax(on_wall.0, on_wall.1) + 1.0e-9
+            s >= fmin(on_wall.0, on_wall.1) - slack &&
+            s <= fmax(on_wall.0, on_wall.1) + slack
           ) else {
           raise NotCovered("a blend that ends across its wall's seam")
         }
@@ -968,7 +1207,15 @@ fn blend_canals_on(
             None => None
             Some(wall) => {
               let old = at(draft.vertices, v).point
-              Some(wall.trace(stop.domain, x => c.place(slant(x), x), old))
+              let place = (x : Double) => c.place(slant(x), x)
+              Some(
+                wall.trace(stop.domain, place, old) catch {
+                  // where the wall's own pieces are short
+                  NotCovered(why) if why.contains("too short to fit") =>
+                    wall.trace(stop.domain, place, old, short=true)
+                  e => raise e
+                },
+              )
             }
           }
           let end : CanalEnd = {
@@ -1239,7 +1486,15 @@ fn blend_canals_on(
   if first.cut is Flat(_, _) {
     for i, f in draft.faces {
       if f.from is Blend(edge~, ..) && picked.contains(edge) {
-        draft.faces[i] = f.laid_flat(draft)
+        let mut laid = f.laid_flat(draft)
+        for c in canals {
+          if c.edge == edge &&
+            at(draft.faces, c.wall).surface
+            is (Sphere(frame~, ..) | Torus(frame~, ..) | Cone(frame~, ..)) {
+            laid = laid.laid_on_cone(frame, c.normal, c.origin)
+          }
+        }
+        draft.faces[i] = laid
       }
     }
   }

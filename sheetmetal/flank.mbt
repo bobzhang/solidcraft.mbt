@@ -221,13 +221,43 @@ fn flank(b : @brep.Brep, f : Int32, forward : Bool) -> Flank? raise SheetError {
 }
 
 ///|
+/// A body's size as tolerances follow it: the diagonal of the box of its vertices and of three
+/// points along each edge (`span_of` of crates/kernel-solidcore/src/body.rs). The halves of a
+/// closed curve count as the one edge they are there, with the points at its quarters.
 fn size_of_body(b : @brep.Brep) -> Double {
   let mut lo = v3(@double.infinity, @double.infinity, @double.infinity)
   let mut hi = -lo
+  let add = (p : @values.Vec3) => {
+    if @values.is_finite(p.x + p.y + p.z) {
+      lo = v3(fmin(lo.x, p.x), fmin(lo.y, p.y), fmin(lo.z, p.z))
+      hi = v3(fmax(hi.x, p.x), fmax(hi.y, p.y), fmax(hi.z, p.z))
+    }
+  }
   for v in b.vertices {
-    let p = v.point
-    lo = v3(fmin(lo.x, p.x), fmin(lo.y, p.y), fmin(lo.z, p.z))
-    hi = v3(fmax(hi.x, p.x), fmax(hi.y, p.y), fmax(hi.z, p.z))
+    add(v.point)
+  }
+  let bent : Map[(Int32, Int32), Int32] = Map([])
+  let ends = (e : @brep.Edge) => {
+    let (p, q) = e.vertices
+    (Int32::min(p, q), Int32::max(p, q))
+  }
+  for e in b.edges {
+    if !(e.parameters() is Line(..)) {
+      bent[ends(e)] = bent.get(ends(e)).unwrap_or(0) + 1
+    }
+  }
+  for e in b.edges {
+    let (t0, t1) = e.interval
+    let line = e.parameters() is Line(..)
+    let (p, q) = e.vertices
+    let half = !line && p != q && bent.get(ends(e)) == Some(2)
+    if line {
+      continue
+    }
+    for k in (if half { [2.0] } else { [1.0, 2.0, 3.0] }) {
+      let p = edge_point(e, t0 + (t1 - t0) * k / 4.0) catch { _ => continue }
+      add(p)
+    }
   }
   if lo.x <= hi.x {
     lo.dist(hi)

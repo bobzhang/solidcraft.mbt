@@ -239,7 +239,7 @@ pub fn Drawing::repair_dimension(
       "this reference still finds what it names: only a lost or ambiguous one is repaired",
     )
   }
-  let now = old.taking(picked)
+  let now = bodies.taking(old, d.kind, picked, view)
   now.on_part_of(old)
   guard d.kind.with_slot(slot, now) is Some(kind) else {
     raise Invalid("this dimension's slots are \{d.kind.slots_told()}")
@@ -300,7 +300,8 @@ pub fn Drawing::attach_dimension(
       guard kind.slots().iter().find_first(s => s.0 == slot) is Some((_, old)) else {
         raise Invalid("this dimension's slots are \{kind.slots_told()}")
       }
-      guard kind.with_slot(slot, old.taking(picked)) is Some(kind) else {
+      guard kind.with_slot(slot, bodies.taking(old, kind, picked, view))
+        is Some(kind) else {
         raise Invalid("this dimension's slots are \{kind.slots_told()}")
       }
       match kind {
@@ -315,6 +316,86 @@ pub fn Drawing::attach_dimension(
     record["kind"] = kind.to_json()
     record["last_good"] = number(found.value)
   })
+}
+
+///|
+/// A face that fits a slot of a dimension.
+pub struct FittingFace {
+  /// The body it is on and its name there.
+  body : String
+  name : String
+  /// What the dimension would read with it: millimetres, or radians for an angle.
+  value : Double
+  /// Its edges on the sheet, to show it by.
+  lines : Array[Array[Vec2]]
+  /// For `repair_dimension` and `attach_dimension`.
+  picked : Picked
+}
+
+///|
+/// The faces that dimension `id` can measure to in a slot that takes a face or an axis: round ones
+/// and flat ones, seen or hidden, on the part the reference is on. None while another of its
+/// references is lost, as nothing can be measured then.
+pub fn Drawing::faces_for(
+  self : Drawing,
+  id : UInt64,
+  slot : DimensionSlot,
+  bodies : Bodies,
+) -> Array[FittingFace] raise DrawingError {
+  let d = self.stored_dimension(id)
+  let view = self.resolve(d.view)
+  let bodies = self.source_bodies(view, () => Ok(bodies))
+  guard d.kind.slots().iter().find_first(s => s.0 == slot) is Some((_, old)) else {
+    raise Invalid("this dimension's slots are \{d.kind.slots_told()}")
+  }
+  guard old is (OnFace(_) | OnLine(Axis(_))) else {
+    raise Invalid("this reference is no face: pick what it names on the view")
+  }
+  let frame = bodies.view_frame(view, self.view_centre(d.view))
+  let out = []
+  for part in bodies.parts {
+    guard part.path == old.path() && part.own.shape.brep is Some(brep) else {
+      continue
+    }
+    let named = bodies.named(part) catch { _ => continue }
+    let done : Set[String] = Set([])
+    for i in 0..<brep.faces.length() {
+      let name = part.own.shape.faces[i].name
+      guard done.insert_and_check(name) else { continue }
+      let face : ModelEdge = {
+        body: part.name,
+        feature: part.feature,
+        name,
+        path: part.path,
+      }
+      let now = if old is OnFace(_) { OnFace(face) } else { OnLine(Axis(face)) }
+      guard d.kind.with_slot(slot, now) is Some(kind) &&
+        !(kind is Outlines(a, b, _) && bodies.one_barrel(a.face, b.face)) else {
+        continue
+      }
+      let found = bodies.read_anew({ ..d, kind, }, view) catch { _ => continue }
+      let (_, _, pieces) = bodies.faces_of(face) catch { _ => continue }
+      let lines = []
+      for e, edge in brep.edges {
+        if edge.uses.iter().any(u => pieces.contains(u.face)) {
+          lines.push(
+            named
+            .points(e, PICK_STEPS)
+            .map(p => frame.to_paper(part.place.point(p))),
+          )
+        }
+      }
+      let line = lines.get(0).unwrap_or([])
+      out.push({
+        body: part.name,
+        name,
+        value: found.value,
+        lines,
+        picked: { what: ByFace(face), line, kind: "face", },
+      })
+    }
+  }
+  out
 }
 
 ///|
@@ -394,6 +475,52 @@ fn Bodies::one_barrel(self : Bodies, a : ModelEdge, b : ModelEdge) -> Bool {
 }
 
 ///|
+/// What is picked, for slot `old` of `kind`: for one of two faces with a distance between them, the
+/// flat face seen from its side that a straight edge shows.
+fn Bodies::taking(
+  self : Bodies,
+  old : Slot,
+  kind : Measures,
+  picked : Picked,
+  view : ResolvedView,
+) -> Slot raise DrawingError {
+  if kind is Faces(_, _, _) && picked.what is Straight(edge, _) {
+    OnFace(self.face_from_side(edge, view))
+  } else {
+    old.taking(picked)
+  }
+}
+
+///|
+/// The one flat face beside `edge` that the view sees exactly from its side.
+fn Bodies::face_from_side(
+  self : Bodies,
+  edge : ModelEdge,
+  view : ResolvedView,
+) -> ModelEdge raise DrawingError {
+  let sight = view.basis.x.cross(view.basis.y)
+  let found = []
+  for name in faces_of_edge(edge.name) {
+    let face = { ..edge, name, }
+    let (part, brep, pieces) = self.faces_of(face) catch { _ => continue }
+    guard pieces is [i] &&
+      brep.faces[i].surface is Plane(u_axis~, v_axis~, ..) &&
+      part.place.vector(u_axis.cross(v_axis)).normalized() is Some(normal) else {
+      continue
+    }
+    if normal.dot(sight).abs() <= PARALLEL {
+      found.push(face)
+    }
+  }
+  guard found is [face] else {
+    raise Invalid(
+      "this reference is a face: pick an edge where a flat face is seen from its side",
+    )
+  }
+  face
+}
+
+///|
 /// What is picked, as a reference of this one's kind.
 fn Slot::taking(self : Slot, picked : Picked) -> Slot raise DrawingError {
   match (self, picked.what) {
@@ -402,14 +529,14 @@ fn Slot::taking(self : Slot, picked : Picked) -> Slot raise DrawingError {
     (OnLine(Edge(_)), Straight(e, _) | Round(e, ..) | Curved(e)) =>
       OnLine(Edge(e))
     (OnFace(_), Side(o)) => OnFace(o.face)
+    (OnFace(_), ByFace(face)) => OnFace(face)
+    (OnLine(Axis(_)), ByFace(face)) => OnLine(Axis(face))
     (OnLine(Axis(_)), Side(o)) => OnLine(Axis(o.face))
     (AtPoint(_), _) => raise Invalid("this reference is a corner: pick one")
     (OnEdge(_) | OnLine(Edge(_)), _) =>
       raise Invalid("this reference is an edge: pick one")
     (OnFace(_), _) =>
-      raise Invalid(
-        "this reference is a face: pick the outline of a round one; for a flat one add a new dimension",
-      )
+      raise Invalid("this reference is a round face: pick its outline")
     (OnLine(Axis(_)), _) =>
       raise Invalid(
         "this reference is an axis: pick the outline of its cylinder",
@@ -433,6 +560,28 @@ fn Slot::path(self : Slot) -> Array[UInt64] {
     AtPoint(p) => p.path
     OnEdge(e) | OnFace(e) | OnLine(Edge(e) | Axis(e)) => e.path
   }
+}
+
+///|
+/// The balloons whose edge is gone or found several times, in the order of their ids, each with why:
+/// those `repair_balloon` takes. One on a view that can't be read is left out.
+pub fn Drawing::lost_balloons(
+  self : Drawing,
+  bodies : Bodies,
+) -> Array[(UInt64, String)] raise DrawingError {
+  let out = []
+  for item in self.stored("balloons") {
+    guard stored_id(item) is Some(id) else { continue }
+    let balloon = Balloon::read(item)
+    let view = self.resolve(balloon.view) catch { _ => continue }
+    let bodies = self.source_bodies(view, () => Ok(bodies)) catch {
+      _ => continue
+    }
+    if bodies.lost(OnEdge(balloon.edge), view, None) is Some(why) {
+      out.push((id, why))
+    }
+  }
+  out
 }
 
 ///|

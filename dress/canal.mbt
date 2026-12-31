@@ -39,8 +39,13 @@ priv struct Canal {
   guess : (Double) -> Double raise DressError
   /// The two offsets a chamfer keeps all along its chain, else none: it keeps its setbacks.
   held : (Double, Double)?
+  /// Whether a chamfer beside a wall without straight lines keeps its setbacks at every section,
+  /// as the faces lean on each other at its feet there.
+  by_feet : Bool
   /// What the wall itself has of `along`; its surface here may go on past it.
   whole : (Double, Double)
+  /// The same of `across`, where the surface here goes on past that too.
+  own : (Double, Double)?
   found : Map[Int64, Station_]
 }
 
@@ -89,6 +94,23 @@ fn Canal::wall_at(
   // on past the wall's end along its straight line, where it doesn't twist
   let (p0, a0, b0, n0) = read(low)
   let (p1, a1, b1, n1) = read(high)
+  // (one that does only by what the search for its own edge is out by)
+  let past = if across < low { across - low } else { across - high }
+  if self.ruled && past.abs() <= 1.0e-6 * (high - low) {
+    let (p, a, b) = if across < low { (p0, a0, b0) } else { (p1, a1, b1) }
+    let a = a + (a1 - a0).scale(past / (high - low))
+    let n = unit_of(a.cross(b))
+    return (
+      p + b.scale(past),
+      a,
+      b,
+      if self.forward == self.swapped {
+        -n
+      } else {
+        n
+      },
+    )
+  }
   guard self.ruled &&
     (n0 - n1).len() < 1.0e-12 &&
     (b0 - b1).len() < 1.0e-9 * b0.len() else {
@@ -186,7 +208,6 @@ fn Draft::canal(
     })
   }
   let (by_v, by_u) = (straight(false), straight(true))
-  guard !(by_u && by_v) else { raise NotCovered(BETWEEN_CURVED) }
   let kept = (x : (@values.Vec2) -> Double) => {
     [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
     .iter()
@@ -194,6 +215,10 @@ fn Draft::canal(
       let (p, _) = read(s) catch { _ => return false }
       (x(p) - x(uv)).abs() < 1.0e-9
     })
+  }
+  // a wall between two straight edges, twisted, has lines both ways: the edge must be one
+  guard !(by_u && by_v) || kept(p => p.x) != kept(p => p.y) else {
+    raise NotCovered(BETWEEN_CURVED)
   }
   // an edge that is one of the wall's straight lines has the wall curve away from it
   let (by_v, by_u) = (by_v && !kept(p => p.x), by_u && !kept(p => p.y))
@@ -214,9 +239,6 @@ fn Draft::canal(
     true
   } else {
     raise NotCovered(BETWEEN_CURVED)
-  }
-  guard by_u || by_v || cut is Round(_) else {
-    raise NotCovered("a chamfer beside a wall curved both ways")
   }
   let along = (p : @values.Vec2) => if swapped { p.y } else { p.x }
   let start = along(read(0.0).0)
@@ -295,9 +317,76 @@ fn Draft::canal(
     on.nurbs.unwrap_or(surface)
   } else if by_u != by_v {
     let more = 0.25 * (whole.1 - whole.0)
-    longer_wall(surface, swapped, more)
+    let longer = longer_wall(surface, swapped, more)
+    if longer == surface && face.nurbs is None {
+      // from a straight section to an arc the lines across have no one weight
+      let on = if swapped {
+        surface_beyond(turned_over(surface), more)
+      } else {
+        surface_beyond(surface, more)
+      }
+      match on {
+        Some(on) => if swapped { turned_over(on) } else { on }
+        None => surface
+      }
+    } else {
+      longer
+    }
+  } else if !by_u && face.nurbs is None {
+    // a free wall goes on by its own polynomials: the edge is on its border, and a blend may
+    // end a little past it; what the wall itself has is kept in `whole` and `own`
+    let more = (r : (Double, Double)) => 0.25 * (r.1 - r.0)
+    let ((u0, u1), (v0, v1)) = face.domain
+    let closed = {
+      let (a, b) = if swapped {
+        (surface_at(surface, uv.x, v0).0, surface_at(surface, uv.x, v1).0)
+      } else {
+        (surface_at(surface, u0, uv.y).0, surface_at(surface, u1, uv.y).0)
+      }
+      (a - b).len() < 1.0e-6
+    }
+    let (past_u, past_v) = (
+      if closed && !swapped {
+        0.0
+      } else {
+        more((u0, u1))
+      },
+      if closed && swapped {
+        0.0
+      } else {
+        more((v0, v1))
+      },
+    )
+    let wide = if past_u > 0.0 {
+      surface_beyond(surface, past_u)
+    } else {
+      Some(surface)
+    }
+    match wide {
+      Some(wide) =>
+        if past_v > 0.0 {
+          match surface_beyond(turned_over(wide), past_v) {
+            Some(wide) => turned_over(wide)
+            None => surface
+          }
+        } else {
+          wide
+        }
+      None => surface
+    }
   } else {
     surface
+  }
+  // (only a free wall has been carried on here)
+  let own = if by_u ||
+    by_v ||
+    face.nurbs is Some(_) ||
+    !(face.surface is (Spline(..) | RationalSpline(..))) {
+    None
+  } else {
+    let (us, vs) = surface_breaks(face.surface)
+    let knots = if swapped { us } else { vs }
+    Some((at(knots, 0), at(knots, knots.length() - 1)))
   }
   let across = if swapped { su } else { sv }
   guard into.dot(across).abs() > 1.0e-3 * across.len() else {
@@ -337,7 +426,9 @@ fn Draft::canal(
       }
     },
     held: None,
+    by_feet: false,
     whole,
+    own,
     found: Map([]),
   }
 }
@@ -462,7 +553,9 @@ fn Draft::straight_canal(
     to: 1.0,
     guess: _ => 0.0,
     held: None,
+    by_feet: false,
     whole: (low, high),
+    own: None,
     found: Map([]),
   }
 }
@@ -485,10 +578,78 @@ fn Canal::offsets(
   self : Canal,
   q : Double,
 ) -> (Double, Double) raise DressError {
+  guard self.ruled ||
+    self.held is Some(_) ||
+    self.by_feet ||
+    self.cut is Round(_) else {
+    raise NotCovered("a chamfer beside a wall curved both ways")
+  }
   match (self.held, self.cut) {
     (Some(kept), _) => kept
     (None, cut) => cut.offsets(q)
   }
+}
+
+///|
+/// The two offsets of a chamfer whose setbacks lie straight from the edge to its feet, at `s` of
+/// the edge, where the wall is curved in the section and the section holds its curve.
+fn Canal::offsets_on_curve(
+  self : Canal,
+  s : Double,
+) -> (Double, Double) raise DressError {
+  let unlike = NotCovered("a chamfer beside a wall curved both ways")
+  guard self.cut is Flat(on_flat, on_wall) else { raise unlike }
+  let along = self.start + (self.end - self.start) * s
+  let v = (self.guess)(s)
+  let (e, _, b, n) = self.wall_at(along, v)
+  guard (e - self.origin).dot(self.normal).abs() < 1.0e-6 else { raise unlike }
+  let side = if self.convex { -1.0 } else { 1.0 }
+  // into the flat face, square to the edge
+  let lean = n - self.normal.scale(n.dot(self.normal))
+  guard lean.len() > 1.0e-3 && b.len() > 0.0 else { raise unlike }
+  let into = lean.scale(side / lean.len())
+  let edge = self.normal.cross(into)
+  // the foot on the wall
+  let far = (x : Double) => (self.wall_at(along, x).0 - e).len() - on_wall
+  let step = self.inward * 0.25 * on_wall / b.len()
+  let mut low = v
+  let mut high = v
+  for _ in 0..<40 {
+    high = low + step
+    if far(high) >= 0.0 {
+      break
+    }
+    low = high
+  }
+  guard far(high) >= 0.0 else { raise too_large() }
+  for _ in 0..<80 {
+    let x = 0.5 * (low + high)
+    if far(x) >= 0.0 {
+      high = x
+    } else {
+      low = x
+    }
+  }
+  let (q, _, _, m) = self.wall_at(along, high)
+  let d = q - e
+  let across = side * m.dot(into)
+  guard d.dot(edge).abs() < 1.0e-7 &&
+    m.dot(edge).abs() < 1.0e-7 &&
+    across > 1.0e-3 else {
+    raise unlike
+  }
+  let r2 = (on_flat - d.dot(into)) / across
+  let r1 = side * (d + m.scale(side * r2)).dot(self.normal)
+  guard r1 > 0.0 && r2 > 0.0 else { raise unlike }
+  (r1, r2)
+}
+
+///|
+/// How the outward normals of the edge's faces lean on each other at `along`.
+fn Canal::lean_at(self : Canal, along : Double) -> Double raise DressError {
+  let s = (along - self.start) / (self.end - self.start)
+  let (_, _, _, n) = self.wall_at(along, (self.guess)(s))
+  n.dot(self.normal)
 }
 
 ///|
@@ -591,6 +752,10 @@ fn Canal::station(self : Canal, s : Double) -> Station_ raise DressError {
       break
     }
   }
+  if self.own is Some((low, high)) {
+    let slack = 1.0e-6 * (high - low)
+    guard z >= low - slack && z <= high + slack else { raise too_large() }
+  }
   let (q, _, _, n) = self.wall_at(along, z)
   let lean = n.dot(self.normal)
   let (r1, r2) = self.offsets(lean)
@@ -660,9 +825,11 @@ priv struct Ribs {
 ///|
 fn Canal::ribs(self : Canal) -> Ribs raise DressError {
   let breaks = self.breaks()
+  // (a swept wall has knots near each other)
+  let short = true
   // so many pieces that the wall's rail is on the wall
   let mut pieces = LEVEL_PIECES
-  let mut tried = fitted(s => self.station(s).q, breaks~, pieces~)
+  let mut tried = fitted(s => self.station(s).q, breaks~, pieces~, short~)
   for _ in 0..<3 {
     let (knots, points) = tried
     let known = distinct(knots)
@@ -676,10 +843,10 @@ fn Canal::ribs(self : Canal) -> Ribs raise DressError {
       break
     }
     pieces *= 2
-    tried = fitted(s => self.station(s).q, breaks~, pieces~)
+    tried = fitted(s => self.station(s).q, breaks~, pieces~, short~)
   }
   let fit = (f : (Station_) -> @values.Vec3) => {
-    fitted(s => f(self.station(s)), breaks~, pieces~).1
+    fitted(s => f(self.station(s)), breaks~, pieces~, short~).1
   }
   {
     knots: tried.0,
