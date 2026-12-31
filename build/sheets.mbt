@@ -38,7 +38,10 @@ fn history_names(
 ) -> Array[FaceName] {
   let edges = sources.map(s => {
     match s.brep {
-      Some(brep) => edge_names(brep, s.faces)
+      Some(brep) => {
+        let former = former_edge_names(brep, s.faces)
+        edge_names(brep, s.faces).mapi((e, name) => (name, former[e]))
+      }
       None => []
     }
   })
@@ -51,25 +54,17 @@ fn history_names(
         Offset(operand~, face~) =>
           match sources.get(operand).bind(s => s.faces.get(face)) {
             Some(n) =>
-              Some({
-                name: "F\{feature}:inner(\{n.name})",
-                synonyms: [],
-                aliases: [],
-                verified: n.verified,
-                level: false,
-              })
+              Some(
+                made_from(n.name, n.before(), n.verified, n => {
+                  "F\{feature}:inner(\{n})"
+                }),
+              )
             None => None
           }
         Edge(operand~, edge~) =>
           match edges.get(operand).bind(e => e.get(edge)) {
-            Some(n) =>
-              Some({
-                name: "F\{feature}:blend(\{n})",
-                synonyms: [],
-                aliases: [],
-                verified: true,
-                level: false,
-              })
+            Some((n, former)) =>
+              Some(made_from(n, former, true, n => "F\{feature}:blend(\{n})"))
             None => None
           }
         _ => None

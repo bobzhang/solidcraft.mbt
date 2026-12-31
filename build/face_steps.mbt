@@ -261,7 +261,11 @@ fn FaceFinder::among(
     once
   }
   if found is [(b, i)] {
-    return At(b, i)
+    return if best is Some(Exact) {
+      self.picked_otherwise(b, i, name, p)
+    } else {
+      At(b, i)
+    }
   }
   let first = found[0].0
   if best is Some(Piece) && found.all(x => x.0 == first) {
