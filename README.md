@@ -479,6 +479,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   off more: mostly 1 to 20%, on very flat cones up to 4.5 times as much. This happens where the smaller distance is under
   about 0.06 mm on a 45 degree cone; on tilted cylinders and spherical rims under about 0.01 mm, by less than 1%.
   Nothing says so here yet; the next version adds a note.
+- A sweep along a path with a corner, made of lines and arcs: its faces at the corner can have other numbers here than in
+  SolidCraft. A step here on such a face can take another one when the file is opened in SolidCraft, and nothing says so.
+  This was so in 3 of 69 such sweeps we looked at, and in one more that we knew. Check steps after such a sweep there. In this port the
+  face picked is used.
 - **Edges and faces of a chamfer or round that a later cut parts in pieces.** Two things can go wrong when a step picks one:
   - In a design from SolidCraft, *Change what it is made on* can mark another piece than the one the step uses. OK then
     moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
