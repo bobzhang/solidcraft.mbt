@@ -395,7 +395,7 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.** The first nine can give another result than SolidCraft without a word; they were found on 31 December and 1 January.
+**Limits to know of.** The first ten can give another result than SolidCraft without a word; they were found on 31 December and 1 January.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
@@ -409,10 +409,13 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
   partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
   weren't affected in the designs we tried, and three designs with straight edges weren't either.
-- **A step along a straight edge can take only part of it, without a word,** where two sweeps along one path were joined
-  and the edge runs on from one to the other. In the two designs tried, a ruled surface and a sweep along the edge came out
-  too short: 3.0 or 1.5 mm² instead of 4.5, and 0.5 instead of 3.5. Check the length of such steps. The next version takes
-  the whole edge.
+- **A step along a straight edge can take only part of it, without a word.** This happens where a sweep, or a loft through
+  three sections, was joined with another body and a straight edge runs on from one to the other. A ruled surface and a
+  sweep along such an edge came out too short in all the designs tried, for example 3.0 mm² instead of 4.5. Lofts through
+  two sections were right. Check the length of such steps. The next version takes the whole edge.
+- **In a design from SolidCraft, a step picked on one part of a wall can take the whole wall, without a word.** SolidCraft
+  leaves some walls of joined sweeps in two parts that are one here. In the two designs tried, Surface Offset made 45.1 mm²
+  instead of 22.5, and a ruled surface was 2 mm² instead of 1. Check such surfaces.
 - **Some chamfers on a sweep or a pipe along a straight line drawn as a spline have another size than in SolidCraft, without a
   word.** Between a flat side wall of a sweep and a ball or a cylinder lying along the wall they take off up to 2.2 times as
   much; beside a round wall of the sweep 15 to 22% less. Beside a flat cut along a pipe they take off 21% less on the outer wall and
