@@ -469,6 +469,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   designs SolidCraft took another face, and said that it "was found by geometry". Check such steps there.
 - Laying a slit tube flat is sometimes refused because "the sheet runs into itself", though it doesn't. The next version
   builds these.
+- A small body that lies free just beside an S-shaped spline edge of another one can be taken as inside it: within about
+  0.013 mm of an edge 9 mm long, and more on longer ones. A join then loses the small body and says that it adds no
+  material, an intersection keeps it without a word, and a cut is refused. It happened with a small ball in 7 of 601
+  places tried, and with none of 400 places of a small cube. The next version puts this right.
 - A sliver between walls or corners about a hundred-thousandth of a millimetre apart can vanish without a word, and its
   measured volume can be wrong, even below zero.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
