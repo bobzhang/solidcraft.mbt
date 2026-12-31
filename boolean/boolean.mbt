@@ -182,6 +182,10 @@ fn Work::warning(
     Some(
       "two round walls here differ by less than the tolerance of \{self.eps} mm and count as one",
     )
+  } else if self.nearly_touches() {
+    Some(
+      "two faces here are off touching by less than the tolerance of \{self.eps} mm and count as touching",
+    )
   } else {
     None
   }
@@ -191,8 +195,7 @@ fn Work::warning(
 /// A solid's volume and area, from its edges by quadrature. Raises `NotCovered` for faces
 /// other than planes, cylinders, cones, spheres and the walls of extruded splines.
 pub fn measure(b : @brep.Brep) -> (Double, Double) raise BooleanError {
-  let work = Work::new(dmax(b.tolerance, 2.0e-5), b.faces.length())
-  work.read(b, 0)
+  let work = look_at(b)
   for f in work.faces {
     if f.srf is Other(name) {
       raise NotCovered("the measure of a \{name} face")
@@ -219,7 +222,6 @@ pub fn contains(
   b : @brep.Brep,
   points : ArrayView[@values.Vec3],
 ) -> Array[Bool] raise BooleanError {
-  let work = Work::new(dmax(b.tolerance, 2.0e-5), b.faces.length())
-  work.read(b, 0)
+  let work = look_at(b)
   points.map(p => work.holds(0, p))
 }

@@ -21,6 +21,10 @@ fn linked(
       guard session.val is Some(s) else { raise Unfit("No design is open.") }
       intersect(s, k, asked)
     }
+    "relink" => {
+      guard session.val is Some(s) else { raise Unfit("No design is open.") }
+      relink(s, k, asked)
+    }
     "text" => {
       guard session.val is Some(s) else { raise Unfit("No design is open.") }
       letters(s, k, asked)
@@ -50,6 +54,114 @@ fn linked(
     _ => return false
   }
   true
+}
+
+///|
+/// `relink`: the lines of `"link"` follow another `"face"`, `"edge"` or `"body"`, given as `project` and
+/// `intersect` have them. They stay the same lines, with what is constrained to them (`repair_link` of
+/// `crates/engine/src/cmd/sketch_links.rs`), so the new one must leave as many of the same kinds.
+fn relink(s : Session, k : Sketching, asked : Map[String, Json]) -> Unit raise {
+  let id = typed(asked, "link")
+  guard k.sketch.link(id) is Some({ kind, .. }) else {
+    raise Unfit("Those lines are not there any more.")
+  }
+  let blank = { ..k, sketch: @sketch.Sketch::new(), }
+  match kind {
+    Project => project(s, blank, asked)
+    Intersect => intersect(s, blank, asked)
+    _ => raise Unfit("Letters follow nothing.")
+  }
+  // Curve by curve, in the order the outline is read, as SolidCraft pairs them.
+  let mine = Array::makei(k.sketch.curves.length(), i => i).filter(i => {
+    k.sketch.curves[i].link is Some(own) && own == id
+  })
+  let theirs = Array::makei(blank.sketch.curves.length(), i => i)
+  // Where each point of the old lines goes.
+  let to : Map[Int32, Int32] = Map([])
+  let mut alike = mine.length() == theirs.length()
+  if alike && mine.is_empty() {
+    // Points alone: where an edge goes through the sketch.
+    let mine = Array::makei(k.sketch.points.length(), i => i).filter(i => {
+      k.sketch.points[i].link is Some(own) && own == id
+    })
+    let theirs = Array::makei(blank.sketch.points.length(), i => i).filter(i => {
+      blank.sketch.points[i].link is Some(_)
+    })
+    alike = mine.length() == theirs.length()
+    if alike {
+      for n, i in mine {
+        to[i] = theirs[n]
+      }
+    }
+  } else if alike {
+    for n, i in mine {
+      let (a, b) = (k.sketch.curves[i].kind, blank.sketch.curves[n].kind)
+      alike = alike &&
+        (
+          (a is Line(..) && b is Line(..)) ||
+          (a is Circle(..) && b is Circle(..)) ||
+          (a is Arc(..) && b is Arc(..))
+        )
+      let there = b.point_ids()
+      for m, from in a.point_ids() {
+        guard there.get(m) is Some(place) else {
+          alike = false
+          continue
+        }
+        match to.get(from) {
+          Some(had) => alike = alike && had == place
+          None => to[from] = place
+        }
+      }
+    }
+  }
+  if !alike {
+    raise Unfit(
+      "That leaves other lines than these, and this port can only put the same kind of outline in their place. Draw it with Project, and delete these.",
+    )
+  }
+  guard blank.sketch.to_json()
+    is Object({ "links": Array([Object(fresh)]), .. }) &&
+    k.sketch.to_json() is Object(whole) else {
+    raise Unfit("The sketch can't be read.")
+  }
+  whole["links"] = Json::array(
+    list_of(whole.get("links")).map(link => {
+      guard link is Object({ "id": String(own), .. } as link) && own == id else {
+        return link
+      }
+      let link = link.copy()
+      for name in ["lost", "frozen", "omit_edges"] {
+        link.remove(name)
+      }
+      for
+        name in [
+          "source", "face_name", "edge_name", "vertex_name", "placement", "sketch_placements",
+          "auto_face", "curve_edges",
+        ] {
+        match fresh.get(name) {
+          Some(value) => link[name] = value
+          None => link.remove(name)
+        }
+      }
+      // SolidCraft writes the edge's name here too once a link was given another edge.
+      if kind is Project && fresh.get("edge_name") is Some(name) {
+        link["curve_edges"] = [name]
+      }
+      Json::object(link)
+    }),
+  )
+  let sk = @sketch.Sketch::from_json(Json::object(whole))
+  for from, place in to {
+    sk.points[from].pos = blank.sketch.points[place].pos
+  }
+  for n, i in mine {
+    if (sk.curves[i].kind, blank.sketch.curves[n].kind)
+      is (Circle(c~, ..), Circle(r~, ..)) {
+      sk.curves[i].kind = Circle(c~, r~)
+    }
+  }
+  k.sketch = sk
 }
 
 ///|
