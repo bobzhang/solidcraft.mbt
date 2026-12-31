@@ -467,12 +467,14 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - Faces of surfaces that were extended, matched or sewn often have other names here than in SolidCraft. A design saved
   here with a pick on such a face mostly stops there with a message that the reference no longer exists. In 6 of 193
   designs SolidCraft took another face, and said that it "was found by geometry". Check such steps there.
+- Where a round or chamfer makes several bands between the same two faces, for example on the rim of a boss with a notch,
+  the bands have other names here than in SolidCraft. In a design made there, a later step that picks such a band is
+  mostly refused: 44 of the 48 tried. We know of no wrong body from it.
 - Laying a slit tube flat is sometimes refused because "the sheet runs into itself", though it doesn't. The next version
   builds these.
-- Whether a body with a single face, such as a ball, lies inside another one that has an S-shaped spline edge can be told
-  wrongly in rare places, even when the two are millimetres apart. A join then loses the ball and says that it adds no
-  material, an intersection keeps it without a word, and a cut is refused. It happened in 7 of 601 places along a line
-  chosen for this. Check such designs. The next version puts this right.
+- Version 21.2 puts right how a body with a single face, such as a ball, is told to lie inside another one that has an
+  S-shaped spline edge. In rare places that went wrong, even when the two were millimetres apart: a join lost the ball
+  and said that it adds no material, an intersection kept it without a word, a cut was refused. Open such designs again.
 - A sliver between walls or corners about a hundred-thousandth of a millimetre apart can vanish without a word, and its
   measured volume can be wrong, even below zero.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
