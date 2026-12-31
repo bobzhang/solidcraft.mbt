@@ -5,10 +5,13 @@ import {
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
 pub const DEFAULT_TOLERANCE : Double = 1.0e-6
+
+pub const MATRIX_TOLERANCE : Double = 1.0e-9
 
 pub const MAX_POINTS : Int32 = 100_000
 
@@ -17,6 +20,8 @@ pub fn align(PlaneFit, Direction, @values.Vec3, flip_normal? : Bool, flip_direct
 pub fn fit_plane(ArrayView[@values.Vec3], Double) -> PlaneFit raise Refused
 
 pub fn middle(ArrayView[@values.Vec3]) -> @values.Vec3 raise Refused
+
+pub fn placement(@json.Json, tolerance? : Double) -> @joints.Mat raise Refused
 
 pub fn plane(@values.Vec3, @values.Vec3) -> PlaneFit raise Refused
 

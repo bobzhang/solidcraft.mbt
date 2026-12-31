@@ -55,7 +55,11 @@ fn Skin::of(brep : @brep.Brep) -> Skin raise Refused {
 
 ///|
 /// The body's faces by a mesh of it made to `spec`.
-fn Skin::on(brep : @brep.Brep, mesh : @tess.BodyMesh, spec : @tess.Spec) -> Skin {
+fn Skin::on(
+  brep : @brep.Brep,
+  mesh : @tess.BodyMesh,
+  spec : @tess.Spec,
+) -> Skin {
   let size = @tess.body_size(brep)
   let outward = Array::make(brep.faces.length(), 1.0)
   for shell in brep.shells {
@@ -148,12 +152,14 @@ fn Skin::normal(self : Skin, f : Int32, q : @values.Vec3) -> @values.Vec3? {
 }
 
 ///|
+/// What is nearest to a point: how far, where, on which face and whether square to it, and the
+/// other faces that the point lies on.
+type Nearest = (Double, @values.Vec3, Int32, Bool, Array[(Int32, @values.Vec3)])
+
+///|
 /// What is nearest to `p`: how far, where, on which face and whether square to it, and the
 /// other faces `p` lies on. None where it can't be told.
-fn Skin::nearest(
-  self : Skin,
-  p : @values.Vec3,
-) -> (Double, @values.Vec3, Int32, Bool, Array[(Int32, @values.Vec3)])? {
+fn Skin::nearest(self : Skin, p : @values.Vec3) -> Nearest? {
   let far = self.tree.near(p, 2.0 * self.off)
   let mut best = None
   let mut unknown = 1.0 / 0.0
@@ -180,16 +186,22 @@ fn Skin::nearest(
 
 ///|
 /// Whether `p`, not on the skin, is inside. The ball round it up to the skin is on one side, so
-/// where the nearest point is on an edge the look is from further off in that ball.
-fn Skin::has(self : Skin, p : @values.Vec3) -> Bool? {
+/// where the nearest point is on an edge the look is from further off in that ball. `nearest`: what
+/// is nearest to `p`, when that is known.
+fn Skin::has(self : Skin, p : @values.Vec3, nearest? : Nearest) -> Bool? {
   let box = self.tree.branches[0].box
   let mut at = p
+  let mut known = nearest
   for _ in 0..<60 {
     // Clear of all of it.
     if box.away(at).sqrt() > self.off {
       return Some(false)
     }
-    guard self.nearest(at) is Some((d, q, f, square, _)) && d > 0.0 else {
+    let here = known
+    known = None
+    guard (if here is None { self.nearest(at) } else { here })
+      is Some((d, q, f, square, _)) &&
+      d > 0.0 else {
       return None
     }
     let away = (at - q).scale(1.0 / d)
@@ -230,13 +242,14 @@ pub fn place_points(
   }
   let skin = Skin::of(brep)
   points.map(p => {
-    guard skin.nearest(p) is Some((distance, nearest, f, _, on)) else {
+    guard skin.nearest(p) is Some(near) else {
       raise Refused(
         "The nearest point of the body to \{p.x}, \{p.y}, \{p.z} can't be told.",
       )
     }
+    let (distance, nearest, f, _, on) = near
     if distance > TOUCHING {
-      guard skin.has(p) is Some(inside) else {
+      guard skin.has(p, nearest=near) is Some(inside) else {
         raise Refused(
           "Whether \{p.x}, \{p.y}, \{p.z} is inside the body can't be told.",
         )

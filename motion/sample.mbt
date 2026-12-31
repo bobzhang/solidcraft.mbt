@@ -530,9 +530,7 @@ priv struct Moving {
 /// The moves of all bodies: `play` shows the copy at every sample, with its number and its step.
 fn moving(
   model : @build.Model,
-  play : (
-    (@build.Model, Int32, Double) -> Unit raise @joints.JointError,
-  ) -> Stopped raise @joints.JointError,
+  play : ((@build.Model, Int32, Double) -> Unit raise @joints.JointError) -> Stopped raise @joints.JointError,
 ) -> Moving raise @joints.JointError {
   let setting = model.joint_setting()
   let at = (setting : @joints.Setting, path : Array[UInt64]) => {
@@ -564,12 +562,7 @@ fn moving(
       bodies.push(i)
     }
   }
-  {
-    step,
-    moves: all.map(moves => bodies.map(i => moves[i])),
-    bodies,
-    stopped,
-  }
+  { step, moves: all.map(moves => bodies.map(i => moves[i])), bodies, stopped, }
 }
 
 ///|
@@ -703,9 +696,7 @@ fn Line::sampled(
     let moved = drive_to(
       copy,
       (_, assembly) => {
-        let values = assembly
-          .joint(self.joint)
-          .map_or([], j => j.values.copy())
+        let values = assembly.joint(self.joint).map_or([], j => j.values.copy())
         while values.length() < self.count {
           values.push(0.0)
         }
@@ -732,14 +723,16 @@ fn Line::sampled(
 }
 
 ///|
-pub fn trace(
+/// Go along a motion without changing the design: `asked` has `study`, or a `joint` with `from` and
+/// `to` (and `index`), and may have `samples` (2 to 500). `each` is given the design as it is at each
+/// sample, each driven from the one before; it ends where the motion can't go on.
+pub fn along(
   model : @build.Model,
   asked : Map[String, Json],
-) -> Trace raise @joints.JointError {
+  each : (@build.Model) -> Unit raise @joints.JointError,
+) -> Stopped raise @joints.JointError {
   let assembly = model.joints()
-  let point = traced(model, asked)
-  let points = []
-  let stopped = match (asked.get("study"), asked.get("joint")) {
+  match (asked.get("study"), asked.get("joint")) {
     (Some(_), Some(_)) => raise Invalid("give `study` or `joint`, not both")
     (None, None) =>
       raise Invalid("give a `study`, or a `joint` with `from` and `to`")
@@ -748,14 +741,24 @@ pub fn trace(
       let study = studies[find(studies, Some(which))]
       study.check(model, model.joint_setting(), assembly)
       let n = sample_count(asked, study.steps, 2, 500)
-      study.sampled(model, n, (copy, _, _) => points.push(point.at(copy)))
+      study.sampled(model, n, (copy, _, _) => each(copy))
     }
     (None, Some(which)) => {
       let line = line_of(model, assembly, which, asked)
       let n = sample_count(asked, 99, 2, 500)
-      line.sampled(model, n, (copy, _, _) => points.push(point.at(copy)))
+      line.sampled(model, n, (copy, _, _) => each(copy))
     }
   }
+}
+
+///|
+pub fn trace(
+  model : @build.Model,
+  asked : Map[String, Json],
+) -> Trace raise @joints.JointError {
+  let point = traced(model, asked)
+  let points = []
+  let stopped = along(model, asked, copy => points.push(point.at(copy)))
   // A point that moves was moved by some joint: nothing is said of the others.
   let moves = points is [first, ..] &&
     points.any(p => long(p - first) >= 1.0e-6)

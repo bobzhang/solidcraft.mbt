@@ -4,6 +4,7 @@ package "bobzhang/solidcraft/inspect"
 import {
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/limits",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
@@ -15,6 +16,12 @@ pub const MOST_NET_POINTS : Int32 = 65536
 pub const MOST_PLACES : Int32 = 1000
 
 pub const MOST_POINTS : Int32 = 256
+
+pub const MOST_SCAN_SAMPLES : Int32 = 2_000_000
+
+pub const SCAN_SAMPLES : Int32 = 100_000
+
+pub const SCAN_TOLERANCE : Double = 0.1
 
 pub const USUAL_LEAN : Double = 0.001
 
@@ -78,6 +85,8 @@ pub fn masses(@build.Model, names? : Array[String]) -> Masses raise Refused
 
 pub fn milling(@brep.Brep, Array[@values.Vec3], least_wall~ : Double, most_gap~ : Double) -> Milling raise Refused
 
+pub fn obstacles(@build.Model, (Array[UInt64]) -> Bool) -> Array[Obstacle] raise Refused
+
 pub fn outward_faces(@brep.Brep) -> Array[Bool?]
 
 pub fn overhangs(@build.Model, body? : String, direction? : @values.Vec3, angle? : Double, tolerance? : Double) -> Overhangs raise Refused
@@ -89,6 +98,8 @@ pub fn parameter_variants(@build.Model, Array[(String, Array[(String, String)])]
 pub fn part_properties(@build.Model, Array[Array[UInt64]], descendants? : Bool) -> Parts raise Refused
 
 pub fn place_points(@brep.Brep, Array[@values.Vec3], face? : Int32) -> Array[Placed] raise Refused
+
+pub fn scan_deviation(@brep.Brep, Int32, (Int32) -> @values.Vec3, faces? : ArrayView[Int32], tolerance? : Double, samples? : Int32, signed? : Bool, worst? : Int32) -> ScanDeviation raise Refused
 
 pub fn silhouette(Array[@tess.BodyMesh], Eye, rows? : Int32) -> Silhouette raise Refused
 
@@ -187,6 +198,9 @@ pub struct BrokenHole {
   axis : @values.Vec3
   diameter : Double
 }
+
+type Cable
+pub fn Cable::of(@brep.Brep) -> Self raise Refused
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Class {
@@ -289,6 +303,13 @@ pub struct CreaseRun {
 pub(all) enum Crop {
   Pixels(Double, Double, Double, Double)
   Fraction(Double, Double, Double, Double)
+}
+
+pub struct Deviated {
+  index : Int32
+  point : @values.Vec3
+  closest : @values.Vec3
+  distance : Double
 }
 
 pub struct Deviation {
@@ -739,6 +760,12 @@ pub struct NetCheck {
   knots : KnotCheck
 }
 
+type Obstacle
+pub fn Obstacle::gap(Self, @limits.Surface, Double, Double) -> ((Double, @values.Vec3)?, Int32) raise Refused
+pub fn Obstacle::name(Self) -> String
+pub fn Obstacle::path(Self) -> Array[UInt64]
+pub fn Obstacle::shares(Self, Cable) -> (Shares, Bool)
+
 pub struct Overhangs {
   direction : @values.Vec3
   angle : Double
@@ -853,6 +880,28 @@ pub struct RadiusGroup {
   faces : Array[(String, Int32)]
 }
 
+pub struct ScanDeviation {
+  signed : Bool
+  tolerance : Double
+  step : Int32
+  sampled : Int32
+  measured : Int32
+  failed : Int32
+  mean_abs : Double?
+  mean_signed : Double?
+  rms : Double?
+  max_abs : Double?
+  within : Int32
+  outside : Int32?
+  inside : Int32?
+  on_boundary : Int32?
+  worst : Array[Deviated]
+  failures : Array[(Int32, String)]
+  distances : Array[Double?]
+  said : Array[String]
+}
+pub fn ScanDeviation::placed(Self, (@values.Vec3) -> @values.Vec3) -> Self
+
 pub struct Seam {
   edge : Int32
   length : Double
@@ -876,6 +925,14 @@ pub struct Seams {
   seams : Array[Seam]
   skipped : Int32
   unmeasured : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Shares {
+  Clear
+  Volume(Double)
+  Slight(Double)
+  Unknown(String)
 }
 
 pub struct SharpCorner {

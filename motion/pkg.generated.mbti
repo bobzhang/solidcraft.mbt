@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub fn along(@build.Model, Map[String, @json.Json], (@build.Model) -> Unit raise @joints.JointError) -> Stopped raise @joints.JointError
+
 pub fn animation(@build.Model, Map[String, @json.Json]) -> Animation raise @joints.JointError
 
 pub fn contacts(@build.Model) -> Contacts raise @joints.JointError

@@ -363,21 +363,39 @@ pub fn Design::save(
   } else {
     self.with_text(text).with_saved_radii(saved_radii).text
   }
+  // What a package keeps in files of its own.
+  let parts = Map([])
+  let text = if self.archive is Some(_) {
+    self.parted(text, parts)
+  } else {
+    text
+  }
   let document = @utf8.encode(text, bom=self.marked)
   if document.length() > MAX_DESIGN {
     raise Invalid("document too large")
   }
   match self.archive {
-    Some(archive) =>
+    Some(archive) => {
+      for name, bytes in self.new_files(text) {
+        parts[name] = bytes
+      }
       with_document(
         archive,
         document,
         self.drawing_parts(),
-        self.new_files(text),
+        parts,
         self.dropped_files(archive, text),
       )
+    }
     None => self.packed(text, document)
   }
+}
+
+///|
+/// The design's JSON as it is now. Its own words: what a package would keep in files of its own may
+/// be in it.
+pub fn Design::json_text(self : Design) -> String {
+  spliced(self.text, self.pending())
 }
 
 ///|
