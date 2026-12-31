@@ -351,23 +351,6 @@ fn EdgeTable::locate(
   name : String,
   near : @values.Vec3,
 ) -> Lookup {
-  let found = self.locate_one(name, near)
-  // Its number, or that of an edge its faces are made from, is another one than the name's.
-  if found is One(hit) &&
-    self.names[hit.edge] != name &&
-    name.contains("~") &&
-    order_out(self.names[hit.edge], false) == order_out(name, false) {
-    say_of_pick("edge", name)
-  }
-  found
-}
-
-///|
-fn EdgeTable::locate_one(
-  self : EdgeTable,
-  name : String,
-  near : @values.Vec3,
-) -> Lookup {
   let now = edge_written_now(name)
   if self.numbered(now, near) is Some(found) {
     return found
@@ -543,9 +526,6 @@ fn EdgeTable::locate_named(
     }
   }
   if self.names.search(name) is Some(i) {
-    if self.picked_otherwise(i, name, near) is Some(found) {
-      return found
-    }
     return One(hit(i))
   }
   let wanted = strip_edge_number(name)
@@ -1015,11 +995,6 @@ fn Run::named_body(
     None => name
   }
   let hits : Array[(Int32, Bool)] = []
-  let words : Map[Int32, Array[String]] = Map([])
-  let chosen = (i : Int32) => {
-    say_again(words.get(i).unwrap_or([]))
-    Some(i)
-  }
   for i, body in self.bodies {
     guard EdgeTable::of(body.shape, makers=self.makers()) is Some(table) else {
       raise NotCovered("an edge that may be on a body not rebuilt")
@@ -1027,9 +1002,7 @@ fn Run::named_body(
     if !body.shape.faces.any(n => n.name.contains(token)) {
       continue
     }
-    let (found, said) = overhearing(() => table.locate(name, p))
-    words[i] = said
-    match found {
+    match table.locate(name, p) {
       One(hit) => hits.push((i, hit.on_point))
       Pieces(pieces) => {
         let on = pieces.any(hit => table.distance(hit.edge, p) <= table.reach())
@@ -1040,10 +1013,10 @@ fn Run::named_body(
     }
   }
   match hits {
-    [(i, _)] => chosen(i)
+    [(i, _)] => Some(i)
     _ =>
       match hits.filter(h => h.1) {
-        [(i, _)] => chosen(i)
+        [(i, _)] => Some(i)
         _ if hits.is_empty() && self.suppressed_makers(f, name) =>
           raise NotCovered("an edge of a suppressed step")
         _ => None

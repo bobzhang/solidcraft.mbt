@@ -346,6 +346,17 @@ fn Run::plane_now(
       return None
     }
     if !tilted && off.abs() <= OUTLINE_FIT {
+      // The anchor counts where the saved plane says otherwise.
+      if plain &&
+        lineage &&
+        !is_on(anchor, "moved_frame") &&
+        lineage_frame(at, n) is Some(frame) {
+        let (origin, x) = measured(frame.origin, frame.x, frame.y)
+        if (!centred && (origin - saved.origin).len() > OUTLINE_FIT) ||
+          (x - saved.x).len() > 1.0e-9 {
+          return seated({ origin, x, y: n.cross(x), })
+        }
+      }
       return seated(saved)
     }
     guard plain && lineage && lineage_frame(saved.origin, before) is Some(frame) else {
@@ -782,7 +793,11 @@ fn Run::follow_link(
   }
   if link.get("source") is Some(Object(source)) &&
     text_in(source, "type") is Some("vertex") {
-    return self.vertex_stays(plane, sketch, link, source, placed)
+    return self.follow_corner(plane, sketch, link, source, placed)
+  }
+  if link.get("source") is Some(Object(source)) &&
+    text_in(source, "type") is Some("sketch_curve" | "sketch_point") {
+    return self.follow_drawn(plane, sketch, link, source, placed)
   }
   guard text_in(link, "id") is Some(id) &&
     field(link, "placement") is None &&
@@ -894,8 +909,8 @@ fn edges_by_place(
 }
 
 ///|
-/// A corner a sketch holds that its body still has where it was.
-fn Run::vertex_stays(
+/// Put a point a sketch holds of a body's corner where that corner is now.
+fn Run::follow_corner(
   self : Run,
   plane : @values.Plane,
   sketch : @sketch.Sketch,
@@ -912,14 +927,23 @@ fn Run::vertex_stays(
     self.bodies.iter().find_first(b => b.name == name) is Some(body) &&
     !body.differs() &&
     body.shape.brep is Some(brep) &&
-    brep.vertices.iter().any(v => (v.point - at).len() <= SAME_POINT) else {
+    corner_meant(body.shape, brep, text_in(link, "vertex_name"), at)
+    is Some(corner) else {
     return None
   }
-  let spot = plane.to_local(at)
+  if text_in(link, "vertex_name") is None &&
+    (corner - at).len() > fmax(exact_size(brep) * 2.0e-3, 1.0e-3) {
+    self.notes.push(
+      "projected vertex of \{name} was re-found on the nearest geometry",
+    )
+  }
+  let spot = plane.to_local(corner)
   for i, p in sketch.points {
     if p.link == Some(id) {
-      guard (p.pos - spot).len() <= OUTLINE_FIT else { return None }
-      placed[i] = p.pos
+      if placed.get(i) is Some(q) && !((q - spot).len() <= SAME_POINT) {
+        return None
+      }
+      placed[i] = spot
     }
   }
   Some(())
