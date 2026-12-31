@@ -428,6 +428,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   least one of them bent, and was drawn towards the section. SolidCraft then starts at the far end, this version at the
   section. Shape and size are right, only the place is not. To avoid it, draw the path away from the section, starting at
   the section. Sweeps that make solids and pipes aren't affected.
+- **On the page, an edge that a cut has divided in two can't be filleted or chamfered.** The step stops with the message that
+  the reference no longer exists, also right after you picked the edge, and picking it again doesn't help. Make the fillet
+  or chamfer before the cut instead, where the design allows it.
 - **Version 21.3 refuses some steps that versions up to 21.2 could build wrong without a word. A saved design can stop at
   such a step now;** the message says why.
   - Chamfers with two different distances, or with a distance and an angle. The page's own Chamfer tool makes only chamfers with one
