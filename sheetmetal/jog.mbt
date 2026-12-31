@@ -51,6 +51,7 @@ pub fn Sheet::jog(
   pockets~ : Array[Footprint] = [],
   feature~ : String,
 ) -> (Made, Array[Int32]) raise SheetError {
+  self.refuse_wound()
   guard !self.unfolded else {
     raise Refused("refold the sheet before jogging it")
   }

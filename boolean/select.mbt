@@ -143,6 +143,7 @@ fn Work::holds(
     let mut least = inf
     let mut inward = false
     let mut clear = true
+    let hits = []
     for f in faces {
       if !f.box.hit(p, d) {
         continue
@@ -182,6 +183,7 @@ fn Work::holds(
               )
             }
             count += 1
+            hits.push((t, f.outward(q).dot(d) > 0.0))
             if t < least {
               least = t
               inward = f.outward(q).dot(d) > 0.0
@@ -202,6 +204,7 @@ fn Work::holds(
           "its faces don't enclose a solid (seen from \{show_point(p)})",
         )
       }
+      self.once(op, hits, p, d)
       return count % 2 == 1
     }
   }
