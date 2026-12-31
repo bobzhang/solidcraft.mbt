@@ -62,7 +62,7 @@ fn Form::adopt_hierarchy(
     self.checkpoint()
   }
   self.definition = {
-    ..self.definition,
+    ..self.definition.sculpted(),
     cage,
     symmetry,
     frozen: closure(frozen, symmetry),

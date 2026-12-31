@@ -13,6 +13,8 @@ import {
 // Values
 pub const MAX_DEPTH : Int32 = 4
 
+pub const MAX_EXTRUDED_FACES : Int32 = 1875
+
 pub const MAX_FACES : Int32 = 30000
 
 pub const MAX_LEVELS : Int32 = 4
@@ -111,11 +113,13 @@ pub(all) struct Definition {
   result : FormResult?
   imported : (String, String)?
   hierarchy : Hierarchy?
+  pipe : Pipe?
 }
 pub fn Definition::faces(Self) -> Array[Array[Int32]] raise FormError
 pub fn Definition::is_closed(Self) -> Bool raise FormError
 pub fn Definition::of(Parameters) -> Self raise FormError
 pub fn Definition::of_json(@json.Json) -> Self raise FormError
+pub fn Definition::of_pipe(Pipe, Cage, Placement, Double) -> Self
 pub fn Definition::opened(Self) -> (Self, String?)
 pub fn Definition::rim_pieces(Self, Fit, QuadCap, trimmed~ : Bool) -> Array[Array[RimPiece]] raise FormError
 pub fn Definition::to_json(Self) -> @json.Json
@@ -139,6 +143,18 @@ pub(all) struct Edited {
   kept : Array[Int32]
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct ExtrudeSettings {
+  distance : Double
+  symmetric : Bool
+  segments : Int32
+  layers : Int32
+  corner_angle : Double
+  caps : Bool
+}
+pub fn ExtrudeSettings::new() -> Self
+pub fn ExtrudeSettings::validate(Self) -> Unit raise FormError
+
 #derive(Eq)
 pub(all) enum FillMode {
   Automatic
@@ -159,6 +175,7 @@ pub(all) struct Fit {
 
 type Form
 pub fn Form::add_part(Self, String, Definition) -> Int32 raise FormError
+pub fn Form::adopt_pipe(Self, Pipe, () -> Cage raise FormError, Placement, Double, regenerate? : Bool) -> Unit raise FormError
 pub fn Form::apply_tool(Self) -> Unit raise FormError
 pub fn Form::begin_tool(Self) -> Unit raise FormError
 pub fn Form::cancel_tool(Self) -> Unit raise FormError
@@ -315,6 +332,12 @@ pub(all) enum MirrorKeep {
 }
 
 #derive(Eq)
+pub(all) struct NamedEdge {
+  name : String
+  pick : @values.Vec3
+}
+
+#derive(Eq)
 pub(all) struct Parameters {
   kind : String
   dimensions : (Double, Double, Double)
@@ -346,6 +369,36 @@ pub(all) struct Picked {
   faces : Array[Int32]
 }
 pub fn Picked::new(vertices? : Array[Int32], edges? : Array[(Int32, Int32)], faces? : Array[Int32]) -> Self
+
+#derive(Eq)
+pub(all) struct Pipe {
+  source : PipeSource
+  settings : PipeSettings
+  follow_path : Bool
+  extrude : ExtrudeSettings?
+}
+pub fn Pipe::of_json(@json.Json) -> Self raise FormError
+pub fn Pipe::to_json(Self) -> @json.Json
+pub fn Pipe::validate(Self) -> Unit raise FormError
+
+#derive(Eq)
+pub(all) struct PipeSettings {
+  diameter : Double
+  section_density : Int32
+  path_samples : Int32
+  overrides : Map[String, SegmentOverride]
+}
+pub fn PipeSettings::new() -> Self
+pub fn PipeSettings::validate(Self) -> Unit raise FormError
+
+#derive(Eq)
+pub(all) enum PipeSource {
+  Sketch(sketch~ : UInt64, curves~ : Array[String])
+  Edges(body~ : String, edges~ : Array[NamedEdge])
+}
+pub fn PipeSource::moved(Self, @geom.Matrix) -> Self
+pub fn PipeSource::same(Self, Self) -> Bool
+pub fn PipeSource::validate(Self) -> Unit raise FormError
 
 #derive(Eq)
 pub(all) struct Placement {
@@ -400,6 +453,12 @@ pub(all) struct RootBasis {
 }
 pub fn RootBasis::fit(Self, Cage) -> Array[@nurbs.NurbsSurface] raise FormError
 pub fn RootBasis::fit_checked(Self, Cage, Double) -> Fit raise FormError
+
+#derive(Eq)
+pub(all) struct SegmentOverride {
+  diameter : Double?
+  samples : Int32?
+}
 
 pub(all) struct SmoothLevel {
   faces : Array[Array[Int32]]

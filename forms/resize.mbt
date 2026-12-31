@@ -12,6 +12,15 @@ pub fn Form::set_parameters(
   measure : (Definition) -> (@values.Vec3, @values.Vec3) raise FormError,
 ) -> Unit raise FormError {
   let definition = self.definition
+  if definition.pipe is Some(pipe) {
+    deny(
+      if pipe.extrude is Some(_) {
+        "use Extrude settings to regenerate from its source profile"
+      } else {
+        "use Pipe settings to regenerate its source path"
+      },
+    )
+  }
   if definition.hierarchy is Some(_) {
     deny(
       "primitive parameter changes on hierarchical Forms are not supported yet",

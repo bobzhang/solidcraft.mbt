@@ -12,7 +12,7 @@ let known_fields : Array[(String, Bool)] = [
   ("result", true),
   ("imported", true),
   ("hierarchy", true),
-  ("pipe", false),
+  ("pipe", true),
   ("profile", false),
   ("matching", false),
 ]
@@ -39,6 +39,9 @@ pub fn Definition::to_json(self : Definition) -> Json {
     out["imported"] = Json::object(
       Map([("file", Json::string(file)), ("object", Json::string(object))]),
     )
+  }
+  if self.pipe is Some(pipe) {
+    out["pipe"] = pipe.to_json()
   }
   if !self.placement.is_identity() {
     let (x, y, z) = self.placement.axes
@@ -172,7 +175,6 @@ pub fn Definition::of_json(json : Json) -> Definition raise FormError {
   for field in known_fields {
     if !field.1 && o.get(field.0) is Some(value) && !(value is Null) {
       let what = match field.0 {
-        "pipe" => "a pipe"
         "profile" => "a face that it replaces"
         _ => "a matched opening"
       }
@@ -264,6 +266,10 @@ pub fn Definition::of_json(json : Json) -> Definition raise FormError {
     hierarchy: match o.get("hierarchy") {
       None | Some(Null) => None
       Some(json) => Some(Hierarchy::of_json(json))
+    },
+    pipe: match o.get("pipe") {
+      None | Some(Null) => None
+      Some(json) => Some(Pipe::of_json(json))
     },
     result: match o.get("result") {
       None | Some(Null) => None

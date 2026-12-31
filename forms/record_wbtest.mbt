@@ -103,11 +103,11 @@ test "a damaged Form is refused in words" {
     })
     check(why != "", "\{i}: \{text}")
   }
-  let piped = @json.parse(
-    good.replace(old="{\"imported\"", new="{\"pipe\":{},\"imported\""),
+  let matched = @json.parse(
+    good.replace(old="{\"imported\"", new="{\"matching\":{},\"imported\""),
   )
   assert_eq(
-    refusal(() => Definition::of_json(piped) |> ignore),
-    "a Form with a pipe isn't built here yet",
+    refusal(() => Definition::of_json(matched) |> ignore),
+    "a Form with a matched opening isn't built here yet",
   )
 }

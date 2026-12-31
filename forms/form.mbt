@@ -40,6 +40,8 @@ pub(all) struct Definition {
   imported : (String, String)?
   /// What `cage` is refined from in places, or extruded from with symmetry on.
   hierarchy : Hierarchy?
+  /// The curves that it was made from.
+  pipe : Pipe?
 }
 
 ///|
@@ -53,6 +55,7 @@ pub fn Definition::of(parameters : Parameters) -> Definition raise FormError {
     result: None,
     imported: None,
     hierarchy: None,
+    pipe: None,
   }
 }
 
@@ -69,6 +72,21 @@ pub fn Definition::validate(self : Definition) -> Unit raise FormError {
       object.contains("\u{0}")
     ) {
     deny("invalid imported Form provenance")
+  }
+  if self.pipe is Some(pipe) {
+    pipe.validate()
+    if pipe.follow_path {
+      if self.hierarchy is Some(_) || self.symmetry is Some(_) {
+        deny(
+          "sculpt a parametric pipe before changing its topology or symmetry",
+        )
+      }
+      if !self.frozen.is_empty() {
+        deny(
+          "a pipe that follows its path regenerates its points, so none of them can be frozen",
+        )
+      }
+    }
   }
   let count = self.cage.points.length()
   for i, id in self.frozen {
@@ -744,7 +762,7 @@ fn Form::install(
   let frozen = self.kept_frozen(cage, symmetry, kept)
   self.checkpoint()
   self.definition = {
-    ..self.definition,
+    ..self.definition.sculpted(),
     cage,
     symmetry,
     frozen,
@@ -821,7 +839,7 @@ pub fn Form::set_symmetry(self : Form, axis : Int32?) -> Unit raise FormError {
   if symmetry != self.definition.symmetry {
     self.checkpoint()
     self.definition = {
-      ..self.definition,
+      ..self.definition.sculpted(),
       symmetry,
       frozen: closure(self.definition.frozen, symmetry),
     }
@@ -979,7 +997,7 @@ pub fn Form::freeze(
     return
   }
   self.checkpoint()
-  self.definition = { ..self.definition, frozen, }
+  self.definition = { ..self.definition.sculpted(), frozen, }
   self.changed()
 }
 
@@ -1080,7 +1098,7 @@ fn Form::stretch(
     deny("scaled Form controls must remain within 100000 mm")
   }
   self.adopt(
-    { ..self.definition, placement, cage, symmetry, hierarchy, },
+    { ..self.definition.sculpted(), placement, cage, symmetry, hierarchy, },
     checkpoint,
   )
 }
@@ -1256,7 +1274,7 @@ fn Form::set_local(
   if checkpoint {
     self.checkpoint()
   }
-  self.definition = { ..self.definition, cage, }
+  self.definition = { ..self.definition.sculpted(), cage, }
   self.surface = surface
   self.logical = cage
   // How the surface answers to the points doesn't depend on where they are.

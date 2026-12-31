@@ -110,6 +110,7 @@ fn Definition::is_coarse_box(
   self.hierarchy is None &&
   self.symmetry is None &&
   self.imported is None &&
+  self.pipe is None &&
   cage.points.length() == 8 &&
   cage.edge_creases.is_empty() &&
   cage.vertex_creases.is_empty() &&

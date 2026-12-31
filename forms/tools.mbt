@@ -446,7 +446,7 @@ fn Form::extrude_plain(
   if checkpoint {
     self.checkpoint()
   }
-  self.definition = { ..self.definition, cage, frozen, }
+  self.definition = { ..self.definition.sculpted(), cage, frozen, }
   self.surface = surface
   self.logical = cage
   self.changed()
@@ -551,7 +551,7 @@ pub fn Form::unweld_parts(
     let (first, second) = self.split_frozen((cage, a.kept), (cage, moved))
     self.adopt(
       {
-        ..self.definition,
+        ..self.definition.sculpted(),
         cage,
         symmetry: None,
         frozen: closure([..first, ..second], None),
@@ -562,7 +562,7 @@ pub fn Form::unweld_parts(
   }
   let (first, second) = self.split_frozen((a.cage, a.kept), (b.cage, b.kept))
   let other = {
-    ..self.definition,
+    ..self.definition.sculpted(),
     cage: b.cage,
     symmetry: None,
     frozen: second,
@@ -646,7 +646,10 @@ pub fn Form::weld_form(
     second,
   )
   let frozen = self.kept_frozen(cage, None, None)
-  self.adopt({ ..self.definition, cage, symmetry: None, frozen, }, true)
+  self.adopt(
+    { ..self.definition.sculpted(), cage, symmetry: None, frozen, },
+    true,
+  )
 }
 
 ///|
