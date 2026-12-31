@@ -239,7 +239,7 @@ fn folders_shown(s : Session) -> Json {
 
 ///|
 /// Change the groups: `{"do": "create", "bodies": [index], "name", "parent"}`, `"rename"` and
-/// `"ungroup"` with `"group"`, or `"move"` with `"bodies"` or `"groups"` into `"group"`, 0 or
+/// `"ungroup"` with `"group"`, `"order"` with `"bodies"` or `"groups"` and `"by"`, or `"move"` with `"bodies"` or `"groups"` into `"group"`, 0 or
 /// nothing for the top.
 #export_name("body_folder")
 pub fn body_folder(text : String) -> String {
@@ -379,6 +379,54 @@ pub fn body_folder(text : String) -> String {
           chosen,
           [..folders.list(component, chosen), ..moved],
         )
+      }
+      // A body, or a group by `groups`, one place up (`by` -1) or down in the list it is in.
+      "order" => {
+        let (moved, own) = bodies_to_group(s, asked)
+        let (component, one) = match (own, list_of(asked.get("groups"))) {
+          (Some(own), _) => (own, moved[0])
+          (None, [Number(id, ..) as one, ..]) if folders.group(id) is Some(g) =>
+            (number_in(g, "component"), one)
+          _ => raise Unfit("Click the bodies first.")
+        }
+        let is_one = (e : Json) => same_entry(e, one)
+        let holder = match one {
+          Number(id, ..) =>
+            folders.group(id).map(g => number_in(g, "parent")).unwrap_or(0.0)
+          _ =>
+            folders.groups
+            .iter()
+            .find_first(g => {
+              holds_bodies(g) &&
+              number_in(g, "component") == component &&
+              list_of(g.get("items")).any(is_one)
+            })
+            .map(g => number_in(g, "id"))
+            .unwrap_or(0.0)
+        }
+        let list = folders.entries(component, holder)
+        // Bodies that no list names come after, in the order they are made.
+        if holder == 0.0 {
+          for b in s.shown {
+            let name = Json::string(b.name)
+            if b.component.to_double() == component &&
+              !list.any(e => same_entry(e, name)) &&
+              !folders.groups.any(g => {
+                holds_bodies(g) &&
+                number_in(g, "component") == component &&
+                list_of(g.get("items")).any(e => same_entry(e, name))
+              }) {
+              list.push(name)
+            }
+          }
+        }
+        guard list.search_by(is_one) is Some(at) else { raise Unfit(gone) }
+        let to = at + number_in(asked, "by").to_int()
+        if to >= 0 && to < list.length() {
+          let one = list.remove(at)
+          list.insert(to, one)
+          folders.set_list(component, holder, list)
+        }
       }
       _ => raise Unfit("Nothing was asked.")
     }

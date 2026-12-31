@@ -1,0 +1,11 @@
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/double",
+}
+
+import {
+  "bobzhang/solidcraft/det",
+} for "wbtest"

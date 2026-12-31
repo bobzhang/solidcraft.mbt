@@ -339,6 +339,29 @@ if (!names.length) {
   check(`a dimension from hole to hole: ${J([based, put, before.missing])}`, before.dimensions.length === 1 && !before.missing.length);
   const again = await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())));
   check("it reads the same once opened again", J(show(again)) === J(before));
+  // What is drawn on the sheet: shapes, a fill, a pattern that SolidCraft 0.70 may refuse, a symbol. It is there once saved and opened again, and one undo takes one step.
+  const draws = (n, what, more) => act({ n, do: what, ...on, ...more }), of = s => J([s.shapes, s.fills, s.symbols, s.placed, s.at_risk]), step = e => (e.undo(), e.state(), show(e));
+  const plate = draws(20, "shape", { shape: "rectangle", points: [[20, 230], [60, 260]] }), round = draws(21, "shape", { shape: "circle", points: [[40, 245], [45, 245]] }), filled = draws(22, "fill", { at: [25, 235], look: "lines" });
+  const own = draws(23, "symbol", { name: "Mark", text: true }), placed = draws(24, "place_symbol", { symbol: own.symbol, at: [100, 245], scale: 0.5, angle: 30, answers: { text: "A" } }), now = show(e), reread = show(await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))));
+  check(`drawn on a sheet: ${J([plate, round, filled, own, placed])}`, now.shapes.length === 5 && now.fills.length === 1 && now.fills[0].box && now.placed.length === 1 && now.placed[0].answers.text === "A" && !now.at_risk.length && !now.left_out.length);
+  check("it is there once opened again", of(reread) === of(now));
+  const bricks = new TextEncoder().encode("*UP,Upright\n90, 0,0, 0,5\n\n"); e.reserve(bricks.length); new Uint8Array(e.memory.buffer, 0, bricks.length).set(bricks);
+  const taken = JSON.parse(e.drawing_give(bricks.length, J({ seed: 40, do: "patterns", drawing: on.drawing }))), risky = act({ n: 25, do: "set_fill", drawing: on.drawing, fill: filled.fill, look: taken.patterns?.[0] });
+  check(`a fill that may be refused is named: ${J([taken, risky])}`, J(show(e).at_risk) === J([filled.fill]));
+  step(e); step(e); check("undone, all is as before", of(show(e)) === of(now));
+  for (let i = 0; i < 5; i++) step(e);
+  check("and the sheet is as it was", J(show(e)) === J(before));
+  // The drawing as a file of its own (.scdwg): opened in the same design without that drawing, it is the same again; a drawing of another design is refused.
+  { const why = e.drawing_file("own", J({ drawing: on.drawing, design: "plate.solidcraft" })), own = Buffer.from(new Uint8Array(e.memory.buffer, 0, e.exported())), bare = await start(fs.readFileSync(new URL("plate.solidcraft", designs)));
+    const take = (design, bytes) => { bare.reserve(bytes.length); new Uint8Array(bare.memory.buffer, 0, bytes.length).set(bytes); return JSON.parse(bare.drawing_give(bytes.length, J({ seed: 60, do: "open_file", design }))); };
+    const other = take("lid.solidcraft", own), kept = JSON.parse(bare.drawings()).drawings.length, back = take("plate.sc", own);
+    check(`a drawing in a file of its own: ${J([why, own.length, other, kept, back])}`, why === "" && /drawing of plate, not of lid/.test(other.error) && !kept && back.drawing === on.drawing && J(show(bare)) === J(before)); }
+  // Settings of the drawing, the sheet and the dimension: on the sheet, the same once opened again, and gone with three undos; a size that is none changes nothing.
+  { const before = show(e), asIs = J(before), id = before.dimensions[0].id, told = () => { const o = JSON.parse(e.drawing_inspect(J({ ...on, id }))); return o.text || o.error; }, was = told(), set = (n, what, to, more = {}) => act({ n, do: "tune_" + what, drawing: on.drawing, ...more, to });
+    const made = [set(70, "drawing", { units: "in", text_height: 5 }), set(71, "sheet", { paper: "a2", portrait: true }, { sheet: on.sheet }), set(72, "dimension", { tolerance: { plus: 0.01, minus: 0.02 }, decimals: 3 }, { dimension: id })], after = show(e), seen = told();
+    const no = set(73, "sheet", { paper: "a99" }, { sheet: on.sheet }), again = show(await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))));
+    check(`settings: ${J([was, seen, made, no, after.size, after.dimensions])}`, !made.some(m => m.error) && J(after.size) === "[420,594]" && seen !== was && /2\.756/.test(seen) && !!no.error && J(show(e)) === J(after) && J(again) === J(after));
+    e.undo(); e.state(); e.undo(); e.state(); e.undo(); e.state(); check("settings undone, all is as before", J(show(e)) === asIs); }
   e.suppress(JSON.parse(e.state()).features.findIndex(f => f.name === "Hole3"), true); e.state();
   const without = show(e);
   const named = [...without.missing, ...without.left_out];
@@ -377,6 +400,62 @@ if (!names.length) {
   const held = await start({ ...captured, assembly: { ...design.assembly, joints: design.assembly.joints.map(j => ({ ...j, starts_at: 60 })) } });
   held.e.set("d3", "15"); check("why the arm stays is said", held.up() === at && held.why() !== ""); held.e.undo(); check("and no longer after undo", held.why() === "");
   console.log(wrong.length ? `joints differ: ${wrong.join("; ")}` : "joints: a part follows what it is joined to, and undo puts it back");
+  if (wrong.length) failed++;
+}
+// A screw of the library goes into both holes of a plate and gets longer there; each is one undo, and what is tried leaves nothing.
+// The plate's triangles are made the same plate again, by both ways, and with fewer of them it is still a mesh.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;
+  const plate = { format: "solidcraft/99", name: "plate", units: "mm", next_id: 9, params: [], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "80", width: "40", height: "12", operation: "new_body", body_names: ["Plate"], param_names: ["d1", "d2", "d3"] },
+    ...[20, 60].map((x, i) => ({ type: "cylinder", id: 2 + i, name: `Cylinder${i + 1}`, suppressed: false, radius: "3.3", height: "30", base: [x, 20, -5], axis: [0, 0, 1], operation: "cut" }))] };
+  const begin = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; if (bytes) { give(e, bytes); check("it opens", e.open(bytes.length, "plate") === ""); e.state(); } return e; };
+  const give = (e, b) => { e.reserve(b.length); new Uint8Array(e.memory.buffer, 0, b.length).set(b); }, file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); };
+  const e = await begin(Buffer.from(J(plate))), was = file(e), key = JSON.parse(e.state()).bodies[0].key, sizes = e => (e.state(), JSON.parse(e.measures())), whole = sizes(e)[0].volume;
+  const walls = JSON.parse(e.faces(0)).flatMap((f, i) => (/cylind/i.test(J(f)) ? [i] : [])), picks = walls.map((face, i) => ({ body: key, face, point: [23.3 + 40 * i, 20, 11] })), screw = J({ family: "socket_head_cap_screw", size: "M6", length: 20, grade: "8.8", picks });
+  check(`two walls: ${J(walls)}`, walls.length === 2);
+  check("the hole tells the size", JSON.parse(e.part_hole(J({ family: "socket_head_cap_screw", picks }))).size === "M6");
+  check("trying a screw", e.standard_part_try(screw) === ""); e.untry(); check("a try leaves nothing", file(e) === was);
+  const made = JSON.parse(e.standard_part(screw)), after = file(e), all = sizes(e); check(`two screws: ${J(made)}`, made.places === 2 && all.length === 3 && near(all[1].volume, 966.1423709569966) && JSON.parse(after).occurrences.map(o => Math.round(o.transform[3][0] * 1e6) / 1e6).join() === "20,60");
+  check("in the file", file(await begin(Buffer.from(after))) === after && JSON.parse(e.standard_parts())[0].size === "M6");
+  const longer = e.standard_part(J({ component: made.component, size: "M6", length: 30, thread: "cosmetic" })); check(`a longer one: ${longer}`, longer.startsWith("{") && near(sizes(e)[1].volume, 1248.8857097800783));
+  e.undo(); check("undo makes it short again", file(e) === after); e.undo(); check("and takes it out", file(e) === was);
+  check("a mesh of it", e.export("stl", "[0]") === ""); const stl = Buffer.from(new Uint8Array(e.memory.buffer, 0, e.exported()));
+  for (const call of ["facet", "rebuild"]) {
+    const m = await begin(); give(m, stl); const got = m[call](stl.length, 1, 0.05, false); if (!got.startsWith("{")) { check(`${call}: ${got}`, false); continue; }
+    const again = await begin(Buffer.from(J({ format: "solidcraft/99", name: "mesh", units: "mm", next_id: 2, params: [], features: [{ type: "import", id: 1, name: "Import1", file: "plate.stl", step: JSON.parse(got).step, suppressed: false }] }))), now = sizes(again);
+    check(`${call} makes the plate: ${J(now)}`, now.length === 1 && now[0].faces === 8 && Math.abs(now[0].volume - whole) < 1);
+  }
+  { const m = await begin(); give(m, stl); const got = m.mesh_step(stl.length, 1, 0.05, false, "plate.stl"), step = got.startsWith("{") ? JSON.parse(got).step : ""; check(`a STEP file of it: ${got.slice(0, 80)}`, /^ISO-10303-21/.test(step)); const again = await begin(Buffer.from(J({ format: "solidcraft/99", name: "mesh", units: "mm", next_id: 2, params: [], features: [{ type: "import", id: 1, name: "Import1", file: "plate.step", step, suppressed: false }] }))), now = sizes(again); check("the STEP file has the plate", now.length === 1 && Math.abs(now[0].volume - whole) < 1); }
+  { const set = J({ family: "socket_head_cap_screw", size: "M6", length: 20, grade: "8.8", picks: [], point: [100, 5, 30], direction: [1, 0, 0] }), got = e.standard_part(set); check(`a screw at a typed place: ${got}`, got.startsWith("{") && JSON.parse(file(e)).occurrences.some(o => o.transform[3].slice(0, 3).join() === "100,5,30")); e.undo(); check("and gone", file(e) === was);
+    const suited = e.standard_part(J({ family: "socket_head_cap_screw", size: "M6", grade: "8.8", picks, auto_length: true, through_bolt: true })); check(`a length to suit: ${suited}`, suited.startsWith("{")); }
+  { const m = await begin(); give(m, stl); const got = m.reduce_mesh(stl.length, 1, 50, true), n = got.startsWith("{") ? JSON.parse(got).triangles : 0, less = Buffer.from(new Uint8Array(m.memory.buffer, 0, m.exported())); check(`fewer triangles: ${got}`, n > 0 && n < stl.readUInt32LE(80) && less.readUInt32LE(80) === n && less.length === 84 + 50 * n); }
+  console.log(wrong.length ? `standard parts and meshes differ: ${wrong.join("; ")}` : "a screw sits in each hole it is given, takes another length there and goes with undo; a mesh becomes the solid it was made from");
+  if (wrong.length) failed++;
+}
+// A weld where two plates meet is in the file and comes back from it, stands with its bead, and each change is one undo;
+// what is only shown leaves nothing, and a kind that can't be laid is refused and changes nothing.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, J = JSON.stringify;
+  const slab = (id, name, corner, [l, w, h]) => ({ type: "box", id, name: `Box${id}`, suppressed: false, corner, length: l, width: w, height: h, operation: "new_body", body_names: [name], param_names: [0, 1, 2].map(k => `d${id * 3 + k}`) });
+  const tee = { format: "solidcraft/99", name: "tee", units: "mm", next_id: 9, params: [], features: [slab(1, "Base", [0, 0, 0], ["100", "60", "10"]), slab(2, "Web", [0, 26, 10], ["100", "8", "40"])] };
+  const begin = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "tee") === ""); e.state(); return e; };
+  const file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); }, list = e => JSON.parse(e.weld_list());
+  const e = await begin(Buffer.from(J(tee))), was = file(e), key = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name === "F1:+z");
+  const lay = (weld, more = {}) => J({ act: "lay", weld: { weld_type: "fillet", size: { z: "5" }, size_by_leg: true, face: "flat", process: "135", ...weld }, picks: [{ body: key, face, point: [60, 26, 10] }], ...more });
+  const tried = JSON.parse(e.weld_preview(lay({}))); check(`shown first: ${tried.error}`, tried.places?.length > 0 && file(e) === was);
+  const made = e.weld(lay({})), after = file(e), one = list(e).welds; check(`laid: ${made}`, made.startsWith("{") && one.length === 1 && one[0].status === "built" && one[0].places.length > 0 && JSON.parse(after).welds?.[0].settings.size.z === 5);
+  const again = await begin(Buffer.from(after)); check("in the file", file(again) === after && list(again).welds[0]?.status === "built");
+  const id = one[0]?.id, step = (what, text, good) => { const before = file(e), got = e.weld(J(text)); check(`${what}: ${got}`, (got === "" || got.startsWith("{")) && good(JSON.parse(file(e)))); e.undo(); check(`undo of: ${what}`, file(e) === before); };
+  step("suppress", { act: "suppress", ids: [id], on: true }, () => list(e).welds[0].status === "suppressed");
+  step("data", { act: "edit", ids: [id], set: { wps: "WPS-017" }, clear: ["process"] }, d => d.welds[0].settings.wps === "WPS-017" && !d.welds[0].settings.process);
+  step("class", { act: "class", class: "EXC2" }, d => d.weld_execution_class === "EXC2"); step("order", { act: "order", ids: [id] }, () => list(e).order.length === 1); step("delete", { act: "delete", ids: [id] }, d => !d.welds?.length);
+  const no = e.weld(lay({ weld_type: "butt", size: {} })); check(`a butt weld is refused: ${no}`, no !== "" && !no.startsWith("{") && file(e) === after);
+  { const twice = e.weld(J({ act: "copy", id, offset: [0, 0, 0] })); check(`a copy in place: ${twice}`, /twice/.test(twice) && file(e) === after); }
+  step("its bead a body", { act: "bodies", ids: [id] }, d => d.features.length === 3 && list(e).welds[0].status === "converted");
+  step("a look", { act: "look", id, look: { colour: [200, 30, 30], font_size: 20 } }, d => d.welds[0].settings.symbol_look?.font_size === 20); step("all looks", { act: "look", look: { line_width: 2 } }, d => d.weld_symbol_look?.line_width === 2);
+  step("a place", { act: "place", id, offset: [2, 30, -4], along: 0.25 }, d => J(d.welds[0].symbol_place) === J({ offset: [2, 30, -4], along: 0.25 })); step("hidden", { act: "show", ids: [id], on: false }, d => J(d.visibility?.hidden_weld_symbols) === J([id])); step("its symbol deleted", { act: "symbols", ids: [id], on: false }, d => d.welds[0].symbol_deleted === true);
+  check("the list as a file", /"W1"|"1"/.test(JSON.parse(e.weld_file("csv")).text ?? "")); e.undo(); check("undo takes it out", file(e) === was);
+  console.log(wrong.length ? `welds differ: ${wrong.join("; ")}` : "a weld is in the file, stands with its bead when it is opened again, and goes with undo");
   if (wrong.length) failed++;
 }
 // Named views, notes and properties are in the file, come back from it, and one undo takes each out.
@@ -502,7 +581,81 @@ if (!names.length) {
   check("listed apart", one === "KB" && two === "KB (K:2)"); check("painted", e.paint(two, 200, 10, 20, 0.5) === "" && bodies().every(b => b.color.join() === "200,10,20" && b.opacity === 0.5) && Object.keys(file().appearances.bodies).join() === "KB");
   e.undo(); check("undone", !file().appearances?.bodies); check("no such body", e.paint("KB (K:3)", 1, 2, 3, 1) !== "" && !file().appearances?.bodies);
   check("touches as a box", e.robot_say(JSON.stringify({ bodies: [two], shape: "box" })) === "" && JSON.stringify(file().collision_shapes) === '{"KB":"box"}');
+  const gold = { name: "Gold", color: [220, 180, 40], opacity: 1, pbr: { metallic: 1, roughness: 0.3, dielectric_ior: 1.5 } }; check("a whole look", e.give_look(JSON.stringify({ body: two, look: { ...gold, origin: {} } })) === "" && JSON.stringify(file().appearances.bodies) === JSON.stringify({ KB: gold }) && JSON.stringify(JSON.parse(e.look_of(two)).look) === JSON.stringify(gold));
   console.log(wrong.length ? `a further copy of a part: not so: ${wrong.join("; ")}` : "a further copy of a part is painted as the part, and so is what it touches others with");
+  if (wrong.length) failed++;
+}
+// Assemble Mode: what is moved in it is one step for undo once it is finished, is gone when it is cancelled and can be brought back, and what makes shapes waits. Contacts that are meant are in the file.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, e = (await WebAssembly.instantiate(module, {})).exports, at = x => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [x, 0, 0, 1]];
+  const box = (id, component, body, d) => ({ type: "box", id, name: `Box${id}`, suppressed: false, component, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: [body], param_names: [0, 1, 2].map(i => `d${d + i}`) });
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "loose", units: "mm", next_id: 9, params: [], components: [{ id: 5, name: "K", parent: 0 }, { id: 6, name: "L", parent: 0 }], occurrences: [5, 6].map(id => ({ id: id + 2, component: id, parent: 0, name: `${id === 5 ? "K" : "L"}:1`, transform: at((id - 5) * 30), grounded: false })), features: [box(1, 5, "KB", 1), box(2, 6, "LB", 4)] }));
+  e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "loose") === ""); e.state();
+  const file = () => { e.state(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString(); }, mode = act => JSON.parse(e.assemble(act)), move = (part, by) => e.assemble_drop(JSON.stringify({ path: [part], at: [0, 0, 0], to: by })), was = file();
+  check("begun", mode("begin").on && file() === was);
+  check("a try leaves nothing", e.assemble_try(JSON.stringify({ path: [8], at: [0, 0, 0], to: [0, 9, 0] })) === "" && (e.untry(), file() === was));
+  check("moved twice", move(7, [0, 0, 40]) === "" && move(8, [5, 0, 0]) === "" && mode("state").changes === 2); const moved = file();
+  check("what makes shapes waits", /Finish Assemble first/.test(e.suppress(0, true)) && /Finish Assemble first/.test(e.delete_step(1)) && file() === moved);
+  check("a size may change", e.set("d3", "8") === ""); e.undo(); check("and back", file() === moved && mode("state").changes === 2);
+  check("finished", !mode("finish").on && file() === moved); e.undo(); check("one undo takes it all back", file() === was); e.redo(); check("redo brings it again", file() === moved); e.undo();
+  mode("begin"); move(7, [1, 2, 3]); const other = file(); check("cancelled", other !== was && !mode("cancel").on && file() === was); e.undo(); check("what was cancelled comes back", file() === other); e.undo();
+  mode("begin"); for (let i = 0; i < 105; i++) move(8, [1, 0, 0]); const no = mode("cancel"); check(`too long ago to cancel: ${JSON.stringify(no)}`, !!no.error && mode("state").on && !mode("finish").on); e.open(((e.reserve(text.length), new Uint8Array(e.memory.buffer, 0, text.length).set(text)), text.length), "loose"); check("another design ends the mode", !mode("state").on); const fresh = file();
+  const meant = o => JSON.parse(e.meant(JSON.stringify(o))), one = meant({ act: "add", a: "KB", b: "LB", reason: "Glued" }); check(`meant: ${JSON.stringify(one)}`, one.pairs?.length === 1 && one.pairs[0].reason === "Glued" && file() !== fresh);
+  const kept = Buffer.from(file()); e.reserve(kept.length); new Uint8Array(e.memory.buffer, 0, kept.length).set(kept); e.open(kept.length, "loose"); check("meant once opened again", JSON.stringify(meant({ act: "list" })) === JSON.stringify(one)); check("no longer meant", meant({ act: "remove", a: one.pairs[0].a_side, b: one.pairs[0].b_side }).pairs.length === 0); e.undo(); check("meant again with undo", meant({ act: "list" }).pairs.length === 1);
+  console.log(wrong.length ? `Assemble Mode: not so: ${wrong.join("; ")}` : "Assemble Mode: one undo for all that was done in it, or all put back; shapes wait; contacts that are meant are kept");
+  if (wrong.length) failed++;
+}
+// The everyday changes of how things are shown and where a sketch lies: each is in the file, is there when that is opened again, and one undo takes it back. What only tells something changes nothing.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, fresh = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "all") === ""); e.state(); return e; };
+  const line = (id, a, b) => ({ id, type: "line", a, b, construction: false }), points = [[0, 0], [5, 5], [15, 5], [15, 9], [5, 9]].map((pos, i) => ({ id: i ? `p${i}` : "origin", pos, fixed: !i })), look = { name: "Custom", color: [200, 30, 30], opacity: 1 };
+  const text = Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "all", units: "mm", next_id: 20, params: [], appearances: { bodies: { Plate: look, Post: look } }, components: [{ id: 10, name: "K", parent: 0 }], occurrences: [{ id: 11, component: 10, parent: 0, name: "K:1", transform: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [60, 0, 0, 1]], grounded: false }], features: [
+    { type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: ["Plate"], param_names: ["d1", "d2", "d3"] }, { type: "box", id: 2, name: "Box2", suppressed: false, component: 10, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: ["Part"], param_names: ["d4", "d5", "d6"] },
+    { type: "sketch", id: 3, name: "Sketch1", suppressed: false, plane: { type: "origin", name: "XY" }, sketch: { points, curves: [line("l1", 1, 2), line("l2", 2, 3), line("l3", 3, 4), line("l4", 4, 1)], constraints: [] } }, { type: "extrude", id: 4, name: "Extrude1", suppressed: false, sketch: 3, profiles: { type: "all" }, extent: { distance: "9", convention: "total_distance", direction: "positive" }, operation: "new_body", body_names: ["Post"], param_names: ["d7"] },
+    { type: "construction_plane", id: 5, name: "Plane1", suppressed: false, plane: { type: "offset", base: { type: "origin", name: "XY" }, distance: "30" }, param_names: ["d8"] }] }));
+  let e = await fresh(text); const file = (of = e) => Buffer.from(new Uint8Array(of.memory.buffer, 0, of.save())).toString(), was = file(), bodies = JSON.parse(e.state()).bodies, plate = bodies.find(b => b.name === "Plate"), top = JSON.parse(e.faces(bodies.indexOf(plate))).findIndex(f => f.name.endsWith("+z"));
+  const all = [["a sketch on another plane", "replane", { sketch: "3", plane: "XZ" }, f => f.features[2].plane.name === "XZ"], ["on a plane of its own", "replane", { sketch: "3", construct: 5 }, f => f.features[2].plane.feature === 5, false], ["without its edge lines", "show_so", { act: "edges", bodies: ["Plate"], show: false }, f => f.edgeless_bodies.join() === "Plate"], ["a part turned off", "show_so", { act: "enable", paths: [[11]], on: false }, f => JSON.stringify(f.visibility.disabled_occurrences) === "[[11]]"],
+    ["a print face", "print_face", { body: plate.key, face: top, point: [10, 5, 5] }, f => f.print_faces.Plate.name === "F1:+z"], ["one look for another", "replace_look", { from: look, to: { name: "Custom", color: [0, 90, 200], opacity: 0.5 } }, f => ["Plate", "Post"].every(b => f.appearances.bodies[b].color.join() === "0,90,200")], ["a sketch that is used is shown", "sketch_look", { ids: [3], show: true }, f => f.visibility.shown_sketches.join() === "3"], ["and one is hidden", "sketch_look", { ids: [3], show: false }, f => f.visibility.hidden_sketches.join() === "3"], ["the colour of a sketch", "sketch_look", { id: 3, color: [255, 0, 0] }, f => f.features[2].sketch.view.color.join() === "255,0,0"], ["how large a plane is drawn", "keepsake", { do: "plane_size", id: 5, extent: [-20, -10, 20, 10] }, f => JSON.stringify(f.plane_extents).includes("-20")]];
+  for (const [what, call, asked, good, sure = true] of all) {
+    const why = e[call](JSON.stringify(asked)); if (why && !sure) continue; if (why) { wrong.push(`${what}: ${why}`); continue; }
+    e.state(); const now = file(); let fine = false; try { fine = good(JSON.parse(now)); } catch {} check(`${what} is in the file`, fine); const again = await fresh(Buffer.from(now)); check(`${what} is there again`, file(again) === now && JSON.stringify(JSON.parse(again.state()).bodies.map(b => b.name)) === JSON.stringify(JSON.parse(e.state()).bodies.map(b => b.name))); e.undo(); e.state(); check(`${what}, undone`, file() === was);
+  }
+  const lines = JSON.parse(e.sketch_lines("3")).sketches[0]; check("the lines of a sketch that is used", !lines.shown && lines.lines.length === 4); check("what an expression comes to", JSON.parse(e.work_out("d1 / 2 + 3 mm")).value === 13 && !!JSON.parse(e.work_out("nothing")).error); check("the looks there are", JSON.parse(e.looks_used()).looks[0].bodies.length === 2); check("telling changes nothing", file() === was);
+  check("what isn't there is refused", e.replane(JSON.stringify({ sketch: "77", plane: "XZ" })) !== "" && e.sketch_look(JSON.stringify({ id: 77, color: [1, 2, 3] })) !== "" && e.replace_look(JSON.stringify({ from: { ...look, color: [1, 1, 1] }, to: look })) !== "" && file() === was);
+  console.log(wrong.length ? `how things are shown: not so: ${wrong.join("; ")}` : "a sketch's plane, colours, edge lines, print faces and what is turned off are in the file, and each has its undo");
+  if (wrong.length) failed++;
+}
+// A sketch's own view, its outlines of bodies and what is written with its sizes: each is in the file and there again, and each has its undo in the sketch.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, fresh = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "sk") === ""); e.state(); return e; };
+  const e = await fresh(Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "sk", units: "mm", next_id: 20, params: [], features: [{ type: "box", id: 1, name: "Box1", suppressed: false, corner: [0, 0, 0], length: "20", width: "10", height: "5", operation: "new_body", body_names: ["Plate"], param_names: ["d1", "d2", "d3"] }] })));
+  const file = of => Buffer.from(new Uint8Array(of.memory.buffer, 0, of.save())), key = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name.endsWith("+z")), on = { body: key, face, point: [10, 5, 5] }, act = x => e.sketch_do(JSON.stringify(x)), st = () => JSON.parse(e.sketch_state());
+  check("begun", e.sketch_begin(JSON.stringify({ face: on })) === "" && act({ do: "project", face: on }) === ""); for (const x of [30, 40, 50]) check("a line", act({ do: "line", points: [{ x, y: 0 }, { x, y: 20 }] }) === ""); for (const y of [5, 15]) check("a line across", act({ do: "line", points: [{ x: 25, y }, { x: 55, y }] }) === ""); check("a size", act({ do: "dimension", points: [], curves: [4], x: 27, y: 10 }) === "");
+  const id = st().constraints.find(c => c.value != null).id, link = st().curves[0].linked;
+  check("what hangs together", e.sketch_chain(0) === "[0,1,2,3]" && e.sketch_chain(4) === "[4]");
+  for (const [what, asked, good] of [["frozen", { do: "link", links: [link], frozen: true }, s => s.links[link]?.frozen], ["hidden", { do: "link", links: [link], hidden: true }, s => s.curves.filter(c => c.gone).length === 4], ["without its points", { do: "view", name: "hide_points", on: true }, s => s.view.hide_points && s.points.slice(1).every(p => p.gone)], ["a tolerance", { do: "annotate", id, tolerance: "plus_minus", upper: "0.1", lower: "-0.05", count: "4" }, s => s.constraints.find(c => c.id === id).written === "4× 20 +0.1/-0.05"], ["a line drawn across", { do: "trim_path", points: [{ x: 27, y: 10 }, { x: 53, y: 10 }] }, s => s.curves.length === 12]]) {
+    const was = JSON.stringify(st()); check(`${what} is done`, act(asked) === "" && good(st())); e.sketch_step(true); check(`${what}, undone`, JSON.stringify({ ...st(), canRedo: false }) === JSON.stringify({ ...JSON.parse(was), canRedo: false })); e.sketch_step(false); check(`${what}, again`, good(st()));
+  }
+  check("a wrong tolerance is refused", act({ do: "annotate", id, tolerance: "fit", fit: "Hh7" }) !== "" && st().constraints.find(c => c.id === id).written === "4× 20 +0.1/-0.05"); check("kept", e.sketch_end(true) === ""); e.state();
+  const kept = file(e), again = await fresh(kept), sk = JSON.parse(kept.toString()).features[1].sketch; check("in the file", sk.links[0].frozen && sk.links[0].hidden && sk.view.hide_points && sk.constraints.some(c => c.count === 4 && c.tolerance.plus === 0.1)); check("there again", file(again).equals(kept));
+  { const n = await fresh(kept); n.sketch_begin(JSON.stringify({ sketch: "20" })); const c = JSON.parse(n.sketch_state()).constraints.find(c => c.value != null).id, go = x => n.sketch_do(JSON.stringify(x)); check("a size that measures has a name", go({ do: "driven", id: c }) === "" && go({ do: "name", id: c, name: "d1" }) !== "" && go({ do: "name", id: c, name: "span" }) === "" && n.sketch_end(true) === ""); n.state(); check("a formula reads it", n.set("d2", "span / 2") !== "" && n.param(JSON.stringify({ act: "add", name: "half", expression: "span / 2", unit: "mm", comment: "" })) === "" && JSON.parse(n.state()).params.find(p => p.name === "half").value === 10);
+    n.sketch_begin(JSON.stringify({ sketch: "20" })); check("it gives the size under its name", go({ do: "driven", id: c }) === "" && n.sketch_end(true) === "" && (n.state(), n.set("span", "30")) === "" && JSON.parse(n.state()).params.find(p => p.name === "half").value === 15); }
+  again.set("d1", "30"); again.state(); const right = () => Math.max(...JSON.parse(again.sketch_shape("20")).curves.filter(c => c.linked).flatMap(c => c.path.map(p => p[0]))); check("frozen lines stay", right() === 20); again.sketch_begin(JSON.stringify({ sketch: "20" })); check("followed again", again.sketch_do(JSON.stringify({ do: "link", links: [link], frozen: false })) === "" && again.sketch_end(true) === ""); again.state(); check("they are where the body is", right() === 30);
+  console.log(wrong.length ? `what is shown of a sketch: not so: ${wrong.join("; ")}` : "a sketch's view, frozen and hidden outlines, tolerances and a trim along a line are kept, and each can be undone");
+  if (wrong.length) failed++;
+}
+// Lines that follow another edge from now on keep what is constrained to them; what leaves other lines is refused.
+{
+  const wrong = [], check = (what, good) => { if (!good) wrong.push(what); }, box = (id, name, corner) => ({ type: "box", id, name: `Box${id}`, suppressed: false, corner, length: "20", width: "10", height: "5", operation: "new_body", body_names: [name] });
+  const start = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "links") === ""); e.state(); return e; };
+  const e = await start(Buffer.from(JSON.stringify({ format: "solidcraft/99", name: "links", units: "mm", next_id: 9, params: [], features: [box(1, "A", [0, 0, 0]), box(2, "B", [50, 7, 0])] })));
+  const act = o => e.sketch_do(JSON.stringify(o)), sketch = () => JSON.parse(e.sketch_state()), follows = () => JSON.parse(e.sketch_follows()), top = i => { const { key } = JSON.parse(e.state()).bodies[i]; return { face: { body: key, face: JSON.parse(e.faces(i)).findIndex(f => /\+z/.test(f.name)), point: i ? [55, 12, 5] : [5, 5, 5] } }; }, right = () => Math.max(...sketch().curves.filter(c => c.linked).flatMap(c => c.path.map(p => p[0])));
+  const a = top(0), b = top(1); check("an outline", [e.sketch_begin('{"plane":"XY"}'), act({ do: "project", ...a }), act({ do: "line", points: [{ x: 3, y: 30 }, { x: 9, y: 34 }] }), act({ do: "constrain", kind: "parallel", curves: [0, 4], points: [] })].every(x => x === ""));
+  check("told", follows().length === 1 && follows()[0].name === "A" && follows()[0].curves.length === 4 && right() === 20);
+  const link = follows()[0].id; check("another face", act({ do: "relink", link, ...b }) === "" && right() === 70 && follows()[0].name === "B" && sketch().constraints.length === 1 && sketch().curves.length === 5);
+  const kept = sketch(); check("one edge for four is refused", act({ do: "relink", link, edge: { body: b.face.body, edge: 0 } }) !== "" && JSON.stringify(sketch()) === JSON.stringify(kept)); check("kept", e.sketch_end(true) === ""); e.state();
+  const again = await start(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save()))); again.sketch_begin(JSON.stringify({ sketch: String(JSON.parse(again.state()).features.at(-1).id) })); check("in the file", JSON.parse(again.sketch_follows())[0].name === "B");
+  console.log(wrong.length ? `lines that follow another edge: not so: ${wrong.join("; ")}` : "lines that follow another edge keep what is constrained to them");
   if (wrong.length) failed++;
 }
 // A step saved with the number another edge or face has now goes by the place: its tool marks that one, and OK gives the step its present name.
@@ -525,7 +678,77 @@ if (!names.length) {
     const plain = a.ok({}); check(`${what}: OK: ${J([plain.why, plain.names, plain.note])}`, plain.why === "" && J(plain.names) === names && plain.places === 1 && !plain.note && plain.body === b.first.body);
     const other = (await look(was)).ok({ [change]: "0.2" }), same = b.ok({ [change]: "0.2" }); check(`${what}: another size: ${J([other.why, other.names, other.note])}`, other.why === "" && J(other.names) === names && other.places === 1 && !other.note && other.body === same.body);
   }
+  // Its place is as near to two like edges: it is found as SolidCraft finds it, with a word, and the tool marks that one.
+  design.features[0].sketch.points[2].pos = [14.94, 0.03];
+  const tie = await look({ type: "fillet", edges: [[-2.333831507843543, -13.235816200484075, 0.015]], edge_names: [edge("F4:blend(F2:side:c1~4)")], radius: "0.005" });
+  const kept = tie.ok({}); check(`between two: ${J([tie.first.note, tie.first.body, tie.form.edges, kept])}`, /found by geometry/.test(tie.first.note) && tie.form.edges.length === 1 && kept.why === "" && kept.body === tie.first.body);
   console.log(wrong.length ? `a step that goes by the place: not so: ${wrong.join("; ")}` : "a step that goes by the place picked is shown there, and gets the present name with OK");
+  if (wrong.length) failed++;
+}
+// A cable route stays in the file with all it has, a cable's installation too, and each change is one undo.
+if (!names.length) {
+  const wrong = [], check = (what, right) => { if (!right) wrong.push(what); }, J = JSON.stringify, grid = at => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [...at, 1]];
+  const box = (id, component, size) => ({ id, name: `Box${id}`, type: "box", corner: [0, 0, 0], length: size[0], width: size[1], height: size[2], operation: "new_body", body_names: [`Part${component}`], component });
+  const design = { format: "solidcraft/99", name: "cable", units: "mm", next_id: 30, params: [], features: [box(10, 1, ["60", "40", "10"]), box(11, 2, ["20", "20", "20"])], components: [1, 2].map(id => ({ id, name: `C${id}`, parent: 0 })), occurrences: [1, 2].map(id => ({ id: 20 + id, component: id, parent: 0, name: `C${id}:1`, grounded: true, transform: grid([id === 2 ? 100 : 0, 0, 0]) })) };
+  const begin = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "cable") === ""); e.state(); return e; };
+  const file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); }, list = e => JSON.parse(e.cable_routes()), e = await begin(Buffer.from(J(design))), was = file(e);
+  const step = (what, change, right) => { const before = file(e), got = e.route_do(J(change)); check(`${what}: ${got}`, got === "" && right(list(e)[0])); const now = file(e); e.undo(); check(`undo of: ${what}`, file(e) === before); e.redo(); check(`redo of: ${what}`, file(e) === now); };
+  step("made", { do: "create", anchors: [{ path: [21], at: [30, 20, 10], direction: [0, 0, 1] }, { path: [22], at: [110, 10, 20], direction: [0, 0, -1] }], od: 5, cut: 160 }, r => r?.anchors.length === 2 && Math.abs(r.lengths[0] - 160) < 1e-9);
+  const route = list(e)[0]?.id, said = JSON.parse(e.route_check(J({ route, against: [[22]], body: true }))); check(`checked: ${said.error}`, said.cable?.tightest?.mm > 0 && ["apart", "overlaps"].includes(said.overlaps?.[0].verdict));
+  step("installed", { do: "accept", route }, r => r?.accepted); step("named", { do: "rename", route, name: "Harness" }, r => r?.name === "Harness" && r.accepted); const all = file(e), again = await begin(Buffer.from(all)); check("in the file", file(again) === all && J(list(again)) === J(list(e)));
+  step("deleted", { do: "delete", route }, r => !r); check("a design without routes has none", !/rout/.test(was));
+  console.log(wrong.length ? `cable routes: not so: ${wrong.join("; ")}` : "a cable route stays in the file with its installation, and each change is one undo");
+  if (wrong.length) failed++;
+}
+// An edge of a chamfer that a notch cut in pieces: a step keeps its name, so that it is refused rather than on another piece after a change.
+if (!names.length) {
+  const J = JSON.stringify, box = (id, corner, [length, width, height], operation) => ({ type: "box", corner, length, width, height, operation, id, name: `S${id}`, suppressed: false, ...(operation === "cut" ? {} : { body_names: ["A"] }) });
+  const design = { format: "solidcraft/98", name: "band", units: "mm", params: [], features: [box(1, ["0", "0", "0"], ["40", "30", "10"], "new_body"), box(2, ["15", "-1", "6"], ["8", "12", "10"], "cut"), { type: "chamfer", edges: [[5, 0, 10], [30, 0, 10]], distance: "0.8", id: 3, name: "S3", suppressed: false }], next_id: 5 };
+  // The edge by SolidCraft's name for it, though the pick saved with it is on the other piece now.
+  const old = { type: "chamfer", id: 9, name: "C", suppressed: false, edges: [[7.5, 0.8, 10]], edge_names: ["F1:+z|F3:blend(F1:+z|F1:-y~2)#[F1:+x,F2:+x]"], distance: "0.1", tangent_chain: false };
+  const begin = async d => { const e = (await WebAssembly.instantiate(module, {})).exports, text = Buffer.from(J(d)); e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); const why = e.open(text.length, "band"); return [e, why, JSON.parse(e.state()).bodies[0].key]; };
+  const [two] = await begin({ ...design, features: [...design.features, old], next_id: 12 }), form = JSON.parse(two.step_form(3)), [e, why, body] = await begin(design);
+  const said = e.add(J({ kind: "chamfer", title: "Chamfer", fields: { distance: "0.1" }, edges: [{ body, edge: form.edges[0]?.edge, point: [31.5, 0.8, 10] }], bodies: [], spots: [] })), made = JSON.parse(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString()).features.at(-1);
+  const good = why === "" && said === "" && made.type === "chamfer" && Math.abs(made.edges[0][0] - 31.5) < 1e-9 && made.edge_names?.[0].includes(":blend(");
+  console.log(good ? "an edge of a chamfer in pieces is found by its name, and saved with one" : `an edge of a chamfer in pieces: not so: ${J([why, said, made, form.edges])}`); if (!good) failed++;
+}
+// Shaft Splines from the tool: SolidCraft's shaft_spline.insert writes these steps for the same numbers.
+if (!names.length) {
+  const wrong = [], check = (what, right) => { if (!right) wrong.push(what); }, J = JSON.stringify, sorted = f => J(Object.fromEntries(Object.entries(f).filter(([k]) => !["id", "suppressed", "param_names"].includes(k)).sort(([a], [b]) => (a < b ? -1 : 1))));
+  const cut = {"name": "Shaft Spline1", "face_names": ["F1:side", "F1:bottom"], "type": "shaft_spline", "shaft": [0, 16.5, 8], "shaft_start": [8.25, 0, 0], "form": "straight", "make": "shaft", "teeth": "6", "length": "20 mm", "major_diameter": "33 mm", "minor_diameter": "28 mm", "tooth_width": "6 mm", "root_round": "0 mm", "tip_corner": "plain", "major_clearance": "0.3 mm", "minor_clearance": "0.2 mm", "hub_tip_round": "0 mm", "side_clearance": "0.05 mm", "hub_root_round": "0 mm", "master": "none"}, two = {"name": "Shaft Spline1", "body_names": ["Spline Shaft", "Spline Hub"], "type": "shaft_spline", "form": "straight", "make": "both", "teeth": "6", "length": "20 mm", "major_diameter": "28 mm", "minor_diameter": "23 mm", "tooth_width": "6 mm", "root_round": "0 mm", "tip_corner": "plain", "major_clearance": "0.3 mm", "minor_clearance": "0.2 mm", "hub_tip_round": "0 mm", "side_clearance": "0.05 mm", "hub_root_round": "0 mm", "hub_diameter": "40 mm", "master": "tooth_out", "master_angle": "30 deg"};
+  const design = { format: "solidcraft/99", name: "spline", units: "mm", next_id: 9, params: [], features: [{ id: 1, name: "Shaft", type: "cylinder", base: [0, 0, 0], axis: [0, 0, 1], radius: "16.5", height: "60", operation: "new_body", body_names: ["Shaft"], suppressed: false }] };
+  for (const [what, want] of [["cut", cut], ["two new", two]]) {
+    const e = (await WebAssembly.instantiate(module, {})).exports, text = Buffer.from(J(design)), last = () => JSON.parse(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString()).features.at(-1);
+    e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "spline") === "");
+    const body = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name.endsWith(":side"));
+    const { type, name, form, make, tip_corner, master, shaft, shaft_start, face_names, body_names, ...sizes } = want, picks = shaft ? { spline_shaft: { body, face, point: shaft } } : {};
+    check(`${what}: made`, e.add(J({ kind: type, title: "Shaft Spline", fields: { form, make, tip_corner, master, ...sizes, ...picks }, edges: [], bodies: [], spots: [] })) === "");
+    e.state(); const made = last(), again = JSON.parse(e.step_form(1)); check(`${what}: ${sorted(made)}`, sorted(made) === sorted(want));
+    check(`${what}: with OK the same: ${J(again).slice(0, 300)}`, !again.error && !again.lost.length && e.redefine(1, J({ ...again, title: name }), 2) === "" && J(last()) === J(made));
+  }
+  console.log(wrong.length ? `shaft splines: not so: ${wrong.join("; ")}` : "shaft splines from the tool are saved as SolidCraft writes them");
+  if (wrong.length) failed++;
+}
+// A Form beside the design: no change of the design touches it, and what is kept of it brings it back.
+if (!names.length) {
+  const wrong = [], check = (what, right) => { if (!right) wrong.push(what); }, J = JSON.stringify, e = (await WebAssembly.instantiate(module, {})).exports, ask = o => JSON.parse(e.form(J(o)));
+  const open = () => { const text = Buffer.from('{"format":"solidcraft/99","name":"form","units":"mm","next_id":1,"params":[],"features":[]}'); e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); return e.open(text.length, "form"); };
+  const drawn = part => { const n = e.form_drawn(part); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString("base64"); };
+  check("it opens", open() === ""); check("a Form is made", ask({ do: "new", kind: "box" }).faces?.length === 24);
+  check("an untouched one is no work", ask({ do: "look" }).worked === false);
+  ask({ do: "hold", faces: [3] }); ask({ do: "pull", move: [0, 0, 12] }); check("one pull is one step", ask({ do: "drop" }).undo === 1);
+  ask({ do: "freeze", vertices: [0], on: true }); ask({ do: "tool", tool: "crease", edges: [[0, 1]], sharpness: "4" });
+  const own = ask({ do: "look" }), picture = drawn(-1), kept = ask({ do: "kept" });
+  check("a step of the design", e.add(J({ kind: "box", title: "Box", fields: { length: "5", width: "5", height: "5", corner: ["0", "0", "0"], operation: "new_body" }, edges: [], bodies: [], spots: [] })) === ""); e.state();
+  check("leaves the Form", J(ask({ do: "look" })) === J(own) && drawn(-1) === picture); e.undo(); e.state(); check("and so does Undo", J(ask({ do: "look" })) === J(own));
+  check("opening a design ends it", open() === "" && ask({ do: "look" }).active === false);
+  const back = ask({ do: "restore", kept }); check(`it comes back: ${back.error || ""}`, back.active && back.worked && J(back.faces) === J(own.faces) && J(back.frozen) === "[0]" && J(back.creases) === J(own.creases) && drawn(-1) === picture);
+  check("a new one doesn't take its place", /has been changed/.test(ask({ do: "new", kind: "box" }).error || "") && drawn(-1) === picture);
+  // With another Form beside it.
+  ask({ do: "close" }); const first = ask({ do: "new", kind: "box", segments: ["3", "3", "3"] }), rim = f => f.flatMap((q, i) => q.map((a, k) => [a, q[(k + 1) % 4]])), top = first.faces.map((q, i) => i).filter(i => first.faces[i].every(v => first.faces[0].includes(v)));
+  check("one face", top.length === 1); const cut = ask({ do: "unweld", edges: rim([first.faces[0]]) }), two = cut.error ? null : ask({ do: "kept" }), beside = two && drawn(cut.parts[0].id);
+  check(`taken apart: ${cut.error || ""}`, cut.parts?.length === 1); open(); const both = two && ask({ do: "restore", kept: two }); check(`both come back: ${both?.error || ""}`, both?.parts?.length === 1 && drawn(both.parts[0].id) === beside);
+  console.log(wrong.length ? `Forms: not so: ${wrong.join("; ")}` : "a Form stays as it is whatever happens to the design, and comes back from what is kept of it");
   if (wrong.length) failed++;
 }
 if (!names.length) {

@@ -20,19 +20,21 @@ export default page => {
   const remembered = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* a private window */ } } };
   let on = remembered.get("unsaved") !== "off", said = !!remembered.get("unsaved-said");
   let work = 0, id = "", timer = 0, dirty = false, safe = true, line = Promise.resolve();
-  const next = () => { id = `${tab}-${++work}`; dirty = false; safe = true; clearTimeout(timer); };
+  // Whether the design itself has changes, and the Form worked on beside it, which no file has.
+  let changed = false, form = "";
+  const next = () => { id = `${tab}-${++work}`; dirty = changed = false; form = ""; safe = true; clearTimeout(timer); };
   next();
   /** One after the other, so that an older state never comes last. */
   const inTurn = f => (line = line.then(f, f));
 
   function keep() {
     clearTimeout(timer);
-    const now = page.kept(), mine = id;
+    const now = page.kept(), mine = id, beside = form;
     if (!on || !now || !dirty) return;
     return inTurn(async () => {
       // Saved or left meanwhile.
       if (mine === id && !dirty) return false;
-      try { await wait((await store("readwrite")).put({ id: mine, tab, name: now.name, at: Date.now(), bytes: now.bytes.slice() })); if (mine === id) safe = page.kept() === null || page.kept().bytes === now.bytes; if (!said) { said = true; remembered.set("unsaved-said", "1"); page.say("Changes you haven't saved are kept in this browser, on this computer only, for " + DAYS + " days. Under Designs you can delete them or turn this off.", true); } return true; } catch { /* a private window, or no room: closing the tab asks first */ return false; }
+      try { await wait((await store("readwrite")).put({ id: mine, tab, name: now.name, at: Date.now(), bytes: now.bytes.slice(), ...(beside ? { form: beside } : {}) })); if (mine === id) safe = beside === form && (page.kept() === null || page.kept().bytes === now.bytes); if (!said) { said = true; remembered.set("unsaved-said", "1"); page.say("Changes you haven't saved are kept in this browser, on this computer only, for " + DAYS + " days. Under Designs you can delete them or turn this off.", true); } return true; } catch { /* a private window, or no room: closing the tab asks first */ return false; }
     });
   }
   const forget = which => inTurn(async () => { try { await wait((await store("readwrite")).delete(which)); } catch { /* none is kept */ } });
@@ -59,7 +61,7 @@ export default page => {
   /** Keeping it, on or off. Off: what this tab kept goes too; what other tabs left stays until it is thrown away. */
   const choice = () => { const x = el("input", { type: "checkbox", id: "unsaved-on", checked: on, onchange: () => { on = x.checked; remembered.set("unsaved", on ? "on" : "off"); if (on) keep(); else { clearTimeout(timer); safe = false; forget(id); } } }); return el("label", { className: "dim", style: "display:flex;gap:8px;align-items:center;margin-top:12px" }, x, `Keep unsaved changes in this browser for ${DAYS} days, on this computer only`); };
   const rows = (list, close) => el("ul", { className: "list" }, ...list.map(d => {
-    const row = el("li", {}, el("b", { textContent: d.name }), el("span", { className: "dim", textContent: "  " + when(d.at) }), el("div", { className: "acts" },
+    const row = el("li", {}, el("b", { textContent: d.name }), el("span", { className: "dim", textContent: (d.form ? "  with a Form," : " ") + " " + when(d.at) }), el("div", { className: "acts" },
       page.button("Open it", () => { close(); take(d); }), page.button("Throw it away", e => { const b = e.currentTarget; if (!b.sure) { b.sure = true; b.textContent = "Really delete it?"; setTimeout(() => { b.sure = false; b.textContent = "Throw it away"; }, 5000); return; } forget(d.id); row.remove(); if (!--list.left) close(); })));
     return row;
   }));
@@ -76,21 +78,30 @@ export default page => {
   addEventListener("beforeunload", e => { if (dirty && !safe) { keep(); e.preventDefault(); } });
   addEventListener("visibilitychange", () => { if (document.hidden && dirty && !safe) keep(); });
 
+  /** The Form beside the design as it is now, or "" when there is none any more. */
+  page.beside = text => {
+    if (text === form) return;
+    form = text;
+    if (!form && !changed) { dirty = false; safe = true; clearTimeout(timer); forget(id); return; }
+    dirty = true; safe = false;
+    keep();
+  };
+
   return {
     name: "unsaved",
     changed: (opened, from) => {
       if (opened) {
         next();
         // A design taken over goes on under this tab's name; only when that is kept, the old one goes.
-        if (from) { dirty = true; safe = false; keep()?.then(done => done && forget(from.id)); }
+        if (from) { dirty = changed = true; form = from.form || ""; safe = false; keep()?.then(done => done && forget(from.id)); }
         return;
       }
-      dirty = true; safe = false;
+      dirty = changed = true; safe = false;
       clearTimeout(timer);
       timer = setTimeout(keep, WAIT);
     },
     /** The design was saved as a file. */
-    saved: () => { dirty = false; safe = true; clearTimeout(timer); forget(id); },
+    saved: () => { changed = false; if (form) { safe = false; keep(); return; } dirty = false; safe = true; clearTimeout(timer); forget(id); },
     /** Below the designs to open: what was never saved. */
     designs: async close => { const list = await left(); list.left = Infinity; return [...(list.length ? [el("h4", { textContent: "Work that wasn't saved" }), rows(list, close)] : []), choice()]; },
   };

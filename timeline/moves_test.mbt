@@ -215,7 +215,11 @@ test "a sketch stays after the plane it is on" {
     #| "sketch": {"points": [{"id": "q0", "pos": [0, 0], "fixed": false}],
     #|  "curves": [{"id": "c0", "type": "circle", "c": 0, "r": 0.5, "construction": false}],
     #|  "constraints": [], "counters": {}}}
-  let m = model([boxed(1, "\"0\",\"0\",\"0\"", sizes(2, 2, 2)), plane, sketch])
+  let m = model([
+    boxed(1, "\"0\",\"0\",\"0\"", sizes(2, 2, 2)),
+    plane,
+    sketch,
+  ])
   inspect(
     refused(() => @timeline.reorder(m, 3, Position(1)) |> ignore),
     content="moving S3 to position 1 would put a feature before one it uses: S3 uses P2, so it must come after it",
