@@ -7,7 +7,8 @@
 /// The edges `cuts` blended by `blend` on the body with the seam of their round wall elsewhere, and
 /// with those of the walls they end at too where that is still too little. `moved`: the walls whose
 /// seams are elsewhere already. `further`: whether to go on to other walls. `ends_first`: the walls
-/// the edges end at before their own.
+/// the edges end at before their own. `beside_too`: whether the seam keeps clear of the edges that
+/// follow on the same circle as well.
 fn blend_seam_away(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
@@ -16,6 +17,7 @@ fn blend_seam_away(
   moved~ : Array[@brep.Surface] = [],
   further~ : Bool = true,
   ends_first~ : Bool = false,
+  beside_too~ : Bool = true,
 ) -> Dressed raise DressError {
   let done = moved
   let no = () => NotCovered("a wall whose seam stays where it is")
@@ -86,8 +88,7 @@ fn blend_seam_away(
         if e.curve is Circle(..) &&
           (
             cuts.iter().any(c => c.1 == q.edge) ||
-            ends.contains(e.ends.0) ||
-            ends.contains(e.ends.1)
+            (beside_too && (ends.contains(e.ends.0) || ends.contains(e.ends.1)))
           ) {
           run.push(q.edge)
         }
@@ -128,6 +129,7 @@ fn blend_seam_away(
         blend,
         moved=[..done, at(draft.faces, from).surface],
         ends_first~,
+        beside_too~,
       ) catch {
         _ => raise e
       }

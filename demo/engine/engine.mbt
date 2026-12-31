@@ -86,6 +86,10 @@ fn sentence(text : String) -> String {
     Some(rest) => rest.to_owned()
     None => text
   }
+  // What isn't covered is named without the end of its sentence.
+  if text.strip_suffix(",") is Some(what) {
+    return "This port can't do that yet: \{what}."
+  }
   match text.get_char(0) {
     Some(c) if c.is_ascii_lowercase() => "\{c.to_ascii_uppercase()}\{text[1:]}"
     Some(_) => text
@@ -100,6 +104,7 @@ pub fn open(length : Int32, name : String) -> String {
   let model = @build.Model::open(received(length)) catch {
     e => return reason(e)
   }
+  assembling.val = None
   session.val = Some({
     model,
     name,
@@ -143,12 +148,21 @@ fn present(s : Session) -> Int32 {
 ///|
 /// Change the design with `change` and build what that touches. A change that fails
 /// leaves the design as it was. Its joints are solved again, unless the change does that itself.
-fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
+/// `shapes` is false for what may change steps in Assemble Mode, such as a parameter.
+fn changed(
+  change : (Session) -> Unit raise,
+  solve~ : Bool = true,
+  shapes~ : Bool = true,
+) -> String {
   guard session.val is Some(s) else { return "No design is open." }
   let before = s.model.design.copy() catch { e => return reason(e) }
   let unsettled = s.unsettled
+  let mut assembles = true
   try {
     change(s)
+    if shapes {
+      assembles = may_assemble(before, s.model.design)
+    }
     s.model.update()
     record_numbers(s)
     if solve {
@@ -167,8 +181,12 @@ fn changed(change : (Session) -> Unit raise, solve~ : Bool = true) -> String {
       return why
     }
   }
+  if !assembles {
+    finish_assembling(s)
+  }
   if s.undo.length() >= MOST_UNDO {
     s.undo.remove(0) |> ignore
+    assembling.val = assembling.val.map(m => { ..m, from: m.from - 1, })
   }
   s.undo.push(Past::new(before, unsettled))
   s.redo.clear()
@@ -192,14 +210,16 @@ fn settle_joints(s : Session) -> Unit {
 /// Give a parameter another expression.
 #export_name("set")
 pub fn set(name : String, expression : String) -> String {
-  changed(s => s.model.design.set_parameter(name, expression) |> ignore)
+  changed(shapes=false, s => {
+    s.model.design.set_parameter(name, expression) |> ignore
+  })
 }
 
 ///|
 /// Give several parameters other expressions, as one change; `text` is a JSON object.
 #export_name("set_all")
 pub fn set_all(text : String) -> String {
-  changed(s => {
+  changed(shapes=false, s => {
     guard @json.parse(text) is Object(all) else {
       raise Unfit("These are not parameters.")
     }
@@ -215,7 +235,7 @@ pub fn set_all(text : String) -> String {
 /// what the act needs.
 #export_name("param")
 pub fn param(text : String) -> String {
-  changed(s => {
+  changed(shapes=false, s => {
     let design = s.model.design
     match @json.parse(text) {
       {
@@ -514,6 +534,7 @@ pub fn state() -> String {
   for b in s.shown {
     places[b.own_revision] = places.get(b.own_revision).unwrap_or(0) + 1
   }
+  let (lineless, off, marks) = (edgeless(s), turned_off(s), print_marks(s))
   let bodies = s.shown.map(b => {
     let (color, opacity) = shown_look(s, b)
     let (r, g, blue) = color.unwrap_or(plain)
@@ -528,6 +549,15 @@ pub fn state() -> String {
       "opacity": Json::number(opacity),
       "sheet": Json::boolean(b.sheet),
       "by": Json::array(b.features.map(whole)),
+    }
+    if printed_on(s, marks, b) is Some(face) {
+      out["printFace"] = whole(face)
+    }
+    if lineless.contains(b.name) {
+      out["edgeless"] = true
+    }
+    if off.any(path => below(path, b.path)) {
+      out["off"] = true
     }
     if !b.face_looks.is_empty() {
       out["faceLooks"] = Json::array(
@@ -563,11 +593,26 @@ pub fn state() -> String {
     if b.name_note is Some(why) {
       out["nameNote"] = Json::string(sentence(why))
     }
+    if b.face_looks_doubt is Some(why) {
+      out["looksNote"] = Json::string(sentence(why))
+    }
+    if b.remark is Some(what) {
+      out["remark"] = Json::string(sentence(what))
+    }
     Json::object(out)
   })
   let features = Array::from_iter(model.features().iter()).map(f => {
     let (status, what) = match f.outcome {
-      Sketch(..) => ("ok", "Sketch")
+      Sketch(..) =>
+        (
+          "ok",
+          match f.kind {
+            "construction_plane" => "Construction plane"
+            "construction_axis" => "Construction axis"
+            "construction_point" => "Construction point"
+            _ => "Sketch"
+          },
+        )
       Made => ("ok", "Built")
       Suppressed => ("off", "Suppressed: left out of the model")
       NotCovered(_) => ("not", "Not covered by this port")
@@ -578,6 +623,7 @@ pub fn state() -> String {
       "name": Json::string(f.name),
       "type": Json::string(f.kind),
       "op": text(f.operation),
+      "component": Json::number(f.component.to_double()),
       "status": Json::string(status),
       "what": Json::string(what),
       "bodies": Json::array(f.bodies.map(b => Json::string(b.name))),
@@ -608,16 +654,14 @@ pub fn state() -> String {
     }
     Json::object(out)
   })
+  let root = model.design.root() catch { _ => Map([]) }
+  let unlisted = components_unlisted(root)
   Json::object({
     "name": Json::string(s.name),
     "units": Json::string(s.units()),
     "unitSize": Json::number(unit_size(s)),
     "marker": whole(model.marker()),
-    "paramGroups": parameter_groups_json(
-      model.design.root() catch {
-        _ => Map([])
-      },
-    ),
+    "paramGroups": parameter_groups_json(root),
     "unsettled": Json::string(s.unsettled),
     "edited": Json::boolean(!s.undo.is_empty()),
     "canUndo": Json::boolean(!s.undo.is_empty()),
@@ -631,6 +675,7 @@ pub fn state() -> String {
           "id": Json::number(c.id.to_double()),
           "name": Json::string(c.name),
           "parent": Json::number(c.parent.to_double()),
+          "unlisted": Json::boolean(unlisted.contains(c.id)),
         })
       }),
     ),
@@ -639,6 +684,7 @@ pub fn state() -> String {
     "features": Json::array(features),
     "bodies": Json::array(bodies),
     "constructions": constructions(s),
+    "frame": s.model.setting("view_frame").unwrap_or(Json::null()),
   }).stringify()
 }
 

@@ -232,7 +232,8 @@ fn reference_makers(json : Json) -> Array[Array[UInt64]] {
 ///|
 /// The views' errors that mean there is nothing to draw, rather than that drawing failed.
 fn is_empty_view(why : DrawingError) -> Bool {
-  why is Invalid("the view's source has no bodies")
+  why is Invalid("the view's source has no bodies") ||
+  (why is Invalid(why) && why == KEEPS_NOTHING)
 }
 
 ///|
@@ -313,6 +314,9 @@ fn Steps::stands(
   record : Json,
 ) -> (FindingKind, String) {
   guard why is Invalid(text) else { return (NotCovered, why.message()) }
+  if text == NO_HARDWARE || text.has_prefix("the feature has no hardware hole ") {
+    return (Lost, text)
+  }
   if text.contains("in several pieces now") || text.contains("meet twice") {
     return (Ambiguous, "its reference finds more than one thing: \{text}")
   }

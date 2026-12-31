@@ -48,6 +48,11 @@ pub fn Thread::modelled_groove(
 ) -> Groove raise Unread {
   let basic = self.groove(internal~)
   guard class is Some(class) else { return basic }
+  // One that is only worked out, not listed, is for a thread that is only noted (`class_named`).
+  self.check_class(class, internal~)
+  if !self.offered(internal).contains(class) {
+    raise Refused("`\{self.designation}` has no class \{shown(class)}")
+  }
   guard self.series.is_metric() &&
     Class::from_name(class) is Some(c) &&
     c.is_internal() == internal &&

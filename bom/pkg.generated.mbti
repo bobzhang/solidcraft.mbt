@@ -69,6 +69,14 @@ pub(all) enum Group {
 pub fn Group::parse(String) -> Self?
 pub fn Group::word(Self) -> String
 
+pub(all) struct HardwareCount {
+  kind : String
+  thread : String
+  length : Double?
+  part : String
+  count : Int64
+}
+
 #derive(Eq, Hash, @debug.Debug)
 pub(all) enum Holds {
   All
@@ -154,6 +162,7 @@ type Tree
 pub fn Tree::component(Self, UInt64) -> (Mass, Array[String]) raise BomError
 pub fn Tree::list(Self, Request, members? : Bool) -> Bom raise BomError
 pub fn Tree::of(@build.Model) -> Self raise BomError
+pub fn Tree::press_in_hardware(Self, Bom) -> Array[HardwareCount] raise BomError
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Unknown {

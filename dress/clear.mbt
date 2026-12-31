@@ -289,6 +289,22 @@ fn Draft::check_clear(
       }
       let surface = f.nurbs.unwrap_or(f.surface)
       let outlines = f.outlines()
+      // (another face in the plane of one beside the blend, as inside a ring that stands on it,
+      // touches the space all along: in pieces as small as elsewhere that takes too many)
+      let level = t.beside
+        .iter()
+        .any(k => {
+          guard self.faces.get(k)
+            is Some({ surface: Plane(origin=o, u_axis=a, v_axis=b), .. }) &&
+            f.surface is Plane(origin=q, u_axis=c, v_axis=d) else {
+            return false
+          }
+          let n = a.cross(b)
+          let m = c.cross(d)
+          n.cross(m).len() < 1.0e-9 * n.len() * m.len() &&
+          (q - o).dot(n).abs() < 1.0e-9 * n.len()
+        })
+      let small = if level { 0.2 } else { 2.0e-2 }
       // (a wall in several pieces may have the whole wall's domain on each)
       let ((u0, u1), (v0, v1)) = f.domain
       let ((a0, a1), (b0, b1)) = around(f.loops)
@@ -334,7 +350,7 @@ fn Draft::check_clear(
         if deep < -slack && inside_loops(outlines, v2(u, v)) {
           raise hidden()
         }
-        if reach > 2.0e-2 * t.size {
+        if reach > small * t.size {
           let along = (surface_at(surface, b, v).0 - surface_at(surface, a, v).0).len()
           let up = (surface_at(surface, u, d).0 - surface_at(surface, u, c).0).len()
           if along > up {
