@@ -35,23 +35,48 @@ fn is_language_tag(tag : String) -> Bool {
 }
 
 ///|
+/// The unit's size in millimetres, once the style is known to be usable.
+fn CalloutStyle::checked(self : CalloutStyle) -> Double raise DrawingError {
+  guard @expr.unit_info(@expr.canonical_unit(self.units)) is Some((Length, mm)) else {
+    raise Invalid("unknown length unit `\{self.units}` (such as mm or in)")
+  }
+  require(
+    self.decimals >= 0 && self.decimals <= MAX_CALLOUT_DECIMALS,
+    "decimals are 0 to \{MAX_CALLOUT_DECIMALS}",
+  )
+  require(
+    is_language_tag(self.language),
+    "the language is not a BCP 47 tag (such as `en` or `de-DE`)",
+  )
+  mm
+}
+
+///|
+fn CalloutStyle::primary_language(self : CalloutStyle) -> String {
+  self.language.split("-").to_array()[0].to_owned().to_lower()
+}
+
+///|
+/// A length as a number in a unit: inches with three decimals or a meaningful fourth.
+fn length_number(value : Double, units : String, decimals : Int32) -> String {
+  let places = if @expr.canonical_unit(units) == "in" {
+    let fourth = ((value * 10000.0).round() - (value * 1000.0).round() * 10.0).abs() >=
+      0.5
+    imax(decimals, if fourth { 4 } else { 3 })
+  } else {
+    decimals
+  }
+  fixed(value, places)
+}
+
+///|
 /// The callout's lines: a thread shorter than its hole first, then the drill, then what the hole
 /// begins with.
 pub fn HoleCallout::lines(
   self : HoleCallout,
   style : CalloutStyle,
 ) -> Array[String] raise DrawingError {
-  guard @expr.unit_info(@expr.canonical_unit(style.units)) is Some((Length, mm)) else {
-    raise Invalid("unknown length unit `\{style.units}` (such as mm or in)")
-  }
-  require(
-    style.decimals >= 0 && style.decimals <= MAX_CALLOUT_DECIMALS,
-    "decimals are 0 to \{MAX_CALLOUT_DECIMALS}",
-  )
-  require(
-    is_language_tag(style.language),
-    "the language is not a BCP 47 tag (such as `en` or `de-DE`)",
-  )
+  let mm = style.checked()
   let len = (x : Double) => {
     callout_length(x, 1.0 / mm, style.units, style.decimals)
   }
@@ -62,7 +87,7 @@ pub fn HoleCallout::lines(
   } else {
     ("\{self.count}× ", "")
   }
-  let word = style.language.split("-").to_array()[0].to_owned().to_lower()
+  let word = style.primary_language()
   let extent = match self.depth {
     None => if word == "de" { " DURCH" } else { " THRU" }
     Some(depth) => " ↧ \{len(depth)}"
@@ -101,17 +126,7 @@ fn callout_length(
   decimals : Int32,
 ) -> String raise DrawingError {
   let value = mm * scale
-  let inches = @expr.canonical_unit(units) == "in"
-  let shown = (decimals : Int32) => {
-    let places = if inches {
-      let fourth = ((value * 10000.0).round() - (value * 1000.0).round() * 10.0).abs() >=
-        0.5
-      imax(decimals, if fourth { 4 } else { 3 })
-    } else {
-      decimals
-    }
-    fixed(value, places)
-  }
+  let shown = (decimals : Int32) => length_number(value, units, decimals)
   let tells = (s : String) => s.iter().any(c => c >= '1' && c <= '9')
   let text = shown(decimals)
   if !(mm > 0.0) || tells(text) {

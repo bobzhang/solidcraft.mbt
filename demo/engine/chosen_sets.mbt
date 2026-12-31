@@ -76,8 +76,20 @@ fn found_again(
   }
   if kind != "body" {
     let name = typed(item, "name")
+    let near = vec(item.get("point"))
     let index = if name == "" {
       None
+    } else if near is Some(near) {
+      // Where the name is in doubt, the place it was picked at decides.
+      let found = if kind == "face" {
+        s.model.locate_face(b, name, near)
+      } else {
+        b.locate_edge(name, near).0
+      }
+      match found {
+        At(index, ..) => Some(index)
+        _ => None
+      }
     } else if kind == "face" {
       b.faces.search_by(f => f.name == name)
     } else {

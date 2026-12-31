@@ -27,6 +27,9 @@ priv struct OnFaces {
   caster : @boolean.Caster
   faces : Array[Int32]
   tol : Double
+  named : @build.NamedEdges
+  /// Whether the caster knows a face, for those that were asked after.
+  known : Map[Int32, Bool]
 }
 
 ///|
@@ -58,6 +61,10 @@ fn Bodies::faces_of(
   let key = "\{part.name}\n\{face.name}"
   if self.chosen.get(key) is Some(i) {
     return (part, brep, [i])
+  }
+  if self.until_21 && named.number_until_21(face.name) {
+    self.doubtful[key] = Array::makei(brep.faces.length(), i => i)
+    return (part, brep, [0])
   }
   match named.find_face(face.name) {
     One(i, ..) => {
@@ -169,7 +176,7 @@ fn Bodies::on_barrel(
     raise Invalid("its occurrence flattens it")
   }
   (
-    { part, brep, caster, faces, tol, },
+    { part, brep, caster, faces, tol, named: self.named(part), known: Map([]), },
     { origin: part.place.point(first.origin), axis, radius: first.radius, },
   )
 }
@@ -552,7 +559,15 @@ fn Bodies::bound(self : Bodies, face : ModelEdge) -> Bound raise DrawingError {
       raise Invalid("its occurrence flattens it")
     }
     return Level(
-      { part, brep, caster, faces: found, tol, },
+      {
+        part,
+        brep,
+        caster,
+        faces: found,
+        tol,
+        named: self.named(part),
+        known: Map([]),
+      },
       part.place.point(origin),
       normal,
     )

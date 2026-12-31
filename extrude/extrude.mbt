@@ -150,13 +150,22 @@ fn prism(
   work.add_cap(top, EndCap)
   work.glue_vertices()
   guard work.glue_edges() is Some(start) &&
-    work.edges.all(e => !e.alive || e.uses.length() == 2) else {
+    work.edges.all(e => !e.alive || (e.uses.length() == 2 && !e.at_a_point())) else {
     raise Failed("SMLib extrude: the result is not a closed solid")
   }
   guard work.record(work.face_order(start)) is Some(out) else {
     raise Failed("SMLib extrude: a face has an edge off its surface")
   }
   out
+}
+
+///|
+/// Whether both ends are one vertex though the curve doesn't come back: a side of the profile shorter
+/// than vertices are told apart by, whose wall has shrunk to a line.
+fn WorkEdge::at_a_point(self : WorkEdge) -> Bool {
+  let span = self.curve.span()
+  self.start == self.end &&
+  distance(self.curve.eval(span.lo), self.curve.eval(span.at(0.5))) < BODY_TOL
 }
 
 ///|

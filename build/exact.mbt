@@ -309,6 +309,146 @@ fn perpendicular(z : @values.Vec3) -> @values.Vec3? {
 }
 
 ///|
+/// A piece of a free surface without knots inside: its lines of control points, and where it is.
+priv struct NetPiece {
+  net : Array[Array[@geom.HPoint]]
+  u : (Double, Double)
+  v : (Double, Double)
+}
+
+///|
+/// Lines of control points at the knots `knots`, cut at every knot inside: the pieces along the
+/// lines with their ranges, `None` for knots that don't fit.
+fn cut_at_knots(
+  knots : Array[Double],
+  net : Array[Array[@geom.HPoint]],
+) -> Array[(Array[Array[@geom.HPoint]], (Double, Double))]? {
+  let n = net.get(0).map_or(0, row => row.length())
+  let p = knots.length() - n - 1
+  guard p >= 1 && p <= 32 && n > p && net.all(row => row.length() == n) else {
+    return None
+  }
+  let (from, to) = (knots[p], knots[n])
+  let mut knots = knots
+  let mut net = net
+  let inside : Array[Double] = []
+  for k in knots {
+    if k > from && k < to && inside.last() != Some(k) {
+      inside.push(k)
+    }
+  }
+  for x in [from, ..inside, to] {
+    let had = knots.iter().filter(k => k == x).count()
+    for _ in had..<p {
+      let mut wider = knots
+      let rows = []
+      for row in net {
+        let (k, r) = @nurbs.insert_knot(p, knots, row, x) catch {
+          _ => return None
+        }
+        wider = k
+        rows.push(r)
+      }
+      knots = wider
+      net = rows
+    }
+  }
+  let out = []
+  let mut low = from
+  for high in [..inside, to] {
+    let at = knots.iter().filter(k => k <= low).count() - 1 - p
+    guard net.all(row => at >= 0 && at + p < row.length()) else { return None }
+    out.push((net.map(row => row[at:at + p + 1].to_owned()), (low, high)))
+    low = high
+  }
+  Some(out)
+}
+
+///|
+fn[T] transposed(rows : Array[Array[T]]) -> Array[Array[T]] {
+  Array::makei(rows.get(0).map_or(0, row => row.length()), j => {
+    rows.filter_map(row => row.get(j))
+  })
+}
+
+///|
+/// Whether a free face lies in a box: a piece of its surface that has control points outside it
+/// is halved until it has none, or is too small to tell.
+fn net_within(f : @brep.Face, box : Box) -> Bool {
+  let (u_knots, v_knots, net) = match f.surface {
+    Spline(u_knots~, v_knots~, points~) =>
+      (
+        u_knots,
+        v_knots,
+        points.map(row => {
+          row.map(p => ({ x: p.x, y: p.y, z: p.z, w: 1.0, } : @geom.HPoint))
+        }),
+      )
+    RationalSpline(u_knots~, v_knots~, homogeneous~) =>
+      (u_knots, v_knots, homogeneous)
+    _ => return false
+  }
+  let slack = 1.0e-8 * (1.0 + (box.hi - box.lo).len())
+  let inside = (h : @geom.HPoint) => {
+    h.w > 0.0 &&
+    h.x / h.w >= box.lo.x - slack &&
+    h.y / h.w >= box.lo.y - slack &&
+    h.z / h.w >= box.lo.z - slack &&
+    h.x / h.w <= box.hi.x + slack &&
+    h.y / h.w <= box.hi.y + slack &&
+    h.z / h.w <= box.hi.z + slack
+  }
+  if net.all(row => row.all(inside)) {
+    return true
+  }
+  let todo : Array[NetPiece] = []
+  guard cut_at_knots(v_knots, net) is Some(strips) else { return false }
+  for strip in strips {
+    let (net, v) = strip
+    guard cut_at_knots(u_knots, transposed(net)) is Some(pieces) else {
+      return false
+    }
+    for piece in pieces {
+      todo.push({ net: transposed(piece.0), u: piece.1, v, })
+    }
+  }
+  // Only the part of the surface the face may be on counts.
+  let ((u0, u1), (v0, v1)) = f.domain
+  let mut left = 20000
+  while todo.pop() is Some(piece) {
+    if piece.u.1 < u0 ||
+      piece.u.0 > u1 ||
+      piece.v.1 < v0 ||
+      piece.v.0 > v1 ||
+      piece.net.all(row => row.all(inside)) {
+      continue
+    }
+    left -= 1
+    if left == 0 {
+      return false
+    }
+    let halves = (net : Array[Array[@geom.HPoint]]) => {
+      let (a, b) = ([], [])
+      for row in net {
+        let (l, r) = @geom.bezier_split(row, 0.5)
+        a.push(l)
+        b.push(r)
+      }
+      (a, b)
+    }
+    let mu = 0.5 * (piece.u.0 + piece.u.1)
+    let mv = 0.5 * (piece.v.0 + piece.v.1)
+    let (low, high) = halves(piece.net)
+    for side in [(low, (piece.v.0, mv)), (high, (mv, piece.v.1))] {
+      let (a, b) = halves(transposed(side.0))
+      todo.push({ net: transposed(a), u: (piece.u.0, mu), v: side.1, })
+      todo.push({ net: transposed(b), u: (mu, piece.u.1), v: side.1, })
+    }
+  }
+  true
+}
+
+///|
 /// The box of a body, as tight as it is.
 fn exact_box(brep : @brep.Brep) -> Box raise Failure {
   let inf = @double.infinity
@@ -394,23 +534,9 @@ fn exact_box(brep : @brep.Brep) -> Box raise Failure {
         }
         spots.append(ring_spots(centre, z, x, major, minor))
       }
-      Spline(points~, ..) =>
-        for row in points {
-          if !row.all(p => reached({ lo, hi, }, p)) {
-            raise NotCovered("the box of a body with a face like this")
-          }
-        }
-      RationalSpline(homogeneous~, ..) =>
-        for row in homogeneous {
-          if !row.all(h => {
-              h.w > 0.0 &&
-              reached(
-                { lo, hi, },
-                @values.vec3(h.x / h.w, h.y / h.w, h.z / h.w),
-              )
-            }) {
-            raise NotCovered("the box of a body with a face like this")
-          }
+      Spline(..) | RationalSpline(..) =>
+        if !net_within(f, { lo, hi, }) {
+          raise NotCovered("the box of a body with a face like this")
         }
       _ => raise NotCovered("the box of a body with a face like this")
     }

@@ -21,7 +21,7 @@ pub fn Sheet::bend_axes(self : Sheet) -> Array[BendAxis] raise SheetError {
   let out = []
   let mut number = 0
   for z in sheet.flat().zones {
-    guard sheet.bend(z.joint) is Some(_) else { continue }
+    guard sheet.bend(z.joint) is Some((_, { roll: None, .. })) else { continue }
     number += 1
     let { axis, along, .. } = sheet.bend_chart(z, 0.0)
     out.push({ number, at: axis.o, along, })
@@ -88,7 +88,9 @@ pub fn Sheet::flat_makers(self : Sheet) -> FlatMakers raise SheetError {
   let back = self.flat_frame(flat.places)
   let bends : Array[String?] = []
   for z in flat.zones {
-    guard sheet.bend(z.joint) is Some((joint, _)) else { continue }
+    guard sheet.bend(z.joint) is Some((joint, { roll: None, .. })) else {
+      continue
+    }
     // Several panels of one key are told apart by a number, which isn't worked out here.
     let key = sheet.panel_key(joint.b.panel, 0)
     let shared = key is Some(_) &&

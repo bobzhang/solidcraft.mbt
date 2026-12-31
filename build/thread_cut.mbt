@@ -23,7 +23,8 @@ fn Run::cut_thread(
   } else {
     self.sized_wall(f, on, body.name, body.shape, brep)
   }
-  self.check_wall_whole(on, shape)
+  // The air the groove is cut from is free of the part, and its wall whole.
+  let plain = !on.rises && self.wall_is_whole(on, shape)
   let mut kept = None
   if ask.tip != "none" {
     let (rings, note) = on.end_rings(brep, ask, on.cut_r)
@@ -51,33 +52,67 @@ fn Run::cut_thread(
   guard before.brep is Some(input) else {
     raise NotCovered("`\{body.name}`, which this step works on,")
   }
-  let made = self.one(
-    "groove|\{f.id}|\{before.revision}|\{on.key()}|\{vec_key(spec.across)}|\{vec_key(spec.axis)}|\{bits(spec.from)}|\{bits(spec.to)}|\{joined}|\{ask.to_bottom}\{self.naming_key(body.name)}",
-    () => {
-      let wall = on.wall_face(input)
-      let made = @dress.cut_groove(input, wall, spec) catch {
-        Refused(why) => raise Failure::Invalid(why)
-        NotCovered(why) => raise Failure::NotCovered(why)
-        Broken(why) =>
-          raise Failure::NotCovered("a modelled thread here: \{why}")
-      }
-      let origins = made.faces.map(from => {
-        match from {
-          Operand(i) => [(0, i)]
-          _ => []
+  let direct = if plain {
+    let made = self.one(
+      "groove|\{f.id}|\{before.revision}|\{on.key()}|\{vec_key(spec.across)}|\{vec_key(spec.axis)}|\{bits(spec.from)}|\{bits(spec.to)}|\{joined}|\{ask.to_bottom}\{self.naming_key(body.name)}",
+      () => {
+        let wall = on.wall_face(input) catch {
+          NotCovered(_) => return nothing
+          e => raise e
         }
-      })
-      let names = derived_names(
-        origins,
-        [before.faces],
-        adjacent_faces(made.body),
-        () => face_middles(made.body),
-        self.document.format >= 29,
-        f.id,
-      )
-      Shape::new(Some(made.body), self.names_in(body.name, names))
-    },
-  )
+        let made = @dress.cut_groove(input, wall, spec) catch {
+          NotCovered(_) | Broken(_) => return nothing
+          Refused(why) => raise Failure::Invalid(why)
+        }
+        let origins = made.faces.map(from => {
+          match from {
+            Operand(i) => [(0, i)]
+            _ => []
+          }
+        })
+        let names = derived_names(
+          origins,
+          [before.faces],
+          adjacent_faces(made.body),
+          () => face_middles(made.body),
+          self.document.format >= 29,
+          f.id,
+        )
+        Shape::new(Some(made.body), self.names_in(body.name, names))
+      },
+    )
+    if made.brep is Some(_) {
+      Some(made)
+    } else {
+      None
+    }
+  } else {
+    None
+  }
+  let made = match direct {
+    Some(made) => made
+    None => {
+      let mut made = before
+      for start in 0..<on.starts {
+        let key = "groove tool|\{f.id}|\{start}|\{on.key()}|\{vec_key(spec.across)}|\{vec_key(spec.axis)}|\{bits(spec.from)}|\{bits(spec.to)}|\{ask.to_bottom}"
+        let tool = self.one(key, () => {
+          let tool = on.groove_tool(spec, start)
+          Shape::new(Some(tool), made_names(tool.faces.map(_ => []), f.id))
+        })
+        guard tool.brep is Some(brep) else {
+          raise NotCovered("a modelled thread here")
+        }
+        made = self.after_boolean(
+          f,
+          body.name,
+          made,
+          { brep, names: tool.faces, key, trace: None, },
+          Cut,
+        )
+      }
+      made
+    }
+  }
   if kept is Some(note) {
     self.notes.push(note)
   }
@@ -320,14 +355,13 @@ fn Run::narrowed_bore(
 }
 
 ///|
-/// The part is whole as deep as the groove goes, all along the wall: what else opens into it
-/// there is not covered.
-fn Run::check_wall_whole(
+/// Whether the part is whole as deep as the groove goes, all along the wall.
+fn Run::wall_is_whole(
   self : Run,
   on : ThreadOn,
   shape : Shape,
-) -> Unit raise Failure {
-  guard shape.brep is Some(brep) else { return }
+) -> Bool raise Failure {
+  guard shape.brep is Some(brep) else { return false }
   let g = on.groove
   let e = 1.0e-3 * g.pitch
   let (r_in, r_out) = if on.wall.internal {
@@ -348,9 +382,7 @@ fn Run::check_wall_whole(
       }
     None => 0.0
   }
-  if (volume - whole).abs() > 1.0e-6 * whole {
-    raise NotCovered("a modelled thread on a wall with openings")
-  }
+  (volume - whole).abs() <= 1.0e-6 * whole
 }
 
 ///|
@@ -384,6 +416,71 @@ fn ThreadOn::wall_face(
     raise NotCovered("a modelled thread on a wall like this")
   }
   i
+}
+
+///|
+/// One start's groove as a body of its own, cut off at the shoulders' planes (`groove_tool`,
+/// `trim_at_shoulders`), for the walls `@dress.cut_groove` doesn't cut.
+fn ThreadOn::groove_tool(
+  self : ThreadOn,
+  spec : @dress.GrooveSpec,
+  start : Int32,
+) -> @brep.Brep raise Failure {
+  let g = self.groove
+  let air = self.air_r()
+  let (a, b) = (0.5 * g.width(g.root_r), 0.5 * g.width(air))
+  let base = spec.origin + spec.axis.scale(spec.from)
+  let section = @values.Loop2::polygon([
+    @values.vec2(g.root_r, -a),
+    @values.vec2(air, -b),
+    @values.vec2(air, b),
+    @values.vec2(g.root_r, a),
+  ])
+  let (axis, pitch) = if spec.left {
+    (-spec.axis, -spec.lead)
+  } else {
+    (spec.axis, spec.lead)
+  }
+  let around = @values.TAU * start.to_double() / self.starts.to_double()
+  let across = spec.across.scale(@det.cos(around)) +
+    spec.axis.cross(spec.across).scale(@det.sin(around))
+  let made = @dress.helix(
+    { origin: base, x: across, y: spec.axis, },
+    section,
+    base,
+    axis,
+    pitch,
+    (spec.to - spec.from) / spec.lead,
+  ) catch {
+    e => raise dress_failure(e, "a modelled thread")
+  }
+  let mut tool = made.body
+  let k = self.wall.axis
+  let (inner, outer) = (0.5 * fmin(g.root_r, air), 1.5 * fmax(g.root_r, air))
+  for end in [(self.ends.0, self.wall.lo, -k), (self.ends.1, self.wall.hi, k)] {
+    let (kind, at, out) = end
+    guard kind == ShoulderEnd else { continue }
+    let far = 4.0 * g.pitch
+    let past = turned_ring(
+      plastic_plane(
+        "thread",
+        self.wall.origin + k.scale(at),
+        square_to(spec.across, k),
+        out,
+      ),
+      [
+        @values.vec2(inner, 0.0),
+        @values.vec2(outer, 0.0),
+        @values.vec2(outer, far),
+        @values.vec2(inner, far),
+      ],
+    )
+    guard boolean_brep(tool, past, Cut) is Some((kept, _)) else {
+      raise Failure::NotCovered("a modelled thread that misses its wall")
+    }
+    tool = kept
+  }
+  tool
 }
 
 ///|
