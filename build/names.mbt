@@ -235,6 +235,12 @@ fn qualified(
   let n = named.length()
   let mut worked_out : Array[@values.Vec3]? = None
   let in_order = (tied : Array[Int32]) => {
+    // The middle of a piece of a Form's patch on SolidCraft's mesh is up to its tolerance off.
+    let reach = if tied.any(i => names[i].contains(":FormPatch")) {
+      0.01
+    } else {
+      LEVEL_PIECES
+    }
     let at = match (worked_out, centres) {
       (Some(at), _) => at
       (None, Some(centres)) => {
@@ -249,7 +255,7 @@ fn qualified(
     } else {
       let centres = tied.map(i => (i, at[i]))
       let order = along_spread(centres)
-      if hangs_on_rounding(centres, order) {
+      if hangs_on_rounding(centres, order, reach~) {
         for i in order {
           level[i] = true
         }
@@ -594,6 +600,7 @@ const LEVEL_PIECES : Double = 1.0e-5
 fn hangs_on_rounding(
   centres : Array[(Int32, @values.Vec3)],
   order : Array[Int32],
+  reach~ : Double = LEVEL_PIECES,
 ) -> Bool {
   let at = Map::from_array(centres)
   let points = order.filter_map(i => at.get(i))
@@ -609,11 +616,11 @@ fn hangs_on_rounding(
   })
   let longest = spans.fold(init=0.0, fmax)
   for k, along in axes {
-    if spans[k] < longest - LEVEL_PIECES {
+    if spans[k] < longest - reach {
       continue
     }
     for i in 1..<points.length() {
-      if !(along(points[i]) - along(points[i - 1]) >= LEVEL_PIECES) {
+      if !(along(points[i]) - along(points[i - 1]) >= reach) {
         return true
       }
     }

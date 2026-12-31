@@ -344,6 +344,9 @@ fn Run::thread_wall(
           (target is Some(target) && target != body.name) {
           continue
         }
+        if body.is_mesh() {
+          continue
+        }
         guard body.shape.brep is Some(brep) else {
           raise NotCovered("`\{body.name}`, which this step works on,")
         }

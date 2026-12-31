@@ -159,7 +159,12 @@ pub fn numbered_face_notes(
       !tree.theirs(component).contains(joint) else {
       continue
     }
-    let faces = numbered_faces(model, id_at(link, "feature"), version(link, f))
+    let held = with_records(model, f) catch { _ => f }
+    let faces = numbered_faces(
+      model,
+      id_at(link, "feature"),
+      version(link, held),
+    )
     if named_in(Json::object(j), faces) is Some(face) {
       out.push(
         "this face of \{tree.name(component)} has only a number for a name (\{face}): after Update Links in SolidCraft the joint may be on another one. Pick another face if you can.",

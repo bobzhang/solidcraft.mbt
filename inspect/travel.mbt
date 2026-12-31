@@ -150,7 +150,7 @@ fn seen(a : Part, b : Part) -> Seen {
   if may_overlap(a, b) {
     if a.sheet || b.sheet {
       guard off(a.solid().slack(b.solid())) is Some((d, p, q, true)) && d > 0.0 else {
-        return Unknown
+        return Seen::Unknown
       }
       return Off(d, Some((p, q)))
     }
@@ -426,7 +426,7 @@ pub fn travel(model : @build.Model, trip : Trip) -> Trek raise Refused {
     guard at.get(b.title) is Some(i) else { continue }
     if b.brep is None {
       known[i] = false
-      unread.push((b.title, "its shape isn't known here"))
+      unread.push((b.title, no_shape(b)))
     } else if b.holes is Some(_) {
       known[i] = false
       unread.push((b.title, PERFORATED))
@@ -528,7 +528,7 @@ pub fn travel(model : @build.Model, trip : Trip) -> Trek raise Refused {
       at[f.b] is Some(b) &&
       a.part(readings) is Some(p) &&
       b.part(readings) is Some(q) else {
-      return Unknown
+      return Seen::Unknown
     }
     seen(p, q)
   }

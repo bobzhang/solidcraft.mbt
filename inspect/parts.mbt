@@ -161,7 +161,7 @@ pub fn part_properties(
   let mass = weigh(model, shown, which)
   let weights = Map::from_iter(mass.bodies.iter().map(b => (b.body, b)))
   let unmeasured = mass.skipped.filter(s => {
-    !which.iter().any(i => shown[i].sheet && shown[i].title == s.0)
+    !which.iter().any(i => is_open(shown[i]) && shown[i].title == s.0)
   })
   let sheets : Map[Int32, Double] = Map([])
   let counted : Map[Int32, (Int32, Int32, Int32)] = Map([])
@@ -191,15 +191,19 @@ pub fn part_properties(
   let mut vertices = 0
   for i in which {
     let b = shown[i]
-    guard b.brep is Some(brep) else { continue }
+    if b.brep is None && b.mesh is None {
+      continue
+    }
     let weight = weights.get(i)
     let own = match weight {
       Some(w) => w.area
       None => {
-        guard b.sheet else { continue }
-        match sheets.get(b.own_revision) {
-          Some(own) => own
-          None => {
+        guard is_open(b) else { continue }
+        match (b.mesh, sheets.get(b.own_revision)) {
+          (Some(mesh), _) => mesh.body().area()
+          (None, Some(own)) => own
+          (None, None) => {
+            guard b.brep is Some(brep) else { continue }
             let own = @tess.measure(brep).area catch {
                 e => {
                   unmeasured.push((b.title, e.message()))
@@ -219,12 +223,24 @@ pub fn part_properties(
     let n = match counted.get(b.own_revision) {
       Some(n) => n
       None => {
-        let n = try {
-          let n = @counts.merged(brep, keep=@build.split_lines(brep, b.faces))
-          (n.faces, n.edges, n.vertices)
-        } catch {
-          _ =>
-            (brep.faces.length(), brep.edges.length(), brep.vertices.length())
+        let n = match (b.mesh, b.brep) {
+          (Some(mesh), _) => mesh.body().counts()
+          (None, Some(brep)) =>
+            try {
+              let n = @counts.merged(
+                brep,
+                keep=@build.split_lines(brep, b.faces),
+              )
+              (n.faces, n.edges, n.vertices)
+            } catch {
+              _ =>
+                (
+                  brep.faces.length(),
+                  brep.edges.length(),
+                  brep.vertices.length(),
+                )
+            }
+          (None, None) => continue
         }
         counted[b.own_revision] = n
         n
@@ -562,4 +578,10 @@ fn moving_groups(
     }
   }
   Array::makei(groups.length(), root)
+}
+
+///|
+/// Whether it is a skin without an inside: a surface, or a mesh that isn't closed.
+fn is_open(b : @build.Shown) -> Bool {
+  b.sheet || (b.mesh is Some(mesh) && !mesh.body().closed)
 }

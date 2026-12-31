@@ -1,0 +1,456 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/forms"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MAX_DEPTH : Int32 = 4
+
+pub const MAX_FACES : Int32 = 30000
+
+pub const MAX_LEVELS : Int32 = 4
+
+pub const MAX_POINTS : Int32 = 40000
+
+pub fn decay_sharpness(Double) -> Double
+
+pub fn primitive(String, Double, Int32) -> Cage raise FormError
+
+pub fn project(Array[@values.Vec3], Projection, direction? : @values.Vec3, origin? : @values.Vec3) -> Array[@values.Vec3] raise FormError
+
+pub fn radial_box(Double, Int32) -> Cage raise FormError
+
+pub fn smooth_levels(Array[@values.Vec3], Array[SmoothLevel], Smoothing, Double, Int32) -> Array[(Int32, @values.Vec3)] raise FormError
+
+// Errors
+pub(all) suberror FormError {
+  FormError(String)
+}
+
+// Types and methods
+#derive(Eq)
+pub(all) struct Cage {
+  points : Array[@values.Vec3]
+  faces : Array[Array[Int32]]
+  edge_creases : Array[EdgeCrease]
+  vertex_creases : Array[VertexCrease]
+}
+pub fn Cage::boundary_loops(Self) -> Array[Array[Int32]] raise FormError
+pub fn Cage::bridge(Self, Int32, Int32, unequal? : Bool) -> Self raise FormError
+pub fn Cage::copy(Self) -> Self
+pub fn Cage::delete_edges(Self, Array[(Int32, Int32)], Array[Int32]) -> Edited raise FormError
+pub fn Cage::delete_faces(Self, Array[Int32]) -> Edited raise FormError
+pub fn Cage::disjoint_union(Self, Self) -> Self raise FormError
+pub fn Cage::dissolve_edge(Self, Int32, Int32) -> Edited raise FormError
+pub fn Cage::edges(Self) -> Array[(Int32, Int32)] raise FormError
+pub fn Cage::erase_and_fill(Self, Array[Int32]) -> Edited raise FormError
+pub fn Cage::extrude_edges(Self, Array[(Int32, Int32)], @values.Vec3) -> Edited raise FormError
+pub fn Cage::extrude_faces(Self, Array[Int32], @values.Vec3) -> Edited raise FormError
+pub fn Cage::fill_boundaries(Self, Array[(Int32, Int32)], FillMode) -> Edited raise FormError
+pub fn Cage::fill_hole(Self, Int32) -> Edited raise FormError
+pub fn Cage::fit_patches(Self, Double, stars? : StarFit) -> Fit raise FormError
+pub fn Cage::fit_root_patches(Self, Double, minimum_level? : Int32, stars? : StarFit) -> Fit raise FormError
+pub fn Cage::insert_edge_ring(Self, (Int32, Int32), Double) -> (Self, Array[(Int32, Int32)]) raise FormError
+pub fn Cage::insert_mirrored_edge_ring(Self, (Int32, Int32), Double, Symmetry) -> (Self, Array[(Int32, Int32)]) raise FormError
+pub fn Cage::limit_vertices(Self) -> Array[@values.Vec3] raise FormError
+pub fn Cage::make_mirrored(Self, @geom.MirrorPlane, MirrorKeep, Double) -> MadeSymmetric raise FormError
+pub fn Cage::make_repeated(Self, @geom.CircularAxis, CircularKeep, Double) -> MadeSymmetric raise FormError
+pub fn Cage::new(Array[@values.Vec3], Array[Array[Int32]]) -> Self
+pub fn Cage::preview_level(Self, Int32) -> Int32 raise FormError
+pub fn Cage::refined(Self, Int32) -> Self raise FormError
+pub fn Cage::smooth(Self, Array[@values.Vec3], Array[(Int32, Double)], Smoothing, Double, Int32) -> Array[(Int32, @values.Vec3)] raise FormError
+pub fn Cage::split_seam(Self, Array[(Int32, Int32)]) -> (Edited, Edited) raise FormError
+pub fn Cage::star_fit_counts(Self) -> (Int32, Int32)? raise FormError
+pub fn Cage::surface(Self, Int32) -> SurfacePreview raise FormError
+pub fn Cage::thicken(Self, Double, Bool) -> Edited raise FormError
+pub fn Cage::unweld(Self, Array[Int32]) -> Edited raise FormError
+pub fn Cage::validate(Self) -> Unit raise FormError
+pub fn Cage::weld(Self, Array[Int32]) -> Edited raise FormError
+pub fn Cage::weld_openings(Self, Self, (Int32, Int32), (Int32, Int32)) -> Self raise FormError
+pub fn Cage::with_creases(Self, Array[(Int32, Int32)], Array[Int32], Double) -> Self raise FormError
+pub fn Cage::with_edges_between(Self, Array[(Int32, Int32)], Array[Int32]) -> Array[(Int32, Int32)] raise FormError
+
+#derive(Eq)
+pub(all) struct Circular {
+  point : @values.Vec3
+  direction : @values.Vec3
+  sectors : Int32
+}
+
+#derive(Eq)
+pub(all) enum CircularKeep {
+  Average
+  Sector(Int32)
+}
+
+#derive(Eq)
+pub(all) struct Definition {
+  placement : Placement
+  cage : Cage
+  parameters : Parameters
+  symmetry : Symmetry?
+  frozen : Array[Int32]
+  result : FormResult?
+  imported : (String, String)?
+  hierarchy : Hierarchy?
+}
+pub fn Definition::faces(Self) -> Array[Array[Int32]] raise FormError
+pub fn Definition::is_closed(Self) -> Bool raise FormError
+pub fn Definition::of(Parameters) -> Self raise FormError
+pub fn Definition::of_json(@json.Json) -> Self raise FormError
+pub fn Definition::opened(Self) -> (Self, String?)
+pub fn Definition::to_json(Self) -> @json.Json
+pub fn Definition::validate(Self) -> Unit raise FormError
+
+#derive(Eq)
+pub(all) struct Detail {
+  vertex : Int32
+  delta : @values.Vec3
+}
+
+#derive(Eq)
+pub(all) struct EdgeCrease {
+  a : Int32
+  b : Int32
+  sharpness : Double
+}
+
+pub(all) struct Edited {
+  cage : Cage
+  kept : Array[Int32]
+}
+
+#derive(Eq)
+pub(all) enum FillMode {
+  Automatic
+  Single
+  Minimal
+  Star
+}
+
+pub(all) struct Fit {
+  root_basis : RootBasis?
+  patches : Array[@nurbs.NurbsSurface]
+  patch_roots : Array[Int32]
+  charts : Array[PatchChart]
+  corners : Array[Array[Int32]]
+  sampled_deviation : Double
+  subdivision_level : Int32
+}
+
+type Form
+pub fn Form::apply_tool(Self) -> Unit raise FormError
+pub fn Form::begin_tool(Self) -> Unit raise FormError
+pub fn Form::cancel_tool(Self) -> Unit raise FormError
+pub fn Form::definition(Self) -> Definition
+pub fn Form::drag_extrusion(Self, Array[Int32], Array[(Int32, Int32)], @values.Vec3, checkpoint? : Bool) -> Unit raise FormError
+pub fn Form::extruded_edges(Self) -> Array[(Int32, Int32)]
+pub fn Form::faces(Self) -> Array[Array[Int32]]
+pub fn Form::freeze(Self, Picked?, Bool) -> Unit raise FormError
+pub fn Form::has_preview(Self) -> Bool
+pub fn Form::history(Self) -> (Int32, Int32)
+pub fn Form::insert_loop(Self, (Int32, Int32), Double, tolerance? : Double) -> Array[(Int32, Int32)] raise FormError
+pub fn Form::insert_loop_across(Self, Int32, Int32, tolerance? : Double) -> Array[(Int32, Int32)] raise FormError
+pub fn Form::insert_points(Self, Array[((Int32, Int32), Double)], tolerance? : Double) -> Unit raise FormError
+pub fn Form::is_control(Self, Int32) -> Bool
+pub fn Form::levels(Self) -> Int32
+pub fn Form::make_circular(Self, @values.Vec3, @values.Vec3, Int32, CircularKeep, tolerance? : Double) -> SymmetryReport raise FormError
+pub fn Form::make_symmetric(Self, @values.Vec3, @values.Vec3, MirrorKeep, tolerance? : Double) -> SymmetryReport raise FormError
+pub fn Form::new(Definition, levels? : Int32) -> Self raise FormError
+pub fn Form::own_axis(Self, Int32) -> (@values.Vec3, @values.Vec3) raise FormError
+pub fn Form::parts(Self) -> Array[Part]
+pub fn Form::points(Self) -> Array[@values.Vec3]
+pub fn Form::preview_tool(Self, (Self) -> Unit raise FormError) -> Unit raise FormError
+pub fn Form::project(Self, Array[Int32], Projection, surface? : Bool, direction? : @values.Vec3, origin? : @values.Vec3) -> Unit raise FormError
+pub fn Form::refine(Self, Array[Int32], (Int32, Int32)) -> Unit raise FormError
+pub fn Form::replace(Self, Self) -> Unit
+pub fn Form::revision(Self) -> Int32
+pub fn Form::set_levels(Self, Int32) -> Unit raise FormError
+pub fn Form::set_parameters(Self, Parameters, Double, (Definition) -> (@values.Vec3, @values.Vec3) raise FormError) -> Unit raise FormError
+pub fn Form::set_points(Self, Array[Int32], Array[@values.Vec3], checkpoint? : Bool) -> Unit raise FormError
+pub fn Form::set_result(Self, FormResult?) -> Unit
+pub fn Form::set_surface_points(Self, Array[Int32], Array[@values.Vec3], checkpoint? : Bool) -> Unit raise FormError
+pub fn Form::set_symmetry(Self, Int32?) -> Unit raise FormError
+pub fn Form::smooth(Self, Array[(Int32, Double)], Smoothing, surface? : Bool, strength? : Double, iterations? : Int32) -> Unit raise FormError
+pub fn Form::step_history(Self, Bool) -> Unit raise FormError
+pub fn Form::surface(Self) -> SurfacePreview
+pub fn Form::surface_points(Self) -> Array[@values.Vec3]
+pub fn Form::symmetry_axis(Self) -> (@values.Vec3, @values.Vec3, Int32)?
+pub fn Form::symmetry_plane(Self) -> (@values.Vec3, @values.Vec3)?
+pub fn Form::transform(Self, @geom.Matrix, checkpoint? : Bool) -> Unit raise FormError
+pub fn Form::unweld_parts(Self, Array[(Int32, Int32)], separate? : Bool, name? : String) -> Int32? raise FormError
+pub fn Form::use_tool(Self, Tool, Picked, fitted? : (Definition) -> Unit raise FormError) -> Unit raise FormError
+pub fn Form::weld_form(Self, Definition, (Int32, Int32), (Int32, Int32)) -> Unit raise FormError
+pub fn Form::weld_part(Self, Int32, (Int32, Int32), (Int32, Int32)) -> Unit raise FormError
+pub fn Form::with_images(Self, Array[Int32]) -> Array[Int32] raise FormError
+
+#derive(Eq)
+pub(all) enum FormResult {
+  Solid
+  Surface
+}
+
+#derive(Eq)
+pub(all) struct Hierarchy {
+  base : Cage
+  depth : Int32
+  leaves : Array[Leaf]
+  details : Array[Array[Detail]]
+  controls : Array[(Int32, Int32)]
+  sharpness : Array[LevelSharpness]
+  dissolved_edges : Array[(Int32, Int32)]
+  extrusions : Array[LevelExtrusion]
+  quad_caps : Array[QuadCap]
+  retired_quad_caps : Array[Int32]
+}
+pub fn Hierarchy::add_deltas(Self, Array[Int32], Array[@values.Vec3]) -> Self raise FormError
+pub fn Hierarchy::basis(Self, Int32) -> Cage raise FormError
+pub fn Hierarchy::cad_regions(Self) -> Array[Region] raise FormError
+pub fn Hierarchy::control(Self, Int32) -> Int32?
+pub fn Hierarchy::delete_faces(Self, Array[Int32]) -> Self raise FormError
+pub fn Hierarchy::dissolve_edges(Self, Array[(Int32, Int32)]) -> Self raise FormError
+pub fn Hierarchy::erase_and_cap(Self, Array[Int32]) -> Self raise FormError
+pub fn Hierarchy::evaluate(Self) -> Cage raise FormError
+pub fn Hierarchy::evaluate_at(Self, Int32) -> Cage raise FormError
+pub fn Hierarchy::extrude_edges(Self, Array[(Int32, Int32)], @values.Vec3, symmetry? : Symmetry) -> (Self, Array[(Int32, Int32)]) raise FormError
+pub fn Hierarchy::extrude_faces(Self, Array[Int32], @values.Vec3, symmetry? : Symmetry) -> Self raise FormError
+pub fn Hierarchy::fit(Self, Cage, Double, stars? : StarFit) -> Fit raise FormError
+pub fn Hierarchy::fit_root_patches(Self, Double) -> Fit raise FormError
+pub fn Hierarchy::has_quad_cap(Self) -> Bool
+pub fn Hierarchy::has_quad_cap_history(Self) -> Bool
+pub fn Hierarchy::is_quad_cap_face(Self, Int32) -> Bool
+pub fn Hierarchy::leaf_corners(Self) -> Array[Array[Int32]] raise FormError
+pub fn Hierarchy::logical(Self, Cage) -> Cage raise FormError
+pub fn Hierarchy::materialize(Self) -> Edited raise FormError
+pub fn Hierarchy::new(Cage) -> Self raise FormError
+pub fn Hierarchy::of_json(@json.Json) -> Self raise FormError
+pub fn Hierarchy::quad_cap_rim(Self, Array[(Int32, Int32)], Array[Int32]) -> (Array[QuadCapSide], Bool) raise FormError
+pub fn Hierarchy::reserve_quad_cap(Self, Array[(Int32, Int32)], Array[Int32]) -> Self raise FormError
+pub fn Hierarchy::restore_deleted_holes(Self, Array[(Int32, Int32)], Array[Int32], Bool) -> Self? raise FormError
+pub fn Hierarchy::split_at(Self, Array[LeafCut]) -> Self raise FormError
+pub fn Hierarchy::subdivide(Self, Array[Int32], (Int32, Int32)) -> Self raise FormError
+pub fn Hierarchy::supports_hole_restoration(Self) -> Bool
+pub fn Hierarchy::surface(Self, Cage, Int32) -> (SurfacePreview, Cage) raise FormError
+pub fn Hierarchy::to_json(Self) -> @json.Json
+pub fn Hierarchy::validated_quad_caps(Self) -> Array[(QuadCap, Bool)] raise FormError
+pub fn Hierarchy::with_evaluator(Self, Cage) -> Self raise FormError
+
+#derive(Eq)
+pub(all) struct Leaf {
+  root : Int32
+  domain : (Int32, Int32, Int32, Int32)
+  active : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LeafCut {
+  parent : Int32
+  axis : Int32
+  coordinate : Int32
+}
+
+#derive(Eq)
+pub(all) struct LevelExtrusion {
+  level : Int32
+  first_vertex : Int32
+  cells : Array[Array[Int32]]
+  edges : Array[(Int32, Int32)]
+  delta : @values.Vec3
+  face_offsets : Array[@values.Vec3]
+  edge_offsets : Array[@values.Vec3]
+  details : Array[Detail]
+  sharpness : LevelSharpness?
+}
+
+#derive(Eq)
+pub(all) struct LevelSharpness {
+  level : Int32
+  edges : Array[EdgeCrease]
+  vertices : Array[VertexCrease]
+}
+
+pub(all) struct MadeSymmetric {
+  cage : Cage
+  symmetry : Symmetry
+  report : SymmetryReport
+}
+
+#derive(Eq)
+pub(all) enum MirrorKeep {
+  Positive
+  Negative
+  Average
+}
+
+#derive(Eq)
+pub(all) struct Parameters {
+  kind : String
+  dimensions : (Double, Double, Double)
+  segments : (Int32, Int32, Int32)
+  radii : (Double, Double)
+  path : Array[@values.Vec3]
+}
+pub fn Parameters::build(Self) -> Cage raise FormError
+pub fn Parameters::new(String, dimensions? : (Double, Double, Double), segments? : (Int32, Int32, Int32), radii? : (Double, Double), path? : Array[@values.Vec3]) -> Self
+pub fn Parameters::validate(Self) -> Unit raise FormError
+
+pub(all) struct Part {
+  id : Int32
+  name : String
+  definition : Definition
+}
+
+#derive(Eq)
+pub(all) struct PatchChart {
+  face : Int32
+  u : (Double, Double)
+  v : (Double, Double)
+}
+pub fn PatchChart::whole(Int32) -> Self
+
+pub(all) struct Picked {
+  vertices : Array[Int32]
+  edges : Array[(Int32, Int32)]
+  faces : Array[Int32]
+}
+pub fn Picked::new(vertices? : Array[Int32], edges? : Array[(Int32, Int32)], faces? : Array[Int32]) -> Self
+
+#derive(Eq)
+pub(all) struct Placement {
+  origin : @values.Vec3
+  axes : (@values.Vec3, @values.Vec3, @values.Vec3)
+}
+pub fn Placement::is_identity(Self) -> Bool
+pub fn Placement::local_point(Self, @values.Vec3) -> @values.Vec3
+pub fn Placement::local_vector(Self, @values.Vec3) -> @values.Vec3
+pub fn Placement::matrix(Self) -> @geom.Matrix
+pub fn Placement::new() -> Self
+pub fn Placement::of_matrix(@geom.Matrix) -> Self raise FormError
+pub fn Placement::point(Self, @values.Vec3) -> @values.Vec3
+pub fn Placement::validate(Self) -> Unit raise FormError
+pub fn Placement::vector(Self, @values.Vec3) -> @values.Vec3
+
+#derive(Eq)
+pub(all) enum Projection {
+  Line
+  Plane
+}
+
+#derive(Eq)
+pub(all) struct QuadCap {
+  face : Int32
+  sides : Array[QuadCapSide]
+}
+
+#derive(Eq)
+pub(all) struct QuadCapSide {
+  edge : (Int32, Int32)
+  owner : Int32
+}
+
+#derive(@debug.Debug)
+pub(all) struct Region {
+  root : Int32
+  owner : Int32
+  wires : Array[Array[(Double, Double)]]
+}
+
+#derive(Eq)
+pub(all) struct RootBasis {
+  level : Int32
+  indices : Array[Int32]
+}
+pub fn RootBasis::fit(Self, Cage) -> Array[@nurbs.NurbsSurface] raise FormError
+pub fn RootBasis::fit_checked(Self, Cage, Double) -> Fit raise FormError
+
+pub(all) struct SmoothLevel {
+  faces : Array[Array[Int32]]
+  creased : Array[(Int32, Int32)]
+  moving : Array[(Int32, Double)]
+}
+
+#derive(Eq)
+pub(all) enum Smoothing {
+  Smooth
+  EvenOut
+}
+
+#derive(Eq)
+pub(all) enum StarFit {
+  Independent
+  SharedTangentPlane
+}
+
+pub struct SurfacePreview {
+  mesh : @mesh.Mesh
+  vertices : Array[@values.Vec3]
+  boundaries : Array[((Int32, Int32), Array[@values.Vec3])]
+}
+
+#derive(Eq)
+pub(all) struct Symmetry {
+  axis : Int32
+  origin : Double
+  normal : @values.Vec3?
+  partners : Array[Int32]
+  circular : Circular?
+}
+pub fn Symmetry::constrain(Self, Cage, Map[Int32, @values.Vec3]) -> Unit raise FormError
+pub fn Symmetry::image(Self, Int32) -> Int32 raise FormError
+pub fn Symmetry::map(Self) -> @geom.SymmetryMap raise FormError
+pub fn Symmetry::mirror_face_selection(Self, Array[Array[Int32]], Array[Int32]) -> Array[Int32] raise FormError
+pub fn Symmetry::new(Cage, Int32, origin? : Double) -> Self raise FormError
+pub fn Symmetry::of(@geom.SymmetryMap, Array[Int32]) -> Self
+pub fn Symmetry::orbit(Self, Int32) -> Array[Int32] raise FormError
+pub fn Symmetry::order(Self) -> Int32
+pub fn Symmetry::own_axis(Self) -> Int32?
+pub fn Symmetry::own_plane(Self) -> Int32?
+pub fn Symmetry::rederive(Self, Cage) -> Self raise FormError
+pub fn Symmetry::reflect(Self, @values.Vec3) -> @values.Vec3 raise FormError
+pub fn Symmetry::validate(Self, Cage) -> Unit raise FormError
+pub fn Symmetry::validate_record(Self, Cage) -> Unit raise FormError
+pub fn Symmetry::validate_reflection(Self, Cage) -> Unit raise FormError
+
+#derive(Eq)
+pub(all) struct SymmetryReport {
+  groups : Int32
+  fixed : Int32
+  moved : Int32
+  largest_move : Double
+  mismatched : Int32
+  deviation : Double
+}
+
+pub(all) enum Tool {
+  ExtrudeFaces(@values.Vec3)
+  ExtrudeEdges(@values.Vec3)
+  DeleteFaces
+  DeleteEdges
+  FillHole(FillMode)
+  NewCap
+  EraseAndFill
+  Bridge
+  Weld
+  Unweld
+  Thicken(Double, Bool)
+  Crease(Double)
+  Subdivide
+  Dissolve
+}
+
+#derive(Eq)
+pub(all) struct VertexCrease {
+  vertex : Int32
+  sharpness : Double
+}
+
+// Type aliases
+
+// Traits
