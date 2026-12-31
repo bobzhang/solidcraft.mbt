@@ -78,6 +78,8 @@ pub fn masses(@build.Model, names? : Array[String]) -> Masses raise Refused
 
 pub fn milling(@brep.Brep, Array[@values.Vec3], least_wall~ : Double, most_gap~ : Double) -> Milling raise Refused
 
+pub fn outward_faces(@brep.Brep) -> Array[Bool?]
+
 pub fn overhangs(@build.Model, body? : String, direction? : @values.Vec3, angle? : Double, tolerance? : Double) -> Overhangs raise Refused
 
 pub fn parameter_sweep(@build.Model, String, Array[String]) -> Array[Tried] raise Refused
@@ -644,6 +646,7 @@ pub fn Materials::adds_mass(Self, String) -> Bool
 pub fn Materials::body(Self, String) -> (String, Double)
 pub fn Materials::copied_from(Self, String) -> Array[String]
 pub fn Materials::of(@build.Model) -> Self raise Refused
+pub fn Materials::spelled(Self, String) -> String?
 pub fn Materials::with_assigned(Self, Map[String, String]) -> Self
 
 pub enum MeasuredBy {

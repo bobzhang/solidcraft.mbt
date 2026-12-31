@@ -29,13 +29,14 @@ fn Sheet::bend_of_panel(
   i : Int32,
 ) -> (Anchor, (Double, Double))? raise SheetError {
   for j in self.joints {
-    if j.kind is Bent(bend) && j.b.panel == i {
+    if j.kind is Bent(bend) && bend.roll is None && j.b.panel == i {
       return Some((j.b, bend.far))
     }
   }
   if at(self.panels, i).made is Lined {
     for j in self.joints {
       if j.kind is Bent(bend) &&
+        bend.roll is None &&
         j.a.panel == i &&
         at(self.panels, j.b.panel).made is Lined &&
         at(self.panels, j.b.panel).name.0 == at(self.panels, i).name.0 {
@@ -117,6 +118,26 @@ fn Sheet::rim(
 }
 
 ///|
+/// What made the curved edge `s` of panel `i`, `back` from the flat to its chart, where the panel
+/// was read from a body: the edge of the body it lies on.
+fn Sheet::round_rim(
+  self : Sheet,
+  i : Int32,
+  back : @geom.Rigid2,
+  s : @values.Seg2,
+) -> String? raise SheetError {
+  guard at(self.panels, i).made is Taken(edges) else { return None }
+  let small = self.rule.thickness * 1.0e-3
+  let run = [s.start(), s.point_at(0.5), s.end()].map(p => back.point(p))
+  for e in edges {
+    if !(e.0 is Line(..)) && run.all(p => on_edge(e.0, p, small)) {
+      return Some(e.1)
+    }
+  }
+  None
+}
+
+///|
 fn lines_of(r : @values.Region2) -> Array[(@values.Vec2, @values.Vec2)] {
   let out = []
   for s in r.outer.segs {
@@ -125,6 +146,19 @@ fn lines_of(r : @values.Region2) -> Array[(@values.Vec2, @values.Vec2)] {
     }
   }
   out
+}
+
+///|
+/// Where panel `i` hangs from the one before it by a roll: the roll's name, and whether the
+/// sheet's surface is outside it.
+fn Sheet::roll_of(self : Sheet, i : Int32) -> ((String, String), Bool)? {
+  for j in self.joints {
+    if j.b.panel == i &&
+      j.kind is Bent({ roll: Some({ name, .. }), toward, .. }) {
+      return Some((name, toward))
+    }
+  }
+  None
 }
 
 ///|
@@ -161,6 +195,15 @@ fn Sheet::name_part(
         Some(prefix + role + after)
       }
     }
+  }
+  let roll = match part {
+    Curve(i, outer) => self.roll_of(i).map(r => (r.0, outer == r.1))
+    TabFace(i, surface) => self.roll_of(i).map(r => (r.0, surface))
+    End(i, _) => if self.roll_of(i) is Some(_) { return None } else { None }
+    _ => None
+  }
+  if roll is Some(((prefix, after), surface)) {
+    return Some(prefix + (if surface { "top" } else { "bottom" }) + after)
   }
   match part {
     Face(i, surface) => made(i, if surface { "top" } else { "bottom" }, None)
@@ -222,6 +265,27 @@ fn Sheet::name_part(
       }
     }
   }
+}
+
+///|
+/// The role of the wall along `s`, in the flat, where a rip that was an edge of a converted body
+/// made it of panel `i`'s outline.
+fn Sheet::rip_role(
+  self : Sheet,
+  flat : Flat,
+  i : Int32,
+  s : @values.Seg2,
+) -> String? raise SheetError {
+  let run = [s.start(), s.point_at(0.5), s.end()]
+  for e in flat.ripped {
+    if e.0 == i && run.all(p => on_edge(e.1, p, 1.0e-6)) {
+      return match at(self.joints, e.2).kind {
+        Ripped(rip) => rip.role
+        Bent(_) | RunsOn(_, _) => None
+      }
+    }
+  }
+  None
 }
 
 ///|
@@ -315,9 +379,10 @@ fn Sheet::names(
         (OfZone(_) | TabOf(..), OnForm(_, _) | Bore(_)) => None
         (OfPanel(i), Side(surface~)) => of(Face(self.root(i), surface))
         (OfPanel(i), Wall(s)) =>
-          match relief(s) {
-            Some((p, ends)) => at_ends(p, ends)
-            None => {
+          match (self.rip_role(flat, i, s), relief(s)) {
+            (Some(role), _) => of(Edge(self.root(i), role))
+            (_, Some((p, ends))) => at_ends(p, ends)
+            _ => {
               let back = at(flat.places, i).inverse()
               let rim = if s is Line(a~, b~) {
                 let (a, b) = (back.point(a), back.point(b))
@@ -328,7 +393,7 @@ fn Sheet::names(
                   None
                 }
               } else {
-                None
+                self.round_rim(self.root(i), back, s)
               }
               match rim {
                 Some(role) => of(Edge(self.root(i), role))
@@ -373,11 +438,12 @@ fn Sheet::names(
 
 ///|
 /// What follows the role in the names of a flange on the edge `e`: `:` and the name of the wall
-/// the edge stands on.
+/// the edge stands on, nothing where that is an edge of a converted body.
 fn Sheet::rim_name(self : Sheet, e : FreeEdge) -> String raise SheetError {
   let region = at(self.panels, e.panel).region
   let root = self.root(e.panel)
-  if self.rim(root, lines_of(region), e.a, e.b) is Some(role) {
+  if self.rim(root, lines_of(region), e.a, e.b) is Some(role) &&
+    !role.has_prefix("side(") {
     for k in self.known {
       if k.0 == Edge(root, role) {
         return ":" + k.1

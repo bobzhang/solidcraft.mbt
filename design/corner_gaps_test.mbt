@@ -61,27 +61,19 @@ fn corner(a : String, b : String, gap : String) -> Json {
 ///|
 /// An expression that reads the frame's gap must not read a corner's after that.
 test "a corner's gap doesn't take the name of the frame's" {
-  debug_inspect(
-    gap_names([], ["d1", "d2", "d3", "d4"], made=[]),
-    content=(
-      #|(["d1", "d2", "d3", "d4"], ["20", "2", "30", "1"])
-    ),
-  )
+  debug_inspect(gap_names([], ["d1", "d2", "d3", "d4"], made=[]), content=(#|(["d1", "d2", "d3", "d4"], ["20", "2", "30", "1"])
+  ))
   debug_inspect(
     gap_names([], ["d1", "d2", "d3", "d4"], made=[corner("c1", "c2", "3")]),
-    content=(
-      #|(["d1", "d2", "d3", "d8", "d4"], ["20", "2", "30", "3", "1"])
-    ),
-  )
+  content=(#|(["d1", "d2", "d3", "d8", "d4"], ["20", "2", "30", "3", "1"])
+  ))
   // With names given in turn.
   debug_inspect(
     gap_names([], ["d1", "d2", "d3", "d4"], made=[corner("c1", "c2", "3")], give=[
       "param_names",
     ]),
-    content=(
-      #|(["d1", "d2", "d3", "d5", "d4"], ["20", "2", "30", "3", "1"])
-    ),
-  )
+  content=(#|(["d1", "d2", "d3", "d5", "d4"], ["20", "2", "30", "3", "1"])
+  ))
   // A corner is known by its lines in any order, and one that is gone leaves its name to none.
   debug_inspect(
     gap_names(
@@ -89,11 +81,10 @@ test "a corner's gap doesn't take the name of the frame's" {
       ["d1", "d2", "d3", "a", "b", "d4"],
       made=[corner("c3", "c2", "5"), corner("c3", "c4", "6")],
     ),
-    content=(
-      #|(
-      #|  ["d1", "d2", "d3", "b", "d9", "d4"],
-      #|  ["20", "2", "30", "5", "6", "1"],
-      #|)
-    ),
-  )
+  content=(
+    #|(
+  #|  ["d1", "d2", "d3", "b", "d9", "d4"],
+  #|  ["20", "2", "30", "5", "6", "1"],
+  #|)
+  ))
 }
