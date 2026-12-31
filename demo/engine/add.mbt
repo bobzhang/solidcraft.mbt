@@ -1700,7 +1700,8 @@ fn picked_wall(
 }
 
 ///|
-/// The points of the picked edges, and their names: those of the two faces that meet.
+/// The points of the picked edges, and their names: those of the two faces that meet, numbered
+/// where they meet in several edges.
 fn picked_edges(
   s : Session,
   asked : Map[String, Json],
@@ -1711,6 +1712,7 @@ fn picked_edges(
   }
   let points = []
   let names = []
+  let known : Map[String, Array[String]] = Map([])
   let (first, _) = body_of(s, Some(first))
   for one in picked {
     let (b, brep) = body_of(s, Some(one))
@@ -1729,13 +1731,15 @@ fn picked_edges(
       _ => at
     }
     points.push(point(at))
-    let faces = edge.uses
-      .map(used => b.faces.get(used.face).map_or("", f => f.name))
-      .filter(name => name != "")
-    faces.sort_by((a, b) => a.lexical_compare(b))
-    names.push(
-      Json::string(if faces.length() == 2 { faces.join("|") } else { "" }),
-    )
+    let own = match known.get(b.key) {
+      Some(own) => own
+      None => {
+        let own = b.edge_names()
+        known[b.key] = own
+        own
+      }
+    }
+    names.push(Json::string(own.get(index.to_int()).unwrap_or("")))
   }
   (Json::array(points), Json::array(names))
 }

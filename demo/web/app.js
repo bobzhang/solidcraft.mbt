@@ -119,13 +119,14 @@ worker.onmessage = ({ data }) => {
     if (fresh) { designs++; bar.only = null; bar.unlisted = false; }
     if (fresh) first = { steps: state.features.length, params: valuesOf(state) };
     const own = tool?.own;
+    if (tool && sketcher) sketcher.spots = [];
     if (tool?.waiting) { tool = null; view?.mark([]); tab = "about"; selectedFeature = own ? own.index : state.features.length - 1; } else if (tool) { tool = null; view?.mark([]); }
     if (sketcher?.on && (sketcher.ending || fresh)) {
       const made = sketcher.ending && !sketcher.editing && sketcher.state?.profiles.length;
       if (sketcher.ending && !sketcher.editing) keptAs(sketcher.home.sketch, String(state.features.find(f => f.type === "sketch" && !sketcher.before.has(f.id))?.id ?? ""));
       sketcher.ending = false;
       sketcher.end();
-      if (made) { show(); busy(); view.look("home"); startTool("extrude"); return; }
+      if (made) { show(); for (const p of parts) p.changed?.(false, origin); busy(); view.look("home"); startTool("extrude"); return; }
     }
     if (!tool && sketcher?.shape) showShape();
     if (tool?.kind === "measure") { tool.items = []; measureItems(); } // the numbers of faces may be others now
@@ -194,7 +195,7 @@ function startSketch(where) {
   });
 }
 function endSketch(keep) {
-  if (!keep) return callSketch({ call: "cancel" }, () => sketcher.end());
+  if (!keep) return callSketch({ call: "cancel" }, () => { sketcher.end(); renderTree(); });
   sketcher.finish(true);
   fresh = false;
   sketcher.ending = true;
@@ -2293,7 +2294,7 @@ function pasteLook() {
 // ---------------------------------------------------------------- the rest
 // The toolbar is laid out anew when another number of its menus finds room.
 const room = () => [1280, 1240 + 95 * partMenus().filter(([title]) => !TOOL_MENUS.includes(title)).length, 1720].filter(w => innerWidth >= w).length;
-let roomy = 0;
+let roomy = -1;
 addEventListener("resize", () => { if (roomy !== room()) { roomy = room(); renderTools(); } });
 $("#menu").addEventListener("keydown", e => {
   const go = { ArrowDown: "nextSibling", ArrowUp: "previousSibling" }[e.key];
