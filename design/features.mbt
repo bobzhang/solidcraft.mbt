@@ -303,12 +303,14 @@ pub fn Design::write_sketch(
   self.settle()
   let table = self.table()
   let sketch = sketch.copy()
+  let named = self.named_measures(table, index, sketch)
   let fresh = free_input_names(
     table,
     sketch.constraints
     .filter(c => c.param is None && c.kind.value() is Some(_))
-    .length(),
-  )
+    .length() +
+    named.length(),
+  ).filter(name => !named.contains(name))
   let rows = []
   let formulas = []
   let first = []
@@ -324,7 +326,12 @@ pub fn Design::write_sketch(
         name
       }
       None => {
-        let name = fresh.remove(0)
+        // A dimension that measured under a name of its own gives the size under that name.
+        let name = match c.driven_param {
+          Some(own) if named.get(own) == Some(c.id) => own
+          _ => fresh.remove(0)
+        }
+        c.driven_param = None
         let unit = if angle { "deg" } else { table.units }
         rows.push(
           Json::object({
@@ -356,6 +363,39 @@ pub fn Design::write_sketch(
     return followed
   }
   self.change_parameters(formulas)
+}
+
+///|
+/// The names of the measuring dimensions of a sketch that no parameter has yet, and which
+/// dimension has each: made to give the size, it is a parameter of that name. A damaged design
+/// can have one twice, or one that is no name for a parameter.
+fn Design::named_measures(
+  self : Design,
+  table : Table,
+  index : Int32,
+  sketch : @sketch.Sketch,
+) -> Map[String, String] {
+  let feature = self.sketches.get(index).map(s => s.feature)
+  let out : Map[String, String] = Map([])
+  let twice = []
+  for c in sketch.constraints {
+    guard c.driven_param is Some(name) else { continue }
+    if out.contains(name) ||
+      !@expr.is_name_shaped(name) ||
+      @expr.is_reserved(name) ||
+      table.params.any(p => p.name == name) ||
+      table.texts.any(p => p.name == name) ||
+      table.features.any(f => f.names.contains(name)) ||
+      table.driven.any(d => d.name == name && Some(d.feature) != feature) {
+      twice.push(name)
+    } else {
+      out[name] = c.id
+    }
+  }
+  for name in twice {
+    out.remove(name)
+  }
+  out
 }
 
 ///|

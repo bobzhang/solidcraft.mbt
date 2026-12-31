@@ -1,0 +1,13 @@
+import {
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/meshio",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/encoding/utf8",
+} for "test"

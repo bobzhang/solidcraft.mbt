@@ -250,10 +250,25 @@ test "results are records like any other" {
 test "what isn't covered is refused in words" {
   let ring = as_body(@primitives.make_torus(at(0.0, 0.0, 0.0), 5.0, 1.0).brep)
   let a = block(at(0.0, 0.0, -2.0), at(9.0, 9.0, 4.0))
-  // two rings whose crests touch, both flat along the ring there
-  let low = @primitives.make_torus(at(0.0, 0.0, 0.0), 6.0, 1.0)
-  let wide = @primitives.make_torus(at(0.0, 3.0, -3.0), 9.0, 4.0)
-  let e = try @boolean.boolean(low.brep, wide.brep, Difference) catch {
+  let bent = {
+    ..a.brep,
+    edges: a.brep.edges.mapi((i, e) => {
+      if i == 0 {
+        let (p, q) = (
+          a.brep.vertices[e.vertices.0].point,
+          a.brep.vertices[e.vertices.1].point,
+        )
+        {
+          ..e,
+          curve: Polyline(points=[p, (p + q).scale(0.5), q]),
+          nurbs: None,
+        }
+      } else {
+        e
+      }
+    }),
+  }
+  let e = try @boolean.boolean(bent, ring.brep, Union) catch {
     e => e.to_string()
   } noraise {
     _ => "made"
@@ -1412,4 +1427,219 @@ test "a pin that leans in a hole of its width" {
     assert_eq(@counts.merged(rest).faces, c.3)
     assert_true(agree(rest))
   }
+}
+
+///|
+/// The axes crossing a little above or below the hole's rim, where the walls are still nearer
+/// than the tolerance: the rim is where the bodies part, and not also the walls' crossing beside
+/// it. (The numbers are the app's; slices give the same volumes.)
+test "a pin whose axis crosses the hole's by its rim" {
+  let plate = (h : Double, r : Double) => {
+    as_body(
+      run(
+        block(at(-20.0, -20.0, 0.0), at(40.0, 40.0, h)),
+        rod(at(0.0, 0.0, -1.0), still.z, r, h + 2.0),
+        Difference,
+      ),
+    )
+  }
+  let holed = plate(9.1, 4.7)
+  let pin = rod(
+    at(-0.009029847299255106, 0.0, -1.999996327110102),
+    at(0.0008134997566896492, 0.0, 0.9999996691090182),
+    4.7,
+    13.1,
+  )
+  let rest = run(holed, pin, Difference)
+  assert_near(@boolean.measure(rest).0, 13928.163462, 1.0e-4)
+  let n = @counts.merged(rest)
+  assert_eq((n.faces, n.edges, n.vertices), (8, 18, 12))
+  assert_true(agree(rest))
+  let holed = plate(11.7, 3.5)
+  let pin = rod(
+    at(-0.0012726749412272018, -0.0010778596000058107, -1.9999993046291733),
+    at(0.0006363374706136009, 0.0005389298000029053, 0.9999996523145867),
+    3.5,
+    13.7,
+  )
+  let rest = run(pin, holed, Difference)
+  assert_near(@boolean.measure(rest).0, 526.838336608, 1.0e-4)
+  let n = @counts.merged(rest)
+  assert_eq((n.faces, n.edges, n.vertices), (4, 6, 4))
+  assert_true(agree(rest))
+}
+
+///|
+/// The tool that cuts a gap between the teeth of a shaft, straight and then up in a bend: the
+/// round corner of the one and the cone of the other's side touch in a corner of both, and
+/// nothing else of them meets, as the plane both end on lies between them.
+test "a straight cutter that runs on in a bend is one body" {
+  let v = (x : Double, y : Double) => ({ x, y, } : @values.Vec2)
+  let tilt = PI / 8.0
+  let (r, half) = (0.6505, 1.8)
+  let (c, s) = (@det.cos(tilt), @det.sin(tilt))
+  let inner = (way : Double) => v(r - r * s, way * (half + r * c))
+  let outer = (way : Double) => {
+    v(r - r * s + 2.3 * c, way * (half + r * c + 2.3 * s))
+  }
+  let region : @values.Region2 = {
+    outer: {
+      segs: [
+        Line(a=v(0.0, half), b=v(0.0, -half)),
+        Arc(center=v(r, -half), radius=r, start=PI, sweep=0.5 * PI - tilt),
+        Line(a=inner(-1.0), b=outer(-1.0)),
+        Line(a=outer(-1.0), b=outer(1.0)),
+        Line(a=outer(1.0), b=inner(1.0)),
+        Arc(
+          center=v(r, half),
+          radius=r,
+          start=0.5 * PI + tilt,
+          sweep=0.5 * PI - tilt,
+        ),
+      ],
+    },
+    holes: [],
+  }
+  // (whether rounding let them meet in that corner was chance: turned a few ways)
+  for turn in [0.0, 0.375, 1.0, 2.3] {
+    let plane : @values.Plane = {
+      origin: at(5.0, 1.0, 22.17),
+      x: at(@det.cos(turn), @det.sin(turn), 0.0),
+      y: at(-@det.sin(turn), @det.cos(turn), 0.0),
+    }
+    let straight = @extrude.extrude_region(plane, region, -20.0, 0.0).brep
+    let bend = way => {
+      @primitives.revolve_region(plane, region, v(18.3, 0.0), v(0.0, 1.0), way).brep
+    }
+    let up = bend(1.2)
+    let up = if up.vertices.iter().any(p => p.point.z < 21.0) {
+      bend(-1.2)
+    } else {
+      up
+    }
+    let (v0, a0) = @boolean.measure(straight)
+    let (v1, a1) = @boolean.measure(up)
+    for pair in [(straight, up), (up, straight)] {
+      guard @boolean.boolean(pair.0, pair.1, Union).body is Some(b) else {
+        fail("nothing left")
+      }
+      let (w, a) = @boolean.measure(b)
+      assert_near(w, v0 + v1, 1.0e-9)
+      // (the end between them is gone from both)
+      assert_near(a, a0 + a1 - 2.0 * v0 / 20.0, 1.0e-9)
+      // of 8 faces each one end is gone
+      inspect(counts(b), content="14 30 18 1 1")
+    }
+    assert_true(@boolean.boolean(straight, up, Intersection).body is None)
+  }
+}
+
+///|
+/// Three rounds of a block meet in a ball, whose net has a form of its own. Whatever comes to
+/// that corner cuts it like any other ball; the numbers are the app's.
+test "a corner where three rounds meet can be cut and joined" {
+  let sharp = block(at(0.0, 0.0, 0.0), at(12.0, 10.0, 8.0))
+  let round = as_body(
+    @dress.fillet(
+      sharp.brep,
+      @dress.EdgePicks::at([
+        at(6.0, 0.0, 8.0),
+        at(12.0, 5.0, 8.0),
+        at(12.0, 0.0, 4.0),
+      ]),
+      2.0,
+    ).body,
+  )
+  let say = (b : Body, op : @boolean.Op, volume : Double, area : Double) => {
+    let r = run(round, b, op)
+    let (v, s) = @boolean.measure(r)
+    assert_near(v, volume, 1.0e-6)
+    assert_near(s, area, 1.0e-5)
+    "\{r.faces.length()} \{r.edges.length()} \{r.vertices.length()}"
+  }
+  let pin = rod(at(11.0, 1.0, 3.0), still.z, 1.5, 7.0)
+  inspect(say(pin, Difference, 914.91741191, 570.038967211), content="11 27 18")
+  inspect(say(pin, Union, 964.397496204, 599.241919268), content="12 30 20")
+  inspect(
+    say(pin, Intersection, 20.6696019814, 43.9748803527),
+    content="9 18 11",
+  )
+  let bead = ball(at(11.5, 0.5, 7.5), 1.2)
+  inspect(
+    say(bead, Difference, 934.803615498, 563.456676655),
+    content="11 22 14",
+  )
+  inspect(say(bead, Union, 942.041844972, 575.616385915), content="11 23 16")
+  inspect(
+    say(bead, Intersection, 0.783398392997, 5.58537472391),
+    content="2 1 1",
+  )
+}
+
+///|
+/// A hole of radius `r` through a plate `h` thick, and a rod of the same radius whose axis leans
+/// away from the hole's by `lean` from the plate's lower side on.
+fn leaning_rod(r : Double, h : Double, lean : Double) -> (Body, Body) raise {
+  let plate = block(at(-20.0, -20.0, 0.0), at(40.0, 40.0, h))
+  let hole = run(
+    plate,
+    rod(at(0.0, 0.0, -1.0), still.z, r, h + 2.0),
+    Difference,
+  )
+  let z = at(lean, 0.0, 1.0)
+  (
+    as_body(hole),
+    rod(at(-2.0 * lean, 0.0, -2.0), z.scale(1.0 / length(z)), r, h + 4.0),
+  )
+}
+
+///|
+test "a rod leaning in its own hole takes a sliver, or says what it leaves out" {
+  // SolidCraft has 0.000118554 mm3 for the second (r 2.1, h 5.1): `r lean h^2`. A sliver's corners
+  // may be closer than the bodies' tolerance: they are two all the same, for `measure` too
+  let (r, h) = (2.1, 5.1)
+  let mut built = 0
+  for lean in [1.0e-6, 2.17047e-6, 3.0e-6, 6.0e-6, 2.0e-5, 1.0e-4, 1.0e-3] {
+    let sliver = r * lean * h * h
+    let (a, b) = leaning_rod(r, h, lean)
+    let whole = @boolean.measure(a.brep).0
+    let rod = PI * r * r * (h + 4.0)
+    let side = block(at(0.5, -30.0, -30.0), at(60.0, 60.0, 60.0))
+    let of = (x : @brep.Brep) => {
+      @boolean.measure(run(as_body(x), side, Intersection)).0
+    }
+    let (whole2, rod2) = (of(a.brep), of(b.brep))
+    let sliver2 = (r * r - 0.25).sqrt() * lean * h * h
+    for
+      x in [
+        (@boolean.Op::Intersection, sliver),
+        (Difference, whole - sliver),
+        (Union, whole + rod - sliver),
+      ] {
+      let got = @boolean.boolean(a.brep, b.brep, x.0) catch {
+        NotCovered(_) | Ambiguous(_) => continue
+        e => raise e
+      }
+      guard got.note is None else { continue }
+      guard got.body is Some(c) else { fail("nothing left of \{lean}") }
+      assert_near(@boolean.measure(c).0, x.1, 0.01 * sliver)
+      built += 1
+      // the same body cut once more
+      let want = match x.0 {
+        Intersection => sliver2
+        Difference => whole2 - sliver2
+        Union => whole2 + rod2 - sliver2
+      }
+      let cut = @boolean.boolean(c, side.brep, Intersection) catch {
+        NotCovered(_) | Ambiguous(_) => continue
+        e => raise e
+      }
+      guard cut.note is None else { continue }
+      guard cut.body is Some(d) else {
+        fail("nothing left beside the cut of \{lean}")
+      }
+      assert_near(@boolean.measure(d).0, want, 0.01 * sliver)
+    }
+  }
+  assert_eq(built, 15)
 }
