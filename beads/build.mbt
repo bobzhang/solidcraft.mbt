@@ -1,0 +1,616 @@
+// A weld's beads among the parts of the design. Fillets in straight corners of flat faces so far;
+// what else a weld can be is refused as not covered.
+
+///|
+/// A weld built: its beads, and what there is to tell.
+pub struct Built {
+  beads : Array[@brep.Brep]
+  notices : Array[Notice]
+}
+
+///|
+/// The same while it is being built.
+priv struct Making {
+  mut beads : Array[Part]
+  notices : Array[Notice]
+}
+
+///|
+/// How much of a bead may lie inside a part before that part is cut out of it.
+const INSIDE_SHARE = 0.01
+
+///|
+/// How far blended toes run out where the weld doesn't say.
+const BLEND_OVERLAP = 2.0
+
+///|
+/// The beads of a weld with these settings, `parts` where they lie in the design.
+pub fn build(
+  settings : @weld.Settings,
+  parts : Array[Part],
+) -> Built raise Refusal {
+  let made = build_any(settings, parts)
+  if settings.weld_type == "fillet" {
+    made.beads = out_of_parts(made.beads, parts)
+    if settings.merge_crossing {
+      made.beads = crossings_joined(made.beads)
+    }
+  }
+  { beads: made.beads.map(b => b.brep), notices: made.notices, }
+}
+
+///|
+fn weld_called(kind : String) -> String {
+  match kind {
+    "edge" => "an edge weld"
+    "surfacing" => "a surfacing weld"
+    kind => "a \{kind} weld"
+  }
+}
+
+///|
+fn build_any(s : @weld.Settings, parts : Array[Part]) -> Making raise Refusal {
+  if s.path is Some(_) {
+    uncovered("a weld along a sketch")
+  }
+  if s.sides_apart() is Some((arrow, other)) {
+    let arrow = build(arrow, parts)
+    let made : Making = {
+      beads: arrow.beads.map(b => Part::new("", b)),
+      notices: arrow.notices,
+    }
+    add_other_side(
+      made,
+      () => {
+        let far = build(other, parts)
+        { beads: far.beads.map(b => Part::new("", b)), notices: far.notices, }
+      },
+      true,
+    )
+    return made
+  }
+  if s.weld_type != "fillet" {
+    uncovered(weld_called(s.weld_type))
+  }
+  let line = picked(s, "line", parts)
+  let faces = match line {
+    [a, b] if !a.edge && !b.edge => Some((a, b))
+    _ => None
+  }
+  if faces is Some((a, b)) && a.part != b.part {
+    if bends_between(a, b, parts) {
+      uncovered("a fillet in the bend between two faces")
+    }
+    if fillet_in_planes(parts, a, b, size_in_planes(s), face_of(s))
+      is Some((bead, length)) {
+      if s.both_sides {
+        uncovered("a fillet over a groove on both sides")
+      }
+      return { beads: [bead], notices: [PathLength(length)], }
+    }
+  }
+  if faces is Some((a, b)) &&
+    a.part == b.part &&
+    bend_end(parts[a.part], a.index) &&
+    bend_end(parts[b.part], b.index) {
+    uncovered("a weld that fills the corner between two bends")
+  }
+  build_fillet(s, line, parts) catch {
+    Refused(_) | TooLarge(..) as e => {
+      if faces is Some((a, b)) &&
+        fillet_in_planes(parts, a, b, size_in_planes(s), face_of(s))
+        is Some((bead, length)) {
+        return { beads: [bead], notices: [PathLength(length)], }
+      }
+      raise e
+    }
+    e => raise e
+  }
+}
+
+///|
+fn build_fillet(
+  s : @weld.Settings,
+  line : Array[Picked],
+  parts : Array[Part],
+) -> Making raise Refusal {
+  if s.all_around {
+    uncovered("a weld all around")
+  }
+  let size = size_of(s)
+  let passes = in_passes(s, size)
+  if passes && s.blend_toes {
+    uncovered("a fillet laid in passes")
+  }
+  let made = if s.both_sides {
+    let made = one_side(s, line, parts, false)
+    add_other_side(made, () => one_side(s, line, parts, true), false)
+    made
+  } else {
+    one_side(s, line, parts, s.side == "other")
+  }
+  // legs longer than the thinner part is thick
+  if !made.notices.any(n => n is SizeReduced(_)) {
+    let legs = size.largest()
+    if joints_of(line, parts).0 is [first, ..] &&
+      thinner_sheet(first, parts) is Some(thinner) &&
+      legs > thinner + TOUCH {
+      made.notices.push(LargerThanParts(legs~, thinner~))
+    }
+  }
+  if passes {
+    uncovered("a fillet laid in passes")
+  }
+  made
+}
+
+///|
+fn size_of(s : @weld.Settings) -> Size raise Refusal {
+  let get = (key : String) => s.size.get(key)
+  let equal = match (get("z"), get("a")) {
+    (Some(z), _) => Some(z)
+    (None, Some(a)) => Some(a * SQRT_2)
+    _ => None
+  }
+  match (get("z1"), get("z2"), equal) {
+    (Some(z1), Some(z2), _) => Legs(z1, z2)
+    (Some(z1), None, Some(z2)) | (None, Some(z2), Some(z1)) => Legs(z1, z2)
+    _ => {
+      let by_leg = get("z").map(z => Legs(z, z))
+      let by_throat = get("a").map(a => Throat(a))
+      let given = if s.size_by_leg {
+        if by_leg is None {
+          by_throat
+        } else {
+          by_leg
+        }
+      } else if by_throat is None {
+        by_leg
+      } else {
+        by_throat
+      }
+      match given {
+        Some(size) => size
+        None => refuse("the weld has no size a or z")
+      }
+    }
+  }
+}
+
+///|
+/// The size of a fillet in the planes of its faces, which takes a leg before a throat.
+fn size_in_planes(s : @weld.Settings) -> Size? {
+  let get = (key : String) => s.size.get(key)
+  match (get("z"), get("a"), get("z1"), get("z2")) {
+    (Some(z), _, z1, z2) => Some(Legs(z1.unwrap_or(z), z2.unwrap_or(z)))
+    (None, Some(a), None, None) => Some(Throat(a))
+    _ => None
+  }
+}
+
+///|
+fn face_of(s : @weld.Settings) -> Face {
+  let h = s.size.get("h").unwrap_or(1.0)
+  match s.face {
+    "convex" => Convex(h)
+    "concave" => Concave(h)
+    _ => Flat
+  }
+}
+
+///|
+/// The largest fillet laid in one pass by a process in a position; `None` where no table says.
+fn single_pass(process : String?, position : String?) -> Double? {
+  let named = match process {
+    Some(p) if !p.trim().is_empty() => p.trim().to_owned()
+    _ => "135"
+  }
+  let mut end = named.length()
+  for i in 0..<named.length() {
+    if named[i] == '+' || named[i] == '-' {
+      end = i
+      break
+    }
+  }
+  let group = named[:end].trim().to_owned()
+  let at = match position {
+    Some("PA") => 0
+    None | Some("PB" | "PC") => 1
+    Some("PF" | "PG" | "PH" | "PJ") => 2
+    _ => 3
+  }
+  match group {
+    "111" => Some([10.0, 8.0, 12.0, 8.0][at])
+    "121" | "122" | "123" | "124" | "125" | "12" if at < 2 => Some(8.0)
+    "131" | "135" | "132" | "133" | "136" | "138" =>
+      Some([12.0, 10.0, 12.0, 8.0][at])
+    _ => None
+  }
+}
+
+///|
+fn in_passes(s : @weld.Settings, size : Size) -> Bool {
+  (s.passes_shown && !s.passes.is_empty()) ||
+  s.pass_height is Some(_) ||
+  (single_pass(s.process, s.position) is Some(most) && size.largest() > most)
+}
+
+///|
+/// One side of a fillet: a bead along each joint picked, `far` behind the part that stands.
+fn one_side(
+  s : @weld.Settings,
+  line : Array[Picked],
+  parts : Array[Part],
+  far : Bool,
+) -> Making raise Refusal {
+  if s.spans is Some(_) || s.extent is Some(_) {
+    uncovered("a weld in lengths, or along a part of its joint")
+  }
+  if s.stretch is Some(_) {
+    uncovered("a weld on a stretch of its joint")
+  }
+  if s.ends != "square" || (s.last_end is Some(e) && e != "square") {
+    uncovered("tapered and rounded ends")
+  }
+  if s.different_halves && (s.face2 is Some(_) || s.size.contains("h2")) {
+    uncovered("a face set on each half")
+  }
+  if s.size.contains("s") {
+    uncovered("a fillet with its penetration drawn")
+  }
+  let (joints, dropped) = joints_of(line, parts)
+  let mut skipped = dropped
+  for group, picks in s.picks {
+    if group != "line" && group != "start" {
+      skipped += picks.length()
+    }
+  }
+  if joints.is_empty() {
+    picks_refused(
+      "a fillet needs an edge, or the two faces that meet in its corner",
+    )
+  }
+  let size = size_of(s)
+  let face = face_of(s)
+  let run_out = if s.blend_toes {
+    Some(s.overlap.unwrap_or(BLEND_OVERLAP))
+  } else {
+    None
+  }
+  let more = []
+  let sides = if far {
+    let behind = []
+    for i, joint in joints {
+      match far_side(joint, parts) {
+        Some(side) => {
+          if thicker_here(joint, side, parts) is Some((through, thick)) {
+            more.push(BehindMore(joint=i + 1, through~, thick~))
+          }
+          behind.push(side)
+        }
+        None => {
+          if run_out is Some(_) {
+            refuse(NO_BLENDED_TOES)
+          }
+          if joint.named != Faces {
+            uncovered("the other side of an edge")
+          }
+          refuse(NO_FAR_CORNER)
+        }
+      }
+    }
+    behind
+  } else {
+    joints
+  }
+  let largest = size.largest()
+  // a leg longer than the thinner sheet is thick runs off the sheet's edge: made with its
+  // thickness as the size
+  let done : Array[(Part, Double, Joint)] = []
+  let mut cornerless = 0
+  let mut over = false
+  for i, joint in sides {
+    let one = match straight_corner(joint, parts, size, face, run_out) {
+      Some(c) => Some((c, 1.0))
+      None =>
+        match thinner_sheet(joint, parts) {
+          Some(sheet) if sheet < largest => {
+            let k = sheet / largest
+            let fitted = match size {
+              Throat(_) => Legs(sheet, sheet)
+              Legs(_, _) => size.scaled(k)
+            }
+            straight_corner(joint, parts, fitted, face, run_out).map(c => (c, k))
+          }
+          _ => None
+        }
+    }
+    let one = if one is None && run_out is None {
+      straight_corner(joint, parts, size, face, None, holes=true).map(c => {
+        (c, 1.0)
+      })
+    } else {
+      one
+    }
+    guard one is Some((c, k)) else {
+      if run_out is Some(_) {
+        refuse(NO_BLENDED_TOES)
+      }
+      if sides.length() == 1 {
+        too_large(joint, i + 1, parts, size)
+      } else if names_two_parts(joint, line, parts) && no_corner(joint, parts) {
+        cornerless += 1
+        continue
+      }
+      uncovered(
+        "a fillet here: a leg of this size runs off its face, or the faces don't meet in a straight corner",
+      )
+    }
+    if overruns(joint, c, parts) {
+      over = true
+    }
+    done.push((extruded(c.frame, c.region, c.from, c.to), k, joint))
+  }
+  let beads = done.map(d => d.0)
+  if prisms_meet(beads) {
+    if run_out is Some(_) {
+      refuse(NO_BLENDED_TOES)
+    }
+    uncovered("beads that meet at a corner")
+  }
+  if done.is_empty() {
+    uncovered("a fillet where the faces picked make no inside corner")
+  }
+  // joints with no corner are left out, and only that is told
+  if cornerless > 0 {
+    if over {
+      uncovered(
+        "a joint with no corner beside one that runs past the end of its part",
+      )
+    }
+    return { beads, notices: [PicksSkipped(cornerless), ..more], }
+  }
+  let notices = more
+  let family = @weld.Family::of(s.symbol_standard, s.quality)
+  for i, one in done {
+    let size = size.scaled(one.1)
+    guard on_both(one.2.pair, parts) is Some((a, b)) else { continue }
+    if face is Concave(depth) {
+      let angle = PI -
+        @det.acos(dot(a.normal, b.normal).clamp(min=-1.0, max=1.0))
+      let band = @weld.tolerance(
+        family,
+        Fillet,
+        Concavity,
+        @weld.Sizes::new(0.0),
+        s.level(),
+      )
+      if band is Some(band) &&
+        throats(size, angle, depth) is Some((throat, whole)) {
+        let band = band.with_override(s.tolerances.get("concavity"))
+        if whole - throat > band.silent.max(ZONE) {
+          notices.push(
+            ConcavityPastStandard(
+              joint=i + 1,
+              throat~,
+              size=whole,
+              source=band.source,
+            ),
+          )
+        }
+      }
+    }
+  }
+  for i, one in done {
+    guard on_both(one.2.pair, parts) is Some((a, b)) else { continue }
+    if a.part != b.part &&
+      straight_corner(one.2, parts, size.scaled(one.1), face, None, holes=true)
+      is Some(c) {
+      for part in holes_under(c, a, b, parts) {
+        notices.push(HoleUnderToe(joint=i + 1, part=parts[part].name))
+      }
+    }
+  }
+  let share = done.fold(init=1.0, (k, d) => k.min(d.1))
+  if share < 1.0 {
+    notices.push(SizeReduced(share))
+  }
+  if skipped > 0 {
+    notices.push(PicksSkipped(skipped))
+  }
+  { beads, notices, }
+}
+
+///|
+/// Whether the points naming a joint lie on faces of two parts, by the first part with a face at
+/// each: those picked, then the others.
+fn names_two_parts(
+  joint : Joint,
+  line : Array[Picked],
+  parts : Array[Part],
+) -> Bool raise Refusal {
+  let order = []
+  for p in line {
+    if !order.contains(p.part) {
+      order.push(p.part)
+    }
+  }
+  for i in 0..<parts.length() {
+    if !order.contains(i) {
+      order.push(i)
+    }
+  }
+  let first = (p : Vec3) => {
+    for i in order {
+      if parts[i].face_within(p, ZONE) is Some(_) {
+        return Some(i)
+      }
+    }
+    None
+  }
+  first(joint.pair.0) is Some(a) && first(joint.pair.1) is Some(b) && a != b
+}
+
+///|
+/// The parts that have a hole under a toe of the bead.
+fn holes_under(
+  c : Straight,
+  a : On,
+  b : On,
+  parts : Array[Part],
+) -> Array[Int32] raise Refusal {
+  let out = []
+  for one in [(a, b), (b, a)] {
+    let (on, other) = one
+    let part = parts[on.part]
+    let loops = part.brep.faces[on.face].loops
+    if loops.length() < 2 {
+      continue
+    }
+    guard across(other.normal, on.normal) is Some(way) else { continue }
+    // the leg's length along this face
+    let mut leg = 0.0
+    for seg in c.region.outer.segs {
+      let p = match seg {
+        Line(a~, ..) => a
+        Arc(center~, radius~, start~, ..) => {
+          let (s, k) = @det.sin_cos(start)
+          { x: center.x + radius * k, y: center.y + radius * s, }
+        }
+        _ => continue
+      }
+      let at = c.frame.x.scale(p.x) + c.frame.y.scale(p.y)
+      if dot(at, on.normal).abs() < 1.0e-6 {
+        leg = leg.max(dot(at, way))
+      }
+    }
+    let mut under = false
+    let outline = part.outline(on.face)
+    for k, loop_ in loops {
+      guard loop_ is Edges(edges~) && k != outline else { continue }
+      for e in edges {
+        let points = part.edges()[e.edge].1
+        for i in 0..<(points.length() - 1) {
+          // where the piece runs over the strip under the leg
+          let place = (p : Vec3) => {
+            let v = p - c.frame.origin
+            (dot(v, c.along), dot(v, way))
+          }
+          if over_strip(
+              place(points[i]),
+              place(points[i + 1]),
+              c.from,
+              c.to,
+              leg,
+            ) {
+            under = true
+          }
+        }
+      }
+    }
+    if under && !out.contains(on.part) {
+      out.push(on.part)
+    }
+  }
+  out
+}
+
+///|
+/// Whether the piece from `p` to `q` (along the joint, away from it) runs over the strip `leg`
+/// wide.
+fn over_strip(
+  p : (Double, Double),
+  q : (Double, Double),
+  from : Double,
+  to : Double,
+  leg : Double,
+) -> Bool {
+  // cut to the strip along each way in turn
+  let mut lo = 0.0
+  let mut hi = 1.0
+  for one in [(p.0, q.0, from, to), (p.1, q.1, 0.0, leg)] {
+    let (a, b, least, most) = one
+    let d = b - a
+    if d.abs() < 1.0e-12 {
+      if a <= least || a >= most {
+        return false
+      }
+      continue
+    }
+    let (t0, t1) = ((least - a) / d, (most - a) / d)
+    lo = lo.max(t0.min(t1))
+    hi = hi.min(t0.max(t1))
+  }
+  hi - lo > 1.0e-9
+}
+
+///|
+const NO_FAR_CORNER = "No other side here: there is no corner behind the standing part for a second bead. To weld an outside corner, pick its two faces as a weld of its own."
+
+///|
+const NO_BLENDED_TOES = "not built yet: blended toes on a fillet that is not one straight bead or ring (a curved joint, shaped ends, intermittent, all around, a face on each half), or whose run-out runs off a part"
+
+///|
+/// A flat face that runs into bends lying along the other face it doesn't meet itself.
+fn bends_between(
+  a : Picked,
+  b : Picked,
+  parts : Array[Part],
+) -> Bool raise Refusal {
+  for turn in [(a, b), (b, a)] {
+    let (f, g) = turn
+    let (part, other) = (parts[f.part], parts[g.part])
+    if !part.flat(f.index) {
+      continue
+    }
+    let on_other = (points : Array[Vec3]) => {
+      for v in points {
+        if other.nearest(g.index, v, TOUCH) is None {
+          return false
+        }
+      }
+      !points.is_empty()
+    }
+    let edges = part.edges()
+    for e in edges {
+      if e.0.contains(f.index) && on_other(e.1) {
+        return false
+      }
+    }
+    for e in edges {
+      if !e.0.contains(f.index) {
+        continue
+      }
+      for bend in e.0 {
+        if part.brep.faces[bend].surface is Cylinder(..) {
+          for l in edges {
+            if l.0.contains(bend) && l.1.length() > 1 && on_other(l.1) {
+              return true
+            }
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Whether a flat face is the end of a bend: two round faces beside it, of two radii.
+fn bend_end(part : Part, face : Int32) -> Bool raise Refusal {
+  if !part.flat(face) {
+    return false
+  }
+  let radii : Array[Double] = []
+  for e in part.edges() {
+    if e.0.contains(face) {
+      for g in e.0 {
+        if part.brep.faces[g].surface is Cylinder(radius~, ..) &&
+          !radii.any(r => (r - radius).abs() < 1.0e-6) {
+          radii.push(radius)
+        }
+      }
+    }
+  }
+  radii.length() == 2
+}

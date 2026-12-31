@@ -33,6 +33,9 @@ fn Run::nearest_pick(
 ) -> (Int32, Int32)?? raise Failure {
   let picks : Array[(Double, Int32, Int32?)] = []
   for b, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("an extrude to a body not rebuilt")
     }

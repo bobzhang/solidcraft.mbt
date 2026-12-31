@@ -41,7 +41,7 @@ fn turned_arcs(sweep : Double) -> Int32 {
 /// pieces an arc is written in.
 fn seg_net(
   s : @values.Seg2,
-  arcs~ : (Double) -> Int32 = quarter_arcs,
+  arcs? : (Double) -> Int32 = quarter_arcs,
 ) -> (Array[@values.Vec2], Array[Double], Array[Double]) raise SurfacesError {
   match s {
     Line(a~, b~) => ([a, b], [1.0, 1.0], bezier_knots(1))
@@ -102,7 +102,7 @@ fn seg_net(
 fn seg_curve(
   plane : @values.Plane,
   s : @values.Seg2,
-  arcs~ : (Double) -> Int32 = quarter_arcs,
+  arcs? : (Double) -> Int32 = quarter_arcs,
 ) -> (@brep.Curve, @brep.Curve2) raise SurfacesError {
   let (points, weights, knots) = seg_net(s, arcs~)
   guard points.all(p => p.is_finite()) else {

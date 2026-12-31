@@ -709,6 +709,9 @@ fn face_at(
         found.push(i)
       }
     }
+    if table.may_swap(name) {
+      return table.form_piece(name, p)
+    }
     // Of several faces a step numbered, the one the pick lies on.
     let maker = numbered_maker(name)
     let alike = shape.faces.filter(face => {
@@ -721,6 +724,8 @@ fn face_at(
         return one
       }
     } else if found is [one] {
+      return one
+    } else if found.filter(i => shape.faces[i].name == name) is [one] {
       return one
     }
     raise Failure::NotCovered("finding the face `\{elided(name)}` again")
@@ -745,6 +750,45 @@ fn face_at(
     raise Failure::NotCovered("a face picked away from its body")
   }
   nearest_face(brep, p)
+}
+
+///|
+/// The piece of a Form's patch that `name` means where numbers may be swapped: of those alike in all
+/// but their numbers the one `p` lies on, with a word when it is not the one of the name.
+fn EdgeTable::form_piece(
+  self : EdgeTable,
+  name : String,
+  p : @values.Vec3,
+) -> Int32 raise Failure {
+  let far = face_distances(self.brep, p)
+  let wanted = ties_out(name)
+  let mut own = -1
+  let like = []
+  for k, face in self.faces {
+    if face.name == name {
+      own = k
+    } else if ties_out(face.name) == wanted {
+      like.push((k, far.get(k).unwrap_or(@double.infinity)))
+    }
+  }
+  guard own >= 0 else {
+    raise Failure::NotCovered("finding the face `\{elided(name)}` again")
+  }
+  let named = far.get(own).unwrap_or(@double.infinity)
+  match picked_instead(named, like, on_reach(self.size), self.size) {
+    Some([one]) => {
+      say_of_pick("face", name)
+      one
+    }
+    Some(_) =>
+      raise Failure::NotCovered("finding the face `\{elided(name)}` again")
+    None => {
+      if named > on_reach(self.size) {
+        say_of_pick("face", name)
+      }
+      own
+    }
+  }
 }
 
 ///|
@@ -784,8 +828,8 @@ fn Run::picked_body(
     }
     return i
   }
-  if self.bodies.length() == 1 {
-    return 0
+  if self.only_solid() is Some(only) {
+    return only
   }
   guard names.get(0) is Some(name) && name != "" else {
     raise Failure::NotCovered("faces it can't tell the one body of")
@@ -831,6 +875,9 @@ fn Run::surface_offset_step(self : Run, f : Feature) -> Unit raise Failure {
     body.shape.at(self.seen_from(f, body))
   } else {
     body.shape
+  }
+  if source.brep is None {
+    raise Failure::NotCovered("`\{body.name}`, which this step works on,")
   }
   let finder = FaceFinder::new(self, f)
   for k, p in points {

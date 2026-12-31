@@ -208,6 +208,17 @@ fn curve_through(
   if points.all(p => (p - a).cross2(d).abs() <= 1.0e-9) {
     return [Line(a~, b~)]
   }
+  spline_through(points)
+}
+
+///|
+/// Cubics through points, joined with no change of curvature.
+fn spline_through(
+  points : Array[@values.Vec2],
+) -> Array[@values.Seg2] raise SheetError {
+  let n = points.length()
+  guard n >= 2 else { return [] }
+  let (a, b) = (at(points, 0), at(points, n - 1))
   let (start, end) = if n > 2 {
     (
       (at(points, 1).scale(4.0) - a.scale(3.0) - at(points, 2)).scale(0.5),

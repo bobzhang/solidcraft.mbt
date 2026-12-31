@@ -167,7 +167,7 @@ fn Scene::of(
       unchecked.push({ a: b.title, b: None, why, distance: None, })
     }
     guard b.brep is Some(brep) else {
-      skip("its shape isn't known here")
+      skip(no_shape(b))
       continue
     }
     let part = readings.part(b, brep) catch {
