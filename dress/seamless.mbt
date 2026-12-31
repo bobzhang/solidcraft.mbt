@@ -386,15 +386,17 @@ fn Draft::unseamed(
     from = gap.1
     to = gap.0 + turn
   }
-  guard to - from < 0.9 * turn else { return None }
+  // (beside a run longer than this there is no room for a seam)
+  guard to - from < 0.97 * turn else { return None }
   let middle = 0.5 * (from + to)
-  guard (to - from) * 0.5 < 0.45 * turn else { return None }
+  // how far off that place may be: all in what the run leaves
+  let off = if to - from < 0.9 * turn { turn } else { turn - (to - from) }
   self.seamed_at(
     first,
     flat,
     one,
     two,
-    [0.5, 0.48, 0.52, 0.45, 0.55].map(part => middle + part * turn),
+    [0.0, -0.02, 0.02, -0.05, 0.05].map(part => middle + 0.5 * turn + part * off),
   )
 }
 

@@ -1,0 +1,452 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/weld"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const ACCURACY : Double = 0.1
+
+pub const MOST_PICKS : Int32 = 256
+
+pub const MOST_WELDS : Int32 = 1000
+
+pub let backing_roots : ReadOnlyArray[String]
+
+pub fn butt_gap_past(Double) -> Double
+
+pub let corner_ways : ReadOnlyArray[String]
+
+pub let deviations : ReadOnlyArray[String]
+
+pub let flare_grooves : ReadOnlyArray[String]
+
+pub let grooves : ReadOnlyArray[String]
+
+pub fn is_process(String) -> Bool
+
+pub let ndt_methods : ReadOnlyArray[String]
+
+pub fn next_number(Array[Record]) -> UInt32?
+
+pub let pick_groups : ReadOnlyArray[String]
+
+pub fn place_taken(Array[Record], Settings) -> Record?
+
+pub let positions : ReadOnlyArray[String]
+
+pub let quality_standards : ReadOnlyArray[String]
+
+pub fn read_records(@json.Json) -> Array[Record] raise Refused
+
+pub let roots : ReadOnlyArray[String]
+
+pub fn size_keys(String) -> ReadOnlyArray[String]
+
+pub fn source_taken(Array[Record], Settings) -> (Record, Source)?
+
+pub let symbol_standards : ReadOnlyArray[String]
+
+pub fn tolerance(Family, Joint, Deviation, Sizes, Level) -> Band?
+
+pub let types : ReadOnlyArray[String]
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror Refused {
+  Refused(String)
+}
+pub fn Refused::message(Self) -> String
+
+// Types and methods
+#derive(Eq)
+pub(all) struct Band {
+  silent : Double
+  outside : Double?
+  refused_past : Double?
+  source : String
+  proposed : Bool
+  user : Bool
+}
+pub fn Band::with_override(Self, Double?) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Contour {
+  Flush
+  Convex
+  Concave
+  ToesBlended
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Convention {
+  IsoA(above~ : Bool)
+  IsoB
+  Aws
+}
+pub fn Convention::named(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CornerAt {
+  at : @values.Vec3
+  corners : String
+}
+
+#derive(Eq)
+pub(all) enum Deviation {
+  Gap
+  Overlap
+  Tilt
+  Drift
+  Toe
+  Misalignment
+  Convexity
+  Concavity
+}
+pub fn Deviation::key(Self) -> String
+
+#derive(Eq)
+pub(all) enum Family {
+  Iso
+  IsoAluminium
+  Aws
+}
+pub fn Family::of(String, String?) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Font {
+  Proportional
+  Monospace
+  Named(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FromEdges {
+  edges : (String, String)
+  inward : (Double, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Intermittent {
+  count : UInt32?
+  pitch_mm : Double
+}
+
+#derive(Eq)
+pub(all) enum Joint {
+  Fillet
+  Butt
+  Edge
+  Plug
+  Resistance
+  Fusion
+  Stake
+  Stud
+  Surfacing
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Kind {
+  Fillet
+  SquareButt
+  SingleVButt
+  SingleBevelButt
+  VBroadRootButt
+  BevelBroadRootButt
+  SingleUButt
+  SingleJButt
+  FlareVButt
+  FlareBevelButt
+  Edge
+  Plug
+  Spot
+  ResistanceSpot
+  Seam
+  ResistanceSeam
+  Stake
+  Stud
+  Surfacing
+  BackingRun
+  BackingStrip
+}
+pub fn Kind::is_spot(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Lettering {
+  role : Role
+  other : Bool
+  text : String
+  baseline : @values.Vec2
+  height : Double
+  width : Double
+}
+
+#derive(Eq)
+pub(all) enum Level {
+  B
+  C
+  D
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Look {
+  colour : (Byte, Byte, Byte)?
+  line_width : Double?
+  font : Font?
+  font_size : Double?
+}
+pub fn Look::check(Self) -> Unit raise Refused
+pub fn Look::is_default(Self) -> Bool
+pub fn Look::read(@json.Json) -> Self raise Refused
+pub fn Look::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Mark {
+  Stroke(Array[@values.Seg2], closed~ : Bool, width~ : Double, dashes~ : (Double, Double, Double)?)
+  Fill(Array[@values.Seg2])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Ndt {
+  methods : Map[String, Double]
+  note : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OtherSide {
+  weld_type : String
+  groove : String
+  penetration : String
+  face : String
+  size_by_leg : Bool
+  size : Map[String, Double]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Path {
+  sketch : UInt64
+  curves : Array[String]
+  contours : Array[Array[String]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Pick {
+  point : @values.Vec3?
+  edge : @values.Vec3?
+  face : @values.Vec3?
+  body : String?
+  index : UInt64?
+  name : String?
+  from_edges : FromEdges?
+  source : Source?
+}
+pub fn Pick::check(Self) -> Unit raise Refused
+pub fn Pick::read(@json.Json) -> Self raise Refused
+pub fn Pick::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Placement {
+  offset : @values.Vec3?
+  along : Double?
+}
+pub fn Placement::check(Self) -> Unit raise Refused
+pub fn Placement::is_default(Self) -> Bool
+pub fn Placement::read(@json.Json) -> Self raise Refused
+pub fn Placement::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Record {
+  id : UInt64
+  number : UInt32
+  label : String?
+  settings : Settings
+  symbol : Symbol?
+  symbol_place : Placement?
+  suppressed : Bool
+  symbol_deleted : Bool
+}
+pub fn Record::name(Self) -> String
+pub fn Record::read(@json.Json) -> Self raise Refused
+pub fn Record::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  SizeText
+  LengthText
+  GapText
+  AngleText
+  TailText
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Section {
+  number : UInt32
+  other_side : Bool
+  start : Double?
+  length : Double?
+  ends : String?
+  last_end : String?
+  skip : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Settings {
+  weld_type : String
+  symbol_standard : String
+  groove : String
+  penetration : String
+  root : String
+  tack_mode : String
+  root_gap : Double?
+  add_fillet : Bool
+  picks : Map[String, Array[Pick]]
+  size : Map[String, Double]
+  face : String
+  face2 : String?
+  size_by_leg : Bool
+  blend_toes : Bool
+  sheet_picked : Bool
+  tangent_chain : Bool
+  spans : Spans?
+  both_sides : Bool
+  staggered : Bool
+  sharp_mitre : Bool
+  wrap_corners : Bool
+  corners : String
+  corners_at : Array[CornerAt]
+  merge_crossing : Bool
+  different_halves : Bool
+  field_weld : Bool
+  all_around : Bool
+  all_around_kept_off : Bool
+  passes_shown : Bool
+  passes : Array[UInt32]
+  pass_height : Double?
+  passes_vertical : Bool
+  penetration_shown : Bool
+  side : String
+  ends : String
+  last_end : String?
+  process : String?
+  spot_look : String
+  nugget_depth : Double?
+  reference_plane : String
+  density : Double?
+  overlap : Double?
+  tolerances : Map[String, Double]
+  position : String?
+  quality : String?
+  wps : String?
+  ndt : Ndt?
+  tail_text : String?
+  filler : String?
+  treatment : Treatment?
+  plain_texture : Bool
+  bead_colour : (Byte, Byte, Byte)?
+  spots_grouped : Bool
+  symbol_look : Look?
+  stretch : (Double, Double)?
+  contact : (UInt64, UInt64)?
+  other_side : OtherSide?
+  extent : (Double, Double)?
+  sections : Array[Section]
+  path : Path?
+  angle : Double?
+  root_face : Double?
+  root_radius : Double?
+  flip_up : Bool
+}
+pub fn Settings::check(Self) -> Unit raise Refused
+pub fn Settings::default() -> Self
+pub fn Settings::halves_differ(Self) -> Bool
+pub fn Settings::level(Self) -> Level
+pub fn Settings::read(@json.Json) -> Self raise Refused
+pub fn Settings::sides_apart(Self) -> (Self, Self)?
+pub fn Settings::sources(Self) -> Array[Source]
+pub fn Settings::spot_row(Self) -> (UInt32, Double)?
+pub fn Settings::symbol(Self) -> Symbol raise Refused
+pub fn Settings::to_json(Self) -> @json.Json
+pub fn Settings::tolerance(Self, Joint, Deviation, Sizes, Level) -> Band?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Size {
+  Leg(Double)
+  Throat(Double)
+  DeepPenetrationThroat(total~ : Double, nominal~ : Double)
+  ButtPenetration(Double)
+  UnequalLegs(first~ : Double, second~ : Double)
+  Nominal(Double)
+}
+
+pub(all) struct Sizes {
+  t : Double
+  a : Double?
+  reach : Double?
+  l : Double?
+  tube : Bool
+  b : Double?
+}
+pub fn Sizes::new(Double, a? : Double, reach? : Double, l? : Double, tube? : Bool, b? : Double) -> Self
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct Source {
+  id : String
+  system : String?
+}
+pub fn Source::shown(Self) -> String
+pub impl Hash for Source
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Spans {
+  count : UInt32
+  length_mm : Double
+  pitch_mm : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Symbol {
+  arrow_side : SymbolSide?
+  other_side : SymbolSide?
+  all_round : Bool
+  field : Bool
+  tail : String?
+}
+pub fn Symbol::as_stake(Self, Double?) -> Self
+pub fn Symbol::check(Self) -> Unit raise Refused
+pub fn Symbol::draw(Self, Convention, (Double) -> (String, Double), (String, Double) -> Double, height? : Double, width? : Double) -> SymbolDrawing raise Refused
+pub fn Symbol::read(@json.Json) -> Self raise Refused
+pub fn Symbol::shown(Self) -> String raise Refused
+pub fn Symbol::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolDrawing {
+  marks : Array[Mark]
+  letters : Array[Lettering]
+  length : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolSide {
+  kind : Kind
+  size : Size?
+  length_mm : Double?
+  intermittent : Intermittent?
+  contour : Contour?
+  gap_mm : Double?
+  angle_deg : Double?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Treatment {
+  preheat : String?
+  pwht : String?
+  low_hydrogen : Bool
+}
+
+// Type aliases
+pub using @values {type Vec3 as Point}
+
+// Traits

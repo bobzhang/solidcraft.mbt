@@ -1,0 +1,17 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+} for "test"

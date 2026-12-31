@@ -45,6 +45,65 @@ test "a feature gets the next id, name, parameters and body" {
 }
 
 ///|
+test "many features at once are as one after another" {
+  let sketch : @design.NewFeature = {
+    kind: "sketch",
+    title: "Sketch",
+    fields: {
+      "plane": {
+        "type": "offset",
+        "base": { "type": "origin", "name": "XY" },
+        "distance": "3 mm",
+      },
+      "sketch": { "points": [], "curves": [], "constraints": [] },
+    },
+    inputs: 1,
+    bodies: 0,
+  }
+  let one = opened(plate)
+  let ids = []
+  for name in [Some("Box2"), None, None, Some("Cover")] {
+    let id = one.add_feature(a_box("7"))
+    if name is Some(name) {
+      one.rename_feature(id, name)
+    }
+    ids.push(id)
+  }
+  for name in ["Cut 1", "Cut 2"] {
+    let id = one.add_feature(sketch)
+    one.rename_feature(id, name)
+    ids.push(id)
+  }
+  let all = opened(plate)
+  let box = a_box("7")
+  assert_eq(
+    all.add_features([
+      (box, Some("Box2")),
+      (box, None),
+      (box, None),
+      (box, Some("Cover")),
+      (sketch, Some("Cut 1")),
+      (sketch, Some("Cut 2")),
+    ]),
+    ids,
+  )
+  assert_eq(@utf8.decode(all.save()), @utf8.decode(one.save()))
+  assert_eq(all.add_features([]), [])
+  let before = all.save()
+  for name in ["Cover", "cut 1", "BASE", " "] {
+    let refused = try
+      all.add_features([(sketch, None), (sketch, Some(name))])
+    catch {
+      _ => true
+    } noraise {
+      _ => false
+    }
+    assert_true(refused)
+  }
+  assert_eq(all.save(), before)
+}
+
+///|
 test "the first feature of an empty design" {
   let design = opened(
     "{\"format\":\"solidcraft/99\",\"name\":\"New\",\"features\":[]}",
