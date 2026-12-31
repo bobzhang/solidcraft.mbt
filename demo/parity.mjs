@@ -20,6 +20,8 @@ const kinds = new Set([...between(steps, '"sketch" => return', "the feature type
 const has = {
   tool: x => tools.has(x), sketch: x => drawing.has(x), constraint: x => constraints.has(x), kind: x => kinds.has(x),
   id: x => x.startsWith("t-") ? app.includes(`tool("${x.slice(2)}"`) : x.startsWith("n-") ? app.includes(`b("${x.slice(2)}"`) : page.includes(`id="${x}"`),
+  // `pen:TEXT`: words in web/sketch.js.
+  pen: x => sketch.includes(x),
   text: x => app.includes(x), call: x => app.includes(x), fn: x => app.includes(`function ${x}(`), camera: () => app.includes("cam."),
   // A command of the engine's own `inspect` that has no panel.
   ask: x => read("engine/inspecting.mbt").includes(`"${x}" =>`),
@@ -36,7 +38,7 @@ for (const c of all) {
   if (c.have === "engine" && way === "kind" && what !== "sketch" && tools.has(what) && !all.some(o => o.by === "tool:" + what)) wrong.push(`${c.id}: the page has a tool for ${what} now`);
 }
 // What we have and no command speaks of.
-const told = new Set([...all.map(c => c.by), ...table.beyond.flatMap(x => ["tool:" + x, "kind:" + x])]);
+const told = new Set([...all.map(c => c.by), ...all.map(c => /^part:(\w+):/.exec(c.by || "")).filter(Boolean).map(m => "kind:" + m[1]), ...table.beyond.flatMap(x => ["tool:" + x, "kind:" + x])]);
 for (const t of tools) if (!told.has("tool:" + t)) wrong.push(`the page's tool ${t} is in no row, nor in "beyond"`);
 for (const k of kinds) if (!told.has("kind:" + k) && !told.has("tool:" + k) && !["import", "surface_network", "solid_sweep"].includes(k)) wrong.push(`the engine's feature ${k} is in no row, nor in "beyond"`);
 if (original) {

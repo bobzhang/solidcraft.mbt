@@ -1,0 +1,27 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/expr",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/shaftspline",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/sketchedit",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/int",
+  "moonbitlang/core/string",
+}
+
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/inspect",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+} for "test"

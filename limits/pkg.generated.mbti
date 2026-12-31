@@ -126,6 +126,10 @@ pub(all) enum Stop {
   Budget
 }
 
+type Surface
+pub fn Surface::nearest(Self, Self, Double, closed~ : Bool) -> ((Double, @values.Vec3)?, Int32)
+pub fn Surface::of(Array[@values.Vec3], Array[(Int32, Int32, Int32)]) -> Self
+
 pub(all) struct Sweep {
   index : Int32
   angle : Bool

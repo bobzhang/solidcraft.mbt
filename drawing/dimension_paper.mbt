@@ -150,6 +150,8 @@ priv struct Laid {
   boxes : Array[(Vec2, Vec2, Vec2, Vec2)]
   /// Its dimension lines whole, up to the arrows' tips.
   measured : Array[Array[Vec2]]
+  /// Its extension lines, each from its end near what it measures.
+  extensions : Array[Array[Vec2]]
   /// Its edges were told from others of like names by what it measured when it was saved.
   by_size : Bool
   by_place : Bool
@@ -797,6 +799,7 @@ fn OnView::dimension(
     }
   }
   let measured = lines.filter(one => one.1).map(one => one.0.copy())
+  let extensions = lines.filter(one => !one.1).map(one => one.0.copy())
   let marks = []
   for arrow in arrows {
     let (tip, dir, style) = arrow
@@ -856,6 +859,7 @@ fn OnView::dimension(
     lines: painted,
     boxes,
     measured,
+    extensions,
     by_size: found.by_size,
     by_place: found.by_place,
   })

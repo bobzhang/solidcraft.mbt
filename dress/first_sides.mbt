@@ -31,7 +31,13 @@ fn sides_kept(
     let (a, b) = at(leans, i)
     (b.1 - a.1).abs() > LEAN_APART
   }
-  let first = leans.map(l => if l.1.1 > l.0.1 { l.1.0 } else { l.0.0 })
+  let first = leans.mapi((i, l) => {
+    if apart(i) && l.1.1 > l.0.1 {
+      l.1.0
+    } else {
+      l.0.0
+    }
+  })
   let set = edges.map(_ => false)
   let tied = edges.map(_ => true)
   // the face `j` takes beside `i`, where they share one

@@ -733,7 +733,7 @@ fn Spun::tips(
         ways.push(along(self.a.z.scale(tz), tx, self.a.spoke(th).0))
       }
     }
-    out.push({ p, ways, })
+    out.push({ p, ways, stub: None, })
   }
   out
 }

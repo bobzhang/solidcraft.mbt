@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/domes"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/faces",
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+pub fn domed(@brep.Brep, Int32, @values.Vec3, @values.Vec3, Double, Bool) -> @faces.Edited raise DomeError
+
+pub fn middle(@brep.Brep, Int32, @values.Vec3) -> @values.Vec3 raise DomeError
+
+// Errors
+pub(all) suberror DomeError {
+  Refused(String)
+  NotCovered(String)
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

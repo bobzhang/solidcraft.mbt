@@ -1,10 +1,12 @@
 import {
+  "bobzhang/solidcraft/shaftspline",
   "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/between",
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/domes",
   "bobzhang/solidcraft/dress",
   "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/expr",
