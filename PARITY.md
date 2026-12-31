@@ -4,7 +4,7 @@ What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `n
 
 Of 1129 commands that make sense in a web page, 660 can be done in it and 146 partly; designs made with 2 more open and rebuild. 321 are not there.
 
-"Partly" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted.
+"Partly" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted. Compared window by window so far: solids, surfaces, construction geometry, sheet metal, plastic parts and frames. The other rows, such as sketches, drawings, assemblies, files and views, have not been compared this way yet, so some that say "page" may still offer less than SolidCraft does.
 
 Not counted are 42 more that SolidCraft itself only plans.
 

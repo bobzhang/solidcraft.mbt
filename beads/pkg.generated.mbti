@@ -76,6 +76,7 @@ pub(all) enum Notice {
   PassesNotShown
   Groove(String, warning~ : Bool)
   Curved(String)
+  NotCompared
   RootBead(Double?)
 }
 pub fn Notice::said(Self) -> String?

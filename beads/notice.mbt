@@ -108,6 +108,8 @@ pub(all) enum Notice {
   Groove(String, warning~ : Bool)
   /// What the beads of a curved joint have to tell, in words.
   Curved(String)
+  /// A bead along a curved joint, whose shape no comparison with the original vouches for yet.
+  NotCompared
   /// A root bead drawn lower than asked, so high, or not at all.
   RootBead(Double?)
 }
@@ -200,6 +202,10 @@ pub fn Notice::text(self : Notice) -> String? {
     }
     Groove(text, ..) => Some("\{capital(text)}.")
     Curved(text) => Some(text)
+    NotCompared =>
+      Some(
+        "This bead on a curved joint hasn't been compared with SolidCraft yet.",
+      )
     RootBead(Some(height)) =>
       Some(
         "The root opening is too narrow for the root bead asked for: it is drawn \{fixed(height, 1)} mm high.",

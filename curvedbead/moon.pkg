@@ -15,7 +15,9 @@ import {
 import {
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/geom",
   "bobzhang/solidcraft/primitives",
+  "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/values",
 } for "test"

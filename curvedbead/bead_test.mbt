@@ -6,7 +6,7 @@
 using @values {type Vec3, vec3}
 
 ///|
-extend Vec3 with @geom.Vec3Geom::{len}
+extend Vec3 with @geom.Vec3Geom::{cross, dot, len}
 
 ///|
 const PI : Double = 3.141592653589793

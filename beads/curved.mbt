@@ -116,6 +116,7 @@ fn curved_fillet(
   if share is Some(k) {
     notices.push(SizeReduced(k))
   }
+  notices.push(NotCompared)
   Some(Ok({ beads: made.bodies.map(b => Part::new("", b)), notices, }))
 }
 
