@@ -22,7 +22,10 @@ priv enum Carrier {
     frame~ : JointFrame,
     neutral~ : Double,
     setback~ : Double,
+    /// The angles its points are read at lie within half a turn of it.
+    middle~ : Double,
   )
+  Flare(Funnel)
 }
 
 ///|
@@ -43,7 +46,21 @@ fn Sheet::folded_pieces(
     let carrier = match p.0 {
       OfPanel(i) | TabOf(panel=i, ..) => {
         let place = at(places, i)
-        Slab(place~, back=place.inverse(), laid=at(flat.places, i))
+        match at(self.panels, i).wound {
+          Some({ form: Drum(joint, bend), .. }) =>
+            Roll(
+              axis=bend_axis(self.rule, joint, bend, place, 0.0, 0.0),
+              along=place_dir(place, joint.a.dir),
+              sign=if bend.toward { 1.0 } else { -1.0 },
+              frame=JointFrame::of(joint.a, at(flat.places, i)),
+              neutral=bend.neutral(self.rule),
+              setback=0.0,
+              middle=bend.angle / 2.0,
+            )
+          Some({ form: Cone(c), .. }) =>
+            Flare({ ..c, back: at(flat.places, i).inverse(), })
+          None => Slab(place~, back=place.inverse(), laid=at(flat.places, i))
+        }
       }
       OfZone(z) => {
         let zone = at(flat.zones, z)
@@ -58,6 +75,7 @@ fn Sheet::folded_pieces(
           frame=zone.frame,
           neutral=bend.neutral(self.rule),
           setback=bend.setback(self.rule),
+          middle=0.0,
         )
       }
     }
@@ -73,12 +91,13 @@ fn Carrier::depth(self : Carrier, p : @values.Vec3) -> Sunk? {
       let q = back.point(p)
       Some({ w: q.z, deeper: place.z, at: laid.point(v2(q.x, q.y)), })
     }
-    Roll(axis~, along~, sign~, frame~, neutral~, setback~) => {
+    Roll(axis~, along~, sign~, frame~, neutral~, setback~, middle~) => {
       let q = p - axis.o
       let (c, s) = (q.dot(axis.x), q.dot(axis.y))
       let rho = @det.hypot(c, s)
       guard rho > 0.0 else { return None }
       let phi = @det.atan2(s, c)
+      let phi = if phi < middle - PI { phi + TAU } else { phi }
       let out = axis.x.scale(c / rho) + axis.y.scale(s / rho)
       Some({
         w: (axis.r - rho) * sign,
@@ -86,7 +105,26 @@ fn Carrier::depth(self : Carrier, p : @values.Vec3) -> Sunk? {
         at: frame.at(q.dot(along), phi * neutral - setback),
       })
     }
+    Flare(c) => c.sunk(p)
   }
+}
+
+///|
+/// Where a point lies in a sheet rolled as a cone; None on its axis.
+fn Funnel::sunk(self : Funnel, p : @values.Vec3) -> Sunk? {
+  let off = p - self.place.shift
+  guard (off - self.place.z.scale(off.dot(self.place.z))).normalized()
+    is Some(out) else {
+    return None
+  }
+  let (at, w) = self.flat_point(p)
+  Some({
+    w,
+    deeper: (self.place.z.scale(self.sin) - out.scale(self.cos)).scale(
+      self.side,
+    ),
+    at,
+  })
 }
 
 ///|
@@ -625,7 +663,8 @@ fn ShadowReader::follow_fold(
     for i, e in ends {
       let d = e.dist(p)
       if d <= step * 1.5 &&
-        (e - p).dot(dir) > 0.0 &&
+        // (one far to the side is another fold's: the original takes that too)
+        (e - p).dot(dir) > (if d > self.tol * 10.0 { 0.5 * d } else { 0.0 }) &&
         (away || e.dist(from) > self.tol) &&
         !(ahead is Some(a) && a.0 <= d) {
         ahead = Some((d, i))
@@ -762,6 +801,9 @@ fn ShadowReader::seed(
 /// the wall it is of.
 priv struct Outlined {
   points : Array[@values.Vec3]
+  /// Halfway along its edge from its first point to its third, and from its last to the one two
+  /// before it.
+  even : (@values.Vec3?, @values.Vec3?)
   segs : Array[@values.Seg2]
   wall : Int32
 }
@@ -903,7 +945,7 @@ fn shadow(
           stable_sort(edges[i].corners, by_place)
         }
       }
-      pieces.push({ points, segs: [], wall: f, })
+      pieces.push({ points, even: (None, None), segs: [], wall: f, })
     }
     if turned {
       continue
@@ -934,7 +976,7 @@ fn shadow(
     if pair is Some((_, a, b)) {
       let from = r.seed(f, a, b)
       let (points, _) = r.follow_fold(f, from, None, [from], edges)
-      pieces.push({ points, segs: [], wall: f, })
+      pieces.push({ points, even: (None, None), segs: [], wall: f, })
     }
   }
   for edge in edges {
@@ -953,10 +995,22 @@ fn shadow(
         continue
       }
       let points = [edge_point(edge.edge, a)]
+      let ts = [a]
       for s in edge.samples {
         if s.0 > a && s.0 < b {
           points.push(s.1)
+          ts.push(s.0)
         }
+      }
+      ts.push(b)
+      let n = ts.length()
+      let even = if n >= 4 {
+        (
+          Some(edge_point(edge.edge, 0.5 * (a + ts[2]))),
+          Some(edge_point(edge.edge, 0.5 * (b + ts[n - 3]))),
+        )
+      } else {
+        (None, None)
       }
       points.push(edge_point(edge.edge, b))
       let inside = [0.25, 0.5, 0.75].map(u => {
@@ -967,7 +1021,7 @@ fn shadow(
           plain_part(edge.edge, a, b, k.0, k.1)
         _ => []
       }
-      pieces.push({ points, segs, wall: kinds[0], })
+      pieces.push({ points, even, segs, wall: kinds[0], })
     }
   }
   let (loops, behind) = r.assemble(pieces, if bounded { outline } else { [] })
@@ -1050,6 +1104,176 @@ fn nested_loops(
 }
 
 ///|
+/// What a cut says that ends inside the thickness and goes through all the same.
+pub const NO_FLOOR : String = "ends inside the sheet's thickness where it runs along the sheet, but goes right through there, as in SolidCraft; for a groove with a floor, cut it before the bend. SolidCraft refuses some such cuts, and may not unfold the sheet when one is centred exactly where a bend starts"
+
+///|
+/// Points where the wall `s` runs along the sheet of `carrier`, its normal square to it: on lines
+/// that reach as far as `rim`, points of the wall's edges, or single ones.
+fn Carrier::met_flat(
+  self : Carrier,
+  s : @brep.Surface,
+  rim : Array[@values.Vec3],
+) -> Array[@values.Vec3] {
+  let line = (o : @values.Vec3, dir : @values.Vec3) => {
+    let mut lo = @double.infinity
+    let mut hi = -@double.infinity
+    for p in rim {
+      let t = (p - o).dot(dir)
+      lo = fmin(lo, t)
+      hi = fmax(hi, t)
+    }
+    guard lo < hi && hi.is_finite() && lo.is_finite() else { return [] }
+    Array::makei(WALL_STEPS - 1, k => {
+      o +
+      dir.scale(lo + (hi - lo) * (k + 1).to_double() / WALL_STEPS.to_double())
+    })
+  }
+  let unit = (a : @values.Vec3, b : @values.Vec3) => a.cross(b).normalized()
+  let flat = (o : @values.Vec3, n : @values.Vec3?) => {
+    // (in a flat piece such a wall is a floor all over: `refuse_floor`)
+    guard self is Roll(axis~, along~, ..) &&
+      n is Some(n) &&
+      n.dot(along).abs() <= 1.0e-6 else {
+      return []
+    }
+    line(axis.o + n.scale((o - axis.o).dot(n)), along)
+  }
+  match s {
+    Plane(origin~, u_axis~, v_axis~) => flat(origin, unit(u_axis, v_axis))
+    PlaneThrough(origin~, u_point~, v_point~) =>
+      flat(origin, unit(u_point - origin, v_point - origin))
+    Cylinder(frame~, radius~) => {
+      guard unit(frame.x_axis, frame.y_axis) is Some(a) else { return [] }
+      match self {
+        Slab(place~, ..) => {
+          guard place.z.dot(a).abs() <= 1.0e-6 &&
+            (place.z - a.scale(place.z.dot(a))).normalized() is Some(n) else {
+            return []
+          }
+          [
+            ..line(frame.origin + n.scale(radius), a),
+            ..line(frame.origin - n.scale(radius), a),
+          ]
+        }
+        Roll(axis~, along~, ..) => {
+          let off = frame.origin - axis.o
+          let across = a.cross(along)
+          if across.len() <= 1.0e-6 {
+            guard (off - a.scale(off.dot(a))).normalized() is Some(n) else {
+              return []
+            }
+            return [
+              ..line(frame.origin + n.scale(radius), a),
+              ..line(frame.origin - n.scale(radius), a),
+            ]
+          }
+          guard across.normalized() is Some(n) else { return [] }
+          // the cylinder's axis where it passes the bend's nearest
+          let t = off.cross(along).dot(across) / across.dot(across)
+          let near = frame.origin - a.scale(t)
+          [near + n.scale(radius), near - n.scale(radius)]
+        }
+        Flare(_) => []
+      }
+    }
+    _ => []
+  }
+}
+
+///|
+/// How many steps a line along a wall is looked at in.
+const WALL_STEPS : Int32 = 64
+
+///|
+/// The lines along a round wall nearest the two sides of a flat piece it leans in: where each starts
+/// on the face that reaches as far as `rim`, a step along it, and how much deeper each step is.
+fn Carrier::leaning_lines(
+  self : Carrier,
+  s : @brep.Surface,
+  rim : Array[@values.Vec3],
+) -> Array[(@values.Vec3, @values.Vec3, Double)] {
+  guard s is Cylinder(frame~, radius~) &&
+    self is Slab(place~, ..) &&
+    frame.x_axis.cross(frame.y_axis).normalized() is Some(a) else {
+    return []
+  }
+  let lean = place.z.dot(a)
+  guard lean.abs() > 1.0e-6 && (place.z - a.scale(lean)).normalized() is Some(n) else {
+    return []
+  }
+  let mut lo = @double.infinity
+  let mut hi = -@double.infinity
+  for p in rim {
+    let t = (p - frame.origin).dot(a)
+    lo = fmin(lo, t)
+    hi = fmax(hi, t)
+  }
+  guard lo < hi && hi.is_finite() && lo.is_finite() else { return [] }
+  let step = (hi - lo) / WALL_STEPS.to_double()
+  [n.scale(radius), n.scale(-radius)].map(off => {
+    (frame.origin + off + a.scale(lo), a.scale(step), step * lean)
+  })
+}
+
+///|
+/// Whether one of `walls` runs along the sheet somewhere inside its thickness, in the pieces
+/// `reach`, or leans so little that it ends there: what it leaves standing the shadow takes too.
+fn ShadowReader::ends_inside(
+  self : ShadowReader,
+  walls : Array[Int32],
+  reach : Set[Int32],
+) -> Bool {
+  let level = self.tol * 10.0
+  for f in walls {
+    guard self.now.faces.get(f) is Some(face) else { continue }
+    let rim = []
+    for ring in self.rings.get(f).unwrap_or([]) {
+      rim.append(ring)
+    }
+    for k in reach {
+      guard self.sheet.pieces.get(k) is Some((carrier, _)) else { continue }
+      for p in carrier.met_flat(face.surface, rim) {
+        if self.sheet.read(p) is Some((on, d)) &&
+          on == k &&
+          d.w > level &&
+          d.w < self.sheet.t - level &&
+          self.contains(f, p) {
+          return true
+        }
+      }
+      for line in carrier.leaning_lines(face.surface, rim) {
+        let (start, step, deeper) = line
+        // how deep the wall is at each step, where it is inside the thickness
+        let depths = Array::makei(WALL_STEPS + 1, i => {
+          let p = start + step.scale(i.to_double())
+          guard self.sheet.read(p) is Some((on, d)) &&
+            d.w > level &&
+            d.w < self.sheet.t - level &&
+            self.contains(f, p) else {
+            return None
+          }
+          Some((on, d.w))
+        })
+        for i, here in depths {
+          guard here is Some((on, w)) && on == k else { continue }
+          for way in [1, -1] {
+            // It ends before it comes out at a side.
+            let next = w + deeper * way.to_double()
+            if next > level &&
+              next < self.sheet.t - level &&
+              depths.get(i + way).unwrap_or(None) is None {
+              return true
+            }
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
 /// Refuses the flat face `f` of `now` where it is a floor in a panel's thickness: a recess that
 /// reaches into a bend has no one place in the flat.
 fn Sheet::refuse_floor(
@@ -1069,7 +1293,10 @@ fn Sheet::refuse_floor(
       }
     }
   }
-  for i, place in self.charts() {
+  for i, place in self.all_charts() {
+    if at(self.panels, i).wound is Some(_) {
+      continue
+    }
     let back = place.inverse()
     let depths = points.map(p => back.point(p).z)
     guard depths.get(0) is Some(depth) else { continue }
@@ -1135,8 +1362,12 @@ fn Sheet::read_across(
   }
   // each the walls of one cut through the sheet, which meet along edges
   let left = walls.copy()
+  let has_rolls = self.panels.any(p => p.wound is Some(_))
+  // flat panels cut square, out to their edges
+  let square = []
   let gone : Array[@values.Region2] = []
   let edges : Array[(@values.Seg2, String)] = []
+  let mut ends_inside = false
   while left.pop() is Some(first) {
     let group = [first]
     let mut i = 0
@@ -1179,10 +1410,12 @@ fn Sheet::read_across(
       rings[f] = own
     }
     let named = []
+    let mut rolled = false
     for k, p in pieces {
       if !reach.contains(k) {
         continue
       }
+      rolled = rolled || !(sheet.pieces[k].0 is Slab(..))
       let name = match p.0 {
         OfPanel(i) | TabOf(panel=i, ..) => shown_name(at(self.panels, i))
         OfZone(z) => "bend \{z + 1}"
@@ -1206,11 +1439,27 @@ fn Sheet::read_across(
       step: fmax(fmin(size_of_body(now) * 0.01, 1.0), sag * 10.0),
       rings,
     }
-    // in one panel or tab only, an outline that reaches the sheet's is refused, as there
-    let across = named.length() > 1
-    let (regions, behind) = shadow(r, group, if across { outline } else { [] }) catch {
-      Refused(_) if !across => raise NotCovered(NOT_SQUARE)
+    let several = named.length() > 1
+    let across = several || rolled
+    // in one panel only, an outline that reaches the sheet's is refused, as there
+    let (regions, behind) = shadow(r, group, if several { outline } else { [] }) catch {
+      Refused(_) as e =>
+        match [..reach] {
+          // the panel's two sides tell what went through it
+          [k] if !across &&
+            has_rolls &&
+            at(pieces, k).0 is (OfPanel(i) | TabOf(panel=i, ..)) => {
+            if !square.contains(i) {
+              square.push(i)
+            }
+            continue
+          }
+          _ => raise if across { e } else { NotCovered(NOT_SQUARE) }
+        }
       e => raise e
+    }
+    if across && r.ends_inside(group, reach) {
+      ends_inside = true
     }
     // a floor that runs out through a bend meets both sides, as a wall does
     if across {
@@ -1228,9 +1477,32 @@ fn Sheet::read_across(
       edges.push((b.0, names.get(b.1).unwrap_or("")))
     }
   }
+  // what the shadow takes besides
+  let slack = area_of(gone) * t
+  let across = gone.copy()
+  for i in square {
+    let (more, behind) = self.gone_square(i, flat, pieces, now)
+    for g in more {
+      let met = area_of([g]) - area_of(minus([g], across))
+      if met >= area_of([g]) - AGREES {
+        continue
+      }
+      guard met <= AGREES else {
+        raise NotCovered("cuts across a bend that overlap in the flat")
+      }
+      gone.push(g)
+    }
+    for b in behind {
+      edges.push((b.0, names.get(b.1).unwrap_or("")))
+    }
+  }
   if gone.is_empty() {
     raise NotCovered(NOT_SQUARE)
   }
-  // what the shadow takes besides
-  self.cut_flat(flat, pieces, gone, edges, now, feature, area_of(gone) * t)
+  let made = self.cut_flat(flat, pieces, gone, edges, now, feature, slack)
+  if ends_inside {
+    { ..made, notes: [..made.notes, NO_FLOOR], }
+  } else {
+    made
+  }
 }

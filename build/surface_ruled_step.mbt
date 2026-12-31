@@ -75,6 +75,7 @@ fn Run::surface_ruled_step(self : Run, f : Feature) -> Unit raise Failure {
   let picks = picks.mapi((i, p) => {
     self.pick_now(f, [table], names.get(i).unwrap_or(""), p)
   })
+  self.say_of_ends_at(brep, picks)
   let face = match field(f.fields, "face") {
     None => []
     Some(_) => {

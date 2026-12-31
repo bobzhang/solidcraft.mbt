@@ -19,6 +19,8 @@ export default page => {
     why = told = "";
     try { await page.change(what, "body_folder", JSON.stringify(asked)); told = said; return true; } catch (e) { why = e.message; return false; } finally { if (on) { show(); page.redraw(); } }
   }
+  /** One place up or down in the list of the browser, a body or a group. */
+  const order = e => [["Up", -1], ["Down", 1]].map(([text, by]) => Object.assign(page.button(text, () => change("Changing the order", { do: "order", by, ...(typeof e === "number" ? { groups: [e] } : { bodies: [index(e)] }) }, "")), { title: "In the browser's list" }));
   const look = id => { at = id; name = group(id)?.name || ""; chosen = []; why = told = ""; show(); page.redraw(); };
   const path = g => (g.parent && group(g.parent) ? path(group(g.parent)) + " / " : "") + g.name;
   const of = g => (g.component ? page.state.components.find(c => c.id === g.component)?.name : "");
@@ -47,17 +49,17 @@ export default page => {
     render: () => {
       const g = at != null && group(at), said = [...(told ? [el("p", { role: "status", textContent: told })] : []), el("p", { className: "bad", id: "folders-why", role: "alert", textContent: why })];
       if (g) {
-        const list = g.entries.map(e => (typeof e === "number" ? el("li", {}, page.button(group(e).name, () => look(e))) : el("li", { textContent: title(e) })));
+        const list = g.entries.map(e => (typeof e === "number" ? el("li", {}, page.button(group(e).name, () => look(e)), ...order(e)) : el("li", {}, title(e) + " ", ...order(e))));
         return [
           el("h3", { textContent: g.name }), p("Click a body to put it in or take it out."),
           page.field("Name", name, x => { name = x; }), el("div", { className: "acts" }, page.button("Rename", () => change("Renaming the group", { do: "rename", group: g.id, name }, "Renamed.")), page.button("Ungroup", async () => { if (await change("Taking the group apart", { do: "ungroup", group: g.id }, `${g.name} is taken apart; its bodies stay.`)) { at = null; show(); page.redraw(); } })),
           list.length ? el("ul", { className: "list" }, ...list) : p("Nothing in it yet."),
-          into("Move the group into", to => change("Moving the group", { do: "move", groups: [g.id], group: to }, "Moved."), g.id),
+          el("div", { className: "acts" }, p("The group in the list:"), ...order(g.id)), into("Move the group into", to => change("Moving the group", { do: "move", groups: [g.id], group: to }, "Moved."), g.id),
           ...said, el("div", { className: "end" }, page.button("All groups", () => look(null)), page.button("Close", () => page.close())),
         ];
       }
       return [
-        el("h3", { textContent: "Body groups" }), p(chosen.length ? `Chosen: ${chosen.map(title).join(", ")}.` : "Click the bodies that belong together."),
+        el("h3", { textContent: "Body groups" }), p(chosen.length ? `Chosen: ${chosen.map(title).join(", ")}.` : "Click the bodies that belong together."), ...(chosen.length === 1 ? [el("div", { className: "acts" }, p("In the list:"), ...order(chosen[0]))] : []),
         page.field("Name", name, x => { name = x; }, "Left empty: Group and a number."),
         el("div", { className: "acts" }, page.button("Make a group", async () => { if (await change("Making the group", { do: "create", bodies: chosen.map(index), name }, "The group is made.")) { chosen = []; name = ""; show(); page.redraw(); } })),
         ...(chosen.length && all().length ? [into("Or move them into", to => change("Moving the bodies", { do: "move", bodies: chosen.map(index), group: to }, "Moved.").then(y => { if (y) { chosen = []; show(); page.redraw(); } }))] : []),

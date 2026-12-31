@@ -380,6 +380,7 @@ fn Run::path_place(
   let (way, by, beside) = match kind {
     "edge" => {
       let (_, brep, edge, by) = self.picked_edge(f, fields)
+      self.say_of_ends(edge)
       if is_on(def, "chain") {
         let (way, edges) = edge_chain(brep, edge)
         let at = match way {

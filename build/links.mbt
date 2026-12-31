@@ -219,6 +219,10 @@ fn Run::followed(
         _ => return None
       }
       if by.is_identity() && !body.differs() {
+        // a whole circle is the same one wherever it starts
+        if edge.vertices.0 != edge.vertices.1 {
+          self.say_of_ends(edge)
+        }
         Some([edge])
       } else {
         None
@@ -256,6 +260,7 @@ fn Run::outline_now(
     Some("body" | "face" | "edge") => ()
     Some("sketch_curve" | "sketch_point") =>
       return self.drawn_now(solved, link, source, id)
+    Some("vertex") => return self.corner_now(solved, link, source, id)
     _ => return AsSaved
   }
   if solved.sketch.wires.any(w => w.link == Some(id)) {

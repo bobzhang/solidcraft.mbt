@@ -357,6 +357,7 @@ fn Run::edge_route(
     raise Invalid("the path needs at least one edge")
   }
   let by = self.seen_from(f, body)
+  self.say_of_ends_at(brep, picks.map(p => into_body(by, p)))
   let brep = if by.is_identity() { brep } else { moved_brep(brep, by) }
   Spatial(
     @loft.edge_path(brep, picks, start, profile?) catch {

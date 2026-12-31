@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn boolean(@brep.Brep, @brep.Brep, Op) -> Result raise BooleanError
+pub fn boolean(@brep.Brep, @brep.Brep, Op, trims? : Bool) -> Result raise BooleanError
 
 pub fn compound(ArrayView[@brep.Brep]) -> Lump raise BooleanError
 
@@ -23,6 +23,8 @@ pub fn measure(@brep.Brep) -> (Double, Double) raise BooleanError
 pub fn part(@brep.Brep, ArrayView[Int32]) -> Lump raise BooleanError
 
 pub fn touching(@brep.Brep) -> Bool raise BooleanError
+
+pub fn[T] uncertain_rims(() -> T raise?) -> (T, Array[CrossedRim]) raise?
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -46,6 +48,14 @@ pub fn Caster::new(@brep.Brep) -> Self raise BooleanError
 pub fn Caster::on_face(Self, Int32, @values.Vec3, Double) -> Bool raise BooleanError
 pub fn Caster::outward(Self, Int32, @values.Vec3) -> @values.Vec3 raise BooleanError
 pub fn Caster::within_outline(Self, Int32, @values.Vec3, Double) -> Bool raise BooleanError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CrossedRim {
+  center : @values.Vec3
+  axis : @values.Vec3
+  radius : Double
+  proven : Bool
+}
 
 pub(all) struct Hit {
   face : Int32
@@ -79,6 +89,7 @@ pub(all) struct Result {
   body : @brep.Brep?
   origins : Array[Origin]
   note : String?
+  rims : Array[CrossedRim]
 }
 
 // Type aliases

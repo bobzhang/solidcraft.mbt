@@ -134,3 +134,24 @@ test "classes" {
     ),
   )
 }
+
+///|
+/// A modelled thread takes only the classes listed for its side (`class_named`); others of
+/// ISO 965-1 are for a thread that is only noted.
+test "a class that isn't listed is not modelled" {
+  let m12 = @threads.read("M12")
+  m12.check_class("4g6g", internal=false)
+  let why = (class : String, internal : Bool) => {
+    try {
+      m12.modelled_groove(internal~, Some(class)) |> ignore
+      "made"
+    } catch {
+      Refused(why) => why
+      NotCovered(why) => "not covered: \{why}"
+    }
+  }
+  assert_eq(why("4g6g", false), "`M12` has no class 4g6g")
+  assert_eq(why("5g6g", false), "made")
+  assert_eq(why("5H6H", true), "`M12` has no class 5H6H")
+  assert_eq(why("5H", true), "made")
+}

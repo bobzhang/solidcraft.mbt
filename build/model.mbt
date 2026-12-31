@@ -83,6 +83,8 @@ pub struct Shown {
   faces : Array[FaceName]
   /// It is a surface: it has an area and no volume.
   sheet : Bool
+  /// It is sheet metal.
+  metal : Bool
   /// What the perforations of a sheet metal body take from its measure: its record lacks them.
   holes : Holes?
   visible : Bool
@@ -96,10 +98,14 @@ pub struct Shown {
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   /// What those colours are called in a file: the face and the name.
   face_color_names : Array[(Int32, String)]
+  /// Why one of those colours may belong on another face, or a colour is missing.
+  face_looks_doubt : String?
   /// The features that made and changed it, by their places in the timeline.
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
   not_final : String?
+  /// What to know of it though SolidCraft makes it so too, in a plain sentence.
+  remark : String?
   /// The threads on it, noted and cut, where it is in the design.
   threads : Array[NotedThread]
   /// Why it may have others.
@@ -115,6 +121,8 @@ pub struct Model {
   priv mut run : Run
   priv mut results : Array[FeatureResult]
   priv mut marker : Int32
+  /// What the joints driven since the design was opened were at before, by id.
+  priv undriven : Map[UInt64, (Array[Double], Array[String?])]
 }
 
 ///|
@@ -125,8 +133,15 @@ pub fn Model::open(bytes : Bytes) -> Model raise @design.DesignError {
 ///|
 pub fn Model::of(design : @design.Design) -> Model raise @design.DesignError {
   let (run, results) = Run::worked_out(design, None, AsSaved)
-  let model = { design, run, results, marker: run.document.marker, }
-  if model.settle_captures() {
+  let model = {
+    design,
+    run,
+    results,
+    marker: run.document.marker,
+    undriven: Map([]),
+  }
+  model.write_poses()
+  if model.settle_captures(opening=true) {
     model.work_out(AsSaved)
   }
   model.stand()
@@ -381,6 +396,12 @@ fn Run::new(
       Some(last) => last.heard
       None => Map([])
     },
+    crossings: match last {
+      Some(last) => last.crossings
+      None => Map([])
+    },
+    crossed: [],
+    crossing: [],
     sketches_before: match last {
       Some(last) => last.sketches
       None => Map([])
@@ -440,6 +461,8 @@ fn Run::new(
     poses: [],
     posed_from: 0,
     astray: false,
+    reserved: Set::from_iter(document.reserved_body_names.iter()),
+    wanders: None,
     behind: Map([]),
     filed: None,
     settled_at: Map([]),
@@ -461,19 +484,29 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
     self.touched = []
     self.notes = []
     said_of_picks.val = []
+    self.crossing.clear()
     self.doubts = []
     self.families = []
     self.extra = 0
     self.bodies = after.copy()
     let counter = self.counter
     let outcome = if f.suppressed {
+      for n in f.body_names {
+        let n = n.trim().to_owned()
+        if !n.is_empty() {
+          self.reserved.insert(n)
+        }
+      }
       Suppressed
     } else {
       self.depth = self.depth_after()
       try {
         self.check_sides(f)
         self.document.looked.clear()
-        let outcome = self.step(self.renumbered(f))
+        let (outcome, rims) = @boolean.uncertain_rims(() => {
+          self.step(self.renumbered(f))
+        })
+        self.keep_crossings(f, [..rims, ..self.crossing])
         for note in said_of_picks.val {
           if !self.notes.contains(note) {
             self.notes.push(note)
@@ -488,6 +521,7 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
         self.order_pieces(f, after)
         self.keep_file_looks(after)
         self.follow_sheets(f, after)
+        self.follow_press_ins(f, after)
         self.follow_sides(f)
         self.follow_threads(f, after)
         self.note_level_names(after)

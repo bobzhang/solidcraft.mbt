@@ -251,17 +251,23 @@ test "a name without a pick on it says so where its number was another one" {
 }
 
 ///|
-test "a round that can't be made yet is refused, not made elsewhere" {
+/// The edge is 0.3 long and the faces beside it at most 3 wide: no round of 200 has room there, and SolidCraft
+/// refuses it too.
+test "a round that can't be made is refused, not made elsewhere" {
   let model = Model::open(
     @utf8.encode(
       (
-        #|{"format":"solidcraft/99","name":"x002-line-arc-spline-thick","units":"mm","next_id":5,"params":[],"features":[{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{"p":4,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"spline","degree":3,"pts":[1,2,3]}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[-6.0,-1.929]},{"fixed":false,"id":"p2","pos":[-2.0,1.34]},{"fixed":false,"id":"p3","pos":[2.0,0.209]}]},"id":1,"suppressed":false,"name":"S1"},{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,0,1]}},"sketch":{"constraints":[],"counters":{"p":5,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"line","a":1,"b":2},{"id":"c2","construction":false,"type":"arc","c":3,"a":2,"b":4}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[0.0,0.0]},{"fixed":false,"id":"p2","pos":[0.0,6.295]},{"fixed":false,"id":"p3","pos":[-25.453,6.295]},{"fixed":false,"id":"p4","pos":[-44.666411,22.989312]}]},"id":2,"suppressed":false,"name":"S2"},{"type":"surface_sweep","sketch":1,"curves":["c1"],"stays_surface":true,"whole_curves":true,"path_sketch":2,"path":["c1","c2"],"body_names":["A"],"id":3,"suppressed":false,"name":"S3"},{"type":"thicken","bodies":["A"],"thickness":"-0.3","operation":"new_body","body_names":["K"],"id":4,"suppressed":false,"name":"S4"},{"edges":[[-40.049595251278774,-1.8340647781536146,18.977813666392166]],"edge_names":["F4:blend(F3:face:0~1)|F4:blend(F3:face:0~2)"],"radius":"0.05","overflow":"keep_edges","turn":"auto","type":"fillet","id":6,"name":"Last","suppressed":false}]}
+        #|{"format":"solidcraft/99","name":"x002-line-arc-spline-thick","units":"mm","next_id":5,"params":[],"features":[{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{"p":4,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"spline","degree":3,"pts":[1,2,3]}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[-6.0,-1.929]},{"fixed":false,"id":"p2","pos":[-2.0,1.34]},{"fixed":false,"id":"p3","pos":[2.0,0.209]}]},"id":1,"suppressed":false,"name":"S1"},{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,0,1]}},"sketch":{"constraints":[],"counters":{"p":5,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"line","a":1,"b":2},{"id":"c2","construction":false,"type":"arc","c":3,"a":2,"b":4}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[0.0,0.0]},{"fixed":false,"id":"p2","pos":[0.0,6.295]},{"fixed":false,"id":"p3","pos":[-25.453,6.295]},{"fixed":false,"id":"p4","pos":[-44.666411,22.989312]}]},"id":2,"suppressed":false,"name":"S2"},{"type":"surface_sweep","sketch":1,"curves":["c1"],"stays_surface":true,"whole_curves":true,"path_sketch":2,"path":["c1","c2"],"body_names":["A"],"id":3,"suppressed":false,"name":"S3"},{"type":"thicken","bodies":["A"],"thickness":"-0.3","operation":"new_body","body_names":["K"],"id":4,"suppressed":false,"name":"S4"},{"edges":[[-40.049595251278774,-1.8340647781536146,18.977813666392166]],"edge_names":["F4:blend(F3:face:0~1)|F4:blend(F3:face:0~2)"],"radius":"200","overflow":"keep_edges","turn":"auto","type":"fillet","id":6,"name":"Last","suppressed":false}]}
       ),
     ),
   )
-  guard model.features().last() is Some({ outcome: NotCovered(_), .. }) else {
+  guard model.features().last()
+    is Some({ outcome: Failed(_) | NotCovered(_), .. }) else {
     fail("made")
   }
+  let shape = body_named(model, "K").shape
+  assert_eq(shape.faces.length(), 10)
+  assert_eq(shape.faces.filter(f => f.name.has_prefix("F6:")).length(), 0)
 }
 
 ///|
@@ -313,4 +319,25 @@ test "every edge and face is found by its name, and by the one of version 21 wit
   }
   assert_true(faces > 0)
   said_of_picks.val = []
+}
+
+///|
+/// A flange by the outer edge of another one whose name has no number, with a pick left at the
+/// sheet's old edge: the name has meant the same in every version, so it decides.
+test "a sheet's edge named by roles alone keeps to its name wherever the pick lies" {
+  let (m, notes) = like_edge_body(
+    (
+      #|{"format": "solidcraft/99", "name": "f46", "units": "mm", "params": [], "sheet": {"active": "M", "rules": [{"name": "M", "thickness": "3 mm", "bend_radius": "2 mm", "k_factor": "0.5", "gap": "Thickness", "relief_width": "Thickness", "relief_depth": "Thickness * 0.5", "corner_relief": "Thickness * 4.0", "corner_relief_shape": "round", "hem_gap": "0.01 mm"}]}, "features": [
+      #|{"id": 1, "name": "S1", "type": "sketch", "suppressed": false, "plane": {"type": "origin", "name": "XY"}, "sketch": {"constraints": [], "counters": {}, "points": [{"id": "q0", "pos": [0, 0], "fixed": false}, {"id": "q1", "pos": [91, 0], "fixed": false}, {"id": "q2", "pos": [91, 67], "fixed": false}, {"id": "q3", "pos": [0, 67], "fixed": false}], "curves": [{"id": "l0", "type": "line", "a": 0, "b": 1, "construction": false}, {"id": "l1", "type": "line", "a": 1, "b": 2, "construction": false}, {"id": "l2", "type": "line", "a": 2, "b": 3, "construction": false}, {"id": "l3", "type": "line", "a": 3, "b": 0, "construction": false}]}},
+      #|{"id": 2, "name": "S2", "type": "sheet_base", "suppressed": false, "sketch": 1, "profiles": {"type": "all"}, "body_names": ["P"], "flip": false},
+      #|{"id": 3, "name": "S3", "type": "sheet_flange", "suppressed": false, "edges": [[45.5, 0, 3], [91, 33.5, 3]], "height": "29", "angle": "60 deg", "position": "outside", "flip": true},
+      #|{"id": 4, "name": "S4", "type": "sheet_corner_join", "suppressed": false, "covering": "F3:bend.inner:F2:side:l1|F3:bottom:F2:side:l1", "covered": "F3:bend.inner:F2:side:l0|F3:bottom:F2:side:l0", "kind": "butt"},
+      #|{"id": 5, "name": "S5", "type": "sheet_flange", "suppressed": false, "edges": [[45.5, 0, 3]], "edge_names": ["F3:far:F2:side:l0|F3:bottom:F2:side:l0"], "height": "12", "angle": "90 deg", "position": "inside"}
+      #|], "next_id": 6}
+    ),
+    "P",
+  )
+  assert_true(notes.is_empty())
+  assert_true((m.volume / 35470.0066556 - 1.0).abs() < 1.0e-6)
+  assert_true((m.area / 25137.8816783 - 1.0).abs() < 1.0e-6)
 }
