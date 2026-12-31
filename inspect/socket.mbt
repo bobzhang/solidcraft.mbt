@@ -73,9 +73,8 @@ pub fn socket_reach(
   for name in ignore {
     let _ = named(name)
   }
-  guard named(body).brep is Some(of) else {
-    raise Refused("The shape of \{body} isn't known here.")
-  }
+  let holder = named(body)
+  guard holder.brep is Some(of) else { raise Refused(without_shape(holder)) }
   guard of.edges.get(edge) is Some(rim) else {
     raise Refused("\{body} has no edge \{edge}.")
   }
@@ -186,7 +185,7 @@ pub fn socket_reach(
         None => true
       }
       if near {
-        unchecked.push((b.title, "its shape isn't known here"))
+        unchecked.push((b.title, no_shape(b)))
       }
       continue
     }

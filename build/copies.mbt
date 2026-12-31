@@ -717,7 +717,7 @@ fn Run::copy_tools(
   }
   let before = self.bodies.copy()
   let count = (tools : Array[Operand], took : ArrayView[Bool]) => {
-    self.count_copy(f, copying, tools, took, before)
+    self.count_copy(f, copying, tools, took, before, named)
   }
   let own = copies.map(copy => {
     self.instance_targets(named, copy.instance, copying)
@@ -765,9 +765,14 @@ fn Run::count_copy(
   tools : Array[Operand],
   took : ArrayView[Bool],
   before : Array[Body],
+  named : Array[String],
 ) -> Unit raise Failure {
   copying.total += 1
+  // Beside a mesh that a cut of no named body leaves alone, a copy never counts as missed.
+  let beside_mesh = named is ([] | ["*"]) &&
+    self.targets(f, named).any(i => self.bodies[i].is_mesh())
   if took.iter().all(t => !t) &&
+    !beside_mesh &&
     !tools.any(tool => self.takes_from(f, tool, before)) {
     copying.missed += 1
   }
@@ -861,7 +866,7 @@ fn Run::copy_hole(
   } else {
     there
   }
-  let cut = self.targets(f, named)
+  let cut = self.drilled(f, named)
   let scope = hole.scope()
   // Tools for the same bodies are used at once.
   let groups : Array[(Array[String], Array[Array[Operand]])] = []
@@ -944,7 +949,7 @@ fn Run::copy_hole(
     for tools in group.1 {
       let to = from + tools.length()
       if to <= took.length() {
-        self.count_copy(f, copying, tools, took[from:to], before)
+        self.count_copy(f, copying, tools, took[from:to], before, group.0)
       }
       from = to
     }

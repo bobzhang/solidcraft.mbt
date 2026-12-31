@@ -14,6 +14,10 @@ priv struct Drill {
   /// `None` goes through everything.
   depth : Double?
   kind : @dress.HoleKind
+  /// The whole angle of the drill point of a blind hole.
+  tip : Double?
+  /// How far under the face a countersink begins, below a bore as wide as it.
+  clearance : Double
 }
 
 ///|
@@ -26,7 +30,7 @@ const RUN_ON_CLEAR = 0.2
 
 ///|
 fn Drill::key(self : Drill) -> String {
-  "\{bits(self.diameter)}|\{self.depth.map_or("", bits)}|\{kind_key(self.kind)}"
+  "\{bits(self.diameter)}|\{self.depth.map_or("", bits)}|\{kind_key(self.kind)}|\{self.tip.map_or("", bits)}|\{bits(self.clearance)}"
 }
 
 ///|
@@ -38,6 +42,16 @@ fn Drill::wide(self : Drill) -> Double {
       fmax(diameter / 2.0, r)
     _ => r
   }
+}
+
+///|
+/// The bodies a hole is cut from.
+fn Run::drilled(
+  self : Run,
+  f : Feature,
+  participants : Array[String],
+) -> Array[Int32] raise Failure {
+  self.without_meshes(self.targets(f, participants), Cut, participants)
 }
 
 ///|
@@ -340,6 +354,9 @@ fn Run::on_surface(
   let near = []
   let mut size = 1.0
   for i, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("a hole beside a body not rebuilt")
     }
@@ -383,7 +400,7 @@ fn Run::surface_start(
   dir : @values.Vec3,
   participants : Array[String],
 ) -> @values.Vec3 raise Failure {
-  let targets = self.targets(f, participants)
+  let targets = self.drilled(f, participants)
   let boxes = self.bodies.map(b => b.shape.brep.map(curve_box))
   for i in targets {
     if boxes.get(i) is Some(Some(box)) &&
@@ -438,7 +455,9 @@ fn Run::sketch_side(
   let down = -normal
   let bodies = []
   for i, body in self.bodies {
-    if !body.is_surface() && (scope.is_empty() || scope.contains(body.name)) {
+    if !body.is_surface() &&
+      !body.is_mesh() &&
+      (scope.is_empty() || scope.contains(body.name)) {
       bodies.push(i)
     }
   }
@@ -738,6 +757,9 @@ fn Run::hole_tools(
   let mut size = 0.0
   let mut largest = 1.0
   for body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("a hole beside a body not rebuilt")
     }
@@ -944,18 +966,38 @@ fn Run::hole_tools(
       if !(@values.is_finite(rc) && rc >= r - r * 1.0e-9) {
         raise Invalid("the countersink must be at least as wide as the hole")
       }
+      let clear = drill.clearance
+      if !(clear >= 0.0 && @values.is_finite(clear)) {
+        raise Invalid("the countersink head clearance must be non-negative")
+      }
+      if drill.depth is Some(_) && clear > 0.0 && !(-clear > bottom) {
+        raise Invalid(
+          "the countersink head clearance must be shallower than the hole",
+        )
+      }
+      if drill.depth is None &&
+        clear > 0.0 &&
+        classes(eps - clear) &&
+        !classes(-clear - eps) {
+        raise NotCovered("a head clearance as deep as the body")
+      }
       if rc > r + r * 1.0e-9 {
         // The cone to just inside the bore, or to the hole's depth where that comes first.
         let slope = @det.tan(half)
         let reach = (rc - r * 0.9) / slope
-        let length = fmin(reach, -bottom)
+        let length = if -clear > bottom {
+          fmin(reach, -bottom - clear)
+        } else {
+          reach
+        }
+        let rim = 0.0 - clear
         let profile = [
-          @values.vec2(rc, 0.0),
-          @values.vec2(rc - length * slope, -length),
-          @values.vec2(0.0, -length),
+          @values.vec2(rc, rim),
+          @values.vec2(rc - length * slope, rim - length),
+          @values.vec2(0.0, rim - length),
           @values.vec2(0.0, top),
         ]
-        if top > 0.0 {
+        if top > rim {
           profile.push(@values.vec2(rc, top))
         }
         turned(profile, "csink")
@@ -966,8 +1008,8 @@ fn Run::hole_tools(
     }
     _ => ()
   }
-  match drill.kind {
-    Drilled(tip_angle~) if drill.depth is Some(_) &&
+  match drill.tip {
+    Some(tip_angle) if drill.depth is Some(_) &&
       tip_angle / 2.0 > 1.0e-3 &&
       tip_angle / 2.0 < @values.TAU / 4.0 &&
       !exits =>

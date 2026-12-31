@@ -101,11 +101,7 @@ pub fn thicknesses(
     let bodies = Int32::min(shown.length(), MOST_GAUGED) - i
     let share = left / bodies.to_int64()
     guard b.brep is Some(brep) else {
-      out.push({
-        title: b.title,
-        found: None,
-        why: Some("its shape isn't known here"),
-      })
+      out.push({ title: b.title, found: None, why: Some(no_shape(b)), })
       continue
     }
     let (found, why) = try {

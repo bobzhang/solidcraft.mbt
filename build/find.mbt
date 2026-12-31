@@ -1021,6 +1021,9 @@ fn Run::named_body(
     Some(i)
   }
   for i, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard EdgeTable::of(body.shape, makers=self.makers()) is Some(table) else {
       raise NotCovered("an edge that may be on a body not rebuilt")
     }

@@ -784,8 +784,8 @@ fn Run::picked_body(
     }
     return i
   }
-  if self.bodies.length() == 1 {
-    return 0
+  if self.only_solid() is Some(only) {
+    return only
   }
   guard names.get(0) is Some(name) && name != "" else {
     raise Failure::NotCovered("faces it can't tell the one body of")
@@ -831,6 +831,9 @@ fn Run::surface_offset_step(self : Run, f : Feature) -> Unit raise Failure {
     body.shape.at(self.seen_from(f, body))
   } else {
     body.shape
+  }
+  if source.brep is None {
+    raise Failure::NotCovered("`\{body.name}`, which this step works on,")
   }
   let finder = FaceFinder::new(self, f)
   for k, p in points {
