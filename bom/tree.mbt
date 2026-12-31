@@ -188,9 +188,17 @@ pub fn Tree::of(model : @build.Model) -> Tree raise BomError {
           "the mass of the body \"\{body.name}\", which isn't built as the design says: \{body.not_final.join(" ")}",
         )
       }
+      if body.shape.mesh is Some(mesh) {
+        guard mesh.body().volume() is Some(volume) else {
+          raise NotYet(
+            "the mass of the body \"\{body.name}\", a mesh that isn't closed",
+          )
+        }
+        return Some(volume.abs())
+      }
       guard body.shape.brep is Some(brep) else {
         raise NotYet(
-          "the mass of the body \"\{body.name}\", which has no exact faces (a mesh)",
+          "the mass of the body \"\{body.name}\", which couldn't be built",
         )
       }
       let found = @tess.measure(brep) catch {

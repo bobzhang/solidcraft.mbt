@@ -10,6 +10,7 @@ import {
   "bobzhang/solidcraft/profile",
   "bobzhang/solidcraft/union_find",
   "bobzhang/solidcraft/values",
+  "moonbitlang/core/cmp",
   "moonbitlang/core/deque",
   "moonbitlang/core/double",
   "moonbitlang/core/int64",

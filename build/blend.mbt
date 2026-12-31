@@ -255,7 +255,7 @@ fn Run::left_out_picks(
           return (out, makers)
         }
       }
-    None => if self.bodies.length() == 1 { Some(0) } else { None }
+    None => self.only_solid()
   }
   for i in 0..<count {
     guard trusted(i) is Some(name) else { continue }
@@ -277,7 +277,7 @@ fn Run::left_out_picks(
             Some(table) =>
               lost = lost &&
                 overhearing(() => table.locate(name, picks.points[i])).0 is Gone
-            None => lost = false
+            None => lost = lost && b.is_mesh()
           }
         }
         lost
@@ -308,11 +308,16 @@ fn Run::blend_bodies(
     }
     return (Array::make(count, i), [])
   }
-  if self.bodies.length() == 1 {
-    return (Array::make(count, 0), [])
+  if self.only_solid() is Some(only) {
+    return (Array::make(count, only), [])
   }
   if picks.names.all(n => n == "") {
-    if self.bodies.is_empty() {
+    if self.solids() == 0 {
+      if !self.bodies.is_empty() {
+        raise Invalid(
+          "there is no solid body to modify (mesh bodies have no edges)",
+        )
+      }
       raise Invalid("there is no body")
     }
     return self.bodies_under(picks.points)
@@ -348,6 +353,9 @@ fn Run::bodies_under(
   for p in points {
     let near : Array[(Int32, Double)] = []
     for i, body in self.bodies {
+      if body.is_mesh() {
+        continue
+      }
       guard body.shape.brep is Some(brep) else {
         raise NotCovered("an edge that may be on a body not rebuilt")
       }
@@ -605,7 +613,7 @@ fn Run::blend_step(self : Run, f : Feature) -> Unit raise Failure {
   let flip = is_on(f.fields, "flip")
   let chain = !(f.fields.get("tangent_chain") is Some(False))
   let allow_nearest = field(f.fields, "body") is Some(_) ||
-    self.bodies.length() == 1
+    self.only_solid() is Some(_)
   let alone = Set::from_array([..on, ..by_face.map(m => m.0)]).length() == 1
   // All the bodies as they were before this step.
   let saved = self.saved_round(f, size)
@@ -1169,8 +1177,8 @@ fn Run::shelled_body(
     }
     return (i, picks)
   }
-  if self.bodies.length() == 1 {
-    return (0, picks)
+  if self.only_solid() is Some(only) {
+    return (only, picks)
   }
   if picks.points.is_empty() {
     raise Invalid("a shell that opens no face needs the body named")

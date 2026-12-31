@@ -1,0 +1,290 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/cables"
+
+import {
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MAX_ANCHORS : Int32 = 64
+
+pub const MAX_SEGMENTS : Int32 = 1024
+
+pub const SWEEP_ARC_TURN : Double = 0.2
+
+pub fn body_corners(Array[@values.Vec3], Array[(Int32, Double)], Double) -> (Array[(Int32, Double)], Array[(Int32, Double)])?
+
+pub fn cable_routes(@design.Design) -> Array[CableRoute] raise @design.DesignError
+
+pub fn centreline(Array[@values.Vec3], Array[(Int32, Double)], Int32) -> Array[@values.Vec3]?
+
+pub fn laid_arcs(Array[@values.Vec3], Array[(Int32, Double)]) -> Array[@geom.PathSpan] raise LaidError
+
+pub fn laid_ribbon(Array[@values.Vec3], Array[(Int32, Double)], Array[@values.Vec3?]) -> LaidRibbon raise RibbonLaidError
+
+pub fn lay(Array[@geom.PathSpan], ArrayView[Hold]) -> Lay raise RibbonError
+
+pub fn lengths_for_cut(Array[@values.Vec3], Double) -> Array[Double]?
+
+pub fn measure(Array[Array[@values.Vec3]], Array[Double?], cut_length? : Double) -> Measured?
+
+pub fn rounded(Array[Array[@values.Vec3]], Array[(Int32, Double)]) -> Array[Rounded]?
+
+pub fn shape(Array[Anchor], Array[Double], seed? : Shape, segments? : Int32, max_steps? : Int32) -> Shape raise ShapeError
+
+pub fn shape_on_wall(Array[Anchor], Array[Double], Wall, seed? : Shape, segments? : Int32, max_steps? : Int32) -> (Shape, Touch?) raise ShapeError
+
+pub fn tube(Array[@values.Vec3], Double, Int32) -> (Array[@values.Vec3], Array[(Int32, Int32, Int32)])?
+
+pub fn tube_chord_error(Double, Int32) -> Double
+
+pub fn unit_way(@values.Vec3) -> @values.Vec3?
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror LaidError {
+  NoRoute
+  Rounding(Rounded)
+  Sharp(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror RibbonError {
+  NoPath
+  Unheld
+  AlongPath(Int32)
+  Conflicting(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror RibbonLaidError {
+  Laid(LaidError)
+  NoFace
+  NormalAlong(Int32)
+  Disagreeing(Int32)
+}
+pub fn RibbonLaidError::said(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ShapeError {
+  Invalid(String)
+  TooShort(first~ : Int32, last~ : Int32, by~ : Double)
+  Unsettled(steps~ : Int32, miss~ : Double)
+  Straightened(span~ : Int32, anchor~ : Int32)
+  Wall(String)
+}
+pub fn ShapeError::said(Self) -> String
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Accepted {
+  spans : Array[(Double, Array[@values.Vec3])]
+  anchors : Array[@values.Vec3]
+  directions : Array[@values.Vec3?]
+}
+pub fn Accepted::length(Self) -> Double
+pub fn Accepted::seed(Self) -> Shape?
+
+pub(all) struct Anchor {
+  point : @values.Vec3
+  slides : Bool
+  direction : @values.Vec3?
+}
+
+pub struct ArcBend {
+  span : Int32
+  radius : Double
+  edgewise : Double
+}
+
+pub struct Bend {
+  span : Int32
+  node : Int32
+  at : @values.Vec3
+  radius : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CableRoute {
+  id : UInt64
+  name : String
+  anchors : Array[RouteAnchor]
+  od : Double?
+  lengths : Array[Double]?
+  ribbon : Ribbon?
+  accepted : Accepted?
+}
+pub fn CableRoute::json(Self, old? : Map[String, @json.Json]) -> Map[String, @json.Json]
+pub fn CableRoute::of(@json.Json) -> Self raise @design.DesignError
+pub fn CableRoute::solved(Self, Array[Held], Array[Double], seed? : Shape) -> Shape raise @design.DesignError
+pub fn CableRoute::way(Self, Array[Held], corner_radius? : Double) -> (CableWay, String?) raise @design.DesignError
+
+pub(all) enum CableWay {
+  Round(path~ : Array[@geom.PathSpan], diameter~ : Double)
+  Flat(path~ : Array[@geom.PathSpan], lay~ : Lay, ribbon~ : Ribbon)
+}
+
+pub struct Contact {
+  first : (Int32, Int32)
+  second : (Int32, Int32)
+  distance : Double
+  at : @values.Vec3
+}
+
+pub(all) struct Held {
+  point : @values.Vec3
+  direction : @values.Vec3?
+  normal : @values.Vec3?
+}
+
+pub(all) enum Hold {
+  Joint(span~ : Int32, normal~ : @values.Vec3)
+  Arc(span~ : Int32, normal~ : @values.Vec3?)
+}
+
+pub struct LaidRibbon {
+  path : Array[@geom.PathSpan]
+  lay : Lay
+  holds : Array[Int32]
+  arcs : Array[(Int32, Int32)]
+}
+
+pub struct Lay {
+  bends : Array[ArcBend]
+  twists : Array[Twist]
+  // private fields
+}
+pub fn Lay::length(Self) -> Double
+pub fn Lay::station(Self, Int32, Double) -> Station?
+pub fn Lay::station_at(Self, Double) -> Station?
+pub fn Lay::stations(Self, Double, Double) -> Array[Station]?
+pub fn Lay::twisted(Self) -> Bool
+
+type Links
+pub fn Links::of(Map[String, @json.Json]) -> Self
+pub fn Links::sources(Self, ArrayView[UInt64]) -> Array[RouteSource]
+pub fn Links::with_root(Self, Map[String, @json.Json]) -> Self
+
+pub struct Measured {
+  lengths : Array[Double]
+  shortest : Double
+  longest : Double
+  shortest_sample : Int32
+  longest_sample : Int32
+  turns : Array[Turn]
+  excess : Array[Double]?
+  slack_loop : SlackLoop?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Ribbon {
+  width : Double
+  thickness : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Rounded {
+  Fits(Double)
+  Short(span~ : Int32, by~ : Double)
+  FoldBack(Int32)
+  Coincident(Int32)
+  SpanUnclear(span~ : Int32, within~ : Double)
+  NearFoldBack(Int32)
+  NearCoincident(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RouteAnchor {
+  path : Array[UInt64]
+  component : UInt64
+  point : @values.Vec3
+  radius : Double?
+  round : Bool
+  direction : @values.Vec3?
+  slides : Bool
+  normal : @values.Vec3?
+  sources : Array[RouteSource]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RouteSource {
+  link : UInt64
+  fingerprint : String?
+  configuration : @json.Json?
+  configuration_identity : @json.Json?
+  records_sha256 : String?
+  payload_is_file : Bool
+}
+pub fn RouteSource::is_known(Self) -> Bool
+
+pub struct Shape {
+  spans : Array[SpanShape]
+  energy : Double
+  steps : Int32
+  taut : Bool
+}
+pub fn Shape::arcs(Self, Double) -> Array[@geom.PathSpan]?
+pub fn Shape::bends(Self) -> Array[Bend]
+pub fn Shape::closest_contact(Self, Double) -> Contact?
+pub fn Shape::length(Self) -> Double
+pub fn Shape::of_spans(Array[SpanShape]) -> Self
+pub fn Shape::points(Self) -> Array[@values.Vec3]
+pub fn Shape::tightest(Self) -> Bend?
+
+pub struct SlackLoop {
+  span : Int32
+  at_sample : Int32
+  depth : Double
+}
+
+pub struct SpanShape {
+  length : Double
+  points : Array[@values.Vec3]
+  // private fields
+}
+pub fn SpanShape::through(Double, Array[@values.Vec3]) -> Self?
+
+pub struct Station {
+  at : Double
+  point : @values.Vec3
+  tangent : @values.Vec3
+  normal : @values.Vec3
+  width : @values.Vec3
+}
+
+pub struct Touch {
+  span : Int32
+  node : Int32
+  at : @values.Vec3
+}
+
+pub struct Turn {
+  anchor : Int32
+  degrees : Double
+  at_sample : Int32
+  radius : Double?
+  arc : Double?
+  bulge : Double?
+}
+
+pub struct Twist {
+  from : Int32
+  to : Int32
+  angle : Double
+  length : Double
+}
+
+pub(all) enum Wall {
+  Plane(point~ : @values.Vec3, normal~ : @values.Vec3)
+  Cylinder(origin~ : @values.Vec3, axis~ : @values.Vec3, radius~ : Double)
+}
+pub fn Wall::clearance(Self, @values.Vec3) -> Double
+pub fn Wall::outward(Self, @values.Vec3) -> @values.Vec3?
+
+// Type aliases
+
+// Traits

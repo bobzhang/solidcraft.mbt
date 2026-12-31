@@ -1,0 +1,60 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/formsteps"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/forms",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const EDIT_TOLERANCE : Double = 0.01
+
+pub const FINISH_TOLERANCE : Double = 0.05
+
+pub fn bounds(@forms.Definition, Double) -> (@values.Vec3, @values.Vec3) raise @forms.FormError
+
+pub fn check_result(@forms.Definition) -> Unit raise @forms.FormError
+
+pub fn convert(@forms.Definition, Double, stars? : @forms.StarFit) -> Conversion raise @forms.FormError
+
+pub fn crossing(@brep.Brep, near? : Array[(@values.Vec3, @values.Vec3)]) -> (Int32, Int32, @values.Vec3)?
+
+pub fn crossing_note(@brep.Brep) -> String?
+
+pub fn edit(@forms.Form, tolerance? : Double, (@forms.Form) -> Unit raise @forms.FormError) -> Unit raise @forms.FormError
+
+pub fn finish(@forms.Form, tolerance? : Double) -> Array[Finished] raise @forms.FormError
+
+pub fn resize(@forms.Form, @forms.Parameters, tolerance? : Double) -> Unit raise @forms.FormError
+
+pub fn step_fields(@forms.Definition, tolerance? : String, operation? : String, targets? : Array[String]) -> Map[String, @json.Json]
+
+pub fn unweld_parts(@forms.Form, Array[(Int32, Int32)], separate? : Bool, name? : String, tolerance? : Double) -> Int32? raise @forms.FormError
+
+pub fn use_tool(@forms.Form, @forms.Tool, @forms.Picked, tolerance? : Double) -> Unit raise @forms.FormError
+
+// Errors
+
+// Types and methods
+pub struct Conversion {
+  body : @brep.Brep
+  sampled_deviation : Double
+  subdivision_level : Int32
+  root_surfaces : Int32
+  roots : Array[Int32]
+  solid : Bool
+  trimmed_roots : Bool
+}
+
+pub struct Finished {
+  name : String?
+  definition : @forms.Definition
+  made : Conversion
+  note : String?
+}
+
+// Type aliases
+
+// Traits

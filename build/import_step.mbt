@@ -10,10 +10,6 @@
 ///|
 /// The STEP text of an import, and a key that tells it from any other.
 fn Run::step_text(self : Run, f : Feature) -> (Bytes, String) raise Failure {
-  if field(f.fields, "records") is Some(_) ||
-    field(f.fields, "records_blob") is Some(_) {
-    raise Failure::NotCovered("an import that is no STEP file")
-  }
   let file = f.text("file", "")
   let text = f.text("step", "")
   if !text.is_empty() {
@@ -100,7 +96,10 @@ fn import_warning(notes : Array[String]) -> String? {
 
 ///|
 fn Run::import_step(self : Run, f : Feature) -> Unit raise Failure {
-  if field(f.fields, "records") is Some(Object(records)) {
+  let records = self.design.import_records(f.fields) catch {
+    e => raise Failure::Invalid(e.to_string())
+  }
+  if records is Some(records) {
     return self.import_records(f, records)
   }
   // The names faces have in the design they were linked from.
