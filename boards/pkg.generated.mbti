@@ -1,0 +1,39 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/boards"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/gerber",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+pub fn insert_board(@build.Model, @components.Active, outline~ : (String, String), drills? : Array[(String, String)], thickness? : Double, name? : String, corner? : Bool, said? : Array[String]) -> Board raise @timeline.Refused
+
+pub fn insert_files(@build.Model, @components.Active, @gerber.BoardFiles, outline? : String, drills? : Array[String], thickness? : Double, name? : String, corner? : Bool) -> Board raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+pub struct Board {
+  component : UInt64
+  sketch : UInt64
+  feature : UInt64
+  bodies : Array[String]
+  holes : Int32
+  slots : Int32
+  vias : Int32
+  via_sketch : UInt64?
+  skipped : Int32
+  thickness : Double
+  moved : @values.Vec2
+  mask : Array[@values.Vec3]
+  plated : Array[@values.Vec3]
+  said : Array[String]
+}
+
+// Type aliases
+
+// Traits

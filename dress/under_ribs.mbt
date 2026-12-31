@@ -14,7 +14,7 @@ fn blend_under_ribs(
 ) -> Dressed raise DressError {
   let no = () => NotCovered("a chamfer beside no rib")
   let draft = Draft::hollow(body)
-  let mut found : (Int32, Array[Int32])? = None
+  let found : Array[(Int32, Array[Int32])] = []
   for f, face in draft.faces {
     guard face.surface is Plane(..) else { continue }
     for l in face.loops {
@@ -23,12 +23,35 @@ fn blend_under_ribs(
       }
       let feet = draft.rib_feet(f, l, cuts)
       if !feet.is_empty() {
-        guard found is None else { raise no() }
-        found = Some((f, feet))
+        guard found.iter().all(g => g.0 != f) else { raise no() }
+        found.push((f, feet))
       }
     }
   }
-  guard found is Some((top, feet)) else { raise no() }
+  match found {
+    [] => raise no()
+    [(top, feet)] => under_ribs_on(body, draft, top, feet, cuts, warning, blend)
+    [(top, feet), (next, more), ..] =>
+      // ribs on both faces: off one, and `blend` finds those on the other
+      under_ribs_on(body, draft, top, feet, cuts, warning, blend) catch {
+        Refused(why) => raise Refused(why)
+        _ => under_ribs_on(body, draft, next, more, cuts, warning, blend)
+      }
+  }
+}
+
+///|
+/// The chamfers `cuts` under the ribs whose feet on the flat face `top` are `feet`.
+fn under_ribs_on(
+  body : @brep.Brep,
+  draft : Draft,
+  top : Int32,
+  feet : Array[Int32],
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  blend : (@brep.Brep, Array[(Int32, Int32, Cut)]) -> Dressed raise DressError,
+) -> Dressed raise DressError {
+  let no = () => NotCovered("a chamfer beside no rib")
   let (low, high) = parts_at(body, draft, top)
   // the ribs come off; posts of their own stay
   let mut low = low

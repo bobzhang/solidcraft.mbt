@@ -63,6 +63,30 @@ test "a face's surface is written once" {
 }
 
 ///|
+test "a brief file leaves out what a plane has anyway" {
+  let parts = [
+    Part::new("Block", cube(v3(0.0, 0.0, 0.0), v3(10.0, 20.0, 5.0))),
+    Part::new("Pin", rod(v3(30.0, 0.0, 0.0), @values.vec3_z, 2.0, 8.0)),
+  ]
+  let (whole, brief) = (write(parts), write(parts, brief=true))
+  // The block's 24; the pin's stay.
+  assert_eq(count(whole, "=PCURVE(") - count(brief, "=PCURVE("), 24)
+  assert_true(count(brief, "=PCURVE(") > 0)
+  let a = read(@utf8.encode(whole)).parts
+  let b = read(@utf8.encode(brief)).parts
+  assert_eq(b.length(), 2)
+  for i, p in a {
+    let (p, q) = (p.body, b[i].body)
+    assert_eq(q.edges, p.edges)
+    assert_eq(q.vertices, p.vertices)
+    assert_eq(q.faces.length(), p.faces.length())
+    for j, f in p.faces {
+      assert_eq(q.faces[j].surface, f.surface)
+    }
+  }
+}
+
+///|
 /// How a whole file reads, but for its geometry: the original's own order and spelling.
 test "the file's frame" {
   let text = write(
