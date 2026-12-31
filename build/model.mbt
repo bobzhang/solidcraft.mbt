@@ -96,6 +96,8 @@ pub struct Shown {
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   /// What those colours are called in a file: the face and the name.
   face_color_names : Array[(Int32, String)]
+  /// Why one of those colours may belong on another face, or a colour is missing.
+  face_looks_doubt : String?
   /// The features that made and changed it, by their places in the timeline.
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
@@ -436,6 +438,7 @@ fn Run::new(
     poses: [],
     posed_from: 0,
     astray: false,
+    reserved: Set::from_iter(document.reserved_body_names.iter()),
     behind: Map([]),
     filed: None,
     settled_at: Map([]),
@@ -462,6 +465,12 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
     self.bodies = after.copy()
     let counter = self.counter
     let outcome = if f.suppressed {
+      for n in f.body_names {
+        let n = n.trim().to_owned()
+        if !n.is_empty() {
+          self.reserved.insert(n)
+        }
+      }
       Suppressed
     } else {
       self.depth = self.depth_after()
@@ -478,6 +487,7 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
         self.order_pieces(f, after)
         self.keep_file_looks(after)
         self.follow_sheets(f, after)
+        self.follow_press_ins(f, after)
         self.follow_sides(f)
         self.follow_threads(f, after)
         self.note_level_names(after)

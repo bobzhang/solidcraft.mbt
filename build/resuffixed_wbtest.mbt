@@ -9,6 +9,7 @@ fn beside(names : Array[String], adjacent : Array[(Int32, Int32)]) -> EdgeTable 
       {
         face: { name, synonyms: [], aliases: [], verified: true, level: false, },
         origins: [],
+        place: None,
       } : Named)
   })
   let faces = qualified(named, adjacent, None)

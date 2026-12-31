@@ -34,6 +34,36 @@ priv struct Metal {
   labels : Array[@values.Region2]
   /// Its body was moved in place, and the sheet stayed.
   moved : Bool
+  /// The press-in hardware its mounting holes were cut for, in the order they were.
+  pressed : Array[PressedIn]
+  /// Why that can't be told.
+  unpressed : String?
+}
+
+///|
+/// Whether the name is of a box's face, or of a copy's.
+fn Run::of_box(self : Run, name : String) -> Bool {
+  guard made_by(name) is Some(maker) else { return false }
+  self.document.features.any(f => f.kind == "box" && f.id.to_string() == maker)
+}
+
+///|
+/// When a pocket is cut out of a sheet's body, on which the order of its faces hangs: the
+/// recess of a hole or a box first, then what another step sank, a countersink last.
+#derive(Eq)
+priv enum PocketTurn {
+  Flat
+  Drawn
+  Cone
+}
+
+///|
+fn PocketTurn::of(x : @sheetmetal.Recess) -> PocketTurn {
+  if x.shape is Countersink(..) {
+    Cone
+  } else {
+    Flat
+  }
 }
 
 ///|
@@ -45,6 +75,7 @@ priv struct Pocket {
   tool : Operand
   /// What it takes.
   volume : Double
+  turn : PocketTurn
 }
 
 ///|
@@ -120,6 +151,8 @@ fn Metal::of(
     pockets: [],
     labels: [],
     moved: false,
+    pressed: [],
+    unpressed: None,
   }
 }
 
@@ -130,6 +163,8 @@ fn Metal::next(self : Metal, sheet : @sheetmetal.Sheet) -> Metal {
     ..Metal::of(sheet, self.rule, self.born),
     pockets: self.pockets,
     labels: self.labels,
+    pressed: self.pressed,
+    unpressed: self.unpressed,
   }
 }
 
@@ -144,10 +179,7 @@ fn weight(brep : @brep.Brep) -> Double raise Failure {
 ///|
 /// The placement that puts a panel's chart where it is.
 fn Metal::chart(self : Metal, panel : Int32) -> Placement raise Failure {
-  let charts = parsed(() => self.sheet.charts())
-  guard charts.get(panel) is Some(p) else {
-    raise NotCovered("a pocket in no panel of its sheet")
-  }
+  let p = parsed(() => self.sheet.chart(panel))
   let out = Placement::identity()
   for c, v in [p.x, p.y, p.z, p.shift] {
     out.columns[c][0] = v.x
@@ -176,12 +208,13 @@ fn Run::pocketed(
     return None
   }
   let feature = "F\{f.id}"
+  let drawn = self.cut_drawn(f)
   try {
     let own = parsed(() => metal.sheet.body(feature~))
     let through = []
     let others = []
     for t in tools {
-      match metal.cut_by([t], now, f, own=true) {
+      match metal.cut_by([t], now, f, own=true, drawn?) {
         Some(_) => through.push(t)
         None => others.push(t)
       }
@@ -189,7 +222,7 @@ fn Run::pocketed(
     let made = if through.is_empty() {
       own
     } else {
-      guard metal.cut_by(through, now, f, own=true) is Some(made) else {
+      guard metal.cut_by(through, now, f, own=true, drawn?) is Some(made) else {
         return None
       }
       made
@@ -203,7 +236,34 @@ fn Run::pocketed(
       }
       let panel = parsed(() => metal.sheet.pocket_in(chip))
       guard metal.chart(panel).inverse() is Some(back) else { return None }
-      pockets.push({ panel, tool: t.at(back), volume: weight(chip), })
+      let tool = t.at(back)
+      if t.names.all(n => f.kind == "hole" || cut_wall(f, n.name) == "") &&
+        boolean_brep(left, t.brep, Cut) is Some((rest, _)) &&
+        sunk_round(moved_brep(chip, back), panel, metal.sheet.rule().thickness)
+        is Some(recess) {
+        let tool = sunk_tool(pockets.length(), recess, left.tolerance)
+        let turn = PocketTurn::of(recess)
+        pockets.push({ panel, tool, volume: weight(chip), turn, })
+        left = rest
+        continue
+      }
+      let names = tool.names.map(n => {
+        match cut_wall(f, n.name) {
+          "" => FaceName::unverified("")
+          _ if f.kind != "box" => n
+          name => { ..n, name, }
+        }
+      })
+      pockets.push({
+        panel,
+        tool: { ..tool, names, },
+        volume: weight(chip),
+        turn: if t.names.any(n => self.of_box(n.name)) {
+          Flat
+        } else {
+          Drawn
+        },
+      })
       guard boolean_brep(left, t.brep, Cut) is Some((rest, _)) else {
         return None
       }
@@ -231,8 +291,13 @@ fn Run::with_pockets(
 ) -> (@brep.Brep, Array[FaceName], Array[Pocket]) raise Failure {
   let mut brep = brep
   let mut names = names
-  let pockets = []
-  for p in metal.pockets {
+  let all = metal.pockets
+  let kept : Array[Pocket?] = all.map(_ => None)
+  let of = (turn : PocketTurn) => {
+    Array::makei(all.length(), i => i).filter(i => all[i].turn == turn)
+  }
+  for i in of(Flat) + of(Drawn) + of(Cone).rev() {
+    let p = all[i]
     let tool = p.tool.at(metal.chart(p.panel))
     guard boolean_brep(brep, tool.brep, Cut) is Some((left, origins)) else {
       raise NotCovered("a pocket that takes a whole sheet")
@@ -245,7 +310,12 @@ fn Run::with_pockets(
     if anew && volume <= 1.0e-12 * whole {
       continue
     }
-    pockets.push(if anew { { ..p, volume, } } else { p })
+    kept[i] = Some(if anew { { ..p, volume, } } else { p })
+    let (left, origins) = if p.turn is Cone {
+      half_last(left, origins)
+    } else {
+      (left, origins)
+    }
     names = derived_names(
       origins,
       [names, tool.names],
@@ -256,7 +326,89 @@ fn Run::with_pockets(
     )
     brep = left
   }
-  (brep, names, pockets)
+  (brep, names, kept.filter_map(p => p))
+}
+
+///|
+/// `brep` with its faces in this order.
+fn refaced(brep : @brep.Brep, order : Array[Int32]) -> @brep.Brep raise Failure {
+  let at = order.map(_ => 0)
+  for i, was in order {
+    at[was] = i
+  }
+  canonical({
+    ..brep,
+    faces: order.map(i => brep.faces[i]),
+    shells: brep.shells.map(shell => {
+      match shell {
+        Faces(faces~, wires~) => {
+          let faces = faces.map(x => { ..x, face: at[x.face], })
+          faces.sort_by_key(x => x.face)
+          Faces(faces~, wires~)
+        }
+        other => other
+      }
+    }),
+    edges: brep.edges.map(e => {
+      ..e,
+      uses: e.uses.map(u => { ..u, face: at[u.face], }),
+    }),
+  })
+}
+
+///|
+/// `brep`, a sheet a countersink was cut from, with the half of the round wall below it that the
+/// cone's seam doesn't reach moved behind the other faces of the sheet, where the original's kernel
+/// puts it.
+fn half_last(
+  brep : @brep.Brep,
+  origins : Array[Array[(Int32, Int32)]],
+) -> (@brep.Brep, Array[Array[(Int32, Int32)]]) raise Failure {
+  let n = brep.faces.length()
+  let tool = origins.search_by(from => from.any(o => o.0 == 1)).unwrap_or(n)
+  let cones = Array::makei(n, i => i).filter(i => {
+    i >= tool && brep.faces[i].surface is Cone(..)
+  })
+  guard cones is [cone] &&
+    brep.edges
+    .iter()
+    .find_first(e => e.uses.length() == 2 && e.uses.all(u => u.face == cone))
+    is Some(seam) else {
+    return (brep, origins)
+  }
+  // The walls below the cone, and those of them the seam ends on.
+  let walls : Array[Int32] = []
+  let met : Array[Int32] = []
+  for e in brep.edges {
+    guard e.uses.any(u => u.face == cone) else { continue }
+    let ends = [e.vertices.0, e.vertices.1].any(v => {
+      v == seam.vertices.0 || v == seam.vertices.1
+    })
+    for u in e.uses {
+      if brep.faces[u.face].surface is Cylinder(..) {
+        if !walls.contains(u.face) {
+          walls.push(u.face)
+        }
+        if ends && !met.contains(u.face) {
+          met.push(u.face)
+        }
+      }
+    }
+  }
+  guard walls.length() == 2 &&
+    walls.filter(w => w < tool && !met.contains(w)) is [half] else {
+    return (brep, origins)
+  }
+  let order = Array::makei(n, i => {
+    if i < half || i >= tool {
+      i
+    } else if i == tool - 1 {
+      half
+    } else {
+      i + 1
+    }
+  })
+  (refaced(brep, order), order.map(i => origins[i]))
 }
 
 ///|
@@ -264,76 +416,220 @@ fn Run::with_pockets(
 /// (`recessed` and `countersunk_named` of `crates/doc/src/sheet_surface_convert.rs`).
 fn sunk_pockets(made : @sheetmetal.Made) -> Array[Pocket] raise Failure {
   made.sunk.mapi((k, x) => {
-    let t = x.thickness
-    let margin = t * 1.0e-3 + 2.0 * made.body.tolerance
-    let at = if x.far { t } else { 0.0 }
-    // out of the face it opens from
-    let up = if x.far { 1.0 } else { -1.0 }
-    let brep = match x.shape {
-      Flat(region) => {
-        let (lo, hi) = if x.far {
-          (t - x.depth, t + margin)
-        } else {
-          (-margin, x.depth)
-        }
-        let plane : @values.Plane = {
-          origin: @values.vec3_zero,
-          x: @values.vec3(1.0, 0.0, 0.0),
-          y: @values.vec3(0.0, 1.0, 0.0),
-        }
-        let tool = @extrude.extrude_region(plane, region, lo, hi) catch {
-          Invalid(m) | Failed(m) => raise Failure::Kernel(m)
-        }
-        tool.brep
-      }
-      Countersink(centre~, radius~, end~) => {
-        let slope = (radius - end) / x.depth
-        let full = x.depth >= t - 1.0e-4
-        // A little past its end, into the bore below it or out of the other face.
-        let extra = if end <= 1.0e-6 {
-          0.0
-        } else if full {
-          fmin(margin, 0.5 * end / slope)
-        } else {
-          fmin(end * 0.1 / slope, (t - x.depth) * 0.5)
-        }
-        let long = x.depth + extra
-        let tip = fmax(radius - long * slope, 0.0)
-        let (sin, cos) = @det.sin_cos(0.613)
-        let points = [@values.vec2(radius, 0.0)]
-        if tip > 1.0e-9 {
-          points.push(@values.vec2(tip, -long))
-        }
-        points.push(@values.vec2(0.0, -long))
-        points.push(@values.vec2(0.0, margin))
-        points.push(@values.vec2(radius, margin))
-        let tool = @primitives.revolve_region(
-          {
-            origin: @values.vec3(centre.x, centre.y, at),
-            x: @values.vec3(cos, sin, 0.0),
-            y: @values.vec3(0.0, 0.0, up),
-          },
-          { outer: @values.Loop2::polygon(points), holes: [], },
-          @values.vec2_zero,
-          @values.vec2(0.0, 1.0),
-          6.283185307179586,
-        ) catch {
-          e => raise Failure::Kernel(e.message())
-        }
-        tool.brep
-      }
-    }
-    {
-      panel: x.panel,
-      tool: {
-        brep,
-        names: brep.faces.map(_ => FaceName::unverified("")),
-        key: "sunk|\{k}|\{brep.vertices.map(v => vec_key(v.point)).join(";")}",
-        trace: None,
-      },
-      volume: 0.0,
-    }
+    panel: x.panel,
+    tool: sunk_tool(k, x, made.body.tolerance),
+    volume: 0.0,
+    turn: PocketTurn::of(x),
   })
+}
+
+///|
+/// The tool that cuts `x` from a body of this tolerance, in the panel's chart.
+fn sunk_tool(
+  k : Int32,
+  x : @sheetmetal.Recess,
+  tolerance : Double,
+) -> Operand raise Failure {
+  let t = x.thickness
+  let margin = t * 1.0e-3 + 2.0 * tolerance
+  let at = if x.far { t } else { 0.0 }
+  // out of the face it opens from
+  let up = if x.far { 1.0 } else { -1.0 }
+  let brep = match x.shape {
+    Flat(region) => {
+      let (lo, hi) = if x.far {
+        (t - x.depth, t + margin)
+      } else {
+        (-margin, x.depth)
+      }
+      let plane : @values.Plane = {
+        origin: @values.vec3_zero,
+        x: @values.vec3(1.0, 0.0, 0.0),
+        y: @values.vec3(0.0, 1.0, 0.0),
+      }
+      let tool = @extrude.extrude_region(plane, region, lo, hi) catch {
+        Invalid(m) | Failed(m) => raise Failure::Kernel(m)
+      }
+      // the floor before the walls
+      let order = Array::makei(tool.brep.faces.length(), i => i)
+      let flat = i => {
+        tool.brep.faces[i].surface is Plane(u_axis~, v_axis~, ..) &&
+        u_axis.z.abs() < 1.0e-9 &&
+        v_axis.z.abs() < 1.0e-9
+      }
+      refaced(tool.brep, order.filter(flat) + order.filter(i => !flat(i)))
+    }
+    Countersink(centre~, radius~, end~) => {
+      let slope = (radius - end) / x.depth
+      let full = x.depth >= t - 1.0e-4
+      // A little past its end, into the bore below it or out of the other face.
+      let extra = if end <= 1.0e-6 {
+        0.0
+      } else if full {
+        fmin(margin, 0.5 * end / slope)
+      } else {
+        fmin(end * 0.1 / slope, (t - x.depth) * 0.5)
+      }
+      let long = x.depth + extra
+      let tip = fmax(radius - long * slope, 0.0)
+      let (sin, cos) = @det.sin_cos(0.613)
+      let points = [@values.vec2(radius, 0.0)]
+      if tip > 1.0e-9 {
+        points.push(@values.vec2(tip, -long))
+      }
+      points.push(@values.vec2(0.0, -long))
+      points.push(@values.vec2(0.0, margin))
+      points.push(@values.vec2(radius, margin))
+      let tool = @primitives.revolve_region(
+        {
+          origin: @values.vec3(centre.x, centre.y, at),
+          x: @values.vec3(cos, sin, 0.0),
+          y: @values.vec3(0.0, 0.0, up),
+        },
+        { outer: @values.Loop2::polygon(points), holes: [], },
+        @values.vec2_zero,
+        @values.vec2(0.0, 1.0),
+        6.283185307179586,
+      ) catch {
+        e => raise Failure::Kernel(e.message())
+      }
+      tool.brep
+    }
+  }
+  {
+    brep,
+    names: brep.faces.map(_ => FaceName::unverified("")),
+    key: "sunk|\{k}|\{brep.vertices.map(v => vec_key(v.point)).join(";")}",
+    trace: None,
+  }
+}
+
+///|
+/// The recess a round tool sank into `panel`, whose chart has the `chip` it took: a ring or a
+/// disc down to a floor, or a cone down to the hole. None for any other.
+fn sunk_round(
+  chip : @brep.Brep,
+  panel : Int32,
+  thickness : Double,
+) -> @sheetmetal.Recess? {
+  let near = 1.0e-7
+  let mut centre : @values.Vec2? = None
+  for face in chip.faces {
+    match face.surface {
+      Plane(_) => ()
+      Cylinder(frame~, ..) | Cone(frame~, ..) => {
+        let c = @values.vec2(frame.origin.x, frame.origin.y)
+        if frame.x_axis.z.abs() > 1.0e-9 ||
+          frame.y_axis.z.abs() > 1.0e-9 ||
+          (centre is Some(known) && (known - c).len() > near) {
+          return None
+        }
+        centre = Some(c)
+      }
+      _ => return None
+    }
+  }
+  guard centre is Some(centre) else { return None }
+  // Each rim: its height and its radius.
+  let rims : Array[(Double, Double)] = []
+  for v in chip.vertices {
+    let rim = (v.point.z, (@values.vec2(v.point.x, v.point.y) - centre).len())
+    if !rims.any(r => (r.0 - rim.0).abs() <= near && (r.1 - rim.1).abs() <= near) {
+      rims.push(rim)
+    }
+  }
+  stable_sort(rims, (a, b) => a.compare(b))
+  let recess = (far, shape, depth) => {
+    Some(({ panel, far, shape, depth, thickness, } : @sheetmetal.Recess))
+  }
+  let low = rims.iter().fold(init=@double.infinity, (m, r) => fmin(m, r.0))
+  let high = rims.iter().fold(init=-@double.infinity, (m, r) => fmax(m, r.0))
+  let far = (high - thickness).abs() <= near
+  if far == (low.abs() <= near) || !(high - low > near) {
+    return None
+  }
+  let (opening, floor) = if far { (high, low) } else { (low, high) }
+  let at = (z : Double) => {
+    rims.filter(r => (r.0 - z).abs() <= near).map(r => r.1)
+  }
+  let widest = (z : Double) => at(z).iter().fold(init=0.0, (m, r) => fmax(m, r))
+  let narrowest = (z : Double) => {
+    at(z).iter().fold(init=@double.infinity, (m, r) => fmin(m, r))
+  }
+  guard rims.all(r => (r.0 - low).abs() <= near || (r.0 - high).abs() <= near) else {
+    return None
+  }
+  let (radius, end) = (widest(opening), widest(floor))
+  if (radius - end).abs() <= near {
+    recess(
+      far,
+      Flat({
+        outer: @values.Loop2::circle(centre, radius),
+        holes: if narrowest(floor) < radius - near && narrowest(floor) > near {
+          [
+            {
+              segs: [
+                Arc(
+                  center=centre,
+                  radius=narrowest(floor),
+                  start=0.0,
+                  sweep=-@values.TAU,
+                ),
+              ],
+            },
+          ]
+        } else {
+          []
+        },
+      }),
+      high - low,
+    )
+  } else if radius > end && (narrowest(opening) - end).abs() <= near {
+    recess(far, Countersink(centre~, radius~, end~), high - low)
+  } else {
+    None
+  }
+}
+
+///|
+/// The names of the faces of `brep` a step made of body `before`, those that nothing says what made
+/// after the face each lies on there, and by their place in `brep` where they lie on none.
+fn Run::names_by_place(
+  self : Run,
+  f : Feature,
+  before : String,
+  brep : @brep.Brep,
+  names : Array[FaceName],
+) -> Array[FaceName] {
+  let unnamed = []
+  for i, n in names {
+    if n.unnamed(f.id) {
+      unnamed.push(i)
+    }
+  }
+  if unnamed.is_empty() {
+    return names
+  }
+  let own = names.copy()
+  for i in unnamed {
+    own[i] = FaceName::unverified("F\{f.id}:face:\{i}")
+  }
+  if self.bodies.iter().find_first(b => b.name == before) is Some(was) &&
+    was.shape.brep is Some(old) {
+    for k, n in names_lain_on(brep, unnamed, old, was.shape.faces) {
+      if n is Some(n) {
+        own[unnamed[k]] = FaceName::unverified(n)
+      }
+    }
+  }
+  derived_names(
+    own.mapi((i, _) => [(0, i)]),
+    [own],
+    adjacent_faces(brep),
+    () => face_middles(brep),
+    self.document.format >= 29,
+    f.id,
+  )
 }
 
 ///|
@@ -345,12 +641,13 @@ fn Run::sheet_shape(
   made : @sheetmetal.Made,
   metal : Metal,
   anew~ : Bool = false,
+  before? : String,
 ) -> Shape raise Failure {
-  let own = made.names.mapi((i, n) => {
+  let own = made.names.map(n => {
     match n {
       Some(name) =>
         { name, synonyms: [], aliases: [], verified: true, level: false, }
-      None => FaceName::unverified("F\{f.id}:face:\{i}")
+      None => FaceName::unverified("")
     }
   })
   let names = derived_names(
@@ -360,6 +657,7 @@ fn Run::sheet_shape(
     () => face_middles(made.body),
     self.document.format >= 29,
     f.id,
+    places=made.places,
   )
   let names = fold_names(names, own, made.folds)
   let (brep, names, pockets) = self.with_pockets(
@@ -369,6 +667,7 @@ fn Run::sheet_shape(
     names,
     anew,
   )
+  let names = self.names_by_place(f, before.unwrap_or(body), brep, names)
   Shape::new(Some(brep), self.names_in(body, names), metal={ ..metal, pockets, })
 }
 
@@ -384,6 +683,7 @@ fn Run::sheet_kept(
   make : () -> @sheetmetal.Made raise @sheetmetal.SheetError,
   finish~ : (@sheetmetal.Made) -> @sheetmetal.Made raise Failure = m => m,
   anew~ : Bool = false,
+  before? : String,
 ) -> Shape raise Failure {
   let shape = self.one("sheet|\{f.id}|\{key}\{self.naming_key(body)}", () => {
     let made = finish(make() catch { e => raise metal_failure(e) })
@@ -394,7 +694,7 @@ fn Run::sheet_kept(
       { ..metal, pockets: sunk_pockets(made), }
     }
     let anew = anew || !made.sunk.is_empty()
-    let shape = self.sheet_shape(f, body, made, metal, anew~)
+    let shape = self.sheet_shape(f, body, made, metal, anew~, before?)
     { ..shape, said: made.notes.join("; "), }
   })
   if shape.said != "" {
@@ -899,6 +1199,11 @@ fn contour_profile(
     if pieces.is_empty() {
       raise Failure::Invalid(
         "the curve `\{id}` in a contour flange has no length",
+      )
+    }
+    if pieces.any(s => !(s is (Line(..) | Arc(..)))) {
+      raise Failure::Invalid(
+        "not supported yet: a contour flange along `\{id}`, neither a line nor a circular arc: a free-form panel's flat has no closed form (#15743)",
       )
     }
     (id, pieces)
@@ -1743,18 +2048,25 @@ fn Run::sheet_convert_step(self : Run, f : Feature) -> Unit raise Failure {
   }
   let key = "\{was.shape.revision}|\{rule_name}|\{rule_key(rule)}|\{picked}|\{list(bends)}|\{outward}|\{known.map(x => x.1.to_string()).join(",")}"
   let born = (self.at, 0)
-  let shape = self.sheet_kept(f, key, own, s => Metal::of(s, rule_name, born), () => {
-    @sheetmetal.from_faces(
-      rule,
-      brep,
-      names,
-      faces,
-      bends~,
-      outward~,
-      known~,
-      feature="F\{f.id}",
-    )
-  })
+  let shape = self.sheet_kept(
+    f,
+    key,
+    own,
+    s => Metal::of(s, rule_name, born),
+    () => {
+      @sheetmetal.from_faces(
+        rule,
+        brep,
+        names,
+        faces,
+        bends~,
+        outward~,
+        known~,
+        feature="F\{f.id}",
+      )
+    },
+    before=was.name,
+  )
   self.change(i, shape)
   // (what was a surface is metal now)
   self.bodies[i] = { ..self.bodies[i], sheet: false, }
@@ -1880,7 +2192,7 @@ fn Run::sheet_cut_shape(
   metal : Metal,
   tools : Array[Operand],
 ) -> Shape raise Failure {
-  let made = match metal.cut_by(tools, now, f) {
+  let made = match metal.cut_by(tools, now, f, drawn?=self.cut_drawn(f)) {
     Some(made) => made
     None => {
       if self.pocketed(metal, tools, now, f, body) is Some(shape) {
@@ -2021,13 +2333,23 @@ fn Metal::cut_by(
   now : @brep.Brep,
   f : Feature,
   own~ : Bool = false,
+  drawn? : (@values.Plane, Array[@values.Region2]),
 ) -> @sheetmetal.Made? {
   let feature = "F\{f.id}"
   try {
     let prisms = []
     for t in tools {
       prisms.append(
-        @sheetmetal.prisms_of(t.brep, t.names.map(n => cut_wall(f, n.name))),
+        @sheetmetal.prisms_of(
+          t.brep,
+          t.names.map(n => {
+            if f.kind == "hole" && own {
+              ""
+            } else {
+              cut_wall(f, n.name)
+            }
+          }),
+        ),
       )
     }
     if prisms.is_empty() {
@@ -2048,10 +2370,28 @@ fn Metal::cut_by(
         return None
       }
     }
-    Some(self.sheet.cut(prisms, now, feature~))
+    let drilled = f.kind == "hole" && !own
+    Some(self.sheet.cut(prisms, now, feature~, drawn?, drilled~))
   } catch {
     _ => None
   }
+}
+
+///|
+/// The plane and the outlines an extruded cut was drawn with.
+fn Run::cut_drawn(
+  self : Run,
+  f : Feature,
+) -> (@values.Plane, Array[@values.Region2])? {
+  guard f.kind == "extrude" else { return None }
+  let ss = self.profile_sketch(f) catch { _ => return None }
+  let picked = field(f.fields, "profiles").unwrap_or({ "type": "all" })
+  let regions = @regions.merge_regions(
+    select_profiles(ss, Pick::read(Some(picked), 0), []),
+  ) catch {
+    _ => return None
+  }
+  Some((ss.plane, regions))
 }
 
 ///|
@@ -2090,6 +2430,10 @@ fn Metal::read(
 fn cut_wall(f : Feature, name : String) -> String {
   let name = strip_piece(name)
   if name.contains("@") {
+    return ""
+  }
+  // A drill's wall is named by its sketch point alone.
+  if f.kind == "hole" && !name.has_prefix("F\{f.id}:point") {
     return ""
   }
   if f.kind == "box" {

@@ -55,6 +55,8 @@ pub fn outside_setback(angle~ : Double, radius~ : Double, thickness~ : Double) -
 
 pub fn prisms_of(@brep.Brep, Array[String]) -> Array[Prism] raise SheetError
 
+pub fn round_of(@values.Loop2) -> (@values.Vec2, Double)?
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub(all) suberror SheetError {
@@ -144,6 +146,7 @@ pub(all) struct FlatDrawing {
   regions : Array[@values.Region2]
   bends : Array[BendLine]
   bend_count : Int32
+  rolls : Array[(@values.Vec2, @values.Vec2)]
   holes : Array[FlatHoles]
   beads : Array[FlatBead]
   slits : Array[(@values.Vec2, @values.Vec2)]
@@ -204,6 +207,7 @@ pub(all) struct Made {
   sheet : Sheet
   body : @brep.Brep
   names : Array[String?]
+  places : Array[Int32?]
   faces : Array[SheetFace]
   folds : Array[Array[String]]
   notes : Array[String]
@@ -286,10 +290,12 @@ type Sheet
 pub fn Sheet::bead(Self, @values.Plane, Array[(String, @values.Vec3, @values.Vec3)], BeadShape, margin? : Double, flip? : Bool, pockets? : Array[Footprint], feature~ : String) -> Made raise SheetError
 pub fn Sheet::bend_axes(Self) -> Array[BendAxis] raise SheetError
 pub fn Sheet::bend_between(Self, (Array[String], Array[String])) -> Int32?
+pub fn Sheet::bend_zones(Self) -> Array[@values.Region2] raise SheetError
 pub fn Sheet::body(Self, feature~ : String) -> Made raise SheetError
+pub fn Sheet::chart(Self, Int32) -> @geom.Rigid3 raise SheetError
 pub fn Sheet::charts(Self) -> Array[@geom.Rigid3] raise SheetError
 pub fn Sheet::corner_join(Self, Int32, Int32, Join, Double?, feature~ : String) -> Made raise SheetError
-pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String, slack? : Double) -> Made raise SheetError
+pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String, slack? : Double, drawn? : (@values.Plane, Array[@values.Region2]), drilled? : Bool) -> Made raise SheetError
 pub fn Sheet::flange(Self, Array[FlangeEdge], height~ : Double, angle? : Double, radius? : Double, position? : Position, height_from? : HeightFrom, flip? : Bool, offset? : Double, setback? : (Double, Double), extension? : (Double, Double), corner_relief? : (CornerRelief, Double), bend_relief? : BendRelief, k_factor? : Double, allowance? : Double, feature~ : String) -> Made raise SheetError
 pub fn Sheet::flat_drawing(Self) -> FlatDrawing raise SheetError
 pub fn Sheet::flat_makers(Self) -> FlatMakers raise SheetError
@@ -301,6 +307,7 @@ pub fn Sheet::fold(Self, @values.Vec3, @values.Vec3, angle~ : Double, radius? : 
 pub fn Sheet::has_bores(Self) -> Bool
 pub fn Sheet::hem(Self, Array[@values.Vec3], length~ : Double, gap? : Double, flip? : Bool, feature~ : String) -> Made raise SheetError
 pub fn Sheet::holds_bores(Self) -> Bool
+pub fn Sheet::holes_in_panels(Self, Array[(@values.Vec2, Double)]) -> Array[(@geom.Rigid3, @values.Vec2)?] raise SheetError
 pub fn Sheet::is_crossed(Self) -> Bool
 pub fn Sheet::is_newer(Self, Int32, Self) -> Bool
 pub fn Sheet::is_order_open(Self, FlatDrawing) -> Bool raise SheetError
@@ -308,6 +315,7 @@ pub fn Sheet::is_unfolded(Self) -> Bool
 pub fn Sheet::jog(Self, @values.Vec3, @values.Vec3, offset~ : Double, measure~ : String, angle~ : Double, radius? : Double, position~ : String, flip? : Bool, fixed? : @values.Vec3, stays? : FoldSide, pockets? : Array[Footprint], feature~ : String) -> (Made, Array[Int32]) raise SheetError
 pub fn Sheet::moved(Self, @geom.Rigid3) -> Self
 pub fn Sheet::opened(Self, FlatDrawing, Array[(Int32, @values.Vec2, Double)]) -> FlatDrawing raise SheetError
+pub fn Sheet::panel_order(Self, Array[(@values.Vec2, Double)]) -> Array[Int32]? raise SheetError
 pub fn Sheet::path_flange(Self, @values.Vec3, Array[@values.Vec3], Array[String], Double, feature~ : String) -> Made raise SheetError
 pub fn Sheet::perforate(Self, diameter~ : Double, pitch~ : Double, margin? : Double, square? : Bool, outline? : Array[@values.Region2], model? : Bool, feature? : String) -> Self raise SheetError
 pub fn Sheet::perforated(Self) -> Perforated raise SheetError

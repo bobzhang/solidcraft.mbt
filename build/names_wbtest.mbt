@@ -7,6 +7,7 @@ fn named(names : Array[String]) -> Array[Named] {
   names.map(name => {
     face: { name, synonyms: [], aliases: [], verified: true, level: false, },
     origins: [],
+    place: None,
   })
 }
 
@@ -138,8 +139,8 @@ test "a face made from several roles keeps them when merged" {
   // Split by a cut: each piece is a piece of what either role names.
   let names = qualified(
     [
-      { face: side, origins: [], },
-      { face: side, origins: [], },
+      { face: side, origins: [], place: None, },
+      { face: side, origins: [], place: None, },
       ..named(["F4:side:x"]),
     ],
     [(0, 2)],

@@ -351,7 +351,7 @@ fn EdgeTable::locate(
   name : String,
   near : @values.Vec3,
 ) -> Lookup {
-  let now = edge_written_now(name)
+  let now = self.by_number(edge_written_now(name))
   if self.numbered(now, near) is Some(found) {
     return found
   }

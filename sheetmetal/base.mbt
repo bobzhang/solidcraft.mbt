@@ -9,6 +9,9 @@ pub(all) struct Made {
   body : @brep.Brep
   /// Each face's name in the app, `None` where it gives it none: `F2:top`, `F3:far:F2:side:l1`.
   names : Array[String?]
+  /// The place of each wall a cut left among those of its name, from 1, by where they start along
+  /// what was drawn.
+  places : Array[Int32?]
   /// What each face is.
   faces : Array[SheetFace]
   /// What folds made of a panel's face that they parted: `F30:fold:1`, `F30:fold:stay`; empty for
@@ -96,6 +99,7 @@ pub fn base(
         region: { outer, holes, },
         made: Drawn(drawn),
         placed: true,
+        wound: None,
       },
     ],
     joints: [],
@@ -187,8 +191,8 @@ fn Sheet::built(
       }
     }
   })
-  let (names, known) = sheet.names(feature, flat, pieces, roles)
+  let (names, places, known) = sheet.names(feature, flat, pieces, roles)
   let sheet = { ..sheet, known, crossed, }
   let folds = sheet.faces_by_fold(faces)
-  { sheet, body, names, faces, folds, notes: notes + more, sunk: [], }
+  { sheet, body, names, places, faces, folds, notes: notes + more, sunk: [], }
 }

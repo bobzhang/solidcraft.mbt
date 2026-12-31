@@ -329,6 +329,42 @@ priv struct MarkedView {
 }
 
 ///|
+/// The circle through the centres of the holes with these rims, seen from the front: its centre, its
+/// radius, and each hole's.
+fn Bodies::pitch(
+  self : Bodies,
+  edges : Array[ModelEdge],
+  basis : Plane,
+) -> (Vec3, Double, Array[(Vec3, Double)]) raise DrawingError {
+  let holes = self.settled(
+    () => {
+      let out = []
+      for edge in edges {
+        let (radius, points) = self.whole_arc(edge, basis)
+        out.push((points[0], radius))
+      }
+      out
+    },
+    (a, b) => {
+      Array::makei(a.length(), i => i).all(i => {
+        near_points(a[i].0, b[i].0) &&
+        (a[i].1 - b[i].1).abs() <= 1.0e-6 * fmax(1.0, a[i].1)
+      })
+    },
+  )
+  let mut tol = 0.0
+  for edge in edges {
+    tol = fmax(tol, self.edges(edge).tolerance())
+  }
+  let (at, radius) = circle_through(
+    holes.map(hole => to_local(basis, hole.0)),
+    tol,
+    i => edges[i].name,
+  )
+  (basis.origin + basis.x.scale(at.x) + basis.y.scale(at.y), radius, holes)
+}
+
+///|
 /// The lines of a stored centre annotation, round its view's middle.
 fn MarkedView::centre(
   self : MarkedView,
@@ -368,34 +404,7 @@ fn MarkedView::centre(
       ]
     }
     Pitch(edges, over) => {
-      let holes = bodies.settled(
-        () => {
-          let out = []
-          for edge in edges {
-            let (radius, points) = bodies.whole_arc(edge, view.basis)
-            out.push((points[0], radius))
-          }
-          out
-        },
-        (a, b) => {
-          Array::makei(a.length(), i => i).all(i => {
-            near_points(a[i].0, b[i].0) &&
-            (a[i].1 - b[i].1).abs() <= 1.0e-6 * fmax(1.0, a[i].1)
-          })
-        },
-      )
-      let mut tol = 0.0
-      for edge in edges {
-        tol = fmax(tol, bodies.edges(edge).tolerance())
-      }
-      let (at, radius) = circle_through(
-        holes.map(hole => to_local(view.basis, hole.0)),
-        tol,
-        i => edges[i].name,
-      )
-      let at = view.basis.origin +
-        view.basis.x.scale(at.x) +
-        view.basis.y.scale(at.y)
+      let (at, radius, holes) = bodies.pitch(edges, view.basis)
       let (halves, lines) = pitch_circle(
         frame.to_paper(at),
         radius * scale,
