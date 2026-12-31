@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn blended_edges(@brep.Brep, EdgePicks, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool) -> Array[Int32] raise DressError
+
 pub fn chain_path(Array[(@values.Plane, Array[@values.Seg2])], @values.Vec3) -> Array[PathPiece] raise DressError
 
 pub fn chamfer(@brep.Brep, EdgePicks, Double, side? : ChamferSide, flip? : Bool, face_names? : Array[String], allow_nearest? : Bool, tangent_chain? : Bool, keep_edges? : Bool) -> Dressed raise DressError

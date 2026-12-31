@@ -244,7 +244,7 @@ fn drive_to(
   through~ : Bool = false,
   sample~ : Bool = false,
 ) -> Moved raise @joints.JointError {
-  model.change_joints((setting, assembly, _) => {
+  model.change_joints(shifts=false, (setting, assembly, _) => {
     let setting = if through {
       { ..setting, contact: (_, _) => None, }
     } else {

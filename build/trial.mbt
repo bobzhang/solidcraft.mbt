@@ -9,6 +9,7 @@ pub fn Model::trial(self : Model) -> Model raise @design.DesignError {
     run: self.run,
     results: self.results,
     marker: self.marker,
+    undriven: self.undriven.copy(),
   }
 }
 

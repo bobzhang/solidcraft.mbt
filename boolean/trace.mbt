@@ -194,6 +194,8 @@ fn hermite(
 priv struct Node {
   p : @values.Vec3
   ways : Array[@values.Vec3]
+  /// The curve that leads here from a point two of them share a direction in (see fork.mbt).
+  stub : Run?
 }
 
 ///|
@@ -290,7 +292,7 @@ fn nodes_of(a : Srf, b : Srf, region : Box, eps : Double) -> Array[Node] {
       let (s, c) = @det.sin_cos(t)
       ways.push(along(x.scale(c), s, y))
     }
-    out.push({ p, ways, })
+    out.push({ p, ways, stub: None, })
   }
   out
 }
@@ -801,7 +803,7 @@ fn Srf::tip_on(self : Srf, o : Srf) -> (Node, Double)? {
   let across = flat.len()
   let margin = c * up.abs() - s * across
   if margin > 1.0e-3 {
-    return Some(({ p, ways: [], }, 0.5 * dmin(margin, 1.0) * rho))
+    return Some(({ p, ways: [], stub: None, }, 0.5 * dmin(margin, 1.0) * rho))
   }
   if margin > -1.0e-3 {
     return None
@@ -811,7 +813,7 @@ fn Srf::tip_on(self : Srf, o : Srf) -> (Node, Double)? {
   let x = clamp(-c * up / (s * across), -1.0, 1.0)
   let y = (1.0 - x * x).sqrt()
   let way = (y : Double) => along(along(w.scale(c), s * x, u), s * y, v)
-  Some(({ p, ways: [way(y), way(-y)], }, 0.0))
+  Some(({ p, ways: [way(y), way(-y)], stub: None, }, 0.0))
 }
 
 ///|
@@ -865,19 +867,19 @@ fn trace_all(
     }
   }
   while left.pop() is Some((i, w)) {
-    let (run, closed) = trace_run(
-      a,
-      b,
-      nodes[i].p,
-      1.0,
-      region,
-      core,
-      nodes,
-      Some(w),
-      fit,
-    )
+    let (run, closed) = if nodes[i].stub is Some(_) &&
+      !region.holds(nodes[i].p, 0.0) {
+      // no farther than its curve has come
+      (({ p: [nodes[i].p], d: [w], t: [0.0], } : Run), false)
+    } else {
+      trace_run(a, b, nodes[i].p, 1.0, region, core, nodes, Some(w), fit)
+    }
     let last = run.p.length() - 1
+    let mut end : Run? = None
     if closed {
+      if nodes.iter().find_first(n => n.p == run.p[last]) is Some(n) {
+        end = n.stub
+      }
       // it arrives where another way leaves
       for k in 0..<left.length() {
         if nodes[left[k].0].p == run.p[last] &&
@@ -887,11 +889,12 @@ fn trace_all(
         }
       }
     }
+    let run = run.with_stubs(nodes[i].stub, end)
     let crv = run.spline()
     out.push({
       crv,
       t0: 0.0,
-      t1: run.t[last],
+      t1: run.t[run.t.length() - 1],
       closed: false,
       tangent: false,
       traced: true,

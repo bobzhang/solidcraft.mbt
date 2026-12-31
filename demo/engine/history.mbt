@@ -108,11 +108,21 @@ fn called(face : @build.FaceName, name : String) -> Bool {
 let found_by_place : Ref[Array[String]] = Ref([])
 
 ///|
+/// Why it was refused, where the place picked can't tell which edge or face it is.
+let found_unsure : Ref[Array[String]] = Ref([])
+
+///|
 /// Whether the step went by the place picked, not by this name: of names that differ only in a
-/// number, another edge or face can have it now. A long name is shortened where it is told.
+/// number, another edge or face can have it now.
 fn by_place(name : String) -> Bool {
+  told_in(found_by_place.val, name)
+}
+
+///|
+/// Whether one of these texts tells of the name. A long one is shortened there.
+fn told_in(texts : Array[String], name : String) -> Bool {
   name != "" &&
-  found_by_place.val.any(note => {
+  texts.any(note => {
     guard note.split("`").to_array() is [_, told, ..] else { return false }
     match told.split_once("…") {
       Some((start, end)) => name.has_prefix(start) && name.has_suffix(end)
@@ -197,7 +207,9 @@ fn face_again(
   facing? : @values.Vec3,
   placed~ : Bool = true,
 ) -> Json? {
-  guard vec(at) is Some(saved) else { return None }
+  guard vec(at) is Some(saved) && !told_in(found_unsure.val, name) else {
+    return None
+  }
   let mut best : (Double, Json)? = None
   // As the step finds it: by the place where it says so, else by the name, else what is there.
   let like = if by_place(name) { Some(unnumbered(name)) } else { None }
@@ -266,7 +278,9 @@ fn face_again(
 ///|
 /// The edge a step names, by the names of its two faces and the point saved.
 fn edge_again(s : Session, at : Json?, name : String) -> Json? {
-  guard vec(at) is Some(saved) else { return None }
+  guard vec(at) is Some(saved) && !told_in(found_unsure.val, name) else {
+    return None
+  }
   let mut best : (Double, Json)? = None
   // As the step finds it: by the place where it says so, else by the name, else what is there.
   let like = if by_place(name) { Some(unnumbered(name)) } else { None }
@@ -487,6 +501,11 @@ fn corner_again(s : Session, at : Json) -> Json? {
 /// The step at `index`, as a filled tool. The bodies shown are those before it.
 fn form_of(s : Session, index : Int32) -> (String, Form) raise {
   let fields = s.model.design.feature_fields(step_at(s, index))
+  found_unsure.val = match s.model.features()[index].outcome {
+    NotCovered(what) if what.has_prefix("finding the edge `") ||
+      what.has_prefix("finding the face `") => [what]
+    _ => []
+  }
   found_by_place.val = s.model.features()[index].notes.filter(n => {
     n.contains("was found by geometry")
   })
