@@ -201,7 +201,14 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         }
       }
       if self.run.astray && !path.is_empty() {
-        why = [..why, MAY_STAND_ELSEWHERE]
+        why = [
+          ..why,
+          if self.run.wanders is Some(name) {
+            "It may stand elsewhere: joints tie \{name} to a part inside it whose position is captured, and SolidCraft moves \{name} again each time it opens the design. Delete or suppress one of these joints."
+          } else {
+            MAY_STAND_ELSEWHERE
+          },
+        ]
       }
       for id in path {
         if self.run.behind.get(id) is Some(reason) {

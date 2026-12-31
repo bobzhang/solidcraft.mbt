@@ -119,6 +119,8 @@ pub struct Model {
   priv mut run : Run
   priv mut results : Array[FeatureResult]
   priv mut marker : Int32
+  /// What the joints driven since the design was opened were at before, by id.
+  priv undriven : Map[UInt64, (Array[Double], Array[String?])]
 }
 
 ///|
@@ -129,8 +131,15 @@ pub fn Model::open(bytes : Bytes) -> Model raise @design.DesignError {
 ///|
 pub fn Model::of(design : @design.Design) -> Model raise @design.DesignError {
   let (run, results) = Run::worked_out(design, None, AsSaved)
-  let model = { design, run, results, marker: run.document.marker, }
-  if model.settle_captures() {
+  let model = {
+    design,
+    run,
+    results,
+    marker: run.document.marker,
+    undriven: Map([]),
+  }
+  model.write_poses()
+  if model.settle_captures(opening=true) {
     model.work_out(AsSaved)
   }
   model.stand()
@@ -445,6 +454,7 @@ fn Run::new(
     posed_from: 0,
     astray: false,
     reserved: Set::from_iter(document.reserved_body_names.iter()),
+    wanders: None,
     behind: Map([]),
     filed: None,
     settled_at: Map([]),

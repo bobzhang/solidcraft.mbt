@@ -8,7 +8,7 @@ pub fn Model::reach_point(
   target : @joints.Target,
   carry? : @joints.Carry,
 ) -> @joints.Reached raise @joints.JointError {
-  self.change_joints((setting, assembly, _) => {
+  self.change_joints(shifts=false, (setting, assembly, _) => {
     let made = setting.reach(assembly, target, carry?)
     (made, made.placed, true, [])
   })
@@ -50,7 +50,7 @@ pub fn Model::drag_frame(
   drag : @joints.Drag,
   to : @values.Vec3,
 ) -> @joints.Reached raise @joints.JointError {
-  self.change_joints((setting, assembly, _) => {
+  self.change_joints(shifts=false, (setting, assembly, _) => {
     let made = setting.drag_frame(assembly, drag, to)
     (made, made.placed, true, [])
   })
@@ -62,7 +62,7 @@ pub fn Model::let_go(
   self : Model,
   drag : @joints.Drag,
 ) -> @joints.Reached raise @joints.JointError {
-  self.change_joints((setting, assembly, _) => {
+  self.change_joints(shifts=false, (setting, assembly, _) => {
     let made = setting.let_go(assembly, drag)
     (made, made.placed, true, [])
   })

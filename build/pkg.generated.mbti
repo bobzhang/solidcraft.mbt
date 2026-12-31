@@ -225,7 +225,7 @@ pub fn Model::bend_axes(Self, String) -> Result[Array[@sheetmetal.BendAxis], Str
 pub fn Model::bodies(Self) -> Array[Shown]
 pub fn Model::cam_edges(Self, UInt64, Array[@values.Vec3]) -> @joints.CamProfile raise @joints.JointError
 pub fn Model::cam_sketch(Self, UInt64, index? : Int32) -> @joints.CamProfile raise @joints.JointError
-pub fn[T] Model::change_joints(Self, (@joints.Setting, @joints.Assembly, UInt64) -> (T, @joints.Placed, Bool, Array[UInt64]) raise @joints.JointError) -> T raise @joints.JointError
+pub fn[T] Model::change_joints(Self, shifts? : Bool, (@joints.Setting, @joints.Assembly, UInt64) -> (T, @joints.Placed, Bool, Array[UInt64]) raise @joints.JointError) -> T raise @joints.JointError
 pub fn Model::check_mirrored(Self, Array[UInt64]) -> Unit raise @joints.JointError
 pub fn Model::clash_checks(Self, among? : Array[UInt64], against? : Array[UInt64], contact_sets? : Bool, exclude? : Array[(@limits.Excluded, @limits.Excluded)]) -> @limits.Checks raise @joints.JointError
 pub fn Model::components(Self) -> Array[Component]
@@ -301,6 +301,7 @@ pub fn Model::standings(Self) -> Array[(Array[UInt64], Placement)]
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
 pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64], scope? : @joints.Scope) -> @joints.Drag raise @joints.JointError
 pub fn Model::trial(Self) -> Self raise @design.DesignError
+pub fn Model::uncaptured_joints(Self) -> Array[UInt64] raise @joints.JointError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
 pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError
 pub fn Model::write_poses(Self) -> Unit raise @design.DesignError

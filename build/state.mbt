@@ -205,6 +205,8 @@ priv struct Run {
   reserved : Set[String]
   /// Whether captured positions and joints put the parts where it can't be worked out.
   mut astray : Bool
+  /// The component of `Document::wanderer`, when that is why.
+  mut wanders : String?
   /// The occurrences that may stand elsewhere after a change, with why.
   mut behind : Map[UInt64, String]
   /// In a design with both, the parts as its file has them, and as they stand at each marker
