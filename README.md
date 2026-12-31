@@ -323,16 +323,16 @@ vertices.
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 57,866 of them. 49,643 came out the same. The others:
+feature each, were built here and in the app: 58,776 of them. 50,416 came out the same. The others:
 
-- 4,071 where this port refuses a step
-- 399 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 2,203 where both SolidCraft and this port refuse a step
-- 511 differ in the number of edges or corners
-- 683 where the app refuses a step and this port builds it
+- 4,172 where this port refuses a step
+- 429 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 2,206 where both SolidCraft and this port refuse a step
+- 516 differ in the number of edges or corners
+- 673 where the app refuses a step and this port builds it
 - 6 where the bodies are not the same ones
-- 19 where which piece of a cut body has which name is in doubt, and the body says so
-- 218 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 26 where which piece of a cut body has which name is in doubt, and the body says so
+- 219 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
 - 101 where the released app shows two walls closer than a thousandth of the part as one, by an older rule than its source has
 - 12 where a step fails here and not in the app
 
@@ -446,16 +446,22 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   they can report a clash with it that is none. A real clash is never left out because of it.
 - Interference and Clearance are refused where the different shapes of the bodies looked at come to more than 5 million
   triangles together. Copies of a part count once. Version 20 stopped answering from about 1,000 bodies.
-- A design made in SolidCraft can get a round or chamfer, or another step that picks an edge or face, on the wrong one here
-  without a word. This happens where two curved edges lie between the same two faces, because this port can number them
-  in another order: on thickened sheets, and on ordinary solids with slanted holes or countersinks, for example. In 19 of
-  206 designs with thickened sheets at least one name leads to a wrong edge or face. Look over the rounds and chamfers of
-  such designs after opening them. A corrected version is being tested.
-- In a design made in SolidCraft, a step that picks a corner on a round rim, where a cut lies flush with the rim's face,
-  can land in another place without a word: a mirror about a plane through such a corner did so in 147 of 155 designs
-  made for this. Check such planes, points and mirrors after opening. The corrected version refuses them.
-- A measuring dimension with a name (a driven dimension in a design made in SolidCraft) loses the name when it is made to
-  drive the sketch: formulas that read the name then fail. Undo brings it back.
+- Version 21.1 puts three things right that could go wrong without a word in version 21 and before. If you used those,
+  check the designs concerned once:
+  - A design made in SolidCraft could get a round or chamfer, or another step that picks an edge or face, on the wrong
+    one, where two curved edges lie between the same two faces: on thickened sheets, and on ordinary solids with slanted
+    holes or countersinks, for example. Such edges have SolidCraft's numbers now, and the place picked is checked
+    against the name. Where they contradict each other, the step goes by the place and says so, or is refused.
+  - The other way round, a design saved here with those versions can get the round on the other edge **in SolidCraft**,
+    and nothing says so there. Opened here, it is right or says so. To put the file right, pick the edge again and save.
+  - A step that picks a corner on a round rim, where a cut lies flush with the rim's face, could land in another place,
+    for example a mirror through such a corner. It is refused now where the corner found isn't the one picked.
+  - A measuring dimension with a name, in a design made in SolidCraft, lost the name when it was made to drive the
+    sketch, and formulas that read the name failed. It keeps the name now.
+- A few edges on unusual sheets are still taken for another one without a word: 5 in 3 of the 193 designs with sheets we
+  looked at. And a colour given to a face made from an edge with such a number can sit on the neighbouring face.
+- A sliver between walls or corners about a hundred-thousandth of a millimetre apart can vanish without a word, and its
+  measured volume can be wrong, even below zero.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
   touch in only one point, a counterbored hole that reaches over a whole bend of small radius, and a slightly slanted
   cut in a bend that ends within the thickness of the sheet and went straight through. Open such designs again.

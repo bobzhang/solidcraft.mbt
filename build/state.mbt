@@ -117,6 +117,8 @@ priv struct Run {
   /// What the last run worked out, by what it was worked out from, and what this one did.
   before : Map[String, Kept]
   kept : Map[String, Kept]
+  /// What the lookups said while each of those was worked out, where they said something.
+  heard : Map[String, Array[String]]
   /// The steps given another definition since the design was opened, each with a number that no
   /// other has: nothing kept from before is theirs (`redefined`).
   again : Map[UInt64, Int32]
@@ -225,10 +227,23 @@ fn Run::keep(
     None =>
       match self.before.get(key) {
         Some(kept) => kept
-        None => make() catch { why => Not(why) }
+        None => {
+          let (made, said) = overhearing(() => make()) catch {
+            why => (Not(why), [])
+          }
+          if said.is_empty() {
+            self.heard.remove(key)
+          } else {
+            self.heard[key] = said
+          }
+          made
+        }
       }
   }
   self.kept[key] = kept
+  if self.heard.get(key) is Some(said) {
+    say_again(said)
+  }
   if kept is Not(why) {
     raise why
   }

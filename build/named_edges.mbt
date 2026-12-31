@@ -48,7 +48,9 @@ pub fn NamedEdges::find(self : NamedEdges, name : String) -> NamedEdge {
     strip_edge_number(table.names[i]) == table.names[i]
   }
   if table.names.search(name) is Some(i) {
-    return One(i, verified=verified(i))
+    let same = !name.contains("~") ||
+      former_edge_names(table.brep, table.faces).get(i) == Some(name)
+    return One(i, verified=same && verified(i))
   }
   let ways = ways_to_split(strip_edge_number(name))
   let mut best : Level? = None

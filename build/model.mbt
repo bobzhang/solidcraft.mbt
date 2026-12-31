@@ -377,6 +377,10 @@ fn Run::new(
       None => Map([])
     },
     kept: Map([]),
+    heard: match last {
+      Some(last) => last.heard
+      None => Map([])
+    },
     sketches_before: match last {
       Some(last) => last.sketches
       None => Map([])
@@ -456,6 +460,7 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
     self.at = i
     self.touched = []
     self.notes = []
+    said_of_picks.val = []
     self.doubts = []
     self.families = []
     self.extra = 0
@@ -469,6 +474,11 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
         self.check_sides(f)
         self.document.looked.clear()
         let outcome = self.step(self.renumbered(f))
+        for note in said_of_picks.val {
+          if !self.notes.contains(note) {
+            self.notes.push(note)
+          }
+        }
         if i < self.posed_from {
           self.document.looked.insert(f.component)
           if self.document.looked.length() > 1 {

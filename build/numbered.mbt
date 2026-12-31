@@ -149,7 +149,7 @@ fn EdgeTable::numbered(
   guard name.contains(":face:") else { return None }
   let mut lost = false
   let mut several = false
-  let sides = [name]
+  let sides = [strip_edge_number(name)]
   for both in ways_to_split(name) {
     sides.push(both.0)
     sides.push(both.1)
