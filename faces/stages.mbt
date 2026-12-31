@@ -176,9 +176,9 @@ fn Model::split_corners(
     if here.length() != 4 {
       continue
     }
-    let straight = here
-      .iter()
-      .all(k => self.edges[k].path.shape is Line(_, _) && users[k].length() == 2)
+    let straight = here.iter().all(k => {
+      self.edges[k].path.shape is Line(_, _) && users[k].length() == 2
+    })
     guard straight else { continue }
     let own = here.filter(k => at(users, k).contains(i))
     let rest = here.filter(k => !at(users, k).contains(i))
@@ -239,7 +239,11 @@ fn Model::split_corners(
       ignore(self.add_vertex(from))
       self.end_at(one, v, new)
       self.end_at(other, v, new)
-      let edge = self.add_edge(line_path(from, from + way.scale(d / c)), v, new)
+      let edge = self.add_edge(
+        line_path(from, from + way.scale(d / c)),
+        v,
+        new,
+      )
       self.put_between(p, pq, one, edge)
       self.put_between(r, qr, other, edge)
     } else {
@@ -304,9 +308,7 @@ fn Model::put_between(
     }
     out
   })
-  guard put else {
-    raise Broken("a corner whose edges don't follow each other")
-  }
+  guard put else { raise Broken("a corner whose edges don't follow each other") }
 }
 
 ///|
@@ -326,8 +328,7 @@ fn Model::offset_split(
   let way = n.scale(if d * self.face(i).outward() > 0.0 { 1.0 } else { -1.0 })
   // what touches it at such a corner alone, and lies wholly on the side it leaves
   let behind = (c : Cloud, k : Int32) => {
-    across.contains(k) &&
-    c.ends(way).1 <= o.dot(way) + 1.0e-9 * (1.0 + self.size)
+    across.contains(k) && c.ends(way).1 <= o.dot(way) + 1.0e-9 * (1.0 + self.size)
   }
   let scale = self.size + d.abs()
   let rim = self.rim(movers, scale, false) catch {

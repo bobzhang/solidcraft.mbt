@@ -43,7 +43,8 @@ pub fn keepsakes() -> String {
 /// Change what the design keeps: `{"do": "view", "name", "camera"}`, `"rename_view"` with `name`
 /// and `to`, `"delete_view"`, `"home"` with a `camera` or none to forget it, `"note"` with
 /// `anchor` and `text`, `"change_note"` with `id` and any of `text`, `anchor` and `hidden`,
-/// `"delete_note"`, and `"properties"` with `values`, where an empty text takes one away.
+/// `"delete_note"`, `"frame"` with the design's own `front` and `top`
+/// in `frame` or none, `"plane_size"` with `id` and `extent`, and `"properties"` with `values`, where an empty text takes one away.
 #export_name("keepsake")
 pub fn keepsake(text : String) -> String {
   changed(solve=false, s => {
@@ -59,6 +60,30 @@ pub fn keepsake(text : String) -> String {
             root["home_view"] = Json::object(kept_camera("", camera))
           _ => root.remove("home_view")
         }
+      "frame" => {
+        // The design's own front and top: two axes of the world, square to each other.
+        let axis = (v : Json?) => {
+          if v is Some([Number(x, ..), Number(y, ..), Number(z, ..)]) &&
+            x.abs() + y.abs() + z.abs() == 1.0 &&
+            x.abs().max(y.abs()).max(z.abs()) == 1.0 {
+            Some(@values.vec3(x, y, z))
+          } else {
+            None
+          }
+        }
+        match asked.get("frame") {
+          Some(Object(frame)) => {
+            guard axis(frame.get("front")) is Some(front) &&
+              axis(frame.get("top")) is Some(top) &&
+              dot(front, top) == 0.0 else {
+              raise Unfit("The front and the top are two axes at right angles.")
+            }
+            root["view_frame"] = { "front": point(front), "top": point(top) }
+          }
+          _ => root.remove("view_frame")
+        }
+      }
+      "plane_size" => keep_plane_size(root, asked)
       "note" | "change_note" | "delete_note" => keep_note(root, what, asked)
       "properties" => keep_properties(root, asked)
       _ => raise Unfit("Nothing was asked.")
@@ -158,16 +183,56 @@ fn kept_camera(
   if !(distance > 0.0 && fov >= 0.0 && fov < 3.141592653589793) {
     raise Unfit("There is no view to keep.")
   }
-  {
+  let kept : Map[String, Json] = {
     "name": Json::string(name),
     "target": point(@values.vec3(x, y, z)),
     "yaw": Json::number(number("yaw")),
     "pitch": Json::number(number("pitch")),
     "distance": Json::number(distance),
     "fov": Json::number(fov),
-    "roll": Json::number(0.0),
+    "roll": Json::number(
+      if camera.contains("roll") {
+        number("roll")
+      } else {
+        0.0
+      },
+    ),
     "up": Json::string("z"),
   }
+  if camera.get("frame") is Some(Object(_) as frame) {
+    kept["frame"] = frame
+  }
+  kept
+}
+
+///|
+/// How large the construction plane `id` is drawn: `extent`, `[x0, y0, x1, y1]` in the plane's own
+/// x and y from its origin in mm, or none for a size that suits the design.
+fn keep_plane_size(
+  root : Map[String, Json],
+  asked : Map[String, Json],
+) -> Unit raise Unfit {
+  guard asked.get("id") is Some(Number(id, ..)) else {
+    raise Unfit("The plane is not there any more.")
+  }
+  let sizes = match root.get("plane_extents") {
+    Some(Object(all)) => all.copy()
+    _ => Map([])
+  }
+  let id = id.to_uint64().to_string()
+  match asked.get("extent") {
+    Some([Number(a, ..), Number(b, ..), Number(c, ..), Number(d, ..)] as extent) => {
+      if [a, b, c, d].iter().any(x => !(x.abs() <= 1.0e7)) ||
+        !(c - a >= 1.0e-3 && d - b >= 1.0e-3) {
+        raise Unfit(
+          "The plane needs a width and a height above 0, within 10 km.",
+        )
+      }
+      sizes[id] = extent
+    }
+    _ => sizes.remove(id)
+  }
+  keep_table(root, "plane_extents", sizes)
 }
 
 ///|
