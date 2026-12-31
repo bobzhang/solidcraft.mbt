@@ -118,6 +118,7 @@ fn Contact::node(self : Contact) -> Node {
       let (s, c) = @det.sin_cos(t)
       along(self.x.scale(c), s, self.y)
     }),
+    stub: None,
   }
 }
 
@@ -195,6 +196,8 @@ priv struct Found {
   past : Double
   /// Where a net touches the other surface along lines between its patches.
   rims : Array[Rim]
+  /// The balls about points where two curves run side by side, which the nodes tell in full.
+  forks : Array[(@values.Vec3, Double)]
 }
 
 ///|
@@ -282,12 +285,17 @@ fn settled(
   small : Double,
   nodes : Array[Node],
   dots : Array[(@values.Vec3, Double)],
+  forks : Array[(@values.Vec3, Double)],
   eps : Double,
 ) -> Bool raise BooleanError {
+  // (all of the crossing in such a ball is known)
+  if forks.iter().any(f => f.0.dist(mid) + size <= f.1) {
+    return true
+  }
   if dots.iter().any(d => d.0.dist(mid) <= 1.5 * size) {
     return true
   }
-  if nodes.iter().any(n => n.p.dist(mid) <= 1.5 * size) {
+  if nodes.iter().any(n => n.stub is None && n.p.dist(mid) <= 1.5 * size) {
     return true
   }
   if contact_from(a, b, mid, 4.0 * small) is Some(c) &&
@@ -301,10 +309,21 @@ fn settled(
         }
         return true
       }
-      0 =>
-        raise NotCovered(
-          "the \{a.name()} and the \{b.name()} touch along a curve near \{show_point(c.p)}",
-        )
+      0 => {
+        if forks.iter().any(f => f.0.dist(c.p) < 1.0e-6) {
+          return false
+        }
+        guard c.fork(a, b, small, FIT * eps) is Some((l, far)) else {
+          raise NotCovered(
+            "the \{a.name()} and the \{b.name()} touch along a curve near \{show_point(c.p)}",
+          )
+        }
+        for n in l {
+          nodes.push(n)
+        }
+        forks.push((c.p, far))
+        return c.p.dist(mid) + size <= far
+      }
       _ =>
         // one point, and the gap grows every way from it: nothing else is near
         if c.off.abs() <= 1.0e-9 {
@@ -342,6 +361,7 @@ fn search(
   let seeds = []
   let nodes : Array[Node] = []
   let dots = []
+  let forks = []
   let rims : Array[Rim] = []
   let mut past = 0.0
   let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
@@ -458,7 +478,7 @@ fn search(
         if still.any(p => p.0.dist(mid) <= 1.5 * size) {
           continue
         }
-        if settled(a, b, mid, size, small, nodes, dots, eps) {
+        if settled(a, b, mid, size, small, nodes, dots, forks, eps) {
           continue
         }
       }
@@ -472,7 +492,7 @@ fn search(
   }
   seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
   let rims = if skin is Some(w) { joined_rims(rims, w) } else { rims }
-  { seeds, nodes, past, rims, }
+  { seeds, nodes, past, rims, forks, }
 }
 
 ///|
@@ -634,6 +654,7 @@ fn paired(
   let seeds = []
   let nodes : Array[Node] = []
   let dots = []
+  let forks = []
   let mut past = 0.0
   let wide = dmax(0.125 * region.diagonal(), 1.0e-3)
   let poles = a is Cap(_) || b is Cap(_)
@@ -694,7 +715,7 @@ fn paired(
         if still.any(p => p.0.dist(mid) <= 1.5 * size) {
           continue
         }
-        if settled(a, b, mid, size, small, nodes, dots, eps) {
+        if settled(a, b, mid, size, small, nodes, dots, forks, eps) {
           continue
         }
       }
@@ -711,7 +732,7 @@ fn paired(
   }
   let seeds = once(seeds)
   seeds.retain(p => !dots.iter().any(d => d.0.dist(p) <= d.1))
-  { seeds, nodes, past, rims: [], }
+  { seeds, nodes, past, rims: [], forks, }
 }
 
 ///|
@@ -927,11 +948,23 @@ fn curve_equation(
     !flat(i + 1) &&
     (off[i] > 0.0) != (off[i + 1] > 0.0)
   }
+  // (a mark that is only the end of an arc may lie beside the place where the curve touches:
+  // the touch is the nearer of the two)
+  let nearer = (i : Int32, j : Int32) => {
+    j > 0 && j < n - 1 && off[j].abs() < off[i].abs()
+  }
   let out = []
   for i in 0..<n {
     let end = i == 0 || i == n - 1
     if flat(i) ||
-      (!end && off[i].abs() <= eps && !crosses(i - 1) && !crosses(i)) {
+      (
+        !end &&
+        off[i].abs() <= eps &&
+        !crosses(i - 1) &&
+        !crosses(i) &&
+        !nearer(i, i - 1) &&
+        !nearer(i, i + 1)
+      ) {
       if !(out.length() > 0 && marks[i] <= out[out.length() - 1]) {
         out.push(marks[i])
       }

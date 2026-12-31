@@ -43,6 +43,7 @@ pub(all) enum Series {
 pub fn Series::from_key(String) -> Self?
 pub fn Series::is_metric(Self) -> Bool
 pub fn Series::name(Self) -> String
+pub fn Series::sizes(Self) -> Array[Thread]?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Thread {

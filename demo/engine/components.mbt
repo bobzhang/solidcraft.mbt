@@ -70,7 +70,7 @@ fn three(
 #export_name("component")
 pub fn component(text : String) -> String {
   let mut out = ""
-  let why = changed(s => out = change_components(s, text))
+  let why = changed(shapes=false, s => out = change_components(s, text))
   if why != "" {
     return why
   }
@@ -83,7 +83,7 @@ pub fn component(text : String) -> String {
 pub fn try_component(text : String) -> String {
   guard session.val is Some(s) else { return "No design is open." }
   let active = s.active
-  let why = tried(s => change_components(s, text) |> ignore)
+  let why = tried(shapes=false, s => change_components(s, text) |> ignore)
   s.active = active
   why
 }
@@ -508,4 +508,18 @@ pub fn components() -> String {
   } catch {
     _ => "{}"
   }
+}
+
+///|
+/// The components whose steps the design leaves out of the History bar.
+fn components_unlisted(root : Map[String, Json]) -> Set[UInt64] {
+  let out = Set([])
+  if root.get("components") is Some(Array(components)) {
+    for c in components {
+      if c is { "id": Number(id, ..), "history_hidden": True, .. } {
+        out.insert(id.to_uint64())
+      }
+    }
+  }
+  out
 }
