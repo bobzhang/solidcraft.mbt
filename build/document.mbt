@@ -63,10 +63,6 @@ fn Document::linked(
 }
 
 ///|
-/// The largest design in a package, as `design` reads it.
-const MAX_DESIGN : Int32 = 256 << 20
-
-///|
 /// The whole number `json` is.
 fn whole(json : Json?) -> UInt64? {
   match json {
@@ -119,27 +115,7 @@ fn texts(json : Json) -> Array[String]? {
 fn root_of(
   design : @design.Design,
 ) -> Map[String, Json] raise @design.DesignError {
-  let bytes = design.save()
-  let text = if bytes is [.. b"PK\x03\x04", ..] {
-    let archive = @zip.Archive::open(bytes) catch {
-      e => raise Invalid("design container: \{e}")
-    }
-    guard archive.entries.search_by(e => e.name == "document.json") is Some(at) else {
-      raise Invalid("design container: missing document.json")
-    }
-    archive.read(archive.entries[at], MAX_DESIGN) catch {
-      e => raise Invalid("design container: \{e}")
-    }
-  } else {
-    bytes
-  }
-  let text = match text {
-    [.. b"\xEF\xBB\xBF", .. rest] => rest
-    _ => text[:]
-  }
-  let text = @utf8.decode(text) catch {
-    _ => raise Invalid("design file is not UTF-8 JSON")
-  }
+  let text = design.json_text()
   // `design` opened it: it nests no deeper than `parse` can go.
   let json = @json.parse(text, preserve_number_repr=true) catch {
     e => raise Invalid("not a SolidCraft design: \{e}")

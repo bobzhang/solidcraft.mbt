@@ -93,7 +93,12 @@ fn touched(
         old.feature == b.feature &&
         (match (old.shape.brep, b.shape.brep) {
           (Some(x), Some(y)) => physical_equal(x, y)
-          (None, None) => true
+          (None, None) =>
+            match (old.shape.mesh, b.shape.mesh) {
+              (Some(x), Some(y)) => physical_equal(x, y)
+              (None, None) => true
+              _ => false
+            }
           _ => false
         })
       None => false
@@ -1144,7 +1149,10 @@ fn part_design(
       is Some(why) {
       refuse(yet("extracting body \{was.name}, which isn't final (\{why})"))
     }
-    if !matches(Form::of(was.shape.brep), Form::of(now.shape.brep)) {
+    if !matches(
+        Form::of(was.shape.brep, was.shape.mesh),
+        Form::of(now.shape.brep, now.shape.mesh),
+      ) {
       let why = match results.iter().find_first(f => f.id == was.feature) {
         Some(f) if sc.pulled.contains(f.id) =>
           "\{f.name} builds it from outside \{sc.name}"
@@ -1297,10 +1305,23 @@ priv struct Form {
   min : @values.Vec3
   max : @values.Vec3
   counts : (Int32, Int32, Int32)
+  /// The area of a mesh.
+  skin : Double
 }
 
 ///|
-fn Form::of(brep : @brep.Brep?) -> Form? {
+fn Form::of(brep : @brep.Brep?, mesh : @build.Mesh?) -> Form? {
+  if mesh is Some(mesh) {
+    let mesh = mesh.body()
+    let (min, max) = mesh.bounds()
+    return Some({
+      measure: None,
+      min,
+      max,
+      counts: (mesh.triangles.length(), mesh.points.length(), -1),
+      skin: mesh.area(),
+    })
+  }
   guard brep is Some(brep) && brep.vertices is [first, ..] else { return None }
   let mut min = first.point
   let mut max = first.point
@@ -1327,6 +1348,7 @@ fn Form::of(brep : @brep.Brep?) -> Form? {
     min,
     max,
     counts: (brep.faces.length(), brep.edges.length(), brep.vertices.length()),
+    skin: 0.0,
   })
 }
 
@@ -1350,7 +1372,7 @@ fn matches(a : Form?, b : Form?) -> Bool {
       near(m.volume, n.volume) &&
       near(m.area, n.area) &&
       span(m.centre - n.centre) <= tolerance
-    (None, None) => a.counts == b.counts
+    (None, None) => a.counts == b.counts && near(a.skin, b.skin)
     _ => false
   })
 }
@@ -1386,7 +1408,7 @@ fn unmatched(
 ///|
 /// The bodies a design shows, each where it stands.
 fn world(model : @build.Model) -> Array[(String, Form?)] {
-  model.bodies().map(b => (b.name, Form::of(b.brep)))
+  model.bodies().map(b => (b.name, Form::of(b.brep, b.mesh)))
 }
 
 ///|
@@ -1399,7 +1421,7 @@ fn linked_forms(
   .own_bodies()
   .iter()
   .filter(b => b.feature == feature)
-  .map(b => (b.name, Form::of(b.shape.brep)))
+  .map(b => (b.name, Form::of(b.shape.brep, b.shape.mesh)))
   .to_array()
 }
 
@@ -1755,8 +1777,10 @@ fn rename_faces(
   let names : Map[String, String] = Map([])
   for old in was {
     guard old.shape.brep is Some(from) else { continue }
-    let form = Form::of(old.shape.brep)
-    let fits = (b : @build.Body) => matches(form, Form::of(b.shape.brep))
+    let form = Form::of(old.shape.brep, old.shape.mesh)
+    let fits = (b : @build.Body) => {
+      matches(form, Form::of(b.shape.brep, b.shape.mesh))
+    }
     let found = match left.search_by(b => b.name == old.name && fits(b)) {
       Some(i) => Some(i)
       None => left.search_by(fits)
@@ -2090,7 +2114,7 @@ pub fn copies(
       .own_bodies()
       .iter()
       .filter(b => inside.contains(b.component))
-      .map(b => (b.name, Form::of(b.shape.brep)))
+      .map(b => (b.name, Form::of(b.shape.brep, b.shape.mesh)))
       .to_array()
     if owned.length() != reference.length() ||
       (volume(owned) - expected).abs() > 1.0e-4 * (1.0 + expected.abs()) {

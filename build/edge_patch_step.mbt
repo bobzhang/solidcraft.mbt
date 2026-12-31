@@ -86,10 +86,9 @@ fn Run::edge_patch_step(self : Run, f : Feature) -> Unit raise Failure {
         None => raise Failure::Unknown("body `\{name}`")
       }
     None =>
-      if self.bodies.length() == 1 {
-        0
-      } else {
-        raise Failure::NotCovered("edges it can't tell the one body of")
+      match self.only_solid() {
+        Some(only) => only
+        None => raise Failure::NotCovered("edges it can't tell the one body of")
       }
   }
   let body = self.bodies[index]
@@ -129,7 +128,7 @@ fn Run::edge_patch_step(self : Run, f : Feature) -> Unit raise Failure {
     (self.pick_now(f, tables, name, e.0), e.1)
   })
   // A pick off the body may be on another surface, or on a piece parted from the body.
-  if self.bodies.length() > 1 {
+  if self.solids() > 1 {
     let table = tables[0]
     let near = fmax(table.size * 1.0e-3, 1.0e-5)
     for p in picks {

@@ -27,6 +27,9 @@ priv struct OnFaces {
   caster : @boolean.Caster
   faces : Array[Int32]
   tol : Double
+  named : @build.NamedEdges
+  /// Whether the caster knows a face, for those that were asked after.
+  known : Map[Int32, Bool]
 }
 
 ///|
@@ -169,7 +172,7 @@ fn Bodies::on_barrel(
     raise Invalid("its occurrence flattens it")
   }
   (
-    { part, brep, caster, faces, tol, },
+    { part, brep, caster, faces, tol, named: self.named(part), known: Map([]), },
     { origin: part.place.point(first.origin), axis, radius: first.radius, },
   )
 }
@@ -552,7 +555,15 @@ fn Bodies::bound(self : Bodies, face : ModelEdge) -> Bound raise DrawingError {
       raise Invalid("its occurrence flattens it")
     }
     return Level(
-      { part, brep, caster, faces: found, tol, },
+      {
+        part,
+        brep,
+        caster,
+        faces: found,
+        tol,
+        named: self.named(part),
+        known: Map([]),
+      },
       part.place.point(origin),
       normal,
     )

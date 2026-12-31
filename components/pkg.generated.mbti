@@ -5,6 +5,8 @@ import {
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/trimesh",
+  "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -50,6 +52,8 @@ pub fn hide_history(@build.Model, UInt64, Bool) -> Unit raise @timeline.Refused
 
 pub fn insert_design(@build.Model, Active, Bytes, path~ : String, name? : String, parent? : UInt64, place? : @joints.Mat, structure? : Bool, flexible? : Bool, reuse? : Bool) -> Inserted raise @timeline.Refused
 
+pub fn insert_mesh(@build.Model, Active, @trimesh.Read, name? : String, origin? : Bool) -> InsertedMesh raise @timeline.Refused
+
 pub fn linked_file(@build.Model, UInt64) -> String raise @timeline.Refused
 
 pub fn links(@build.Model, (String) -> Bytes?) -> Array[LinkInfo] raise @timeline.Refused
@@ -57,6 +61,8 @@ pub fn links(@build.Model, (String) -> Bytes?) -> Array[LinkInfo] raise @timelin
 pub fn listed(@build.Model) -> Map[String, @json.Json] raise @timeline.Refused
 
 pub fn mirror(@build.Model, Array[UInt64], @json.Json, frame? : UInt64, opposite? : Bool, along? : Int32, follow? : Bool) -> Array[Mirrored] raise @timeline.Refused
+
+pub fn move_all(@build.Model, Array[Array[UInt64]], @joints.Mat, move_grounded? : Bool) -> Unit raise @timeline.Refused
 
 pub fn move_bodies(@build.Model, Active, Array[String], UInt64, path? : Array[UInt64], from_path? : Array[UInt64]) -> Unit raise @timeline.Refused
 
@@ -80,7 +86,7 @@ pub fn propagate(Map[String, Bytes], String, dry_run? : Bool, max_depth? : Int32
 
 pub fn relink(@build.Model, UInt64, String, Bytes) -> LinkUpdate raise @timeline.Refused
 
-pub fn rename(@build.Model, UInt64, String) -> Unit raise @timeline.Refused
+pub fn rename(@build.Model, UInt64, String, free_numbers? : Bool) -> Unit raise @timeline.Refused
 
 pub fn reparent(@build.Model, Active, UInt64, UInt64, path? : Array[UInt64], parent_path? : Array[UInt64]) -> Array[UInt64] raise @timeline.Refused
 
@@ -168,6 +174,15 @@ pub struct Inserted {
   bodies : Array[String]
   components : Int32
   joints : Int32
+  said : Array[String]
+}
+
+pub struct InsertedMesh {
+  component : UInt64
+  occurrence : UInt64
+  feature : UInt64
+  bodies : Array[String]
+  moved : @values.Vec3?
   said : Array[String]
 }
 
