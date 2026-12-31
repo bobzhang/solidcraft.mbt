@@ -337,10 +337,11 @@ feature each, were built here and in the app: 58,776 of them. 50,416 came out th
 - 12 where a step fails here and not in the app
 
 Volumes and areas can't show a shape that is mirrored or in the wrong place. So where the volumes agree, the
-centre of mass and the outer box were compared too, for 63,822 bodies that carry no note. All agree but 104.
-In 51 a sketch takes over lines of another sketch or a corner of a body and the file was made with the two out of step;
-44 of them say so since the last corrections (see the limits below). 30 overlap or just touch by a few millionths of a millimetre, and their centres differ by at most two
-ten-thousandths of the size. In 15 the app's box is larger by a skin of no thickness. Seven are known cases where the
+centre of mass and the outer box were compared too, for 64,975 bodies that carry no note. All agree but 61.
+In 7 a sketch takes over lines of another sketch or a corner of a body and the file was made with the two out of step.
+30 overlap or just touch by a few millionths of a millimetre, and their centres differ by at most two
+ten-thousandths of the size. In 15 the app's box is larger by a skin of no thickness, and in one it leaves out the tip of
+a thin piece. Seven are known cases where the
 app refuses a step that is built here or its own numbers are off, and one is a hexagon whose unfolding step says that
 it may lie elsewhere.
 
@@ -454,13 +455,20 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
     against the name. Where they contradict each other, the step goes by the place and says so, or is refused.
   - The other way round, a design saved here with those versions can get the round on the other edge **in SolidCraft**,
     and nothing says so there. Opened here, it is right or says so. To put the file right, select
-    the step that has the note, choose *Change what it is made on*, press OK and save.
+    the step that has the note, choose *Change what it is made on*, press OK and save. Do this before you change sizes:
+    after a larger change the step can go to the other edge, with the same note as before. A line in a sketch that was
+    taken from such an edge behaves the same way: delete it and take it from the edge again.
   - A step that picks a corner on a round rim, where a cut lies flush with the rim's face, could land in another place,
     for example a mirror through such a corner. It is refused now where the corner found isn't the one picked.
   - A measuring dimension with a name, in a design made in SolidCraft, lost the name when it was made to drive the
     sketch, and formulas that read the name failed. It keeps the name now.
 - A few edges on unusual sheets are still taken for another one without a word: 5 in 3 of the 193 designs with sheets we
   looked at. And a colour given to a face made from an edge with such a number can sit on the neighbouring face.
+- Faces of surfaces that were extended, matched or sewn often have other names here than in SolidCraft. A design saved
+  here with a pick on such a face mostly stops there with a message that the reference no longer exists. In 6 of 193
+  designs SolidCraft took another face, and said that it "was found by geometry". Check such steps there.
+- Laying a slit tube flat is sometimes refused because "the sheet runs into itself", though it doesn't. The next version
+  builds these.
 - A sliver between walls or corners about a hundred-thousandth of a millimetre apart can vanish without a word, and its
   measured volume can be wrong, even below zero.
 - Versions up to 20 gave three kinds of wrong bodies without a word that are refused now: a sheet thickened whose parts
