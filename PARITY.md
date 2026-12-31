@@ -2,9 +2,9 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 660 can be done in it and 146 partly; designs made with 2 more open and rebuild. 321 are not there.
+Of 1129 commands that make sense in a web page, 635 can be done in it and 171 partly; designs made with 2 more open and rebuild. 321 are not there.
 
-"Partly" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted. Compared window by window so far: solids, surfaces, construction geometry, sheet metal, plastic parts and frames. The other rows, such as sketches, drawings, assemblies, files and views, have not been compared this way yet, so some that say "page" may still offer less than SolidCraft does.
+"Partly" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted. Compared window by window: solids, surfaces, construction geometry, sheet metal, plastic parts, frames, sketches and joints. The other rows, such as drawings, the rest of the assemblies, files and views, were gone through by what their commands take and what the page offers, not with every window beside it, so a few that say "page" may still offer less than SolidCraft does.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -17,18 +17,18 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Sketch | 170 | 136 | 12 | 1 | 21 | 0 |
+| Sketch | 170 | 128 | 20 | 1 | 21 | 0 |
 | Solid modelling | 50 | 21 | 26 | 0 | 3 | 0 |
 | Surfaces | 33 | 9 | 14 | 1 | 9 | 0 |
 | Construction geometry | 25 | 18 | 6 | 0 | 1 | 0 |
 | Sheet metal | 22 | 10 | 8 | 0 | 4 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
 | Components | 40 | 31 | 3 | 0 | 6 | 0 |
-| Assembly joints | 21 | 21 | 0 | 0 | 0 | 0 |
+| Assembly joints | 21 | 17 | 4 | 0 | 0 | 0 |
 | Configurations | 10 | 10 | 0 | 0 | 0 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
 | Inspect | 44 | 44 | 0 | 0 | 0 | 0 |
-| Files | 37 | 11 | 8 | 0 | 10 | 8 |
+| Files | 37 | 6 | 13 | 0 | 10 | 8 |
 | Documents | 5 | 4 | 0 | 0 | 1 | 0 |
 | Edit | 5 | 5 | 0 | 0 | 0 | 0 |
 | appearance | 10 | 6 | 1 | 0 | 3 | 0 |
@@ -39,7 +39,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
 | document | 10 | 5 | 0 | 0 | 5 | 0 |
-| drawing | 125 | 103 | 16 | 0 | 6 | 0 |
+| drawing | 125 | 99 | 20 | 0 | 6 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 1 | 0 | 0 | 0 | 0 |
@@ -48,7 +48,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | frame | 18 | 11 | 4 | 0 | 3 | 0 |
 | layout | 6 | 0 | 0 | 0 | 6 | 0 |
 | library | 18 | 0 | 0 | 0 | 13 | 5 |
-| material | 8 | 4 | 2 | 0 | 2 | 0 |
+| material | 8 | 3 | 3 | 0 | 2 | 0 |
 | mesh | 3 | 0 | 2 | 0 | 1 | 0 |
 | model | 7 | 3 | 0 | 0 | 4 | 0 |
 | motion | 13 | 8 | 1 | 0 | 4 | 0 |
@@ -69,7 +69,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | storage | 5 | 0 | 0 | 0 | 0 | 5 |
 | tab | 31 | 11 | 3 | 0 | 9 | 8 |
 | ui | 6 | 2 | 0 | 0 | 4 | 0 |
-| view | 64 | 38 | 7 | 0 | 19 | 0 |
+| view | 64 | 35 | 10 | 0 | 19 | 0 |
 | weld | 16 | 13 | 2 | 0 | 1 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
@@ -80,7 +80,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 6 | 0 | 0 | 1 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 660 | 146 | 2 | 321 | 53 |
+| **All** | 1182 | 635 | 171 | 2 | 321 | 53 |
 
 ## Sketch
 
@@ -92,15 +92,15 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | 3D Arc | `sketch.arc3d` | page |  |
 | AutoConstrain | `sketch.auto_constrain` | page | “Constrain all”, with or without sizes; the tolerances are the original's own. |
 | AutoConstrain from Datum | `sketch.auto_constrain_from_datum` | page | “Constrain all” with one point selected. |
-| Blend Curve | `sketch.blend_curve` | page |  |
+| Blend Curve | `sketch.blend_curve` | partly | Touching smoothly or with the same bend; not the two smoother ways, G3 and G4. |
 | Break | `sketch.break` | page |  |
 | Break Link | `sketch.break_link` | page |  |
 | Cancel Sketch | `sketch.cancel` | page |  |
 | Centerline | `sketch.centerline` | page |  |
 | Chain | `sketch.chain` | page |  |
-| Distance and Angle Chamfer | `sketch.chamfer.distance_angle` | page |  |
-| Equal Distance Chamfer | `sketch.chamfer.equal_distance` | page |  |
-| Two Distance Chamfer | `sketch.chamfer.two_distance` | page |  |
+| Distance and Angle Chamfer | `sketch.chamfer.distance_angle` | partly | One corner at a time, each with sizes of its own. |
+| Equal Distance Chamfer | `sketch.chamfer.equal_distance` | partly | One corner at a time, each with a size of its own. |
+| Two Distance Chamfer | `sketch.chamfer.two_distance` | partly | One corner at a time, each with sizes of its own. |
 | Center Diameter Circle (C) | `sketch.circle.center` | page |  |
 | 3-Point Circle | `sketch.circle.three_point` | page |  |
 | 3-Tangent Circle | `sketch.circle.three_tangent` | page |  |
@@ -154,7 +154,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Save As DXF | `sketch.export_dxf` | page | “Sketch” under Export: exact curves, or arcs and lines within 0.001 mm. |
 | Save As SVG | `sketch.export_svg` | page |  |
 | Extend | `sketch.extend` | page |  |
-| Fillet | `sketch.fillet` | page |  |
+| Fillet | `sketch.fillet` | partly | One corner at a time, each with a radius of its own. |
 | Finish Sketch | `sketch.finish` | page |  |
 | Finish with AutoConstrain | `sketch.finish_auto_constrain` | page | “Constrain all”, then Finish. |
 | Freeze Link | `sketch.freeze_link` | page |  |
@@ -176,12 +176,12 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Move/Copy Sketch Entities (M) | `sketch.move` | page |  |
 | Move 3D Point | `sketch.move3d` | page |  |
 | Drag Sketch Point | `sketch.move_point` | page |  |
-| Offset (O) | `sketch.offset` | page |  |
+| Offset (O) | `sketch.offset` | partly | One distance, to one side or both; no other distance for the second side, not several one behind the other, nor with loose ends. |
 | Break Offset Association | `sketch.offset.break` | page |  |
 | Sketch Palette Options | `sketch.options` | partly | The grid of the page has its own switch, and drawing off the plane is a tool of its own. |
 | Paste Sketch Entities | `sketch.paste` | page |  |
-| Circular Pattern | `sketch.pattern.circular` | page |  |
-| Rectangular Pattern | `sketch.pattern.rectangular` | page |  |
+| Circular Pattern | `sketch.pattern.circular` | partly | By number and angle; not centred on the original. |
+| Rectangular Pattern | `sketch.pattern.rectangular` | partly | By number and distance, along the sketch or a line; not by the whole length, a list of distances, or centred, and the second direction is square to the first. |
 | Point | `sketch.point` | page |  |
 | Divide Curve | `sketch.point.divide` | page |  |
 | 3D Point | `sketch.point3d` | page |  |
@@ -435,20 +435,20 @@ Not there: `component.edit_in_place`, `component.finish_edit`, `component.paste_
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| As-Built Joint | `joint.as_built` | page |  |
+| As-Built Joint | `joint.as_built` | partly | Where the joint sits is found by the page; it can't be chosen. |
 | Cam | `joint.cam` | page |  |
-| Joint (J) | `joint.create` | page |  |
+| Joint (J) | `joint.create` | partly | Moved along the direction it looks and turned; not sideways, nor in the middle between two faces, and limits are set afterwards. |
 | Delete Joint | `joint.delete` | page |  |
 | Drive Joints | `joint.drive` | page |  |
 | Joint Dynamics | `joint.dynamics` | page |  |
-| Edit Joint | `joint.edit` | page |  |
+| Edit Joint | `joint.edit` | partly | What New joint offers; not moved sideways. |
 | Find Joint Limits | `joint.find_limits` | page |  |
 | Gear | `joint.gear` | page |  |
 | Inspect Joint | `joint.inspect` | page |  |
 | Joint Limits | `joint.limits` | page |  |
 | List Joints | `joint.list` | page |  |
 | Motion Link | `joint.motion_link` | page |  |
-| Joint Origin | `joint.origin` | page |  |
+| Joint Origin | `joint.origin` | partly | On the face or edge that is clicked; not in the middle between two faces. |
 | Export Origin as Frame | `joint.origin_frame` | page |  |
 | Rack and Pinion | `joint.rack_pinion` | page |  |
 | Reach Point | `joint.reach` | page |  |
@@ -556,14 +556,14 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Export | `file.export` | page | STEP, STL, 3MF and OBJ. |
-| Export 3MF | `file.export_3mf` | page |  |
+| Export | `file.export` | partly | STEP, STL, 3MF and OBJ of the bodies that are shown; no glTF, USD or 3DM, and how fine the triangles are can't be chosen. |
+| Export 3MF | `file.export_3mf` | partly | Of the bodies that are shown; how fine the triangles are can't be chosen. |
 | Export Face as DXF | `file.export_face_dxf` | page |  |
 | Export MJCF | `file.export_mjcf` | partly | A linked design is one part, and pictures are not in the file. |
-| Export OBJ | `file.export_obj` | page |  |
+| Export OBJ | `file.export_obj` | partly | Of the bodies that are shown; how fine the triangles are can't be chosen. |
 | Export SDF Model | `file.export_sdf` | partly | A linked design is one part, and pictures are not in the file. |
 | Export STEP | `file.export_step` | page |  |
-| Export STL | `file.export_stl` | page |  |
+| Export STL | `file.export_stl` | partly | Of the bodies that are shown; how fine the triangles are can't be chosen. |
 | Export URDF | `file.export_urdf` | partly | A linked design is one part, and pictures are not in the file. |
 | Export URDF with Options | `file.export_urdf_options` | partly | A linked design is one part, and pictures are not in the file. |
 | Export Current View as DXF | `file.export_view_dxf` | partly | The bodies only, in a parallel view; no sketches, no sections. |
@@ -573,7 +573,7 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 | Revert to Saved | `file.revert_saved` | page | To what this page saved or opened last. |
 | Save (Ctrl+S) | `file.save` | partly | Saves a copy to the downloads. |
 | Save As (Ctrl+Shift+S) | `file.save_as` | page |  |
-| Save As Mesh | `file.save_mesh` | page | STEP, STL, 3MF and OBJ. |
+| Save As Mesh | `file.save_mesh` | partly | STL, 3MF and OBJ of the bodies that are shown; how fine the triangles are can't be chosen. |
 | Convert STL to STEP | `file.stl_to_step` | page |  |
 
 Not there: `file.copy`, `file.gerber_files`, `file.import_cache_clear`, `file.insert_gerber`, `file.insert_mesh`, `file.move`, `file.verify`, `file.verify_export`, `file.package`, `file.save_all`.
@@ -741,7 +741,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Model Dimensions | `drawing.dimension.from_model` | page |  |
 | Inspect Drawing Dimension | `drawing.dimension.inspect` | page |  |
 | Repair Drawing Dimension | `drawing.dimension.repair` | page |  |
-| Export Sheet | `drawing.export` | page |  |
+| Export Sheet | `drawing.export` | partly | SVG, DXF and PDF with black lines on white; no PNG, no colours and no other paper. |
 | Delete Sheet Fill | `drawing.fill.delete` | page |  |
 | Edit Sheet Fill | `drawing.fill.edit` | page |  |
 | Inspect Sheet Fill | `drawing.fill.inspect` | page |  |
@@ -758,7 +758,7 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Delete Fill Pattern | `drawing.pattern.delete` | page |  |
 | Import Fill Pattern | `drawing.pattern.import` | partly | From a file in millimetres or inches and the two built-in ones; without a scale. |
 | Inspect Fill Pattern | `drawing.pattern.inspect` | partly | Its name and what the file says of it; not its lines. |
-| Print Drawing (Ctrl+P) | `drawing.print` | page |  |
+| Print Drawing (Ctrl+P) | `drawing.print` | partly | As a PDF of all sheets with black lines; no colours for the kinds of lines. |
 | Drawing Properties | `drawing.properties` | page |  |
 | Remove Drawing Property | `drawing.properties.remove` | page |  |
 | Change Drawing Properties | `drawing.properties.set` | page |  |
@@ -795,8 +795,8 @@ Not there: `document.activate`, `document.close`, `document.list`, `document.rev
 | Save as Drawing Template | `drawing.template.save` | page |  |
 | Title Block Logo | `drawing.title_block.logo` | page |  |
 | Auxiliary View | `drawing.view.auxiliary` | page |  |
-| Base View | `drawing.view.base` | page |  |
-| Break View | `drawing.view.break` | page |  |
+| Base View | `drawing.view.base` | partly | Of the whole design as it stands; not of one component or some bodies, an exploded view, another position or configuration. |
+| Break View | `drawing.view.break` | partly | One piece at a time, level or upright; not at another angle. |
 | Copy View to Sheet | `drawing.view.copy_to_sheet` | page |  |
 | Detail View | `drawing.view.detail` | page |  |
 | Edit Drawing View | `drawing.view.edit` | partly | Scale, look, direction, turn, name and label; not a detail's region or a section's line afterwards, nor how reference parts look. |
@@ -905,7 +905,7 @@ Outside: `library.places.list`, `library.places.add`, `library.places.remove`, `
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Physical Material | `material.assign` | page |  |
-| New Physical Material | `material.create` | page |  |
+| New Physical Material | `material.create` | partly | Name, density and colour; not how shiny or metallic it is, nor how much shows through. |
 | Delete Physical Material | `material.delete` | page |  |
 | Edit Physical Material | `material.edit` | partly | Name, density and colour; not the engineering record. |
 | Inspect Physical Material | `material.inspect` | partly | Density and colour; not the engineering record. |
@@ -1140,15 +1140,15 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Front View (Ctrl+1) | `view.front` | page |  |
 | Graphics Preset | `view.graphics_preset` | partly | Two ways: with soft shading and all pixels, or without. |
 | Grid | `view.grid` | page |  |
-| Ground Shadow | `view.ground_shadow` | page |  |
+| Ground Shadow | `view.ground_shadow` | partly | On and off together with the soft shading; one kind of shadow. |
 | Home View (Home) | `view.home` | page |  |
-| Show Isolated-Away Parts | `view.isolate_others` | page |  |
+| Show Isolated-Away Parts | `view.isolate_others` | partly | The others are hidden; not see-through, nor as their edges. |
 | Isometric View (Ctrl+7) | `view.isometric` | page |  |
 | Left View (Ctrl+3) | `view.left` | page |  |
 | List Named Views | `view.list` | page |  |
 | Navigate View | `view.navigate` | partly | The view stays upright: it can't lean to a side. |
 | Navigation Bar | `view.navigation_bar` | page |  |
-| Custom View Navigator | `view.navigator` | page |  |
+| Custom View Navigator | `view.navigator` | partly | Three axes in the corner to click; no body of one's own for it, and no other look. |
 | Normal to Selection | `view.normal_to` | page |  |
 | Orbit Mode | `view.orbit_mode` | page | With the mouse, a pen or fingers, without a mode. |
 | Origin Axes Across the Whole View | `view.origin_axes_across_view` | partly | They always run across the view; with the grid they can be hidden. |
