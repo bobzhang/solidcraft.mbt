@@ -55,6 +55,56 @@ fn bounds(draft : Draft) -> (@values.Vec3, @values.Vec3) raise DressError {
 }
 
 ///|
+/// The box with what the body's whole free walls (their edges along the sides of the surface)
+/// bulge past their edges.
+fn Draft::with_bulges(
+  self : Draft,
+  lo : @values.Vec3,
+  hi : @values.Vec3,
+) -> (@values.Vec3, @values.Vec3) raise DressError {
+  let mut lo = lo
+  let mut hi = hi
+  for f in self.faces {
+    guard f.nurbs is None && f.surface is (Spline(..) | RationalSpline(..)) else {
+      continue
+    }
+    let ((u0, u1), (v0, v1)) = f.domain
+    let near = (a : Double, b : Double, r : Double) => {
+      (a - b).abs() <= 1.0e-9 * r
+    }
+    let whole = f.loops
+      .iter()
+      .all(l => {
+        l
+        .iter()
+        .all(q => {
+          let (t0, t1) = at(self.edges, q.edge).interval
+          let on = [0.0, 0.3, 0.7, 1.0].map(s => {
+            pcurve_at(q.pcurve, t0 + (t1 - t0) * s).0
+          })
+          [u0, u1].iter().any(k => on.iter().all(p => near(p.x, k, u1 - u0))) ||
+          [v0, v1].iter().any(k => on.iter().all(p => near(p.y, k, v1 - v0)))
+        }) catch {
+          _ => false
+        }
+      })
+    guard whole else { continue }
+    for i in 0..<=32 {
+      for j in 0..<=32 {
+        let (p, _, _) = surface_at(
+          f.surface,
+          u0 + (u1 - u0) * i.to_double() / 32.0,
+          v0 + (v1 - v0) * j.to_double() / 32.0,
+        )
+        lo = v3(fmin(lo.x, p.x), fmin(lo.y, p.y), fmin(lo.z, p.z))
+        hi = v3(fmax(hi.x, p.x), fmax(hi.y, p.y), fmax(hi.z, p.z))
+      }
+    }
+  }
+  (lo, hi)
+}
+
+///|
 fn to_segment(p : @values.Vec3, a : @values.Vec3, b : @values.Vec3) -> Double {
   let d = b - a
   let l = d.dot(d)
@@ -464,6 +514,7 @@ fn resolve_edges(
   }
   guard !picks.points.is_empty() else { raise Refused("no edges selected") }
   let (lo, hi) = bounds(draft)
+  let (lo, hi) = draft.with_bulges(lo, hi)
   let size = (hi - lo).len()
   let tight = fmax(size * 2.0e-3, 1.0e-3)
   let reach = size * 0.05 + 1.0e-3
