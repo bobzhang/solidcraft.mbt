@@ -18,9 +18,7 @@ pub(all) struct Hit {
 
 ///|
 pub fn Caster::new(b : @brep.Brep) -> Caster raise BooleanError {
-  let work = Work::new(dmax(b.tolerance, 2.0e-5), b.faces.length())
-  work.read(b, 0)
-  { work, }
+  { work: look_at(b), }
 }
 
 ///|

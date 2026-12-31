@@ -67,7 +67,8 @@ pub struct ShownTable {
   /// `parts_list` or `revision_table`.
   kind : String
   box : Aabb2
-  /// Its rows below the heading.
+  /// The cells of its heading, and its rows.
+  heading : Array[ShownCell]
   rows : Array[ShownRow]
 }
 
@@ -88,6 +89,10 @@ pub struct ShownCell {
   replaced : String?
   /// Whether a word is wider than its column.
   too_wide : Bool
+  /// Whether its lines are higher than its row.
+  too_high : Bool
+  /// What it says, line by line.
+  text : String
 }
 
 ///|
@@ -555,18 +560,22 @@ fn SheetTable::items(
       )
   }
   let columns = self.table.columns.filter(c => c.printed)
-  let shown = layout.rows.filter_map(row => {
-    guard row.key is Some(key) else { return None }
-    Some({
-      key,
-      box: row.rect,
-      cells: row.cells.mapi((i, cell) => {
+  let cells_of = (row : TableRowLayout) => {
+    row.cells.mapi((i, cell) => {
+      let cell : ShownCell = {
         column: columns[i].name,
         box: cell.rect,
         replaced: cell.replaced,
         too_wide: cell.too_wide,
-      }),
+        too_high: cell.too_high,
+        text: cell.lines.map(line => line.1).join("\n"),
+      }
+      cell
     })
+  }
+  let shown = layout.rows.filter_map(row => {
+    guard row.key is Some(key) else { return None }
+    Some({ key, box: row.rect, cells: cells_of(row), })
   })
   let shown = {
     id: self.id,
@@ -575,6 +584,7 @@ fn SheetTable::items(
       Revisions => "revision_table"
     },
     box: layout.outline,
+    heading: cells_of(layout.heading),
     rows: shown,
   }
   (items, shown, why)

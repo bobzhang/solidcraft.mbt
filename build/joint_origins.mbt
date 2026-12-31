@@ -787,11 +787,7 @@ fn Seats::edge_index(
 ) -> Int32? raise Failure {
   let table = self.finder.table(body)
   guard name is Some(name) else { return table.edge_at(pick) }
-  // A joint has no notes to say that it goes by the pick.
-  let (found, said) = overhearing(() => table.locate_named(name, pick))
-  match found {
-    One(_) if !said.is_empty() =>
-      raise NotCovered("finding the edge `\{elided(name)}` again")
+  match table.locate_named(name, pick) {
     One(hit) => Some(hit.edge)
     Unsure => raise NotCovered("finding the edge `\{elided(name)}` again")
     _ => None

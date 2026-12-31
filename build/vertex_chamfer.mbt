@@ -390,15 +390,16 @@ fn Run::vertex_chamfer_step(self : Run, f : Feature) -> Unit raise Failure {
       })
       brep = left
     }
-    let former = former_edge_names(source, shape.faces)
     let blends = edge_names(source, shape.faces).mapi((i, name) => {
-      made_from(
-        name,
-        former[i],
-        source.edges.get(i) is Some(edge) &&
-        used_faces(edge).all(k => shape.faces.get(k) is Some(n) && n.verified),
-        n => "F\{f.id}:blend(\{n})",
-      )
+      (
+        {
+          name: "F\{f.id}:blend(\{name})",
+          synonyms: [],
+          aliases: [],
+          verified: source.edges.get(i) is Some(edge) &&
+          used_faces(edge).all(k => shape.faces.get(k) is Some(n) && n.verified),
+          level: false,
+        } : FaceName)
     })
     let left = brep
     let names = derived_names(

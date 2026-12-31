@@ -52,14 +52,23 @@ fn seg(
     return { a, b, crv, ta, tb, sag: 0.0, bow: 0.0, on, }
   }
   let tm = 0.5 * (ta + tb)
-  let m = chart_at(s, crv, tm, s.angles_of((a + b).scale(0.5)), tb)
+  let near = s.angles_of((a + b).scale(0.5))
+  let m = chart_at(s, crv, tm, near, tb)
+  let mut off = to_segment(m, a, b)
+  if !(crv is Conic(_) && s is Plane(..)) {
+    // the middle of an S-shaped stretch is on its chord
+    for t in [0.25, 0.75] {
+      let q = chart_at(s, crv, ta + t * (tb - ta), near, tb)
+      off = dmax(off, to_segment(q, a, b))
+    }
+  }
   {
     a,
     b,
     crv,
     ta,
     tb,
-    sag: 2.0 * to_segment(m, a, b) + 1.0e-12,
+    sag: 2.0 * off + 1.0e-12,
     // (as a parabola's: 4/3 of the triangle)
     bow: 4.0 / 3.0 * (m - a).cross(b - a),
     on,
