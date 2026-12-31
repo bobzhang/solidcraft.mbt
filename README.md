@@ -479,6 +479,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   off more: mostly 1 to 20%, on very flat cones up to 4.5 times as much. This happens where the smaller distance is under
   about 0.06 mm on a 45 degree cone; on tilted cylinders and spherical rims under about 0.01 mm, by less than 1%.
   Nothing says so here yet; the next version adds a note.
+- **A chamfer round the rim of a ball-shaped pocket can be wrong without a word** when it has an angle, or, on a side
+  wall, two different distances: there the two can be the wrong way round. Found on 31 December in designs made for this, and
+  still being looked into. Check such chamfers, or use one distance: that was right in all the designs we tried.
 - A sweep along a path with a corner, made of lines and arcs: its faces at the corner can have other numbers here than in
   SolidCraft. A step here on such a face can take another one when the file is opened in SolidCraft, and nothing says so.
   This was so in 3 of 69 such sweeps we looked at, and in one more that we knew. Check steps after such a sweep there. In this port the
