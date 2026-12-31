@@ -395,8 +395,27 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.**
+**Limits to know of.** The first four can give a wrong result without a word; they were found on 31 December.
 
+- **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
+  box cut only partway into the sheet (a pocket) are mixed up between the two programs. A dimension placed on one of these
+  walls here sits on the opposite wall in SolidCraft, and the other way round, without a message: 20 mm from the edge can
+  become 30 mm. Notes and centre marks probably do the same. The size of the pocket itself stays right, and so do boxes cut all
+  the way through. Before you use such a drawing, check every dimension from a pocket's wall to something else.
+- **A step that takes a piece of a round rim can take too long a piece, without a word.** This happens where a cut or a
+  joined body ends flush on the face around a hole or a boss and crosses its rim, also when it takes nothing away.
+  SolidCraft ends the edge there; here the edge runs on. The steps are a ruled surface along the edge, a plane at a point
+  along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
+  partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
+  weren't affected in the designs we tried, and three designs with straight edges weren't either.
+- **A chamfer round the rim of a ball-shaped pocket can be wrong without a word** when it has an angle, or, on a side
+  wall, two different distances: there the two can be the wrong way round. Found on 31 December in designs made for this, and
+  still being looked into. Check such chamfers, or use one distance: that was right in all the designs we tried.
+- **Edges and faces of a chamfer or round that a later cut parts in pieces.** Two things can go wrong when a step picks one:
+  - In a design from SolidCraft, *Change what it is made on* can mark another piece than the one the step uses. OK then
+    moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
+  - A design saved here with a step on an edge of such a piece can stop at that step in SolidCraft, with the message that the
+    reference "no longer exists as it was picked". Pick the edge again there.
 - **Export flat patterns again if a DXF file came from version 19 or earlier** and the sheet has countersunk or
   counterbored holes, or holes that just touch a bend or the edge: the holes could be too small or missing there.
   This also holds for sheets made with Convert or Recognize Sheet Metal. The design needs no change.
@@ -479,29 +498,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   off more: mostly 1 to 20%, on very flat cones up to 4.5 times as much. This happens where the smaller distance is under
   about 0.06 mm on a 45 degree cone; on tilted cylinders and spherical rims under about 0.01 mm, by less than 1%.
   Nothing says so here yet; the next version adds a note.
-- **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
-  box cut only partway into the sheet (a pocket) are mixed up between the two programs. A dimension placed on one of these
-  walls here sits on the opposite wall in SolidCraft, and the other way round, without a message: 20 mm from the edge can
-  become 30 mm. Notes and centre marks probably do the same. The size of the pocket itself stays right, and so do boxes cut all
-  the way through. Before you use such a drawing, check every dimension from a pocket's wall to something else.
-- **A chamfer round the rim of a ball-shaped pocket can be wrong without a word** when it has an angle, or, on a side
-  wall, two different distances: there the two can be the wrong way round. Found on 31 December in designs made for this, and
-  still being looked into. Check such chamfers, or use one distance: that was right in all the designs we tried.
 - A sweep along a path with a corner, made of lines and arcs: its faces at the corner can have other numbers here than in
   SolidCraft. A step here on such a face can take another one when the file is opened in SolidCraft, and nothing says so.
   This was so in 3 of 69 such sweeps we looked at, and in one more that we knew. Check steps after such a sweep there. In this port the
   face picked is used.
-- **Edges and faces of a chamfer or round that a later cut parts in pieces.** Two things can go wrong when a step picks one:
-  - In a design from SolidCraft, *Change what it is made on* can mark another piece than the one the step uses. OK then
-    moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
-  - A design saved here with a step on an edge of such a piece can stop at that step in SolidCraft, with the message that the
-    reference "no longer exists as it was picked". Pick the edge again there.
-- **A step that takes a piece of a round rim can take too long a piece, without a word.** This happens where a cut or a
-  joined body ends flush on the face around a hole or a boss and crosses its rim, also when it takes nothing away.
-  SolidCraft ends the edge there; here the edge runs on. The steps are a ruled surface along the edge, a plane at a point
-  along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
-  partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
-  weren't affected in the designs we tried, and three designs with straight edges weren't either.
 - A loft whose sections cross each other, or whose wall folds back, makes a body that crosses itself. SolidCraft makes it
   too, but mostly refuses to combine it where it crosses itself. Here, intersecting such a body with another gave a wrong
   solid without a word in 2 of the 254 designs we tried. The same can happen with such bodies from a STEP file. Look
