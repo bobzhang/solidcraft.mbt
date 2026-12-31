@@ -301,7 +301,12 @@ fn BodyWriter::edge_geometry(
 ) -> Int32 raise StepError {
   let (curve, _) = step_curve(edge.curve)
   let tolerance = self.b.tolerance
-  if edge.uses.length() > 2 {
+  if edge.uses.length() > 2 ||
+    (
+      self.w.brief &&
+      curve is Line(_) &&
+      edge.uses.all(u => self.surface(u.face).0 is Plane(_))
+    ) {
     return self.w.curve(curve, tolerance)
   }
   let pcurves = []

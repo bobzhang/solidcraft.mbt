@@ -244,22 +244,24 @@ fn FaceFinder::among(
   if found.is_empty() {
     return self.resuffixed(stems, name, p)
   }
-  // The halves of a round wall are one face to the original.
+  // The halves of a round wall are one face to the original, and have one name; what a cut parted
+  // are two.
   let found = {
     let once : Array[(Int32, Int32)] = []
     for x in found {
-      if !once.any(y => y.0 == x.0 && self.halves(y.0, y.1).contains(x.1)) {
+      let name = self.table(x.0).faces[x.1].name
+      if !once.any(y => {
+          y.0 == x.0 &&
+          self.table(y.0).faces[y.1].name == name &&
+          self.halves(y.0, y.1).contains(x.1)
+        }) {
         once.push(x)
       }
     }
     once
   }
   if found is [(b, i)] {
-    return if best is Some(Exact) {
-      self.picked_otherwise(b, i, name, p)
-    } else {
-      At(b, i)
-    }
+    return At(b, i)
   }
   let first = found[0].0
   if best is Some(Piece) && found.all(x => x.0 == first) {
@@ -1079,6 +1081,9 @@ fn Run::edit_faces(
   )
   if shape.said != "" {
     self.notes.push(shape.said)
+    if shape.said == BESIDE_A_POLE {
+      self.doubts.push(shape.said)
+    }
   }
   self.change(picked.body, shape)
 }
@@ -1150,6 +1155,9 @@ fn owner_of(f : Feature) -> String? {
 const NO_ROOM_SHOWN : String = "SolidCraft may refuse this move: it can't show that there is room behind the face."
 
 ///|
+const ENDS_LEVEL : String = "SolidCraft may refuse this move: the face ends level with another that it reaches."
+
+///|
 fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
   let distance = self.length_of(f, "distance")
   let picked = self.picked_faces(
@@ -1177,7 +1185,11 @@ fn Run::offset_face_step(self : Run, f : Feature) -> Unit raise Failure {
       ) catch {
         e => raise faces_failure(e, "offsetting faces:")
       }
-      said.val = if in_doubt { NO_ROOM_SHOWN } else { "" }
+      said.val = match in_doubt {
+        Some(NoRoom) => NO_ROOM_SHOWN
+        Some(Level) => ENDS_LEVEL
+        None => ""
+      }
       made
     },
     key: "offset_face|\{bits(distance)}",
@@ -1378,6 +1390,7 @@ fn Run::draft_step(self : Run, f : Feature) -> Unit raise Failure {
     f.names("face_names"),
   )
   let shape = self.bodies[picked.body].shape
+  let said = Ref("")
   let edit : FaceEdit = {
     owner: owner_of(f),
     points: () => pick_points(shape, picked),
@@ -1395,11 +1408,12 @@ fn Run::draft_step(self : Run, f : Feature) -> Unit raise Failure {
         apart,
         "drafting faces:",
         e => faces_failure(e, "drafting faces:"),
+        said,
       )
     },
     key: "draft|\{plane_key(seat.plane)}|\{vec_key(pull)}|\{bits(angle)}",
   }
-  self.edit_faces(f, picked, edit)
+  self.edit_faces(f, picked, edit, said~)
   self.sources[f.id] = Faces(edit)
 }
 

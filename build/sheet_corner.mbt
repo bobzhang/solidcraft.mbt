@@ -10,7 +10,7 @@ fn bend_named(
   name : String,
 ) -> Int32? raise Failure {
   guard EdgeTable::of(shape) is Some(table) else { return None }
-  match overhearing(() => table.locate(name, @values.vec3_zero)).0 {
+  match table.locate(name, @values.vec3_zero) {
     One(hit) if hit.verified &&
       table.sides.get(hit.edge) is Some([a, b]) &&
       shape.faces.get(a) is Some(a) &&

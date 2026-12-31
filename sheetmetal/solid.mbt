@@ -7,6 +7,7 @@
 priv enum Lay {
   Level(@geom.Rigid2, @geom.Rigid3)
   Round(JointFrame, Joint, Bend, @geom.Rigid3)
+  Conical(Funnel)
 }
 
 ///|
@@ -174,6 +175,22 @@ fn Lay::point(
       let q = joint.a.point(u) - joint.a.dir.left().scale(w.y)
       place.point(lifted(q, w.x))
     }
+    Conical(c) => c.point(p, depth)
+  }
+}
+
+///|
+/// How the panel lies in space, its chart at `flat` in the flat and at `place` folded.
+fn Panel::folded(
+  self : Panel,
+  flat : @geom.Rigid2,
+  place : @geom.Rigid3,
+) -> Lay {
+  match self.wound {
+    Some({ form: Drum(joint, bend), .. }) =>
+      Round(JointFrame::of(joint.a, flat), joint, bend, place)
+    Some({ form: Cone(c), .. }) => Conical({ ..c, back: flat.inverse(), })
+    None => Level(flat.inverse(), place)
   }
 }
 
@@ -181,7 +198,7 @@ fn Lay::point(
 /// The way an edge of the flat runs on a piece.
 priv enum Course {
   Straight
-  /// Round a bend, at `u` along it, between two angles.
+  /// Round a bend or a cone, at `u` along it, between two angles.
   Turning(Double, Double, Double)
   /// Round a centre in a flat panel.
   Circling
@@ -218,6 +235,18 @@ fn Lay::course(self : Lay, rule : Rule, s : Stretch) -> Course {
         Winding
       }
     }
+    (Conical(c), Line(a~, b~)) => {
+      let ((ra, pa), (rb, pb)) = (c.polar(a), c.polar(b))
+      if (pa - pb).abs() * fmax(ra, rb) * c.sin <= 1.0e-7 {
+        Straight
+      } else {
+        Winding
+      }
+    }
+    (Conical(c), Arc(center~, radius~, ..)) if c.back
+      .point(center)
+      .dist2(v2(0.0, 0.0)) <=
+      1.0e-9 => Turning(radius, c.polar(s.start()).1, c.polar(s.end()).1)
     (Level(_, _), Conic(..) | Bezier(_)) => Free
     _ => Winding
   }
@@ -276,7 +305,17 @@ fn split_cells(
       if k >= cells.length() - loose {
         out.map(s => Stretch::of([s]))
       } else {
-        runs_of(out)
+        match runs_of(out) {
+          // one that starts and ends in a corner is two as well
+          [{ segs, .. }] if segs.length() > 1 => {
+            let half = segs.length() / 2
+            [
+              Stretch::of(segs[:half].to_owned()),
+              Stretch::of(segs[half:].to_owned()),
+            ]
+          }
+          runs => runs
+        }
       }
     }),
   })
@@ -341,7 +380,9 @@ fn Sheet::solid(
   let rule = self.rule
   let t = rule.thickness
   let places = self.places()
-  let level = (i : Int32) => Level(at(flat.places, i).inverse(), at(places, i))
+  let level = (i : Int32) => {
+    at(self.panels, i).folded(at(flat.places, i), at(places, i))
+  }
   let cells = []
   for p in pieces {
     let lay = if self.unfolded {
@@ -553,14 +594,11 @@ fn Net::laid(
       { edge, forward, round: None, wound: [], }
     }
     Turning(u, a, b) => {
-      guard lay is Round(_, joint, bend, place) else {
-        raise Broken("a turn on a panel")
-      }
-      let axis = bend_axis(rule, joint, bend, place, u, depth)
+      let (axis, sweep) = lay.ring(rule, u, depth)
       let (lo, hi, ahead) = if a < b { (a, b, true) } else { (b, a, false) }
-      let form = arc_form(axis.o, axis.x, axis.y, axis.r, bend.angle).part(
-        arc_param(bend.angle, lo),
-        arc_param(bend.angle, hi),
+      let form = arc_form(axis.o, axis.x, axis.y, axis.r, sweep).part(
+        arc_param(sweep, lo),
+        arc_param(sweep, hi),
       )
       let m = lay.point(rule, s.point_at(0.5), depth)
       arc(axis.o, axis.x, axis.y, axis.r, form, ahead, m)
@@ -634,6 +672,31 @@ fn Net::laid(
       let m = lay.point(rule, s.point_at(0.5), depth)
       arc(o, x, y, radius, form, sweep > 0.0, m)
     }
+  }
+}
+
+///|
+/// The circle a point at `u` along a bend or a cone goes round on, `depth` into the sheet, and how
+/// far the sheet turns there.
+fn Lay::ring(
+  self : Lay,
+  rule : Rule,
+  u : Double,
+  depth : Double,
+) -> (Axis, Double) raise SheetError {
+  match self {
+    Round(_, joint, bend, place) =>
+      (bend_axis(rule, joint, bend, place, u, depth), bend.angle)
+    Conical(c) => {
+      let ring = c.circle(u, depth)
+      guard ring.r > 0.0 else {
+        raise Refused(
+          "the cone's neutral surface would pass its apex inside the panel",
+        )
+      }
+      (ring, c.sweep)
+    }
+    Level(_, _) => raise Broken("a turn on a panel")
   }
 }
 
@@ -733,6 +796,23 @@ fn winding(
         (0.0, 0.0),
       )
     }
+    Conical(c) => {
+      let (p, d) = (s.point_at(x), c.back.vector(s.rate(x)))
+      let (rho, phi) = c.polar(p)
+      let out = c.back.point(p).scale(1.0 / rho)
+      let (drho, dphi) = (d.dot2(out), out.cross2(d) / (rho * c.sin))
+      let ring = c.circle(rho, depth)
+      let (sin, cos) = @det.sin_cos(phi)
+      let away = ring.x.scale(cos) + ring.y.scale(sin)
+      return (
+        ring.o + away.scale(ring.r),
+        away.scale(c.sin * drho) +
+        c.place.z.scale(c.cos * drho) +
+        (ring.x.scale(-sin) + ring.y.scale(cos)).scale(ring.r * dphi),
+        (phi, rho),
+        (dphi, drho),
+      )
+    }
   }
   let p = match s.one() {
     Line(a~, b~) => a.lerp2(b, x)
@@ -759,7 +839,11 @@ fn winding(
 /// Where the pieces of an edge wound on a bend meet: evenly, and where the bend's own form has
 /// its knots.
 fn wound_stops(rule : Rule, lay : Lay, s : Stretch) -> Array[Double] {
-  guard lay is Round(_, _, bend, _) else { return s.stops }
+  let sweep = match lay {
+    Round(_, _, bend, _) => bend.angle
+    Conical(c) => c.sweep
+    Level(_, _) => return s.stops
+  }
   let phi = (x : Double) => winding(rule, lay, s, x, 0.0).2.0
   let turn = match s.one() {
     Arc(sweep~, ..) => sweep.abs()
@@ -768,7 +852,7 @@ fn wound_stops(rule : Rule, lay : Lay, s : Stretch) -> Array[Double] {
   // a free curve turns on its own too
   let least = if s.one() is (Line(..) | Arc(..)) { 4.0 } else { 32.0 }
   let n = fmax((turn * 64.0).ceil(), least)
-  let spans = arc_spans(bend.angle)
+  let spans = arc_spans(sweep)
   let even = [0.0]
   for i in 1..<s.stops.length() {
     let (from, to) = (s.stops[i - 1], s.stops[i])
@@ -783,7 +867,7 @@ fn wound_stops(rule : Rule, lay : Lay, s : Stretch) -> Array[Double] {
     let (a, b) = (even[i - 1], even[i])
     let within = []
     for k in 1..<spans {
-      let knot = bend.angle * k.to_double() / spans.to_double()
+      let knot = sweep * k.to_double() / spans.to_double()
       let mut lo = a
       let mut hi = b
       let up = phi(a) < knot
@@ -1031,6 +1115,7 @@ fn Net::cap(
         forward: surface == bend.toward,
       })
     }
+    Conical(c) => self.cone_cap(rule, cell, c, depth, surface)
   }
 }
 
@@ -1086,7 +1171,19 @@ fn Net::wall(
         forward: true,
       })
     }
-    (Turning(u, _, _), Some((f0, _)), Some((f1, _))) => {
+    (Turning(u, _, _), Some((f0, ahead)), Some((f1, _))) => {
+      if lay is Conical(c) {
+        self.cone_end(
+          c,
+          u,
+          t,
+          (low, (f0, ahead)),
+          (high, (f1, ahead)),
+          up_a,
+          up_b,
+        )
+        return
+      }
       guard lay is Round(frame, joint, bend, place) else {
         raise Broken("a turn on a panel")
       }
