@@ -107,7 +107,7 @@ const buffers = meshes => meshes.filter(([, m]) => m.positions).flatMap(([, m]) 
 // what the file doesn't say. The one before is there in case that can't be opened either.
 // `past` has the files that undo brings back, the oldest first.
 let kept = null, measuring = true, files = 0;
-const PAST = 10;
+const PAST = 10, ROOM = 2 ** 28; // how many files at most, and how many bytes they may take together
 const pasts = new Map(); // the engine's number of a design that undo brings back -> its file
 let drawing = []; // the calls that made the open sketch what it is
 const deadly = new Map(); // the questions that stopped the engine since the last change, and what came of them
@@ -119,10 +119,10 @@ function question(data) {
 function keep(state) {
   const size = engine.save();
   if (size < 0) return;
-  const file = { id: ++files, bytes: get(size) }, active = state.active ? JSON.parse(engine.components()).active : null, past = JSON.parse(engine.undo_list(PAST + 1));
+  const file = { id: ++files, bytes: get(size) }, active = state.active ? JSON.parse(engine.components()).active : null, most = Math.max(2, Math.min(PAST, Math.floor(ROOM / Math.max(size, 1)))), past = JSON.parse(engine.undo_list(most + 1));
   for (const [number] of past) if (!pasts.has(number)) { const n = engine.undo_file(number); if (n >= 0) pasts.set(number, { id: ++files, bytes: get(n) }); }
   for (const number of [...pasts.keys()]) if (!past.some(p => p[0] === number)) pasts.delete(number);
-  kept = { name: last.name, file, marker: state.marker, active, more: past.length > PAST, redo: state.canRedo, past: past.slice(-PAST).filter(([n]) => pasts.has(n)).map(([n, unsettled]) => ({ file: pasts.get(n), unsettled })), before: kept && { ...kept, before: null } };
+  kept = { name: last.name, file, marker: state.marker, active, more: past.length > most && most, redo: state.canRedo, past: past.slice(-most).filter(([n]) => pasts.has(n)).map(([n, unsettled]) => ({ file: pasts.get(n), unsettled })), before: kept && { ...kept, before: null } };
   // The page keeps it too, for when it ends this worker. A file it has already isn't sent again.
   const fresh = [];
   const of = k => k && { ...k, file: send(k.file), past: k.past.map(p => ({ ...p, file: send(p.file) })), before: of(k.before) };
@@ -366,7 +366,7 @@ const ENDED = "You stopped it.";
 async function recover(data, why, others = []) {
   const had = kept, asked = question(data);
   if (asked) deadly.set(asked, why);
-  const lost = [had?.more ? `Only the last ${PAST} changes can still be undone.` : "", had?.redo ? "What you had undone can't be brought back any more." : ""].filter(Boolean).map(s => " " + s).join("");
+  const lost = [had?.more ? `Only the last ${had.more} changes can still be undone.` : "", had?.redo ? "What you had undone can't be brought back any more." : ""].filter(Boolean).map(s => " " + s).join("");
   const answer = there => { answerStopped(data, data.type === "open" && there ? why + " The design from before is open again." : why, why === ENDED); for (const d of others) answerStopped(d, why); };
   const there = await reopen(data.type === "open" ? {} : isChange(data)
     ? { title: "The last change was left out", text: `${why} Your design is open again as it was before that change.${lost}` }

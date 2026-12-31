@@ -17,8 +17,31 @@ fn bead_places(beads : Array[@brep.Brep]) -> Json {
 }
 
 ///|
+/// How many passes each layer of a weld has, from the root out, where it is drawn in passes.
+fn passes_of(stand : @welding.Stand) -> Array[UInt32]? {
+  for notice in stand.notices {
+    if notice is PassLayout(layers) {
+      return Some(layers)
+    }
+  }
+  None
+}
+
+///|
 fn told_words(all : Array[String]) -> Json {
   Json::array(all.map(t => Json::string(sentence(t))))
+}
+
+///|
+/// What the beads have to tell: the notes as they are given, and what a standard has against them.
+fn notices_told(notes : Array[String], all : Array[@beads.Notice]) -> Json {
+  let out = notes.copy()
+  for notice in all {
+    if notice.text() is None && notice.said() is Some(more) {
+      out.push(more)
+    }
+  }
+  told_words(out)
 }
 
 ///|
@@ -73,7 +96,8 @@ fn weld_asked(
 
 ///|
 /// What the weld asked for, `{weld, picks, replace}`, would be, without laying it:
-/// `{places, notes}`, or `{error}`.
+/// `{places, notes, corners}`, the last the outside corners two beads meet at, {at, corners, swaps},
+/// or `{error}`.
 #export_name("weld_preview")
 pub fn weld_preview(text : String) -> String {
   let out : Json = try {
@@ -81,7 +105,59 @@ pub fn weld_preview(text : String) -> String {
       raise Unfit("Nothing was asked.")
     }
     let laid = @welding.preview_weld(s.model, weld_asked(s, asked))
-    { "places": bead_places(laid.beads), "notes": told_words(laid.notes) }
+    let corners = laid.notices.filter_map(notice => {
+      if notice is Corner(at~, corners~, swaps~) {
+        Some(
+          Json::object({
+            "at": point(at),
+            "corners": Json::string(corners),
+            "swaps": Json::boolean(swaps),
+          }),
+        )
+      } else {
+        None
+      }
+    })
+    {
+      "places": bead_places(laid.beads),
+      "notes": notices_told(laid.notes, laid.notices),
+      "corners": Json::array(corners),
+    }
+  } catch {
+    e => { "error": reason(e) }
+  }
+  out.stringify()
+}
+
+///|
+fn laid_told(laid : @welding.Laid) -> String {
+  let answer : Json = {
+    "id": laid.id.to_double(),
+    "number": laid.number.to_double(),
+    "notes": notices_told(laid.notes, laid.notices),
+  }
+  answer.stringify()
+}
+
+///|
+/// How large `size` of the fillet asked for, `{weld, picks, size, target}`, has to be to reach
+/// `target`, a pick: `{mm}`, or `{error}`.
+#export_name("weld_size")
+pub fn weld_size(text : String) -> String {
+  let out : Json = try {
+    guard session.val is Some(s) &&
+      @json.parse(text)
+      is Object({ "size": String(key), "target": target, .. } as asked) else {
+      raise Unfit("Nothing was asked.")
+    }
+    let to = weld_asked(s, {
+      "weld": Json::object(Map([])),
+      "picks": Json::array([target]),
+    })
+    guard to.get("picks") is Some({ "line": [target], .. }) else {
+      raise Unfit("Pick an edge or a face that it should reach.")
+    }
+    { "mm": @welding.size_up_to(s.model, weld_asked(s, asked), key, target) }
   } catch {
     e => { "error": reason(e) }
   }
@@ -96,6 +172,11 @@ pub fn weld_preview(text : String) -> String {
 /// - `edit`: `ids`, `set` and `clear`, the data for the workshop
 /// - `order`: `ids`, the first made first, none to take the order away
 /// - `class`: `class`, "EXC1" to "EXC4", or none
+/// - `copy`: `id`, with `offset`, or `mirror` {point, normal}, and `onto`, new parts by the old ones' names
+/// - `place`: where the symbol of `id` stands, `offset` and `along`, or `reset`
+/// - `look`: `look` for the symbol of `id`, or without it for all of the design
+/// - `bodies`: `ids`, the beads made bodies, the answer `{made, left}`: how many, and why not the others
+/// - `show`: `ids`, `on`; `symbols`: `ids`, `on` to put deleted symbols back
 ///
 /// The answer is "" or `{number, notes}` for a weld that was laid.
 #export_name("weld")
@@ -108,15 +189,8 @@ pub fn weld(text : String) -> String {
     let model = s.model
     let ids = places_in(asked.get("ids")).unwrap_or([])
     match act {
-      "lay" => {
-        let laid = @welding.create_weld(model, weld_asked(s, asked))
-        let answer : Json = {
-          "id": laid.id.to_double(),
-          "number": laid.number.to_double(),
-          "notes": told_words(laid.notes),
-        }
-        out = answer.stringify()
-      }
+      "lay" =>
+        out = laid_told(@welding.create_weld(model, weld_asked(s, asked)))
       "delete" => @welding.delete_welds(model, ids) |> ignore
       "suppress" =>
         @welding.suppress_welds(model, ids, flag_in(asked, "on")) |> ignore
@@ -143,6 +217,75 @@ pub fn weld(text : String) -> String {
             _ => None
           },
         )
+      "copy" => {
+        guard id_of(asked.get("id")) is Some(id) else {
+          raise Unfit("Say which weld to copy.")
+        }
+        let onto : Map[String, String] = Map([])
+        if asked.get("onto") is Some(Object(names)) {
+          for old, name in names {
+            if name is String(name) {
+              onto[old] = name
+            }
+          }
+        }
+        let mirror = match asked.get("mirror") {
+          Some(Object(m)) =>
+            match (vec(m.get("point")), vec(m.get("normal"))) {
+              (Some(point), Some(normal)) => Some((point, normal))
+              _ => raise Unfit("Pick the flat face to mirror it across.")
+            }
+          _ => None
+        }
+        out = laid_told(
+          @welding.copy_weld(
+            model,
+            id,
+            onto~,
+            offset?=vec(asked.get("offset")),
+            mirror?,
+          ),
+        )
+      }
+      "place" => {
+        guard id_of(asked.get("id")) is Some(id) else {
+          raise Unfit("Say which weld's symbol to move.")
+        }
+        let along = match asked.get("along") {
+          Some(Number(t, ..)) => Some(t)
+          _ => None
+        }
+        @welding.place_symbol(
+          model,
+          id,
+          offset?=vec(asked.get("offset")),
+          along?,
+          reset=flag_in(asked, "reset"),
+        )
+        |> ignore
+      }
+      "look" => {
+        let look = match asked.get("look") {
+          Some(Object(_) as look) => Some(@weld.Look::read(look))
+          _ => None
+        }
+        @welding.set_symbol_look(model, id_of(asked.get("id")), look) |> ignore
+      }
+      "bodies" => {
+        let (made, left) = @welding.beads_to_bodies(model, ids)
+        let answer : Json = {
+          "made": made.length().to_double(),
+          "left": Json::array(
+            left.map(l => Json::string("\{l.name}: \{sentence(l.why)}")),
+          ),
+        }
+        out = answer.stringify()
+      }
+      "show" =>
+        @welding.show_symbols(model, ids, flag_in(asked, "on")) |> ignore
+      "symbols" =>
+        @welding.delete_symbols(model, ids, restore=flag_in(asked, "on"))
+        |> ignore
       _ => raise Unfit("There is no such change of the welds.")
     }
   })
@@ -154,8 +297,8 @@ pub fn weld(text : String) -> String {
 
 ///|
 /// The welds of the design and how they stand: `{class, order, welds}`, each weld with `id`,
-/// `name`, `settings`, `symbol` (in words), `status`, `why`, `fits` {size, mm} where a smaller one
-/// would fit, `notes` and `places`, the triangles of its bead.
+/// `name`, `settings`, `colour` of its bead, `symbol` (in words), `status`, `why`, `fits` {size, mm} where a smaller one
+/// would fit, `passes` of each layer, `notes` and `places`, the triangles of its bead.
 #export_name("weld_list")
 pub fn weld_list() -> String {
   let out : Json = try {
@@ -178,6 +321,14 @@ pub fn weld_list() -> String {
         "id": Json::number(record.id.to_double()),
         "name": Json::string(record.name()),
         "settings": record.settings.to_json(),
+        "colour": {
+          let (r, g, b) = @welding.bead_colour(record.settings)
+          [
+            Json::number(r.to_double()),
+            Json::number(g.to_double()),
+            Json::number(b.to_double()),
+          ]
+        },
       }
       let settings = @welding.followed_settings(s.model, record.id) catch {
         _ => None
@@ -202,7 +353,15 @@ pub fn weld_list() -> String {
           if stand.status is NoLongerFits(size~, fits~, ..) {
             row["fits"] = { "size": size, "mm": fits }
           }
-          row["notes"] = told_words(stand.notices.filter_map(n => n.text()))
+          if passes_of(stand) is Some(layers) {
+            row["passes"] = Json::array(
+              layers.map(n => Json::number(n.to_double())),
+            )
+          }
+          row["notes"] = notices_told(
+            stand.notices.filter_map(n => n.text()),
+            stand.notices,
+          )
           row["places"] = bead_places(stand.beads)
         }
         None => {
@@ -238,14 +397,18 @@ pub fn weld_file(format : String) -> String {
   let out : Json = try {
     guard session.val is Some(s) else { raise Unfit("No design is open.") }
     let standing : Map[UInt64, @welding.Standing] = Map([])
+    let laid : Map[UInt64, Array[UInt32]] = Map([])
     for stand in @welding.weld_status(s.model) {
       let (status, why) = stand.status.told()
       standing[stand.id] = { status, why, }
+      if passes_of(stand) is Some(layers) {
+        laid[stand.id] = layers
+      }
     }
     let text = if format == "json" {
-      @welding.welds_json(s.model, standing~)
+      @welding.welds_json(s.model, laid~, standing~)
     } else {
-      @welding.welds_csv(s.model, standing~).0
+      @welding.welds_csv(s.model, laid~, standing~).0
     }
     { "text": text }
   } catch {

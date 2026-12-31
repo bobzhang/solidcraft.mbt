@@ -413,7 +413,7 @@ function renderTools() {
   );
 }
 const ALONG = ["Sweeps", "sweep", ["sweep", "pipe", "loft", "solid_sweep"]];
-const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "wedge", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_joint_plate", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "parting_draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_midsurface", "surface_fillet", "surface_chamfer", "surface_match", "surface_fair", "surface_rebuild", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_jog", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
+const MENUS = [["Construct", "plane", ["construction_plane", "construction_axis", "construction_point"]], ["Solids", "box", ["box", "wedge", "cylinder", "cone", "sphere", "torus", "coil", "bounding_solid"]], ["Create", "hole", ["hole", "thread", "shaft_spline", "rib", "web", "emboss", "dome", "boss", "rest", "snap_fit", "lip", "cell_grid", "living_hinge", "boundary_fill", "frame_member", "frame_end_cap", "frame_end_plate", "frame_gusset", "frame_joint_plate", "frame_plate"]], ["Modify", "fillet", ["fillet", "chamfer", "vertex_chamfer", "shell", "tab_slot", "finger_joint", "offset_face", "replace_face", "split_face", "transform_face", "draft", "parting_draft", "delete_face", "dogbone", "frame_trim", "frame_corner", "frame_cope", "frame_member_turn", "frame_remove"]], ["Surface", "surface", ["surface_extrude", "surface_revolve", "surface_sweep", "surface_loft", "patch", "surface_boundary", "surface_blend", "surface_offset", "surface_trim", "surface_untrim", "surface_extend", "surface_ruled", "surface_midsurface", "surface_fillet", "surface_chamfer", "surface_match", "surface_fair", "surface_rebuild", "stitch", "unstitch", "reverse_normal", "thicken"]], ["Sheet", "sheet", ["sheet_base", "sheet_flange", "sheet_path", "sheet_tab", "sheet_hem", "sheet_fold", "sheet_jog", "sheet_corner_join", "sheet_bead", "sheet_perforate", "sheet_unfold", "sheet_convert", "sheet_recognize"]], ["Bodies", "move", ["move", "align", "mirror", "pattern", "combine", "split", "scale", "repair", "remove"]]];
 /** The menus of the parts, in their order: [title, [{ part, icon, items }]]. */
 const PART_MENUS = ["Assembly", "Drawings", "Variants", "Details", "Inspect", "View"];
 const partMenus = () => [...Map.groupBy(parts.flatMap(p => [p.menu || []].flat().map(m => ({ part: p, ...m }))), m => m.title)].sort((a, b) => PART_MENUS.indexOf(a[0]) - PART_MENUS.indexOf(b[0]));
@@ -462,6 +462,12 @@ const OPERATION = { key: "operation", label: "Result", options: [["new_body", "N
 const CHOSEN = { ...OPERATION, auto: true };
 /** The design's construction axes, to choose from beside its own three. */
 const otherAxes = () => constructed("axis").map(c => ["c:" + c.id, c.name]);
+/** The Shaft Spline: whether it cuts bodies there are, and whether its size comes from the shaft. */
+const splineCuts = v => given(v.spline_shaft) || given(v.spline_bore), splineFits = v => v.fit === "yes" && given(v.spline_shaft);
+/** A size with another start for each kind of teeth. */
+const splineSize = (key, involute, straight, serration) => ({ key, value: involute, unit: key === "teeth" ? "stored" : "same", starts: v => ({ involute, straight, serration })[v.form] });
+const splineChamfer = (end, label, on) => [{ key: end + "_chamfer", label: `${label} (0: none)`, value: "0 mm", unit: "same", half: true, when: on }, { key: end + "_chamfer_type", label: "It is set by", options: [["equal", "The same both ways"], ["two", "Two lengths"], ["angle", "A length and an angle"]], value: "equal", half: true, again: true, when: on },
+  { key: end + "_chamfer_distance2", label: "Across the end", value: "0.5 mm", unit: "same", half: true, when: v => on(v) && v[end + "_chamfer_type"] === "two" }, { key: end + "_chamfer_angle", label: "Angle to the round face", value: "45 deg", half: true, when: v => on(v) && v[end + "_chamfer_type"] === "angle" }];
 /** One row of a pattern; the keys of the second end in 2. */
 const patternRow = (n, on) => [
   { key: "by" + n, label: "Set by", options: [["each", "The distance from one to the next"], ["whole", "The length they take up"], ["fill", "As many as fit in a length"], ["gaps", "Gaps of their own"]], value: "each", again: true, when: on },
@@ -517,6 +523,21 @@ const TOOLS = {
     { key: "corner", label: "Where members meet", options: [["none", "Square ends"], ["mitre", "Mitred"], ["butt", "One runs through"], ["auto", "As fits each corner"]], value: "none", again: true }, { key: "flip", label: "The other one runs through", options: NO_YES, value: "no", when: v => v.corner === "butt" }, { key: "coped", label: "Cut to the shape of the other", options: NO_YES, value: "no", when: v => v.corner !== "none", half: true }, { key: "fit_ends", label: "Fit to earlier frames", options: NO_YES, value: "yes", when: v => v.corner !== "none", half: true }, { key: "gap", label: "Gap for the weld (or empty)", value: "", free: true, when: v => v.corner !== "none" },
     { key: "anchor", label: "The line runs through", options: ANCHORS, value: "origin" }, { key: "angle", label: "Turned by", value: "0 deg", half: true }, { key: "mirror", label: "Mirrored", options: NO_YES, value: "no", half: true }, { key: "up", label: "Its top looks to", options: ["Z", "Y", "X", "-Z", "-Y", "-X"].map(a => [a, a]), value: "Z", half: true }, { key: "body_name", label: "Name (or empty)", value: "", free: true, half: true }] },
   frame_end_cap: { title: "End Cap", name: "EndCap", tip: "Plates that close the open ends of frame members", pick: "refs", fields: [{ key: "cap_ends", ends: true, label: "Ends to close", ref: ["face"], many: true }, { key: "thickness", label: "Thickness", value: "3 mm", half: true }, { key: "offset", label: "In from the outside (or empty)", value: "", half: true, free: true }, { key: "chamfer", label: "Corners cut by (or empty)", value: "", half: true, free: true }, { key: "direction", label: "It goes", options: [["outward", "On the end"], ["inward", "Into it, cut back"]], value: "outward", half: true }] },
+  shaft_spline: { title: "Shaft Spline", name: "Shaft Spline", tip: "Teeth on a shaft and in the hub that slides on it: new ones, or cut into bodies there are", pick: "refs", taken: splineTaken, tells: splineTells, slow: v => given(v.spline_shaft) || given(v.spline_bore), fields: [
+    { key: "form", label: "Teeth", options: [["involute", "Involute"], ["straight", "Straight sides"], ["serration", "Serration"]], value: "involute", again: true },
+    { key: "spline_shaft", label: "Cut into a shaft: its round outside", ref: ["face"], free: true }, { key: "spline_shaft_start", label: "Its teeth start from (or empty: the nearer end)", ref: ["face"], free: true, when: v => given(v.spline_shaft) },
+    { key: "spline_bore", label: "Cut into a bore: its round inside", ref: ["face"], free: true }, { key: "spline_bore_start", label: "The hub's teeth start from (or empty: the nearer end)", ref: ["face"], free: true, when: v => given(v.spline_bore) },
+    { key: "make", label: "Make", options: [["shaft", "A new shaft"], ["hub", "A new hub"], ["both", "A new shaft and hub"]], value: "shaft", again: true, when: v => !splineCuts(v) },
+    { ...splineSize("teeth", "20", "6", "36"), label: "How many teeth", half: true, unit: "stored" }, { key: "length", label: "Length", value: "20 mm", unit: "same", half: true },
+    { key: "fit", label: "Their size", options: [["no", "As typed"], ["yes", "The shaft keeps its diameter"]], value: "no", again: true, when: v => given(v.spline_shaft) },
+    { key: "module", label: "Module", value: "1.5 mm", unit: "same", half: true, when: v => v.form === "involute" && !splineFits(v) }, { key: "pressure_angle", label: "Pressure angle", value: "30 deg", half: true, when: v => v.form === "involute" }, { key: "addendum", label: "Height over the pitch circle, in modules", value: "0.5", half: true, unit: "stored", when: v => v.form === "involute" }, { key: "dedendum", label: "Depth under it, in modules", value: "0.85", half: true, unit: "stored", when: v => v.form === "involute" }, { key: "root_fillet", label: "Round at the root, in modules", value: "0.4", half: true, unit: "stored", when: v => v.form === "involute" }, { key: "profile_shift", label: "Profile shift, in modules", value: "0", half: true, unit: "stored", when: v => v.form === "involute" }, { key: "thinning", label: "Teeth thinner by", value: "0 mm", unit: "same", half: true, when: v => v.form === "involute" },
+    { ...splineSize("major_diameter", "", "28 mm", "20 mm"), label: "Diameter over the teeth", half: true, when: v => v.form !== "involute" && !splineFits(v) }, { ...splineSize("minor_diameter", "", "23 mm", "18.8 mm"), label: "Diameter at their roots", half: true, when: v => v.form !== "involute" }, { key: "tooth_width", label: "Width of a tooth", value: "6 mm", unit: "same", half: true, when: v => v.form === "straight" }, { key: "flank_angle", label: "Angle between its sides", value: "90 deg", half: true, when: v => v.form === "serration" }, { key: "root_round", label: "Round at the root", value: "0 mm", unit: "same", half: true, when: v => v.form !== "involute" },
+    { key: "tip_corner", label: "Corners of the teeth", options: [["plain", "Sharp"], ["chamfered", "Chamfered"], ["rounded", "Rounded"]], value: "plain", half: true, again: true, when: v => v.form !== "involute" }, { ...splineSize("tip_size", "", "0.3 mm", "0.1 mm"), label: "Their size", half: true, when: v => v.form !== "involute" && v.tip_corner !== "plain" },
+    { ...splineSize("side_clearance", "0.06 mm", "0.05 mm", "0.02 mm"), label: "Play at the sides", half: true }, { key: "hub_addendum", label: "The hub's teeth reach in, in modules", value: "0.5", half: true, unit: "stored", when: v => v.form === "involute" }, { key: "tip_clearance", label: "Gap over the shaft's teeth", value: "0.2 mm", unit: "same", half: true, when: v => v.form === "involute" }, { key: "form_clearance", label: "Least gap at the root rounds", value: "0 mm", unit: "same", half: true, when: v => v.form === "involute" },
+    { ...splineSize("major_clearance", "", "0.3 mm", "0.05 mm"), label: "Gap over the shaft's teeth", half: true, when: v => v.form !== "involute" }, { ...splineSize("minor_clearance", "", "0.2 mm", "0.05 mm"), label: "Gap under the hub's teeth", half: true, when: v => v.form !== "involute" }, { key: "hub_tip_round", label: "Round on the hub's teeth", value: "0 mm", unit: "same", half: true, when: v => v.form !== "involute" }, { key: "hub_root_round", label: "Round at the hub's roots", value: "0 mm", unit: "same", half: true },
+    { key: "master", label: "It goes on in one place only", options: [["none", "No, in every place"], ["tooth_out", "One tooth left out"], ["wide_tooth", "One space filled"]], value: "none", again: true }, { key: "master_angle", label: "That place at", value: "0 deg", half: true, when: v => v.master !== "none" },
+    { ...splineSize("hub_diameter", "44 mm", "40 mm", "30 mm"), label: "The hub's outside diameter", half: true, when: v => !splineCuts(v) && v.make !== "shaft" }, { key: "cutter_diameter", label: "The cutter's diameter (or empty: spaces end square)", value: "40 mm", unit: "same", free: true, when: v => given(v.spline_shaft) },
+    ...splineChamfer("end", "Chamfer on the shaft's teeth", v => (splineCuts(v) ? given(v.spline_shaft) : v.make !== "hub")), ...splineChamfer("entry", "Chamfer at the hub's bore", v => (splineCuts(v) ? given(v.spline_bore) : v.make !== "shaft"))] },
   frame_plate: { title: "Mounting Plate", name: "MountingPlate", tip: "A plate with bolt holes on a flat face of a frame member or a body", pick: "refs", fields: [{ key: "support", label: "The face it lies on", ref: ["face"] }, { key: "outline", label: "Shape", options: [["rectangle", "Rectangle"], ["round", "Round"]], value: "rectangle", again: true }, { key: "width", label: "Width", value: "100 mm", half: true, when: v => v.outline !== "round" }, { key: "height", label: "Height", value: "100 mm", half: true, when: v => v.outline !== "round" }, { key: "diameter", label: "Diameter", value: "100 mm", half: true, when: v => v.outline === "round" }, { key: "thickness", label: "Thickness", value: "8 mm", half: true }, { key: "offset", label: "Off the face by", value: "0 mm", half: true }, { key: "x_offset", label: "Moved along X", value: "0 mm", half: true }, { key: "y_offset", label: "Moved along Y", value: "0 mm", half: true }, { key: "angle", label: "Turned by", value: "0 deg", half: true }, { key: "holes", label: "Bolt holes", options: [["none", "None"], ["rectangle", "Four in a rectangle"], ["circle", "Round a circle"]], value: "none", again: true },
     { key: "bolt", label: "Hole diameter", value: "10 mm", half: true, when: v => v.holes !== "none" }, { key: "pitch_x", label: "Apart along X", value: "70 mm", half: true, when: v => v.holes === "rectangle" }, { key: "pitch_y", label: "Apart along Y", value: "70 mm", half: true, when: v => v.holes === "rectangle" }, { key: "bolt_circle", label: "Diameter of the circle", value: "70 mm", half: true, when: v => v.holes === "circle" }, { key: "bolts", label: "How many", value: "4", half: true, unit: "stored", when: v => v.holes === "circle" }, { key: "bolt_angle", label: "First hole at", value: "0 deg", half: true, when: v => v.holes === "circle" }] },
   frame_end_plate: { title: "Endplate Connector", name: "EndPlate", tip: "The same bolted plate on the ends of many frame members", pick: "refs", fields: [{ key: "plate_ends", ends: true, label: "Ends that get a plate", ref: ["face"], many: true },
@@ -791,6 +812,48 @@ function giveRef(ref, f = refAt()) {
   }
   tool.values[f.key] = ref;
   tool.slot = null;
+  TOOLS[tool.kind].taken?.(f, ref);
+}
+/** How long the round face of a pick is along its axis, in mm; Infinity where its picture doesn't say. */
+function roundLength(ref) {
+  const m = meshes.get(ref.body), own = [];
+  m?.faces.forEach((f, i) => { if (f === ref.face) own.push(i); });
+  const at = (list, i) => [...list.subarray(3 * i, 3 * i + 3)], n = own.length && at(m.normals, own[0]);
+  const axis = own.map(i => V.cross(n, at(m.normals, i))).reduce((a, b) => (V.dot(b, b) > V.dot(a, a) ? b : a), [0, 0, 0]), l = Math.sqrt(V.dot(axis, axis));
+  if (l < 0.1) return Infinity;
+  const along = own.map(i => V.dot(at(m.positions, i), axis) / l);
+  return along.reduce((a, b) => Math.max(a, b)) - along.reduce((a, b) => Math.min(a, b));
+}
+/** The module that gives involute teeth the diameter over them, null while their numbers are no numbers. */
+function splineModule(v, diameter) { const m = diameter / (+v.teeth + 2 * (+v.addendum + +v.profile_shift)); return m > 0 && Number.isFinite(m) ? m : null; }
+/** What was not typed follows the shaft or bore picked, as in the original. */
+async function splineTaken(f, ref) {
+  if (f.key !== "spline_shaft" && f.key !== "spline_bore") return;
+  const own = tool, v = own.values, shaft = f.key === "spline_shaft", { radius, error } = await page.call("spline_radius", JSON.stringify(ref), !shaft);
+  if (tool !== own || v[f.key] !== ref) return;
+  if (error) { v[f.key] = null; renderPane(); own.unfit = true; return note(error, true); }
+  if (own.unfit) { own.unfit = false; note(""); }
+  const t = TOOLS.shaft_spline.fields, start = key => { const f = t.find(f => f.key === key); return startsWith(f.starts ? { ...f, value: f.starts(v) ?? "" } : f); }, set = (key, mm) => { own.auto ||= {}; if (v[key] === (own.auto[key] ?? start(key)) && Number.isFinite(mm)) own.auto[key] = v[key] = inUnits(mm); };
+  if (shaft) own.radius = [ref, radius];
+  if (!own.own) {
+    set("length", Math.min(own.radius && given(v.spline_shaft) ? 2 * own.radius[1] : 20, ...["spline_shaft", "spline_bore"].filter(k => given(v[k])).map(k => roundLength(v[k]))));
+    if (shaft) { set("cutter_diameter", 4 * radius); if (v.form === "involute") set("module", splineModule(v, 2 * radius) ?? NaN); else set("major_diameter", 2 * radius); }
+  }
+  renderPane();
+}
+let splineAsked = 0;
+/** What teeth the numbers make, under the form. */
+async function splineTells(fields) {
+  const mine = ++splineAsked, own = tool, v = own.values, asked = { ...fields };
+  if (splineFits(v)) {
+    if (own.radius?.[0] !== v.spline_shaft) own.radius = [v.spline_shaft, (await page.call("spline_radius", JSON.stringify(v.spline_shaft), false)).radius ?? 0];
+    asked[v.form === "involute" ? "module" : "major_diameter"] = `${v.form === "involute" ? splineModule(v, 2 * own.radius[1]) : 2 * own.radius[1]} mm`;
+  }
+  const got = await page.call("spline_teeth", JSON.stringify(asked)), p = $("#tells");
+  if (mine !== splineAsked || tool !== own || !p) return;
+  if (got.error) { p.textContent = ""; return says(got.error); }
+  const long = mm => inUnits(+mm.toFixed(3));
+  p.textContent = `The shaft's teeth: ${long(got.major)} over them, ${long(got.minor)} at their roots. The hub's: ${long(got.hub_minor)} inside them, ${long(got.hub_major)} at their roots.${got.pitch ? ` Pitch circle ${long(got.pitch)}.` : ""} The hub turns by ${+got.play.toFixed(3)}° on the shaft and goes on in ${got.positions === 1 ? "one place" : `${got.positions} places`}.${got.undercut ? " The roots are undercut." : ""}${TOOLS.shaft_spline.slow(v) ? " Cutting them can take a minute or more, so they are shown only after OK." : ""}`;
 }
 function takeRef(x, y) {
   const f = refAt(), c = sketcher.constructAt(x, y, f.ref), s = c?.sure ? null : spotAt(x, y, f.ref);
@@ -1092,11 +1155,12 @@ function tryTool() {
     if (open && tool.held) {
       trial({ feature: { ...feature, fields: { ...feature.fields, operation: tool.held } } }, says);
       trialTimer = setTimeout(() => trial({ feature }, says), 300);
-    } else trial(tool.own ? tool.own.try(feature) : { feature }, says);
+    } else if (TOOLS[tool.kind].slow?.(tool.values)) { endTrial(); says(""); } else trial(tool.own ? tool.own.try(feature) : { feature }, says);
+    TOOLS[tool.kind].tells?.(feature.fields);
   }, 90);
 }
 /** Why the tool cannot make what it is set to, or what is to be known of it, under its fields, without disturbing them. */
-function says(text, made) { const p = $("#says"); if (p) { p.textContent = text; p.hidden = !text; p.className = made ? "warn" : "bad"; } }
+function says(text, made) { const p = $("#says"), t = tool && TOOLS[tool.kind]; if (p) { p.textContent = t?.tells ? text.replace(/`(\w+)`/g, (all, key) => { const f = t.fields.find(f => f.key === key); return f ? `"${f.label}"` : all; }) : text; p.hidden = !text; p.className = made ? "warn" : "bad"; } }
 /** A point on a picked edge: a corner of its polyline near the middle, or the middle of its only piece. */
 function onEdge({ body, edge }) {
   const m = meshes.get(body), at = [];
@@ -1375,7 +1439,7 @@ function paneTool() {
     } else if (f.options || f.sketch) {
       let list = f.sketch ? sketchesHere().map(x => [String(x.id), x.name]) : f.bodies ? [...f.options, ...state.bodies.map(b => [b.key, b.name])] : f.planes ? [...f.options, ...constructed("plane").map(c => ["c:" + c.id, c.name])] : typeof f.options === "function" ? f.options(tool.values) : f.options;
       if (tool.own && !list.some(([value]) => value === tool.values[f.key])) list = [[tool.values[f.key], "As it is"], ...list];
-      const x = el("select", { id, onchange: () => { if (f.again) for (const g of t.fields) if (g.starts && tool.values[g.key] === g.starts(tool.values)) tool.values[g.key] = g.starts({ ...tool.values, [f.key]: x.value }); tool.values[f.key] = x.value; if (f.auto) tool.chooses = false; if (f.sketch) { delete tool.values.sites; showShape(); } if (f.sketch || f.again) renderPane(); } }, ...list.map(([value, textContent]) => el("option", { value, textContent })));
+      const x = el("select", { id, onchange: () => { if (f.again) { const start = (g, v) => startsWith({ ...g, value: g.starts(v) ?? "" }), next = { ...tool.values, [f.key]: x.value }; for (const g of t.fields) if (g.starts && tool.values[g.key] === start(g, tool.values)) tool.values[g.key] = start(g, next); } tool.values[f.key] = x.value; if (f.auto) tool.chooses = false; if (f.sketch) { delete tool.values.sites; showShape(); } if (f.sketch || f.again) renderPane(); } }, ...list.map(([value, textContent]) => el("option", { value, textContent })));
       if (typeof f.options === "function" && !list.some(([value]) => value === tool.values[f.key])) tool.values[f.key] = list[0]?.[0] || "";
       x.value = tool.values[f.key];
       box.append(x);
@@ -1385,6 +1449,7 @@ function paneTool() {
   form.addEventListener("input", tryTool);
   if (tool.kind === "boundary_fill") askCells();
   form.append(el("p", { className: "bad", id: "says", role: "alert", textContent: tool.error, hidden: !tool.error }));
+  if (t.tells) form.append(el("p", { className: "dim", id: "tells" }));
   tryTool();
   form.append(el("div", { className: "end" }, el("button", { type: "button", className: "second", textContent: "Cancel", onclick: endTool }), el("button", { className: "primary", textContent: "OK" })));
   out.push(form);
@@ -2087,6 +2152,8 @@ const page = {
   /** Draw every body in a colour of its own kind, b => [r, g, b]; null: as they are. */
   colour(to) { coloured = to; relook(); },
   length: x => long(x), area: x => wide(x), volume: x => unit3(x),
+  /** Lets a part draw over the view, also while it is closed: (g, w, h, camera). */
+  over(draw) { if (sketcher) (sketcher.over ||= []).push(draw); return () => sketcher?.redraw(); },
   button: (textContent, onclick, main) => el("button", { className: main ? "primary" : "second", textContent, onclick }),
   field: (text, value, given, dim) => {
     const id = "p-" + text.toLowerCase().replace(/\W+/g, "-"), x = el("input", { type: "text", id, value, spellcheck: false, oninput: () => given(x.value.trim()) });

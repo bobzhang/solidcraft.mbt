@@ -116,6 +116,8 @@ import variants from "./parts/variants.js";
 import outline from "./parts/outline.js";
 import stands from "./parts/stands.js";
 import studies from "./parts/studies.js";
+import cables from "./parts/cables.js";
+import clouds from "./parts/clouds.js";
 import timeline from "./parts/timeline.js";
 import viewfile from "./parts/viewfile.js";
 import shown from "./parts/shown.js";
@@ -123,4 +125,4 @@ import views from "./parts/views.js";
 import picture from "./parts/picture.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, standard, welds, replane, gears, studies, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, looks, sketches, unhide, frames, mesh, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved, words];
+export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, standard, welds, replane, gears, studies, cables, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, looks, sketches, unhide, frames, mesh, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, clouds, keeps, chosen, files, viewfile, robot, unsaved, words];

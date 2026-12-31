@@ -295,10 +295,25 @@ fn edge_again(s : Session, at : Json?, name : String) -> Json? {
       let names = b.edge_names()
       let p = b.place.point(saved)
       let near = BESIDE * @tess.body_size(brep)
+      let called = if name != "" &&
+        (if named { names.search(name) is None } else { like is Some(_) }) {
+        // A number in the name may be another one than here, and the pick no longer on its edge.
+        match b.locate_edge(name, p).0 {
+          At(e, ..) => Some(e)
+          _ => None
+        }
+      } else {
+        None
+      }
       for e, line in mesh.edges {
         guard (match way {
-          0 => like is Some(_) && names.get(e).map(unnumbered) == like
-          1 => name != "" && names.get(e) == Some(name)
+          0 =>
+            like is Some(_) &&
+            (match called {
+              Some(found) => found == e
+              None => names.get(e).map(unnumbered) == like
+            })
+          1 => name != "" && (names.get(e) == Some(name) || called == Some(e))
           _ => true
         }) else {
           continue
@@ -1287,6 +1302,7 @@ fn form_of(s : Session, index : Int32) -> (String, Form) raise {
     "construction_axis" | "construction_point" =>
       def_form(s, kind, fields, form)
     "sketch" => raise Unfit("Open the sketch to change it.")
+    "shaft_spline" => spline_form(s, fields, form)
     _ =>
       if !shaping_form(s, kind, fields, form) &&
         !surface_form(s, kind, fields, form) &&
@@ -1581,6 +1597,9 @@ fn fields_of_pick(name : String) -> Array[String] {
     "coped" => ["member"]
     "mates" => ["tools"]
     "a" | "b" => [name, "face_names"]
+    "spline_shaft" | "spline_shaft_start" =>
+      ["shaft", "shaft_start", "face_names"]
+    "spline_bore" | "spline_bore_start" => ["bore", "bore_start", "face_names"]
     _ => ["plane", "def"]
   }
 }

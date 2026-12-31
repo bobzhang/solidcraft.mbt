@@ -240,6 +240,13 @@ const QUAD_VS = HEAD + `
 uniform mat4 vp; uniform vec4 rect; uniform float z; out vec2 uv; out vec2 at;
 void main(){ vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); uv = c; at = rect.xy + c * rect.zw; gl_Position = vp * vec4(at, z, 1.0); }`;
 const SHADOW_FS = HEAD + `in vec2 uv; uniform sampler2D src; uniform float dark; out vec4 o; void main(){ o = vec4(0.0,0.0,0.0, texture(src, uv).r * dark); }`;
+/** Scanned points, and the lines and triangles between them. `at` is the place seen from `back`, to shade the triangles by. */
+const CLOUD_VS = `#version 300 es
+layout(location = 0) in vec3 p; layout(location = 1) in vec3 color; uniform mat4 vp; uniform vec3 shift; uniform float size; out vec3 ink; out vec3 at;
+void main() { at = p + shift; ink = color; gl_Position = vp * vec4(at, 1.0); gl_PointSize = size; }`;
+const CLOUD_FS = `#version 300 es
+precision highp float; in vec3 ink; in vec3 at; uniform vec3 back; uniform int faces; out vec4 o;
+void main() { float k = 1.0; if (faces == 1) { vec3 n = cross(dFdx(at), dFdy(at)); k = 0.55 + 0.45 * abs(dot(n / max(length(n), 1e-20), back)); } o = vec4(ink * k, 1.0); }`;
 /** A picture on a plane: its corners as bottom left, bottom right, top left, top right, and the way its file has it turned (EXIF, 1 to 8). */
 const PICTURE_VS = HEAD + `
 uniform mat4 vp; uniform vec3 c[4]; uniform float lift; uniform int turned; out vec2 uv;
@@ -314,8 +321,9 @@ export class View {
     this.picked = [NONE, NONE];
     this.cuts = []; // {normal, at, stripes}: what is past any of the planes is left out
     this.shading = null; // what the surfaces are looked at for, see setShading
-    this.lines = []; this.tints = []; this.beads = []; this.still = []; // see draw
+    this.lines = []; this.tints = []; this.beads = []; this.wires = []; this.still = []; // see draw
     this.pictures = []; // see setPictures
+    this.clouds = []; // see setClouds
     this.onCamera = () => {};
     this.programs = {};
     this.dirty = { scene: true, looks: true, shadow: true, frame: true };
@@ -362,6 +370,7 @@ export class View {
     this.#program("shadow", QUAD_VS, SHADOW_FS);
     this.#program("grid", QUAD_VS, GRID_FS);
     this.#program("picture", PICTURE_VS, PICTURE_FS);
+    this.#program("cloud", CLOUD_VS, CLOUD_FS);
     const gl = this.gl;
     this.shadowTex = [0, 1].map(() => this.#texture(gl.R8, SHADOW, SHADOW, gl.LINEAR));
     this.shadowFb = this.shadowTex.map(t => this.#framebuffer([t]));
@@ -416,7 +425,7 @@ export class View {
     if (this.shading) this.shading.plate = null;
     this.dirty.scene = this.dirty.looks = this.dirty.shadow = true;
     if (this.marks?.length) this.mark(this.marks);
-    if (this.drawn || this.beads.length || this.still.length) this.draw(this.drawn || {});
+    if (this.drawn || this.beads.length || this.still.length || this.wires.length) this.draw(this.drawn || {});
     this.redraw();
   }
   setLooks(looks) {
@@ -774,7 +783,7 @@ export class View {
     if (this.dirty.shadow && box) { this.#shadowMap(); this.dirty.shadow = false; }
 
     const diag = box ? V.len(V.sub(box.max, box.min)) : 100;
-    const [near, far] = this.cam.clipBounds(around(box, this.pictured)), aspect = w / h;
+    const [near, far] = this.cam.clipBounds(around(around(box, this.pictured), this.clouded)), aspect = w / h;
     const vp = matMul(this.cam.proj(aspect, near, far), this.cam.view(this.origin)), inv = matInv(vp);
     const VP = new Float32Array(vp), back = this.cam.back();
     this.vp = vp;
@@ -856,6 +865,7 @@ export class View {
         gl.depthFunc(gl.LEQUAL);
       }
     }
+    this.#drawClouds(VP, back, dpr);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     const ground = (box ? Math.min(box.min[2], 0) : 0) - 1e-3 * (1 + diag);
@@ -958,9 +968,9 @@ export class View {
     for (const l of this.lines) { gl.deleteVertexArray(l.lines); gl.deleteBuffer(l.b); }
     for (const l of this.tints) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.b); }
     this.lines = []; this.tints = [];
-    if ((this.drawn || this.beads.length || this.still.length) && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
+    if ((this.drawn || this.beads.length || this.still.length || this.wires.length) && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
     const o = this.origin, own = this.base?.meshes || this.meshes;
-    for (const same of Map.groupBy([...this.still, ...lines], l => [l.color, l.width, !!l.over, !!l.through].join()).values()) {
+    for (const same of Map.groupBy([...(this.still || []), ...this.wires, ...lines], l => [l.color, l.width, !!l.over, !!l.through].join()).values()) {
       const n = same.reduce((n, l) => n + Math.max(0, l.points.length - 1), 0), f = new Float32Array(n * 7), u = new Uint32Array(f.buffer);
       let at = 0;
       for (const { body = 0xffffffff, points: P } of same) for (let k = 1; k < P.length; k++, at += 7) {
@@ -1000,6 +1010,8 @@ export class View {
   /** Welds, drawn until the next call whatever else `draw` shows: [{ places, color }], the corners of triangles. */
   /** Lines drawn until the next call whatever else `draw` shows, as its `lines`. */
   setStill(list) { this.still = list; this.draw(this.drawn || {}); }
+  /** The same for the cable routes. */
+  setWires(list) { this.wires = list; this.draw(this.drawn || {}); }
   setBeads(list) { this.beads = list; this.draw(this.drawn || {}); }
   #drawTints(VP, back, cut) {
     if (!this.tints.length) return;
@@ -1021,6 +1033,41 @@ export class View {
     const all = list.flatMap(p => p.quads.flat());
     this.pictured = all.length ? { min: [0, 1, 2].map(k => Math.min(...all.map(v => v[k]))), max: [0, 1, 2].map(k => Math.max(...all.map(v => v[k]))) } : null;
     this.redraw();
+  }
+  /** Point clouds: { drawn, size, min, max, through }, `through` where bodies don't hide it. `drawn` keeps its buffers as long as it is the same: { origin, and dots, lines,
+   *  triangles as { positions, colors } }, positions from `origin`, colours up to 255; `size` in pixels of the page. */
+  setClouds(list) {
+    const gl = this.gl, had = new Map(this.clouds.map(c => [c.drawn, c.parts]));
+    const part = ({ positions, colors }, mode) => {
+      const vao = gl.createVertexArray(), buffers = [positions, colors].map((data, i) => {
+        const b = gl.createBuffer();
+        gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, i ? gl.UNSIGNED_BYTE : gl.FLOAT, !!i, 0, 0);
+        return b;
+      });
+      gl.bindVertexArray(null);
+      return { vao, buffers, mode, n: positions.length / 3 };
+    };
+    this.clouds = list.map(c => ({ ...c, parts: had.get(c.drawn) || [[c.drawn.dots, gl.POINTS], [c.drawn.lines, gl.LINES], [c.drawn.triangles, gl.TRIANGLES]].filter(([d]) => d.positions.length).map(p => part(...p)) }));
+    for (const [drawn, parts] of had) if (!list.some(c => c.drawn === drawn)) for (const p of parts) { gl.deleteVertexArray(p.vao); p.buffers.forEach(b => gl.deleteBuffer(b)); }
+    this.clouded = list.reduce((all, c) => around(all, c), null);
+    this.redraw();
+  }
+  #drawClouds(VP, back, dpr) {
+    if (!this.clouds.length) return;
+    const gl = this.gl, at = this.#use("cloud");
+    gl.uniformMatrix4fv(at.vp, false, VP);
+    gl.uniform3f(at.back, ...back);
+    for (const c of this.clouds) {
+      gl.uniform3f(at.shift, ...V.sub(c.drawn.origin, this.origin));
+      // What a body hides, first and smaller.
+      for (const hidden of c.through ? [1, 0] : [0]) {
+        gl.uniform1f(at.size, Math.max(1, c.size * dpr * (hidden ? 0.5 : 1)));
+        if (hidden) { gl.disable(gl.DEPTH_TEST); gl.depthMask(false); }
+        for (const p of c.parts) { gl.uniform1i(at.faces, p.mode === gl.TRIANGLES ? 1 : 0); gl.bindVertexArray(p.vao); gl.drawArrays(p.mode, 0, p.n); }
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+      }
+    }
   }
   #pictureTexture(image) {
     const gl = this.gl, t = gl.createTexture(), finer = gl.getExtension("EXT_texture_filter_anisotropic");
@@ -1216,7 +1263,7 @@ export class View {
   }
   aspect() { const r = this.canvas.getBoundingClientRect(); return r.width / Math.max(r.height, 1); }
   fit(only, time) {
-    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only) || (only ? null : this.pictured)); // where it is turning to
+    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only) || (only ? null : around(this.pictured, this.clouded))); // where it is turning to
     if (c) time === 0 ? ((this.anim = null), (this.cam = c), this.redraw()) : this.moveTo(c, time);
   }
   /** `c` moved to show the box in the part of the canvas that no panel covers. */
@@ -1240,7 +1287,7 @@ export class View {
   look(name) {
     const c = (this.anim?.to || this.cam).copy();
     c.setView(name);
-    this.moveTo((name === "home" && this.framed(c, this.bounds())) || c);
+    this.moveTo((name === "home" && this.framed(c, this.bounds() || around(this.pictured, this.clouded))) || c);
   }
 }
 export { V, VIEWS, frame, setFrame, sideOf };

@@ -1037,12 +1037,12 @@
   "plugin.screens": {"name": "List Plugin Screens", "have": "outside", "why": "Programs, files and windows of the computer, out of reach of a web page."}
 },
 "pointcloud": {
-  "pointcloud.delete": {"name": "Delete Point Cloud", "have": "no"},
-  "pointcloud.deviation": {"name": "Point Cloud Deviation", "have": "no"},
-  "pointcloud.edit": {"name": "Edit Point Cloud", "have": "no"},
-  "pointcloud.insert": {"name": "Insert Point Cloud", "have": "no"},
-  "pointcloud.list": {"name": "Point Clouds", "have": "no"},
-  "pointcloud.reload": {"name": "Reload Point Cloud", "have": "no"}
+  "pointcloud.delete": {"name": "Delete Point Cloud", "have": "page", "by": "part:clouds:do: \"delete\""},
+  "pointcloud.deviation": {"name": "Point Cloud Deviation", "have": "page", "by": "part:clouds:\"cloud_deviation\""},
+  "pointcloud.edit": {"name": "Edit Point Cloud", "have": "page", "by": "part:clouds:do: \"edit\""},
+  "pointcloud.insert": {"name": "Insert Point Cloud", "have": "page", "by": "part:clouds:do: \"insert\""},
+  "pointcloud.list": {"name": "Point Clouds", "have": "page", "by": "part:clouds:page.call(\"clouds\")"},
+  "pointcloud.reload": {"name": "Reload Point Cloud", "have": "page", "by": "part:clouds:do: \"reload\""}
 },
 "pulley": {
   "pulley.insert": {"name": "Insert Pulley", "have": "page", "by": "part:gears:Timing pulley"}
@@ -1145,7 +1145,7 @@
   "settings.profile.save": {"name": "Save Settings Profile", "have": "no"}
 },
 "shaft_spline": {
-  "shaft_spline.insert": {"name": "Shaft Spline", "have": "engine", "by": "kind:shaft_spline"}
+  "shaft_spline.insert": {"name": "Shaft Spline", "have": "page", "by": "tool:shaft_spline"}
 },
 "storage": {
   "storage.delete_blob": {"name": "Delete Plugin File", "have": "outside", "why": "The plugins' own storage."},
@@ -1262,20 +1262,20 @@
   "view.review": {"name": "Review", "have": "no"}
 },
 "weld": {
-  "weld.create": {"name": "Weld", "have": "partly", "by": "part:welds:Lay a weld", "why": "Fillet welds along straight edges. Butt, edge, seam, plug, spot, stud, surfacing and tack welds, passes, corners where beads meet and curved joints are refused in words, and symbols aren't drawn."},
+  "weld.create": {"name": "Weld", "have": "partly", "by": "part:welds:Lay a weld", "why": "Fillet welds along straight edges. All around, in passes, corners wrapped or mitred. Butt, edge, seam, plug, spot, stud, surfacing and tack welds can't be made on the page, nor stretches of a joint."},
   "weld.delete": {"name": "Delete Weld", "have": "page", "by": "part:welds:act: \"delete\""},
-  "weld.copy": {"name": "Copy Weld", "have": "no"},
+  "weld.copy": {"name": "Copy Weld", "have": "page", "by": "part:welds:Copying the weld"},
   "weld.suppress": {"name": "Suppress Weld", "have": "page", "by": "part:welds:act: \"suppress\""},
-  "weld.to_bodies": {"name": "Convert Welds to Bodies", "have": "no"},
-  "weld.symbol.delete": {"name": "Delete Weld Symbol", "have": "no"},
+  "weld.to_bodies": {"name": "Convert Welds to Bodies", "have": "page", "by": "part:welds:Make bodies of the beads"},
+  "weld.symbol.delete": {"name": "Delete Weld Symbol", "have": "page", "by": "part:welds:act: \"symbols\""},
   "weld.edit": {"name": "Edit Welds", "have": "partly", "by": "part:welds:Write it to these welds", "why": "Not the tests a weld is to pass."},
   "weld.execution_class": {"name": "Execution Class", "have": "page", "by": "part:welds:Execution class"},
   "weld.sequence": {"name": "Weld Sequence", "have": "page", "by": "part:welds:act: \"order\""},
-  "weld.size_up_to": {"name": "Size Up To", "have": "no"},
+  "weld.size_up_to": {"name": "Size Up To", "have": "page", "by": "part:welds:weld_size"},
   "weld.status": {"name": "Weld Status", "have": "page", "by": "part:welds:no_longer_fits"},
-  "weld.symbol.place": {"name": "Move Weld Symbol", "have": "no"},
-  "weld.symbol.look": {"name": "Weld Symbol Look", "have": "no"},
-  "weld.symbol.visibility": {"name": "Show or Hide Weld Symbols", "have": "no"},
+  "weld.symbol.place": {"name": "Move Weld Symbol", "have": "page", "by": "part:welds:Moving the symbol"},
+  "weld.symbol.look": {"name": "Weld Symbol Look", "have": "page", "by": "part:welds:act: \"look\""},
+  "weld.symbol.visibility": {"name": "Show or Hide Weld Symbols", "have": "page", "by": "part:welds:act: \"show\""},
   "weld.export": {"name": "Export Welds", "have": "page", "by": "part:welds:weld_file"},
   "weld.import_points": {"name": "Import Weld Points", "have": "no"}
 },
@@ -1337,12 +1337,12 @@
   "markup.delete": {"name": "Delete Markup", "have": "no"}
 },
 "route": {
-  "route.check": {"name": "Route Check", "have": "no"},
-  "route.create": {"name": "New Cable Route", "have": "no"},
-  "route.list": {"name": "List Cable Routes", "have": "no"},
-  "route.edit": {"name": "Edit Cable Route", "have": "no"},
-  "route.accept": {"name": "Accept Cable Installation", "have": "no"},
-  "route.delete": {"name": "Delete Cable Route", "have": "no"},
+  "route.check": {"name": "Route Check", "have": "page", "by": "part:cables:async function check()"},
+  "route.create": {"name": "New Cable Route", "have": "page", "by": "part:cables:New cable route…"},
+  "route.list": {"name": "List Cable Routes", "have": "page", "by": "part:cables:Cable routes"},
+  "route.edit": {"name": "Edit Cable Route", "have": "page", "by": "part:cables:Changing the cable route"},
+  "route.accept": {"name": "Accept Cable Installation", "have": "page", "by": "part:cables:Keep this as its installation"},
+  "route.delete": {"name": "Delete Cable Route", "have": "page", "by": "part:cables:Deleting the cable route"},
   "route.body": {"name": "Cable Body", "have": "no"}
 },
 "named_selection": {

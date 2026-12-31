@@ -732,6 +732,7 @@ export class Sketcher {
     g.setTransform(k, 0, 0, k, 0, 0);
     g.clearRect(0, 0, w, h);
     if (this.constructs?.length && !this.on) this.#constructs(g, w, h);
+    if (!this.on) for (const over of this.over || []) over(g, w, h, this.view.cam);
     if (this.measured) this.#measured(g, w, h);
     if (this.spots?.length) this.#spots(g, w, h);
     const s = this.state || this.shape;

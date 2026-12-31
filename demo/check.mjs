@@ -450,6 +450,10 @@ if (!names.length) {
   step("data", { act: "edit", ids: [id], set: { wps: "WPS-017" }, clear: ["process"] }, d => d.welds[0].settings.wps === "WPS-017" && !d.welds[0].settings.process);
   step("class", { act: "class", class: "EXC2" }, d => d.weld_execution_class === "EXC2"); step("order", { act: "order", ids: [id] }, () => list(e).order.length === 1); step("delete", { act: "delete", ids: [id] }, d => !d.welds?.length);
   const no = e.weld(lay({ weld_type: "butt", size: {} })); check(`a butt weld is refused: ${no}`, no !== "" && !no.startsWith("{") && file(e) === after);
+  { const twice = e.weld(J({ act: "copy", id, offset: [0, 0, 0] })); check(`a copy in place: ${twice}`, /twice/.test(twice) && file(e) === after); }
+  step("its bead a body", { act: "bodies", ids: [id] }, d => d.features.length === 3 && list(e).welds[0].status === "converted");
+  step("a look", { act: "look", id, look: { colour: [200, 30, 30], font_size: 20 } }, d => d.welds[0].settings.symbol_look?.font_size === 20); step("all looks", { act: "look", look: { line_width: 2 } }, d => d.weld_symbol_look?.line_width === 2);
+  step("a place", { act: "place", id, offset: [2, 30, -4], along: 0.25 }, d => J(d.welds[0].symbol_place) === J({ offset: [2, 30, -4], along: 0.25 })); step("hidden", { act: "show", ids: [id], on: false }, d => J(d.visibility?.hidden_weld_symbols) === J([id])); step("its symbol deleted", { act: "symbols", ids: [id], on: false }, d => d.welds[0].symbol_deleted === true);
   check("the list as a file", /"W1"|"1"/.test(JSON.parse(e.weld_file("csv")).text ?? "")); e.undo(); check("undo takes it out", file(e) === was);
   console.log(wrong.length ? `welds differ: ${wrong.join("; ")}` : "a weld is in the file, stands with its bead when it is opened again, and goes with undo");
   if (wrong.length) failed++;
@@ -674,11 +678,55 @@ if (!names.length) {
     const plain = a.ok({}); check(`${what}: OK: ${J([plain.why, plain.names, plain.note])}`, plain.why === "" && J(plain.names) === names && plain.places === 1 && !plain.note && plain.body === b.first.body);
     const other = (await look(was)).ok({ [change]: "0.2" }), same = b.ok({ [change]: "0.2" }); check(`${what}: another size: ${J([other.why, other.names, other.note])}`, other.why === "" && J(other.names) === names && other.places === 1 && !other.note && other.body === same.body);
   }
-  // Its place is as near to two like edges: neither is marked, nor the one that has the name.
+  // Its place is as near to two like edges: it is found as SolidCraft finds it, with a word, and the tool marks that one.
   design.features[0].sketch.points[2].pos = [14.94, 0.03];
   const tie = await look({ type: "fillet", edges: [[-2.333831507843543, -13.235816200484075, 0.015]], edge_names: [edge("F4:blend(F2:side:c1~4)")], radius: "0.005" });
-  check(`refused between two: ${J([tie.first.note, tie.form.edges, tie.form.lost])}`, /finding the edge/.test(tie.first.note) && !tie.form.edges.length && tie.form.lost.includes("edges"));
+  const kept = tie.ok({}); check(`between two: ${J([tie.first.note, tie.first.body, tie.form.edges, kept])}`, /found by geometry/.test(tie.first.note) && tie.form.edges.length === 1 && kept.why === "" && kept.body === tie.first.body);
   console.log(wrong.length ? `a step that goes by the place: not so: ${wrong.join("; ")}` : "a step that goes by the place picked is shown there, and gets the present name with OK");
+  if (wrong.length) failed++;
+}
+// A cable route stays in the file with all it has, a cable's installation too, and each change is one undo.
+if (!names.length) {
+  const wrong = [], check = (what, right) => { if (!right) wrong.push(what); }, J = JSON.stringify, grid = at => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [...at, 1]];
+  const box = (id, component, size) => ({ id, name: `Box${id}`, type: "box", corner: [0, 0, 0], length: size[0], width: size[1], height: size[2], operation: "new_body", body_names: [`Part${component}`], component });
+  const design = { format: "solidcraft/99", name: "cable", units: "mm", next_id: 30, params: [], features: [box(10, 1, ["60", "40", "10"]), box(11, 2, ["20", "20", "20"])], components: [1, 2].map(id => ({ id, name: `C${id}`, parent: 0 })), occurrences: [1, 2].map(id => ({ id: 20 + id, component: id, parent: 0, name: `C${id}:1`, grounded: true, transform: grid([id === 2 ? 100 : 0, 0, 0]) })) };
+  const begin = async bytes => { const e = (await WebAssembly.instantiate(module, {})).exports; e.reserve(bytes.length); new Uint8Array(e.memory.buffer, 0, bytes.length).set(bytes); check("it opens", e.open(bytes.length, "cable") === ""); e.state(); return e; };
+  const file = e => { const n = e.save(); return Buffer.from(new Uint8Array(e.memory.buffer, 0, n)).toString(); }, list = e => JSON.parse(e.cable_routes()), e = await begin(Buffer.from(J(design))), was = file(e);
+  const step = (what, change, right) => { const before = file(e), got = e.route_do(J(change)); check(`${what}: ${got}`, got === "" && right(list(e)[0])); const now = file(e); e.undo(); check(`undo of: ${what}`, file(e) === before); e.redo(); check(`redo of: ${what}`, file(e) === now); };
+  step("made", { do: "create", anchors: [{ path: [21], at: [30, 20, 10], direction: [0, 0, 1] }, { path: [22], at: [110, 10, 20], direction: [0, 0, -1] }], od: 5, cut: 160 }, r => r?.anchors.length === 2 && Math.abs(r.lengths[0] - 160) < 1e-9);
+  const route = list(e)[0]?.id, said = JSON.parse(e.route_check(J({ route, against: [[22]], body: true }))); check(`checked: ${said.error}`, said.cable?.tightest?.mm > 0 && ["apart", "overlaps"].includes(said.overlaps?.[0].verdict));
+  step("installed", { do: "accept", route }, r => r?.accepted); step("named", { do: "rename", route, name: "Harness" }, r => r?.name === "Harness" && r.accepted); const all = file(e), again = await begin(Buffer.from(all)); check("in the file", file(again) === all && J(list(again)) === J(list(e)));
+  step("deleted", { do: "delete", route }, r => !r); check("a design without routes has none", !/rout/.test(was));
+  console.log(wrong.length ? `cable routes: not so: ${wrong.join("; ")}` : "a cable route stays in the file with its installation, and each change is one undo");
+  if (wrong.length) failed++;
+}
+// An edge of a chamfer that a notch cut in pieces: a step keeps its name, so that it is refused rather than on another piece after a change.
+if (!names.length) {
+  const J = JSON.stringify, box = (id, corner, [length, width, height], operation) => ({ type: "box", corner, length, width, height, operation, id, name: `S${id}`, suppressed: false, ...(operation === "cut" ? {} : { body_names: ["A"] }) });
+  const design = { format: "solidcraft/98", name: "band", units: "mm", params: [], features: [box(1, ["0", "0", "0"], ["40", "30", "10"], "new_body"), box(2, ["15", "-1", "6"], ["8", "12", "10"], "cut"), { type: "chamfer", edges: [[5, 0, 10], [30, 0, 10]], distance: "0.8", id: 3, name: "S3", suppressed: false }], next_id: 5 };
+  // The edge by SolidCraft's name for it, though the pick saved with it is on the other piece now.
+  const old = { type: "chamfer", id: 9, name: "C", suppressed: false, edges: [[7.5, 0.8, 10]], edge_names: ["F1:+z|F3:blend(F1:+z|F1:-y~2)#[F1:+x,F2:+x]"], distance: "0.1", tangent_chain: false };
+  const begin = async d => { const e = (await WebAssembly.instantiate(module, {})).exports, text = Buffer.from(J(d)); e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); const why = e.open(text.length, "band"); return [e, why, JSON.parse(e.state()).bodies[0].key]; };
+  const [two] = await begin({ ...design, features: [...design.features, old], next_id: 12 }), form = JSON.parse(two.step_form(3)), [e, why, body] = await begin(design);
+  const said = e.add(J({ kind: "chamfer", title: "Chamfer", fields: { distance: "0.1" }, edges: [{ body, edge: form.edges[0]?.edge, point: [31.5, 0.8, 10] }], bodies: [], spots: [] })), made = JSON.parse(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString()).features.at(-1);
+  const good = why === "" && said === "" && made.type === "chamfer" && Math.abs(made.edges[0][0] - 31.5) < 1e-9 && made.edge_names?.[0].includes(":blend(");
+  console.log(good ? "an edge of a chamfer in pieces is found by its name, and saved with one" : `an edge of a chamfer in pieces: not so: ${J([why, said, made, form.edges])}`); if (!good) failed++;
+}
+// Shaft Splines from the tool: SolidCraft's shaft_spline.insert writes these steps for the same numbers.
+if (!names.length) {
+  const wrong = [], check = (what, right) => { if (!right) wrong.push(what); }, J = JSON.stringify, sorted = f => J(Object.fromEntries(Object.entries(f).filter(([k]) => !["id", "suppressed", "param_names"].includes(k)).sort(([a], [b]) => (a < b ? -1 : 1))));
+  const cut = {"name": "Shaft Spline1", "face_names": ["F1:side", "F1:bottom"], "type": "shaft_spline", "shaft": [0, 16.5, 8], "shaft_start": [8.25, 0, 0], "form": "straight", "make": "shaft", "teeth": "6", "length": "20 mm", "major_diameter": "33 mm", "minor_diameter": "28 mm", "tooth_width": "6 mm", "root_round": "0 mm", "tip_corner": "plain", "major_clearance": "0.3 mm", "minor_clearance": "0.2 mm", "hub_tip_round": "0 mm", "side_clearance": "0.05 mm", "hub_root_round": "0 mm", "master": "none"}, two = {"name": "Shaft Spline1", "body_names": ["Spline Shaft", "Spline Hub"], "type": "shaft_spline", "form": "straight", "make": "both", "teeth": "6", "length": "20 mm", "major_diameter": "28 mm", "minor_diameter": "23 mm", "tooth_width": "6 mm", "root_round": "0 mm", "tip_corner": "plain", "major_clearance": "0.3 mm", "minor_clearance": "0.2 mm", "hub_tip_round": "0 mm", "side_clearance": "0.05 mm", "hub_root_round": "0 mm", "hub_diameter": "40 mm", "master": "tooth_out", "master_angle": "30 deg"};
+  const design = { format: "solidcraft/99", name: "spline", units: "mm", next_id: 9, params: [], features: [{ id: 1, name: "Shaft", type: "cylinder", base: [0, 0, 0], axis: [0, 0, 1], radius: "16.5", height: "60", operation: "new_body", body_names: ["Shaft"], suppressed: false }] };
+  for (const [what, want] of [["cut", cut], ["two new", two]]) {
+    const e = (await WebAssembly.instantiate(module, {})).exports, text = Buffer.from(J(design)), last = () => JSON.parse(Buffer.from(new Uint8Array(e.memory.buffer, 0, e.save())).toString()).features.at(-1);
+    e.reserve(text.length); new Uint8Array(e.memory.buffer, 0, text.length).set(text); check("it opens", e.open(text.length, "spline") === "");
+    const body = JSON.parse(e.state()).bodies[0].key, face = JSON.parse(e.faces(0)).findIndex(f => f.name.endsWith(":side"));
+    const { type, name, form, make, tip_corner, master, shaft, shaft_start, face_names, body_names, ...sizes } = want, picks = shaft ? { spline_shaft: { body, face, point: shaft } } : {};
+    check(`${what}: made`, e.add(J({ kind: type, title: "Shaft Spline", fields: { form, make, tip_corner, master, ...sizes, ...picks }, edges: [], bodies: [], spots: [] })) === "");
+    e.state(); const made = last(), again = JSON.parse(e.step_form(1)); check(`${what}: ${sorted(made)}`, sorted(made) === sorted(want));
+    check(`${what}: with OK the same: ${J(again).slice(0, 300)}`, !again.error && !again.lost.length && e.redefine(1, J({ ...again, title: name }), 2) === "" && J(last()) === J(made));
+  }
+  console.log(wrong.length ? `shaft splines: not so: ${wrong.join("; ")}` : "shaft splines from the tool are saved as SolidCraft writes them");
   if (wrong.length) failed++;
 }
 if (!names.length) {

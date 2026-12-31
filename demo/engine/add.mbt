@@ -405,6 +405,11 @@ fn new_feature(
       }
       inputs = 1 + more
     }
+    "shaft_spline" => {
+      let counted = spline_fields(s, given, fields)
+      inputs = counted.0
+      bodies = counted.1
+    }
     "rib" => {
       let along = sketch_in(s, typed(given, "path_sketch"))
       fields["sketch"] = Json::number(along.id.to_double())
