@@ -426,11 +426,6 @@ fn ThreadOn::end_rings(
       }
       continue
     }
-    let end = if (tip.at - self.wall.origin).dot(self.wall.axis) == self.start {
-      self.wall.lo
-    } else {
-      self.wall.hi
-    }
     let at_wall = {
       ..tip,
       at: self.wall.origin +
@@ -442,7 +437,6 @@ fn ThreadOn::end_rings(
         },
       ),
     }
-    ignore(end)
     match at_wall.opening(brep, self.wall.radius, internal) {
       None =>
         if tip.chamfer(radius, internal, ask.modeled) is Some(cone) {
@@ -452,6 +446,12 @@ fn ThreadOn::end_rings(
         let moved = { ..tip, room: fmax(tip.room + open.rise, 0.0), }
         guard moved.chamfer(radius, internal, ask.modeled) is Some(cone) else {
           continue
+        }
+        // Here SolidCraft cuts more than its own rule for such an end says.
+        if ask.modeled && !internal && 2.0 * open.rise > cone.2 {
+          raise NotCovered(
+            "a chamfered end on a modelled thread of a shaft whose end is chamfered already",
+          )
         }
         let s = if internal { 1.0 } else { -1.0 }
         let wide = cone.0 + s * cone.1

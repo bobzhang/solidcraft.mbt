@@ -12,6 +12,8 @@ priv struct RunOn {
   crv : Crv
   t0 : Double
   t1 : Double
+  /// A ring's seam goes all round its tube.
+  closed : Bool
 }
 
 ///|
@@ -20,7 +22,7 @@ priv struct RunOn {
 fn Work::run_seams_on(self : Work) -> Unit {
   let eps = self.eps
   for i, f in self.faces {
-    if !(f.srf is (Cylinder(_, ..) | Cone(_, ..))) {
+    if !(f.srf is (Cylinder(_, ..) | Cone(_, ..) | Torus(_, ..))) {
       continue
     }
     guard f.srf.axis() is Some(a) else { continue }
@@ -48,8 +50,9 @@ fn Work::run_seams_on(self : Work) -> Unit {
       } else {
         f.box.common(g.box, 2.0 * eps)
       }
-      guard same_surface(f.srf, g.srf, here.center(), here.diagonal(), eps)
-        is Some(_) else {
+      guard same_within(f.srf, g.srf, here, eps) is Some(_) else { continue }
+      if f.by_form() || g.by_form() {
+        // (these aren't joined)
         continue
       }
       // the heights the face spans, along the seam's axis
@@ -58,6 +61,24 @@ fn Work::run_seams_on(self : Work) -> Unit {
       let mut z0 = at - half
       let mut z1 = at + half
       let (e, t) = a.spoke(lo)
+      if f.srf is Torus(_, big~, r~) {
+        // a circle round the tube
+        let c : ConicCrv = { o: along(a.o, big, e), x: e, y: a.z, a: r, b: r, }
+        let mids = [0.25, 0.75].map(k => Conic(c).at(TAU * k))
+        if mids.all(m => self.on_seam(g, m)) {
+          continue
+        }
+        if self.cut_by_a_seam(g, a, e, t) {
+          self.seams.push({
+            face: j,
+            crv: Conic(c),
+            t0: 0.0,
+            t1: TAU,
+            closed: true,
+          })
+        }
+        continue
+      }
       let (r0, k) = match f.srf {
         Cylinder(_, r~) => (r, 0.0)
         Cone(_, r0~, k~, ..) => (r0, k)
@@ -79,43 +100,63 @@ fn Work::run_seams_on(self : Work) -> Unit {
       if self.on_seam(g, m) {
         continue
       }
-      let mut runs = false
-      for l in g.loops {
-        for u in l {
-          let x = self.edges[u.edge]
-          match
-            curve_field(
-              x.crv,
-              x.t0,
-              x.t1,
-              p => ((p - a.o).dot(t), t),
-              if x.crv is Line(_, _) {
-                0
-              } else {
-                1
-              },
-              eps,
-            ) {
-            // (not one straight across the axis from it, in the same plane)
-            Along =>
-              if (x.crv.at(0.5 * (x.t0 + x.t1)) - a.o).dot(e) > 0.0 {
-                runs = true
-              }
-            At(ts) =>
-              for s in ts {
-                let p = x.crv.at(s)
-                if (p - a.o).dot(e) > 0.0 && !self.at_end(x, p) {
-                  self.cut(u.edge, s, self.vertex(p))
-                }
-              }
-          }
-        }
-      }
-      if !runs {
-        self.seams.push({ face: j, crv: Line(p, q - p), t0: 0.0, t1: 1.0, })
+      if self.cut_by_a_seam(g, a, e, t) {
+        self.seams.push({
+          face: j,
+          crv: Line(p, q - p),
+          t0: 0.0,
+          t1: 1.0,
+          closed: false,
+        })
       }
     }
   }
+}
+
+///|
+/// Cuts the edges of a face where the seam at the angle `e` about the axis comes over them (`t`
+/// is the way the turn goes there). False where one of them runs along it.
+fn Work::cut_by_a_seam(
+  self : Work,
+  g : Fac,
+  a : Axis,
+  e : @values.Vec3,
+  t : @values.Vec3,
+) -> Bool {
+  let eps = self.eps
+  let mut runs = false
+  for l in g.loops {
+    for u in l {
+      let x = self.edges[u.edge]
+      match
+        curve_field(
+          x.crv,
+          x.t0,
+          x.t1,
+          p => ((p - a.o).dot(t), t),
+          if x.crv is Line(_, _) {
+            0
+          } else {
+            1
+          },
+          eps,
+        ) {
+        // (not one straight across the axis from it, in the same plane)
+        Along =>
+          if (x.crv.at(0.5 * (x.t0 + x.t1)) - a.o).dot(e) > 0.0 {
+            runs = true
+          }
+        At(ts) =>
+          for s in ts {
+            let p = x.crv.at(s)
+            if (p - a.o).dot(e) > 0.0 && !self.at_end(x, p) {
+              self.cut(u.edge, s, self.vertex(p))
+            }
+          }
+      }
+    }
+  }
+  !runs
 }
 
 ///|
@@ -136,8 +177,7 @@ fn Work::bridged(self : Work, f : Fac, g : Fac) -> Bool {
       h.box.meets(k.box, self.eps) &&
       ({
         let here = h.box.common(k.box, 2.0 * self.eps)
-        same_surface(k.srf, h.srf, here.center(), here.diagonal(), self.eps)
-        is Some(_)
+        same_within(k.srf, h.srf, here, self.eps) is Some(_)
       })
     })
   })
@@ -166,7 +206,7 @@ fn Work::draw_seams(self : Work) -> Unit raise BooleanError {
         crv: s.crv,
         t0: s.t0,
         t1: s.t1,
-        closed: false,
+        closed: s.closed,
         tangent: false,
         traced: false,
       },

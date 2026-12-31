@@ -7,6 +7,8 @@ priv struct Sketching {
   mut sketch : @sketch.Sketch
   /// The sketch of the design this is, by its index there; `None` for a new one.
   index : Int32?
+  /// The component it is in; the plane is in that one's frame.
+  component : UInt64
   plane : @values.Plane
   /// The plane as files have it, for a new sketch.
   plane_json : Json
@@ -54,43 +56,14 @@ pub fn sketch_begin(text : String) -> String {
         }
         (Some(index), plane, Json::null())
       }
-      { "plane": String(name), .. } => {
-        guard @values.Plane::named(name) is Some(plane) else {
-          raise Unfit("There is no plane \{name}.")
-        }
-        (
-          None,
-          plane,
-          Json::object({ "type": "origin", "name": Json::string(name) }),
-        )
-      }
-      { "construct": id, .. } => {
-        guard constructed(s, Some(Json::object(asked)))
-          is Some((_, Plane(plane))) else {
-          raise Unfit("A sketch needs a plane.")
-        }
-        (None, plane, { "type": "construction", "feature": id })
-      }
-      { "face": Object(_), .. } => {
-        // A plane at a distance from a face does not go with it yet.
-        let (plane, kept) = face_plane(s, asked)
-        let kept : Json = match (asked.get("offset"), kept) {
-          (Some(String(offset)), Object({ "plane": plane, .. })) if !no_length(
-              s, offset,
-            ) => { "type": "custom", "plane": plane }
-          _ => kept
-        }
+      _ => {
+        let (plane, kept) = plane_asked(s, asked)
         (None, plane, kept)
       }
-      _ => raise Unfit("No plane was given.")
     }
     let (plane, plane_json) = match asked.get("offset") {
       Some(String(offset)) if index is None && !no_length(s, offset) => {
-        let beside : Json = {
-          "type": "offset",
-          "base": plane_json,
-          "distance": Json::string(in_units(s, offset.trim().to_owned())),
-        }
+        let beside = beside(s, plane_json, offset)
         (plane_of(s, beside), beside)
       }
       _ => (plane, plane_json)
@@ -102,6 +75,10 @@ pub fn sketch_begin(text : String) -> String {
     let report = sketch.solve()
     sketching.val = Some({
       sketch,
+      component: match index {
+        Some(i) => s.model.design.sketches[i].component
+        None => s.active.component
+      },
       index,
       plane,
       plane_json,
@@ -182,7 +159,7 @@ pub fn sketch_do(text : String) -> String {
     if !report.ok() {
       raise Unfit(failure(k, report))
     }
-    if !links_held(kept.0, k.sketch) {
+    if !(what is ("link" | "relink")) && !links_held(kept.0, k.sketch) {
       raise Unfit(
         "These lines follow a body or are letters, so they go or stay together. Break the link to change them.",
       )
@@ -549,6 +526,7 @@ fn act(
     }
     "tie" => @sketchedit.tie_ends(sk) |> ignore
     "driven" => drives(k, typed(asked, "id"))
+    "name" => name_measured(k, typed(asked, "id"), typed(asked, "name"))
     "diameter" => {
       guard session.val is Some(s) else { raise Unfit("No design is open.") }
       across(k, s, typed(asked, "id"))
@@ -630,6 +608,7 @@ fn act(
       if !shape(k, what, asked) &&
         !splined(k, what, asked) &&
         !linked(k, what, asked) &&
+        !seen_so(k, what, asked) &&
         !guided(k, what, asked) {
         return change(k, what, asked)
       }
@@ -679,6 +658,28 @@ fn drives(k : Sketching, id : String) -> Unit raise {
   if sk.copy().solve().redundant.contains(id) {
     raise Unfit("The rest gives this size already: it can only measure.")
   }
+}
+
+///|
+/// Give a dimension that only measures a name, by which formulas can read it.
+fn name_measured(k : Sketching, id : String, name : String) -> Unit raise {
+  guard session.val is Some(s) &&
+    k.sketch.constraints.iter().find_first(c => c.id == id) is Some(c) &&
+    c.driven &&
+    c.kind.value() is Some(_) else {
+    raise Unfit("Only a size that measures can be given a name here.")
+  }
+  if c.driven_param is Some(old) {
+    raise Unfit("It is called \{old} already: rename it in the Parameters.")
+  }
+  // Two sizes of this sketch, before the design has either name.
+  if k.sketch.constraints.any(o => o.driven_param is Some(n) && n == name) ||
+    s.model.design.parameters().any(p => p.name == name) {
+    raise Unfit("There is a parameter \{name} already.")
+  }
+  // The design knows which names are free and allowed.
+  s.model.design.copy().set_parameter(name, "1") |> ignore
+  c.driven_param = Some(name)
 }
 
 ///|
@@ -1048,12 +1049,25 @@ pub fn sketch_drag(p : Int32, x : Double, y : Double, phase : Int32) -> Bool {
 }
 
 ///|
-/// Put the text of the dimension `id` at a place.
+/// Put the text of the dimension `id` at a place; `phase` as with `sketch_drag`.
 #export_name("sketch_label")
-pub fn sketch_label(id : String, x : Double, y : Double) -> Unit {
-  guard sketching.val is Some(k) && x.abs() < 1.0e6 && y.abs() < 1.0e6 else {
+pub fn sketch_label(id : String, x : Double, y : Double, phase : Int32) -> Unit {
+  guard sketching.val is Some(k) else { return }
+  if phase == 0 || k.dragged is None {
+    k.dragged = Some(k.sketch.copy())
+  }
+  guard k.dragged is Some(start) else { return }
+  if phase == 3 {
+    k.sketch = start
+    k.dragged = None
     return
   }
+  if phase == 2 {
+    k.undo.push((start, k.typed.copy()))
+    k.redo.clear()
+    k.dragged = None
+  }
+  guard x.abs() < 1.0e6 && y.abs() < 1.0e6 else { return }
   let at = @values.vec2(x, y)
   for c in k.sketch.constraints {
     if c.id == id && @dims.dim_frame_at(k.sketch, c.kind, None) is Some(frame) {
@@ -1193,6 +1207,14 @@ pub fn sketch_state() -> String {
   guard sketching.val is Some(k) else { return "null" }
   let out = drawing(k)
   out["new"] = Json::boolean(k.index is None)
+  out["follows"] = Json::boolean(
+    k.sketch.curves.any(c => {
+      c.link is Some(id) && !(k.sketch.link(id) is Some({ kind: Text, .. }))
+    }) ||
+    k.sketch.points.any(p => {
+      p.link is Some(id) && !(k.sketch.link(id) is Some({ kind: Text, .. }))
+    }),
+  )
   out["free"] = whole(k.report.shown_dof())
   out["note"] = Json::string(told.val)
   let ends = @sketchedit.loose_ends(k.sketch)
@@ -1200,6 +1222,8 @@ pub fn sketch_state() -> String {
   out["untied"] = Json::array(ends.untied.map(t => whole(t.point())))
   out["texts"] = Json::object(texts_of(k.sketch))
   out["formulas"] = formulas_shown(k.sketch)
+  out["view"] = view_shown(k.sketch)
+  out["links"] = links_shown(k.sketch)
   out["groups"] = groups_of(k.sketch)
   out["offsets"] = offsets_of(k.sketch)
   out["canUndo"] = Json::boolean(!k.undo.is_empty())
@@ -1231,6 +1255,7 @@ pub fn sketch_shape(id : String) -> String {
       index: Some(index),
       plane,
       plane_json: Json::null(),
+      component: s.model.design.sketches[index].component,
       typed: Map([]),
       undo: [],
       redo: [],
@@ -1261,11 +1286,13 @@ fn drawing(k : Sketching) -> Map[String, Json] {
   let done = (list : Array[Bool], i : Int32) => {
     Json::boolean(list.get(i).unwrap_or(false))
   }
+  let (curves_gone, points_gone) = unseen(sk)
   let points = sk.points.mapi((i, p) => {
     Json::object({
       "at": two(p.pos),
       "fixed": Json::boolean(p.fixed),
       "done": done(k.report.point_determined, i),
+      "gone": Json::boolean(points_gone[i]),
     })
   })
   let curves = sk.curves.mapi((i, c) => {
@@ -1306,6 +1333,7 @@ fn drawing(k : Sketching) -> Map[String, Json] {
         },
       ),
       "done": done(k.report.curve_determined, i),
+      "gone": Json::boolean(curves_gone[i]),
     })
   })
   let constraints = sk.constraints.map(c => {
@@ -1320,6 +1348,11 @@ fn drawing(k : Sketching) -> Map[String, Json] {
       out["driven"] = Json::boolean(c.driven)
       out["value"] = Json::string(label(k, c))
       out["typed"] = Json::string(k.typed.get(typed_key(c)).unwrap_or(""))
+      out["written"] = Json::string(noted_label(k, c))
+      out["noted"] = annotated(k, c)
+      if c.driven && c.driven_param is Some(name) {
+        out["name"] = Json::string(name)
+      }
     }
     let round = match c.kind {
       Radius(..) => "radius"
@@ -1335,7 +1368,7 @@ fn drawing(k : Sketching) -> Map[String, Json] {
       @dims.dim_frame_at(sk, c.kind, c.text) is Some(frame) {
       let px = pixel.val
       let half = @values.vec2(
-        (label(k, c).length().to_double() * 3.4 + 4.0) * px,
+        (noted_label(k, c).length().to_double() * 3.4 + 4.0) * px,
         9.0 * px,
       )
       let laid = @dims.dim_layout_reaching(
@@ -1396,11 +1429,12 @@ fn drawing(k : Sketching) -> Map[String, Json] {
       ),
     })
   })
+  let plane = in_design(k.component, k.plane)
   {
     "plane": Json::object({
-      "origin": point(k.plane.origin),
-      "x": point(k.plane.x),
-      "y": point(k.plane.y),
+      "origin": point(plane.origin),
+      "x": point(plane.x),
+      "y": point(plane.y),
     }),
     "points": Json::array(points),
     "curves": Json::array(curves),

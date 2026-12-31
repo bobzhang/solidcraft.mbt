@@ -1106,7 +1106,7 @@ fn combined(
   b : @brep.Brep,
   op : @boolean.Op,
 ) -> (@brep.Brep, Array[Array[(Int32, Int32)]]) raise DressError {
-  let made = @boolean.boolean(a, b, op) catch {
+  let made = @boolean.boolean(a, b, op, trims=true) catch {
     e => raise NotCovered(e.message())
   }
   guard made.body is Some(got) else {

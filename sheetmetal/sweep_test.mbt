@@ -1,5 +1,5 @@
-// Sweeps: whatever is built is one valid shell whose volume, with K 0.5, is that of its flat, and
-// what isn't is said to be not covered. New in this port.
+// Sweeps: whatever is built is one valid shell, or says that it comes apart, whose volume, with
+// K 0.5, is that of its flat, and what isn't is said to be not covered. New in this port.
 
 ///|
 priv struct Tally {
@@ -24,7 +24,15 @@ fn Tally::take(
       return None
     }
   }
-  let folded = volume_of(m)
+  let of = (m : @sheetmetal.Made) => {
+    if m.notes.any(note => note.has_prefix("the sheet comes apart into ")) {
+      m.body.validate_built()
+      @tess.measure(m.body).volume
+    } else {
+      volume_of(m)
+    }
+  }
+  let folded = of(m)
   self.made += 1
   let flat = m.sheet.unfold(feature="U") catch {
     e => {
@@ -32,7 +40,7 @@ fn Tally::take(
       return Some(m)
     }
   }
-  let flat = volume_of(flat)
+  let flat = of(flat)
   if (folded - flat).abs() > 1.0e-9 * flat {
     fail("\{tag}: \{folded} folded, \{flat} flat")
   }
@@ -137,7 +145,7 @@ test "flanges set back, run on, offset and flipped" {
   @debug.debug_inspect(
     tally.said(),
     content=(
-      #|"made 168\n24 a bend that leaves a loose piece of the panel beside it"
+      #|"made 192"
     ),
   )
 }

@@ -30,28 +30,28 @@ export default page => {
   // The folders lie as bars under their steps, those in others lower.
   function draw() {
     if (!bars?.isConnected) return;
-    bars.replaceChildren(...folders.filter(f => f.steps.length).map(f => {
-      const a = f.steps[0], z = f.steps.at(-1);
+    bars.replaceChildren(...folders.filter(f => f.steps.some(i => page.history.shows(i))).map(f => {
+      const a = page.history.slot(f.steps[0]), z = page.history.slot(f.steps.at(-1) + 1) - 1;
       return el("button", { className: "fold", title: `Folder ${f.name}: ${f.steps.length} step${s(f.steps.length)}`, onclick: () => show(f.id), style: `position:absolute;left:${a * STEP + 5}px;width:${(z - a + 1) * STEP - 4}px;top:${33 + 4 * Math.min(f.depth, 2)}px;height:4px;padding:0;border:0;border-radius:2px;background:var(--accent);opacity:${f.id === open ? 1 : 0.55}` });
     }));
   }
   function show(id) { open = id; page.open(me); draw(); }
 
-  const place = e => { const n = page.state.features.length; return Math.max(0, Math.min(n, Math.round((e.clientX - bars.parentNode.getBoundingClientRect().left - 6) / STEP))); };
+  const place = e => { const n = page.history.slot(page.state.features.length); return page.history.place(Math.max(0, Math.min(n, Math.round((e.clientX - bars.parentNode.getBoundingClientRect().left - 6) / STEP)))); };
   function listen(chips) {
     chips.addEventListener("click", e => {
       const c = e.target.closest(".chip");
       if (!c || !(e.shiftKey || e.ctrlKey || e.metaKey)) return;
       e.stopPropagation();
       const i = +c.dataset.i, on = [...chips.querySelectorAll(".chip.on")][0], from = on ? +on.dataset.i : i;
-      if (e.shiftKey) for (let k = Math.min(i, from); k <= Math.max(i, from); k++) more.add(page.state.features[k].id);
+      if (e.shiftKey) for (let k = Math.min(i, from); k <= Math.max(i, from); k++) page.history.shows(k) && more.add(page.state.features[k].id);
       else { const id = page.state.features[i].id; more.has(id) ? more.delete(id) : more.add(id); }
       if (!on) c.click();
       page.pick();
     }, true);
     chips.addEventListener("dragstart", e => { const c = e.target.closest(".chip"); if (c) { drag = +c.dataset.i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.title); } });
     const line = el("span", { style: "position:absolute;top:0;width:2px;height:34px;background:var(--accent);pointer-events:none" });
-    chips.addEventListener("dragover", e => { if (drag == null) return; e.preventDefault(); line.style.left = place(e) * STEP + 2 + "px"; chips.append(line); });
+    chips.addEventListener("dragover", e => { if (drag == null) return; e.preventDefault(); line.style.left = page.history.slot(place(e)) * STEP + 2 + "px"; chips.append(line); });
     chips.addEventListener("dragend", () => { drag = null; line.remove(); });
     chips.addEventListener("drop", e => {
       if (drag == null) return;

@@ -83,6 +83,8 @@ priv struct ThreadOn {
   /// The radius of the wall the groove is cut from: the thread's own crest, or in an older
   /// design the wall as it was drawn (`ThreadAsk::face_as_drawn`).
   cut_r : Double
+  /// A shoulder it stops at rises back beside it, where the groove goes through the air.
+  rises : Bool
 }
 
 ///|
@@ -650,6 +652,24 @@ fn WallEnds::is_free(self : WallEnds, side : Int32) -> Bool raise Failure {
 }
 
 ///|
+/// Whether the shoulder at a closed end stays beyond the plane of that end, and doesn't rise back
+/// along the wall (`clear_of_end_plane`).
+fn WallEnds::clear_of_end_plane(
+  self : WallEnds,
+  side : Int32,
+) -> Bool raise Failure {
+  let p = self.pitch
+  let e = p * 1.0e-3
+  guard self.beyond.1 - self.beyond.0 > 2.0 * e else { return true }
+  let (a, b) = if side == 0 {
+    (self.wall.lo + e, self.wall.lo + p)
+  } else {
+    (self.wall.hi - p, self.wall.hi - e)
+  }
+  !self.material(self.beyond.0 + e, self.beyond.1 - e, a, b)
+}
+
+///|
 /// The end a thread of limited length starts at (`start_side`).
 fn WallEnds::start_side(
   self : WallEnds,
@@ -1058,7 +1078,10 @@ fn Run::thread_on(
     if !(ask.modeled || ask.tip != "none") || gap >= pitch / 2.0 {
       InsideEnd
     } else if !ends.is_free(side) {
-      if ask.modeled && gap < hair && (!internal || ask.to_bottom) {
+      if ask.modeled &&
+        gap < hair &&
+        (!internal || ask.to_bottom) &&
+        ends.clear_of_end_plane(side) {
         ShoulderEnd
       } else {
         ClosedEnd
@@ -1084,5 +1107,10 @@ fn Run::thread_on(
     side,
     shift,
     cut_r,
+    rises: ask.modeled &&
+    (
+      (kinds.0 == ClosedEnd && !ends.clear_of_end_plane(0)) ||
+      (kinds.1 == ClosedEnd && !ends.clear_of_end_plane(1))
+    ),
   }
 }

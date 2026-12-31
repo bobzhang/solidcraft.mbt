@@ -11,30 +11,93 @@ pub(all) struct Result {
   origins : Array[Origin]
   /// What the original may make of these bodies instead, when it is known to differ.
   note : String?
+  /// The round rims where one of several points that the bodies' edges cut out stayed.
+  rims : Array[CrossedRim]
+}
+
+///|
+/// A circle that a flat face lying flush with it crossed. The original leaves a vertex on it at
+/// one of the crossings: an edge ends there, and its pieces are numbered from there.
+#derive(@debug.Debug, Eq)
+pub(all) struct CrossedRim {
+  center : @values.Vec3
+  axis : @values.Vec3
+  radius : Double
+  /// Whether the rim was whole before and, of the first body's faces at it, a flat one comes
+  /// first: then the point that stayed was the original's on 354 of 355 rims compared, and on
+  /// about 97 of 100 elsewhere.
+  proven : Bool
 }
 
 ///|
 /// The union, difference (`a` without `b`) or intersection of two solids. Parts that don't
 /// touch are lumps of one body; `lumps` tells them apart.
+///
+/// `trims`: the operation only stands for what the original does by trimming a blend, without a
+/// boolean. Then edges are one wherever their curve runs on with its parameter; after a boolean
+/// the original keeps some vertices there and drops others (see `merge_edges`).
 pub fn boolean(
   a : @brep.Brep,
   b : @brep.Brep,
   op : Op,
+  trims~ : Bool = false,
+) -> Result raise BooleanError {
+  let made = operate(a, b, op, trims)
+  if !trims && listening.val is Some(rims) {
+    for rim in made.rims {
+      if !rim.proven && !rims.contains(rim) {
+        rims.push(rim)
+      }
+    }
+  }
+  made
+}
+
+///|
+/// Where the rims go that `uncertain_rims` asks for; nowhere when nobody asks.
+let listening : Ref[Array[CrossedRim]?] = Ref(None)
+
+///|
+/// What `make` gives, and the rims whose point isn't certain to be the original's
+/// (`CrossedRim::proven`) of all the operations it runs, in whatever package: a step that works
+/// by several tells of them all this way. Each call has a list of its own, which ends with it
+/// however it ends; one within another keeps its rims to itself.
+pub fn[T] uncertain_rims(
+  make : () -> T raise?,
+) -> (T, Array[CrossedRim]) raise? {
+  let before = listening.val
+  let rims = []
+  listening.val = Some(rims)
+  defer {
+    listening.val = before
+  }
+  let made = make()
+  (made, rims)
+}
+
+///|
+fn operate(
+  a : @brep.Brep,
+  b : @brep.Brep,
+  op : Op,
+  trims : Bool,
 ) -> Result raise BooleanError {
   let eps = dmax(dmax(a.tolerance, b.tolerance), 2.0e-5)
   if !(eps <= 1.0e-2) {
     raise BadOperand("its tolerance is too coarse to work with")
   }
   if eps > 2.0e-5 {
-    return within(a, b, op, eps)
+    return within(a, b, op, eps, trims)
   }
   // two faces a hair apart are one up to a hundred-thousandth, as in the original, and a step
   // from there on; where that is too fine for these bodies, their own tolerance
-  let fine = within(a, b, op, FINE) catch { _ => return within(a, b, op, eps) }
+  let fine = within(a, b, op, FINE, trims) catch {
+    _ => return within(a, b, op, eps, trims)
+  }
   // corners are one within the bodies' own tolerance all the same: an edge shorter than that
   // is there for a step's sake or not at all
   guard fine.body is Some(x) && has_crumb(x, eps) else { return fine }
-  let plain = within(a, b, op, eps) catch { _ => return fine }
+  let plain = within(a, b, op, eps, trims) catch { _ => return fine }
   if plain.body is Some(y) && y.faces.length() == x.faces.length() {
     plain
   } else {
@@ -79,9 +142,10 @@ fn within(
   b : @brep.Brep,
   op : Op,
   eps : Double,
+  trims : Bool,
 ) -> Result raise BooleanError {
   let near = []
-  let e = try attempt(a, b, op, eps, near) catch {
+  let e = try attempt(a, b, op, eps, near, trims~) catch {
     e => e
   } noraise {
     r => return r
@@ -91,7 +155,7 @@ fn within(
     // pair, half way, from the start
     for _ in 0..<4 {
       let known = near.length()
-      return attempt(a, b, op, eps, near) catch {
+      return attempt(a, b, op, eps, near, trims~) catch {
         _ => if near.length() == known { break } else { continue }
       }
     }
@@ -100,7 +164,7 @@ fn within(
     raise e
   }
   // a body whose own edges touch between their ends: with a corner there
-  attempt(a, b, op, eps, [], own=true) catch {
+  attempt(a, b, op, eps, [], trims~, own=true) catch {
     _ => raise e
   }
 }
@@ -114,6 +178,7 @@ fn attempt(
   op : Op,
   eps : Double,
   near : Array[@values.Vec3],
+  trims~ : Bool,
   own~ : Bool = false,
 ) -> Result raise BooleanError {
   let work = Work::new(eps, a.faces.length(), near~)
@@ -122,6 +187,7 @@ fn attempt(
   }
   work.read(a, 0)
   work.read(b, 1)
+  work.crosses_itself()
   if own && !work.cut_own_touches() {
     raise Failed("no edges of one body touch")
   }
@@ -137,13 +203,24 @@ fn attempt(
   work.classify(parts, same)
   let sheets = work.keep(parts, op)
   if sheets.is_empty() {
-    return { body: None, origins: [], note: work.warning(parts, same, op), }
+    return {
+      body: None,
+      origins: [],
+      note: work.warning(parts, same, op),
+      rims: [],
+    }
   }
   let center = work.boxes[0].center()
   let (volume, _) = work.measure(sheets, center)
   let (sheets, touched) = work.merge_faces(work.imprint(sheets))
-  work.merge_edges(sheets, touched, op)
+  let rims = work.merge_edges(sheets, touched, op, trims)
+  // (which lump comes first goes by the faces as they were)
   let hulls = work.hulls(sheets)
+  let hulls = if work.order_is_known(hulls) {
+    hulls.map(h => { ..h, sheets: work.in_order(h.sheets, parts, op), })
+  } else {
+    hulls
+  }
   if !sheets.iter().any(s => work.faces[s.face].srf is Other(_)) {
     work.check_volume(
       volume,
@@ -153,7 +230,7 @@ fn attempt(
   }
   let top = work.nest(hulls)
   let (body, origins) = work.emit(hulls, top, op)
-  { body: Some(body), origins, note: work.warning(parts, same, op), }
+  { body: Some(body), origins, note: work.warning(parts, same, op), rims, }
 }
 
 ///|
@@ -182,6 +259,10 @@ fn Work::warning(
     Some(
       "two round walls here differ by less than the tolerance of \{self.eps} mm and count as one",
     )
+  } else if self.nearly_touches() {
+    Some(
+      "two faces here are off touching by less than the tolerance of \{self.eps} mm and count as touching",
+    )
   } else {
     None
   }
@@ -191,8 +272,7 @@ fn Work::warning(
 /// A solid's volume and area, from its edges by quadrature. Raises `NotCovered` for faces
 /// other than planes, cylinders, cones, spheres and the walls of extruded splines.
 pub fn measure(b : @brep.Brep) -> (Double, Double) raise BooleanError {
-  let work = Work::new(dmax(b.tolerance, 2.0e-5), b.faces.length())
-  work.read(b, 0)
+  let work = look_at(b)
   for f in work.faces {
     if f.srf is Other(name) {
       raise NotCovered("the measure of a \{name} face")
@@ -219,7 +299,6 @@ pub fn contains(
   b : @brep.Brep,
   points : ArrayView[@values.Vec3],
 ) -> Array[Bool] raise BooleanError {
-  let work = Work::new(dmax(b.tolerance, 2.0e-5), b.faces.length())
-  work.read(b, 0)
+  let work = look_at(b)
   points.map(p => work.holds(0, p))
 }

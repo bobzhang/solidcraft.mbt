@@ -218,7 +218,7 @@ fn Edits::thin_object(
 /// of its dimensions that nothing reads any more go too, and what the design has on
 /// record for its bodies. Gives the ids of all that went, `id` first.
 ///
-/// Refused for what takes more with it than this port knows of: imported files, forms,
+/// Refused for what takes more with it than this port knows of: files with components, forms,
 /// patterns of components and sheet metal flanges. The caller that deletes the whole component
 /// and the copies too says so by `with_component`: then an imported file or a pattern of
 /// components is deleted. Configurations keep a
@@ -271,6 +271,9 @@ pub fn Design::delete_feature(
     match (kind_of(f), fields.get("occurrences")) {
       ("import" | "mesh_import" | "pattern", _) if with_component && i == index =>
         ()
+      // It made no component: the beads of a weld as bodies.
+      ("import", _) if fields.contains("records") &&
+        list_at(fields, "components").is_empty() => ()
       ("import" | "mesh_import" | "form" as kind, _) =>
         raise Invalid(
           "a feature of the type `\{kind}` can't be deleted here yet",
