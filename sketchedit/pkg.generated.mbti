@@ -20,6 +20,8 @@ pub fn break_offset(@sketch.Sketch, String) -> Array[String] raise Refused
 
 pub fn break_shared_end(@sketch.Sketch, Int32, @values.Vec2) -> Int32?
 
+pub fn chain(@sketch.Sketch, Int32) -> Array[Int32]
+
 pub fn chamfer(@sketch.Sketch, Array[Corner], Double, second? : Second, params? : (String?, String?)) -> Cornered raise Refused
 
 pub fn circular_pattern(@sketch.Sketch, Array[String], Int32, Int32, angle? : Double) -> String raise Refused
@@ -90,6 +92,8 @@ pub fn tie_ends(@sketch.Sketch, only? : Int32) -> Array[String] raise Refused
 
 pub fn trim(@sketch.Sketch, Int32, @values.Vec2) -> Trimmed raise Refused
 
+pub fn trim_path(@sketch.Sketch, Array[@values.Vec2]) -> PathTrims raise Refused
+
 pub fn trim_piece(@sketch.Sketch, Int32, @values.Vec2) -> Array[@values.Vec2]?
 
 // Errors
@@ -157,6 +161,13 @@ pub(all) struct Pasted {
   curves : Array[String]
   points : Array[String]
   constraints : Array[(String, String)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PathTrims {
+  trimmed : Array[Trimmed]
+  removed : Array[Array[@values.Vec2]]
+  skipped : Array[String]
 }
 
 pub struct Polygon {

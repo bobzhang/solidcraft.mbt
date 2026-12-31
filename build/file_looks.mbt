@@ -91,6 +91,62 @@ fn FileLook::of(part : @step.Part, names : Array[FaceName]) -> FileLook? {
 }
 
 ///|
+/// The colours in the record of a body: `color`, and what `paint` says of it and of its faces, by
+/// their places in the file (`body_paint` of `crates/kernel-solidcore/src/step_in/records.rs`).
+fn FileLook::of_record(
+  record : Map[String, Json],
+  names : Array[FaceName],
+) -> FileLook? {
+  let share = (x : Json) => {
+    let x = if x is Number(x, ..) { x } else { 1.0 }
+    if x.is_nan() {
+      1.0
+    } else {
+      x.max(0.0).min(1.0)
+    }
+  }
+  let paint_in = (from : Map[String, Json], color : Json?) => {
+    guard color is Some(Array([r, g, b])) else { return None }
+    let whole = (x : Json) => (share(x) * 255.0).round().to_int()
+    let color = (whole(r), whole(g), whole(b))
+    let opacity = match from.get("opacity") {
+      Some(o) => share(o)
+      None => 1.0
+    }
+    let name = match from.get("name") {
+      Some(String(name)) => color_name(name)
+      _ => None
+    }
+    Some({
+      color,
+      opacity,
+      name: Some(name.unwrap_or_else(() => unnamed_color(color, opacity))),
+    })
+  }
+  let paint = object_in(record.get("paint"))
+  let body = paint_in(paint, record.get("color"))
+  let origin = list_in(record, "face_origin")
+  let faces = Map([])
+  for one in list_in(paint, "faces") {
+    let one = object_in(Some(one))
+    guard paint_in(one, one.get("color")) is Some(look) &&
+      whole(one.get("face")) is Some(face) else {
+      continue
+    }
+    for i, name in names {
+      if whole(origin.get(i)) == Some(face) {
+        faces[strip_piece(name.name)] = look
+      }
+    }
+  }
+  if body is None && faces.is_empty() {
+    None
+  } else {
+    Some({ body, faces, })
+  }
+}
+
+///|
 /// The colours a face has from the file, by its place in `names`.
 fn FileLook::on(
   self : FileLook,

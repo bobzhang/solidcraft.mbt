@@ -1,0 +1,29 @@
+import {
+  "bobzhang/solidcraft/boolean",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/channel",
+  "bobzhang/solidcraft/curvedbead",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/extrude",
+  "bobzhang/solidcraft/faces",
+  "bobzhang/solidcraft/frame",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/primitives",
+  "bobzhang/solidcraft/sheetmetal",
+  "bobzhang/solidcraft/surfaces",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/weld",
+  "moonbitlang/core/double",
+}
+
+
+import {
+  "bobzhang/solidcraft/counts",
+} for "test"
+
+import {
+  "moonbitlang/core/string",
+} for "wbtest"

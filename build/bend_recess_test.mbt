@@ -13,7 +13,11 @@ test "a slanted cut in a bend whose floor runs out through the outer side at one
   let model = @build.Model::open(@utf8.encode(text))
   guard! model.features() is [.., cut]
   guard! cut.reason() is Some(why)
-  assert_true(why.contains("a cut that isn't square through the sheet"))
+  assert_true(
+    why.has_suffix(
+      "leaves a recess in bend 1: not supported yet at a slant, on a roll or in a bend",
+    ),
+  )
 }
 
 ///|
@@ -28,5 +32,9 @@ test "a slanted cut in a bend whose floor just reaches the outer side" {
   let model = @build.Model::open(@utf8.encode(text))
   guard! model.features() is [.., cut]
   guard! cut.reason() is Some(why)
-  assert_true(why.contains("a cut that isn't square through the sheet"))
+  assert_true(
+    why.has_suffix(
+      "leaves a recess in bend 1: not supported yet at a slant, on a roll or in a bend",
+    ),
+  )
 }

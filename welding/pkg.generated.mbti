@@ -1,0 +1,160 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/welding"
+
+import {
+  "bobzhang/solidcraft/beads",
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/weld",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn asked_settings(@build.Model, Map[String, @json.Json]) -> (@weld.Settings, @weld.Symbol?) raise @timeline.Refused
+
+pub fn bead_colour(@weld.Settings) -> (Byte, Byte, Byte)
+
+pub fn beads_to_bodies(@build.Model, Array[UInt64]) -> (Array[BodyMade], Array[NotConverted]) raise @timeline.Refused
+
+pub fn copy_weld(@build.Model, UInt64, onto? : Map[String, String], offset? : @values.Vec3, mirror? : (@values.Vec3, @values.Vec3)) -> Laid raise @timeline.Refused
+
+pub fn create_weld(@build.Model, Map[String, @json.Json]) -> Laid raise @timeline.Refused
+
+pub fn delete_symbols(@build.Model, Array[UInt64], restore? : Bool) -> Array[UInt64] raise @timeline.Refused
+
+pub fn delete_welds(@build.Model, Array[UInt64]) -> Array[UInt64] raise @timeline.Refused
+
+pub fn edit_welds(@build.Model, Array[UInt64], Map[String, @json.Json], Array[String]) -> Unit raise @timeline.Refused
+
+pub let editable : ReadOnlyArray[String]
+
+pub fn execution_class(@build.Model) -> String? raise @timeline.Refused
+
+pub let execution_classes : ReadOnlyArray[String]
+
+pub fn followed_settings(@build.Model, UInt64) -> @weld.Settings? raise @timeline.Refused
+
+pub fn hidden_symbols(@build.Model) -> Array[UInt64] raise @timeline.Refused
+
+pub fn import_points(@build.Model, Bytes, duplicate_distance? : Double, partial? : Bool, system? : String) -> (Array[PointLaid], Array[RowFault]) raise @timeline.Refused
+
+pub fn place_symbol(@build.Model, UInt64, offset? : @values.Vec3, along? : Double, reset? : Bool) -> @weld.Placement raise @timeline.Refused
+
+pub fn preview_weld(@build.Model, Map[String, @json.Json]) -> Laid raise @timeline.Refused
+
+pub fn set_execution_class(@build.Model, String?) -> Unit raise @timeline.Refused
+
+pub fn set_symbol_look(@build.Model, UInt64?, @weld.Look?) -> @weld.Look? raise @timeline.Refused
+
+pub fn set_weld_sequence(@build.Model, Array[UInt64]) -> Array[(UInt64, String)] raise @timeline.Refused
+
+pub fn show_symbols(@build.Model, Array[UInt64], Bool) -> Array[UInt64] raise @timeline.Refused
+
+pub fn size_up_to(@build.Model, Map[String, @json.Json], String, @json.Json) -> Double raise @timeline.Refused
+
+pub fn suppress_welds(@build.Model, Array[UInt64], Bool) -> Array[UInt64] raise @timeline.Refused
+
+pub fn symbol_stands(@build.Model, id? : UInt64) -> Array[SymbolStand] raise @timeline.Refused
+
+pub fn symbols_look(@build.Model) -> @weld.Look? raise @timeline.Refused
+
+pub fn weld_sequence(@build.Model) -> Array[(UInt64, String)] raise @timeline.Refused
+
+pub fn weld_status(@build.Model, id? : UInt64) -> Array[Stand] raise @timeline.Refused
+
+pub fn welds(@build.Model) -> Array[@weld.Record] raise @timeline.Refused
+
+pub fn welds_csv(@build.Model, wanted? : Wanted, laid? : Map[UInt64, Array[UInt32]], standing? : Map[UInt64, Standing]) -> (String, Int32) raise @timeline.Refused
+
+pub fn welds_json(@build.Model, wanted? : Wanted, laid? : Map[UInt64, Array[UInt32]], standing? : Map[UInt64, Standing]) -> String raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct BodyMade {
+  weld : UInt64
+  feature : UInt64
+  body : String
+}
+
+pub(all) struct Laid {
+  id : UInt64
+  number : UInt32
+  notes : Array[String]
+  beads : Array[@brep.Brep]
+  notices : Array[@beads.Notice]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NotConverted {
+  id : UInt64
+  name : String
+  why : String
+}
+
+pub(all) enum Placing {
+  Offset(@values.Vec3)
+  Mirror(point~ : @values.Vec3, normal~ : @values.Vec3)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PointLaid {
+  row : Int32
+  external_id : String?
+  id : UInt64
+  number : UInt32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RowFault {
+  row : Int32
+  field : String?
+  reason : String
+}
+
+pub(all) struct Stand {
+  id : UInt64
+  number : UInt32
+  status : Status
+  notices : Array[@beads.Notice]
+  beads : Array[@brep.Brep]
+}
+
+pub(all) struct Standing {
+  status : String
+  why : String?
+}
+
+pub(all) enum Status {
+  Built
+  NoLongerFits(why~ : String, size~ : String, fits~ : Double)
+  Lost(String)
+  Ambiguous(why~ : String, part~ : String, faces~ : Array[Int32])
+  Failed(String)
+  Suppressed(String)
+  Converted(String)
+  Unknown(String)
+}
+pub fn Status::told(Self) -> (String, String?)
+
+pub(all) struct SymbolStand {
+  id : UInt64
+  ties : Array[@beads.Tie]
+  why : String?
+}
+
+pub(all) struct Wanted {
+  ids : Array[UInt64]?
+  numbers : Array[UInt32]?
+  process : Array[String]?
+  weld_type : Array[String]?
+}
+pub fn Wanted::all() -> Self
+
+// Type aliases
+
+// Traits

@@ -306,6 +306,7 @@ fn Run::import_records(
       name,
       Shape::new(Some(brep), names),
       component=whole(components.get(name)).unwrap_or(f.component),
+      file_look=FileLook::of_record(bodies[came[k]], names),
     )
   }
   let said = list_in(records, "warnings").filter_map(w => {

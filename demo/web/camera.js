@@ -12,11 +12,28 @@ export const V = {
 
 const TAU = Math.PI * 2, HALF = Math.PI / 2;
 
+/** The front and the top the design has given itself, as axes of the world; null: −Y and Z. Every camera's angles are in it. */
+let own = null;
+export const frame = () => own;
+/** Both are axes at right angles; anything else is none, as in SolidCraft. */
+export function setFrame(f) {
+  const axis = v => Array.isArray(v) && v.length === 3 && v.filter(x => x === 0).length === 2 && v.some(x => Math.abs(x) === 1);
+  own = f && axis(f.front) && axis(f.top) && !V.dot(f.front, f.top) ? { front: [...f.front], top: [...f.top], right: V.cross(f.top, f.front) } : null;
+}
+const world = (v, f = own) => (f ? V.add(V.add(V.mul(f.right, v[0]), V.mul(f.front, -v[1])), V.mul(f.top, v[2])) : v);
+const inside = (w, f = own) => (f ? [V.dot(w, f.right), -V.dot(w, f.front), V.dot(w, f.top)] : w);
+
 /** (yaw, pitch) of the named views. Yaw 0 looks along +Y. */
 export const VIEWS = {
   front: [0, 0], back: [Math.PI, 0], right: [-HALF, 0], left: [HALF, 0],
   top: [0, HALF], bottom: [0, -HALF], home: [-Math.PI / 4, 0.6154797086703874],
 };
+
+/** The name of the side of the design that an axis of the world points out of. */
+export function sideOf(axis) {
+  const [x, y, z] = inside(axis);
+  return z > 0.5 ? "top" : z < -0.5 ? "bottom" : y < -0.5 ? "front" : y > 0.5 ? "back" : x > 0 ? "right" : "left";
+}
 
 /** Column-major a·b. */
 export function matMul(a, b) {
@@ -54,17 +71,47 @@ export class Camera {
     this.target = [0, 0, 0];
     [this.yaw, this.pitch] = VIEWS.home;
     this.distance = 200;
+    this.roll = 0; // about the line of sight
     this.fov = 0; // 0: parallel projection
   }
   copy() { return Object.assign(new Camera(), this, { target: [...this.target] }); }
   back() {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    return V.unit([-Math.sin(this.yaw) * cp, -Math.cos(this.yaw) * cp, sp]);
+    return world(V.unit([-Math.sin(this.yaw) * cp, -Math.cos(this.yaw) * cp, sp]));
   }
   /** Screen right, screen up, and from the target to the eye. */
   basis() {
-    const b = this.back(), r = [Math.cos(this.yaw), -Math.sin(this.yaw), 0];
-    return [r, V.unit(V.cross(b, r)), b];
+    const b = this.back(), r = world([Math.cos(this.yaw), -Math.sin(this.yaw), 0]), u = V.unit(V.cross(b, r));
+    if (!this.roll) return [r, u, b];
+    const s = Math.sin(this.roll), c = Math.cos(this.roll);
+    return [V.add(V.mul(r, c), V.mul(u, s)), V.sub(V.mul(u, c), V.mul(r, s)), b];
+  }
+  /** Turn so that `back` points at the eye; upright, or with `right` to the right of the screen. */
+  aim(back, right) {
+    const v = inside(V.unit(back)), flat = Math.hypot(v[0], v[1]) < 1e-9;
+    this.pitch = Math.asin(Math.min(1, Math.max(-1, v[2])));
+    if (!flat) this.yaw = Math.atan2(-v[0], -v[1]);
+    this.roll = 0;
+    if (right) { const [r, u] = this.basis(); this.roll = Math.atan2(V.dot(right, u), V.dot(right, r)); if (Math.abs(this.roll) < 1e-9) this.roll = 0; }
+    return this;
+  }
+  /** As the angles are without a frame of the design's own; null when it would lean. */
+  flat() {
+    const now = own, [right, , back] = this.basis();
+    own = null;
+    const c = this.copy().aim(back, right);
+    own = now;
+    return Math.abs(c.roll) > 1e-6 ? null : { target: [...c.target], yaw: c.yaw, pitch: c.pitch, distance: c.distance, fov: c.fov };
+  }
+  /** As a design keeps it; and one a design kept, in whatever frame. */
+  kept() { return { target: [...this.target], yaw: this.yaw, pitch: this.pitch, roll: this.roll, distance: this.distance, fov: this.fov, ...(own ? { frame: { front: own.front, top: own.top } } : {}) }; }
+  take(v) {
+    const now = own;
+    setFrame(v.frame || (v.up === "y" ? { front: [0, 0, 1], top: [0, 1, 0] } : null));
+    Object.assign(this, { target: [...v.target], yaw: v.yaw, pitch: v.pitch, roll: v.roll || 0, distance: v.distance, fov: v.fov || 0 });
+    const [right, , back] = this.basis(), same = JSON.stringify(own) === JSON.stringify(now);
+    own = now;
+    return same ? this : this.aim(back, right);
   }
   eye() { return V.add(this.target, V.mul(this.back(), this.distance)); }
   halfHeight() { return this.fov > 0 ? this.distance * Math.tan(this.fov / 2) : this.distance * 0.4; }
@@ -142,6 +189,7 @@ export class Camera {
   }
   setView(name) {
     const lim = HALF - 1e-6;
+    this.roll = 0;
     this.yaw = VIEWS[name][0];
     this.pitch = Math.min(Math.max(VIEWS[name][1], -lim), lim);
   }
@@ -167,6 +215,10 @@ export function between(a, b, t) {
   let turn = (b.yaw - a.yaw) % TAU;
   if (turn > Math.PI) turn -= TAU;
   if (turn < -Math.PI) turn += TAU;
+  let lean = (b.roll - a.roll) % TAU;
+  if (lean > Math.PI) lean -= TAU;
+  if (lean < -Math.PI) lean += TAU;
+  c.roll = t < 1 ? a.roll + lean * e : b.roll;
   c.yaw = a.yaw + turn * e;
   c.pitch = a.pitch + (b.pitch - a.pitch) * e;
   c.distance = a.distance * Math.pow(b.distance / a.distance, e);
