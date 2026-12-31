@@ -182,7 +182,7 @@
   "solid.box": {"name": "Box", "have": "page", "by": "tool:box"},
   "solid.cell_grid": {"name": "Cell Grid", "have": "partly", "by": "tool:cell_grid", "why": "One cell size; no separate pitches, shift of rows or keep-out areas."},
   "solid.chamfer": {"name": "Chamfer", "have": "partly", "by": "tool:chamfer", "why": "One distance for all edges; not two distances, nor a distance and an angle, and always with the edges that run on smoothly."},
-  "solid.coil": {"name": "Coil", "have": "page", "by": "tool:coil"},
+  "solid.coil": {"name": "Coil", "have": "partly", "by": "tool:coil", "why": "Round or square sections. A coil of a sketch opens and rebuilds, but the page can't make one."},
   "solid.combine": {"name": "Combine", "have": "partly", "by": "tool:combine", "why": "Without a gap, rounded edges or a placement of the tools."},
   "solid.cone": {"name": "Cone", "have": "partly", "by": "tool:cone", "why": "Placed by a click or typed numbers; not by distances from edges."},
   "solid.cylinder": {"name": "Cylinder", "have": "partly", "by": "tool:cylinder", "why": "Placed by a click or typed numbers; not by distances from edges."},
@@ -1011,8 +1011,8 @@
   "parameters.name_driven": {"name": "Name Driven Dimension", "have": "page", "by": "text:Name for use in formulas"}
 },
 "parts": {
-  "parts.fastener": {"name": "Insert Fastener", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet."},
-  "parts.insert": {"name": "Insert Part", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet."},
+  "parts.fastener": {"name": "Insert Fastener", "have": "page", "by": "part:standard:Standard part"},
+  "parts.insert": {"name": "Insert Part", "have": "page", "by": "part:standard:Standard part"},
   "parts.library": {"name": "Standard Parts", "have": "page", "by": "part:standard:parts_library"},
   "parts.resize": {"name": "Change Part Size", "have": "page", "by": "part:standard:Change part size"},
   "parts.seats": {"name": "Resolve Fastener Seats", "have": "page", "by": "part:standard:Click the wall or the rim of each hole"},

@@ -550,7 +550,7 @@ pub fn state() -> String {
       "sheet": Json::boolean(b.sheet),
       "by": Json::array(b.features.map(whole)),
     }
-    if printed_on(marks, b) is Some(face) {
+    if printed_on(s, marks, b) is Some(face) {
       out["printFace"] = whole(face)
     }
     if lineless.contains(b.name) {

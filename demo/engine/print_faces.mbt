@@ -53,11 +53,26 @@ fn print_marks(s : Session) -> Map[String, Json] {
 
 ///|
 /// The index of the face a body is printed on; -1 when the marked one is not there or not flat.
-fn printed_on(marks : Map[String, Json], b : @build.Shown) -> Int32? {
-  guard marks.get(b.name) is Some(Object({ "name": String(name), .. })) else {
+fn printed_on(
+  s : Session,
+  marks : Map[String, Json],
+  b : @build.Shown,
+) -> Int32? {
+  guard marks.get(b.name) is Some(Object({ "name": String(name), .. } as mark)) else {
     return None
   }
-  guard b.faces.search_by(f => whole_name(f.name) == name) is Some(index) &&
+  // An earlier version may have given this name to the wall across, so its place decides.
+  let by_name = () => b.faces.search_by(f => whole_name(f.name) == name)
+  let index = match vec(mark.get("point")) {
+    Some(near) =>
+      match s.model.locate_face(b, name, b.place.point(near)) {
+        At(index, ..) => Some(index)
+        Several(_) => by_name()
+        Gone | Unsure => None
+      }
+    None => by_name()
+  }
+  guard index is Some(index) &&
     b.brep is Some(brep) &&
     brep.faces.get(index) is Some({ surface: Plane(..) | PlaneThrough(..), .. }) else {
     return Some(-1)
@@ -73,7 +88,7 @@ fn laid_down(
   b : @build.Shown,
   positions : Array[@values.Vec3],
 ) -> (Array[@values.Vec3], String?) {
-  guard printed_on(print_marks(s), b) is Some(index) else {
+  guard printed_on(s, print_marks(s), b) is Some(index) else {
     return (positions, None)
   }
   let as_it_lies = why => {

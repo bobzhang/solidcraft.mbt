@@ -128,12 +128,62 @@ fn on_paper(at : @values.Vec2) -> Json {
 }
 
 ///|
+/// Drawings saved by an earlier version may be on walls that had other names there. They get the
+/// present ones without a step to undo; when the bodies can't be made now, the next time.
+fn present_names(s : Session) -> Unit raise {
+  let all = @drawing.drawings_of(s.model.design)
+  let waits = (d : @drawing.Drawing) => {
+    d.to_confirm().iter().any(one => !one.can_confirm)
+  }
+  guard all.iter().any(waits) else { return }
+  let bodies = bodies_to_draw(s) catch { _ => return }
+  let now = all.map(d => if waits(d) { d.with_present_names(bodies) } else { d })
+  if now.map(d => d.to_json()) != all.map(d => d.to_json()) {
+    @drawing.keep_drawings(s.model.design, now)
+  }
+}
+
+///|
+/// The bodies a drawing's walls are looked up on; none when there is nothing to confirm or they
+/// can't be made now.
+fn confirm_bodies(s : Session, d : @drawing.Drawing) -> @drawing.Bodies? {
+  guard !d.to_confirm().is_empty() else { return None }
+  Some(bodies_to_draw(s)) catch {
+    _ => None
+  }
+}
+
+///|
+/// What of a drawing the person has to look at once, changed dimensions first.
+fn walls_told(s : Session, d : @drawing.Drawing) -> Json {
+  let bodies = confirm_bodies(s, d)
+  Json::array(
+    d
+    .to_confirm(bodies?)
+    .map(one => {
+      Json::object({
+        "id": id_text(one.id),
+        "what": Json::string(one.what),
+        "view": match one.view {
+          Some(id) => id_text(id)
+          None => Json::null()
+        },
+        "why": Json::string(one.why),
+        "can": Json::boolean(one.can_confirm),
+        "changed": Json::boolean(one.changed is Some(_)),
+      })
+    }),
+  )
+}
+
+///|
 /// The drawings of the design as JSON: `{drawings: [{id, name, projection, sheets: [{id, name,
 /// paper, size, views}]}]}`, or `{error}`.
 #export_name("drawings")
 pub fn drawings() -> String {
   guard session.val is Some(s) else { return "{\"drawings\":[]}" }
   let answer : Json = try {
+    present_names(s)
     let list = []
     for d in @drawing.drawings_of(s.model.design) {
       let sheets = []
@@ -156,6 +206,7 @@ pub fn drawings() -> String {
           "name": Json::string(d.name),
           "projection": Json::string(d.projection.name()),
           "sheets": Json::array(sheets),
+          "confirm": walls_told(s, d),
         }),
       )
     }
@@ -381,6 +432,22 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
     let d = asked_drawing(s, asked)
     if what == "delete" {
       @drawing.keep_drawings(s.model.design, all.filter(o => o.id != d.id))
+      return
+    }
+    if what == "confirm" {
+      let ids = list_of(asked.get("ids")).filter_map(id => {
+        if id is String(text) {
+          @drawing.decode_id(text)
+        } else {
+          None
+        }
+      })
+      let bodies = confirm_bodies(s, d)
+      let sure = d.confirm(ids, bodies?)
+      @drawing.keep_drawings(
+        s.model.design,
+        all.map(o => if o.id == d.id { sure } else { o }),
+      )
       return
     }
     let back = rolled_to_end(s)

@@ -161,6 +161,17 @@ export default page => {
     page.redraw();
   }
 
+  /** ", it was 20.00, here it is 30.00" from the end of a sentence that has it. */
+  const measured = why => { const at = why.lastIndexOf("(it was "); return at < 0 ? "" : ", " + why.slice(at + 1).replace(/\)\.?$/, ""); };
+  /** What an earlier version drew on walls that had other names there. */
+  function toConfirm(d) {
+    const there = id => things().some(x => x.id === id), sure = d.confirm.filter(x => x.can), other = d.confirm.filter(x => x.changed).length, say = (ids, what) => act(what, { do: "confirm", drawing: d.id, ids });
+    return el("div", { id: "drawings-confirm", className: "warn" },
+      el("p", { textContent: "An earlier version of this page named or counted some walls and edges of sheet metal differently. Look at these once: are they on the wall or edge you mean?" + (other ? ` ${other === 1 ? "One dimension measures" : `${other} dimensions measure`} something else than when it was saved.` : "") }),
+      ...(sure.length > 1 ? [page.button(`All ${sure.length} are right`, () => say(sure.map(x => x.id), "Confirming them"))] : []),
+      ...d.confirm.slice(0, 30).map(x => { const of = sheet?.views.find(v => v.id === x.view); return el("div", {}, el(there(x.id) ? "button" : "p", { className: there(x.id) ? "link" : "dim", title: x.why, onclick: () => { if (!there(x.id)) return; picked = x.id; view = cell = null; marks(); page.redraw(); }, textContent: x.what[0].toUpperCase() + x.what.slice(1) + (of ? ", " + called(of) : "") + measured(x.why) }), ...(picked === x.id || !x.can ? [el("p", { className: "dim", textContent: `${x.why[0].toUpperCase()}${x.why.slice(1)}.`.replace(/\.\.$/, ".") })] : []), ...(x.can ? [row(page.button("It is right", () => say([x.id], "Confirming it")))] : [])); }),
+      ...(d.confirm.length > 30 ? [el("p", { className: "dim", textContent: `And ${d.confirm.length - 30} more.` })] : []));
+  }
   /** A change of the drawings: one step for undo. */
   /** Make a change of the drawing; false when it was refused, and `why` says so. */
   /** `file`: the bytes of a picture or a template that goes with it. */
@@ -991,6 +1002,7 @@ export default page => {
     const on = { drawing: at.drawing, sheet: at.sheet }, now = d.sheets.find(s => s.id === at.sheet);
     const left = sheet ? [...sheet.missing, ...sheet.views.filter(v => v.error).map(v => `${called(v)}: ${v.error}`)] : [];
     let named = now?.name || "";
+    const sure = drawing()?.confirm?.length && !hand && !dim && !part ? drawing().confirm : [], checks = (sheet?.to_check || []).filter(t => !sure.some(x => x.why === t));
     const flatOf = () => (sheet.flats.includes(next.flat) ? next.flat : sheet.flats[0]);
     const write = (kind, what = on, ending = kind) => Promise.resolve(shown).catch(() => {}).then(() => long(d => d.file(ending, page.state.name || "drawing", "drawing_file", kind, JSON.stringify(what)))).then(done => { why = ""; lacks = done?.without?.length ? { kind, sheets: done.without } : null; }, e => { why = e.message; lacks = null; }).then(() => { page.redraw(); document.querySelector("#drawings-lacks, #pane .bad")?.scrollIntoView({ block: "nearest" }); });
     return [
@@ -1004,7 +1016,8 @@ export default page => {
       ...shapes.warning(),
       ...(loose.length && !hand && !dim && !part ? [el("div", { id: "drawings-lost-balloons", className: "warn" }, el("p", { textContent: "A balloon doesn't find what it points at. Show it again:" }),
         ...loose.slice(0, 20).map(b => row(page.button("Point it at a line", () => { aim = { balloon: b.id }; begin_("attach_balloon"); }), page.button("Remove it", () => act("Removing the balloon", { do: "remove_balloon", drawing: at.drawing, balloon: b.id })))))] : []),
-      ...(sheet?.to_check?.length ? [el("div", { id: "drawings-to-check", className: "warn" }, el("p", { textContent: "To check: these are drawn, but may be wrong." }), el("ul", {}, ...sheet.to_check.map(textContent => el("li", { textContent }))))] : []),
+      ...(sure.length ? [toConfirm(drawing())] : []),
+      ...(checks.length ? [el("div", { id: "drawings-to-check", className: "warn" }, el("p", { textContent: "To check: these are drawn, but may be wrong." }), el("ul", {}, ...checks.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length ? [pick("View", view || "", [["", "None chosen"], ...sheet.views.map(v => [v.id, called(v)])], id => { view = id || null; picked = cell = null; marks(); page.redraw(); })] : []),
       ...(sheet?.left_out?.length ? [el("div", { id: "drawings-left-out", className: "warn" }, el("p", { textContent: "The sheet is without these, and so are its files:" }), el("ul", {}, ...sheet.left_out.map(textContent => el("li", { textContent }))))] : []),
       ...(sheet?.views.length && !part && !hand ? newDimension() : []),

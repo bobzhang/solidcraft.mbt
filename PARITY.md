@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 635 can be done in it and 171 partly; designs made with 2 more open and rebuild. 321 are not there.
+Of 1129 commands that make sense in a web page, 636 can be done in it and 170 partly; designs made with 2 more open and rebuild. 321 are not there.
 
 "Partly" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted. Compared window by window: solids, surfaces, construction geometry, sheet metal, plastic parts, frames, sketches and joints. The other rows, such as drawings, the rest of the assemblies, files and views, were gone through by what their commands take and what the page offers, not with every window beside it, so a few that say "page" may still offer less than SolidCraft does.
 
@@ -18,7 +18,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Sketch | 170 | 128 | 20 | 1 | 21 | 0 |
-| Solid modelling | 50 | 21 | 26 | 0 | 3 | 0 |
+| Solid modelling | 50 | 20 | 27 | 0 | 3 | 0 |
 | Surfaces | 33 | 9 | 14 | 1 | 9 | 0 |
 | Construction geometry | 25 | 18 | 6 | 0 | 1 | 0 |
 | Sheet metal | 22 | 10 | 8 | 0 | 4 | 0 |
@@ -56,7 +56,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | occurrence | 9 | 8 | 1 | 0 | 0 | 0 |
 | panel | 25 | 3 | 2 | 0 | 20 | 0 |
 | parameters | 18 | 14 | 4 | 0 | 0 | 0 |
-| parts | 6 | 4 | 2 | 0 | 0 | 0 |
+| parts | 6 | 6 | 0 | 0 | 0 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
 | pointcloud | 6 | 6 | 0 | 0 | 0 | 0 |
 | pulley | 1 | 1 | 0 | 0 | 0 | 0 |
@@ -80,7 +80,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 6 | 0 | 0 | 1 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 635 | 171 | 2 | 321 | 53 |
+| **All** | 1182 | 636 | 170 | 2 | 321 | 53 |
 
 ## Sketch
 
@@ -248,7 +248,7 @@ Not there: `sketch.auto_project`, `sketch.brush_3d`, `sketch.constraint.on_plane
 | Box | `solid.box` | page |  |
 | Cell Grid | `solid.cell_grid` | partly | One cell size; no separate pitches, shift of rows or keep-out areas. |
 | Chamfer | `solid.chamfer` | partly | One distance for all edges; not two distances, nor a distance and an angle, and always with the edges that run on smoothly. |
-| Coil | `solid.coil` | page |  |
+| Coil | `solid.coil` | partly | Round or square sections. A coil of a sketch opens and rebuilds, but the page can't make one. |
 | Combine | `solid.combine` | partly | Without a gap, rounded edges or a placement of the tools. |
 | Cone | `solid.cone` | partly | Placed by a click or typed numbers; not by distances from edges. |
 | Cylinder | `solid.cylinder` | partly | Placed by a click or typed numbers; not by distances from edges. |
@@ -1010,8 +1010,8 @@ Not there: `panel.action`, `panel.dismiss`, `panel.float`, `panel.focus`, `panel
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Insert Fastener | `parts.fastener` | partly | A spring washer can't be made yet. |
-| Insert Part | `parts.insert` | partly | A spring washer can't be made yet. |
+| Insert Fastener | `parts.fastener` | page |  |
+| Insert Part | `parts.insert` | page |  |
 | Standard Parts | `parts.library` | page |  |
 | Change Part Size | `parts.resize` | page |  |
 | Resolve Fastener Seats | `parts.seats` | page |  |
