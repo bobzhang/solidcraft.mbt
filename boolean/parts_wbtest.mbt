@@ -399,3 +399,61 @@ test "a stretch as short as rounding is left out of an edge" {
   }
   assert_eq(c.ctrl.length(), 5)
 }
+
+///|
+test "a point beside an S-shaped edge is told by the curve, not by its chord" {
+  // y = 3 t (1 - t) (1 - 2 t) at x = 3 t: its middle is on the chord
+  let spot = (x : Double, y : Double) => {
+    let h : @geom.HPoint = { x, y, z: 0.0, w: 1.0, }
+    h
+  }
+  guard SplineCrv::new(
+      [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+      [spot(0.0, 0.0), spot(1.0, 1.0), spot(2.0, -1.0), spot(3.0, 0.0)],
+      false,
+    )
+    is Some(bent) else {
+    fail("no curve")
+  }
+  let plane = Srf::Plane(
+    o=@values.vec3(0.0, 0.0, 0.0),
+    x=@values.vec3(1.0, 0.0, 0.0),
+    y=@values.vec3(0.0, 1.0, 0.0),
+    n=@values.vec3(0.0, 0.0, 1.0),
+  )
+  let straight = (ax : Double, ay : Double, bx : Double, by : Double) => {
+    let a = @values.vec3(ax, ay, 0.0)
+    let b = @values.vec3(bx, by, 0.0)
+    seg(
+      plane,
+      Line(a, b - a),
+      0.0,
+      1.0,
+      { x: ax, y: ay, },
+      { x: bx, y: by, },
+      0,
+    )
+  }
+  let path = [
+    seg(
+      plane,
+      Spline(bent),
+      0.0,
+      1.0,
+      { x: 0.0, y: 0.0, },
+      { x: 3.0, y: 0.0, },
+      0,
+    ),
+    straight(3.0, 0.0, 3.0, -2.0),
+    straight(3.0, -2.0, 0.0, -2.0),
+    straight(0.0, -2.0, 0.0, 0.0),
+  ]
+  for i in 1..<40 {
+    let t = i.to_double() / 40.0
+    let y = 3.0 * t * (1.0 - t) * (1.0 - 2.0 * t)
+    for off in [1.0e-6, 1.0e-3, 0.1] {
+      assert_true(inside_path(plane, [path], { x: 3.0 * t, y: y - off, }))
+      assert_false(inside_path(plane, [path], { x: 3.0 * t, y: y + off, }))
+    }
+  }
+}
