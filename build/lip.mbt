@@ -181,7 +181,13 @@ fn Run::lip_step(self : Run, f : Feature) -> Unit raise Failure {
         }
         out
       })
-      let former = former_edge_names(brep, shape.faces)
+      let named = (name : String, verified : Bool) => {
+        name,
+        synonyms: [],
+        aliases: [],
+        verified,
+        level: false,
+      }
       // Two walls are made along each edge: each is told by the face it stands on, the wall
       // below the edge or the rim.
       let walls = edge_names(brep, shape.faces).mapi((e, name) => {
@@ -189,15 +195,13 @@ fn Run::lip_step(self : Run, f : Feature) -> Unit raise Failure {
           .iter()
           .find_first(u => u.face != face)
           .map_or("", u => shape.faces[u.face].name)
-        made_from(name, former[e], true, n => "F\{f.id}:blend(\{n})#[\{below}]")
+        named("F\{f.id}:blend(\{name})#[\{below}]", true)
       })
-      let far_walls = edge_names(brep, shape.faces).mapi((e, name) => {
-        made_from(name, former[e], true, n => {
-          "F\{f.id}:blend(\{n})#[\{shape.faces[face].name}]"
-        })
+      let far_walls = edge_names(brep, shape.faces).map(name => {
+        named("F\{f.id}:blend(\{name})#[\{shape.faces[face].name}]", true)
       })
       let inner = shape.faces.map(n => {
-        made_from(n.name, n.before(), n.verified, n => "F\{f.id}:inner(\{n})")
+        named("F\{f.id}:inner(\{n.name})", n.verified)
       })
       let names = derived_names(
         origins,

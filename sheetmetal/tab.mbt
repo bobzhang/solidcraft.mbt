@@ -55,6 +55,7 @@ pub fn Sheet::tab(
   regions : Array[@values.Region2],
   feature~ : String,
 ) -> Made raise SheetError {
+  self.refuse_wound()
   self.with_tab(plane, regions).built(feature, [])
 }
 
@@ -187,6 +188,7 @@ fn Sheet::tab_on(
     for j in self.joints {
       let (length, bend) = match j.kind {
         Bent(b) => (b.length, true)
+        RunsOn(length, _) => (length, false)
         Ripped(r) => (r.a.0.dist2(r.a.1), false)
       }
       for side in [(j.a, -1.0), (j.b, 1.0)] {

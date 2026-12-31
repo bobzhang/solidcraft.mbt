@@ -669,15 +669,8 @@ fn Run::named_vertex(
   names : Array[String],
 ) -> @values.Vec3 raise Failure {
   let near = (p : @values.Vec3) => 1.0e-6 * (1.0 + p.len())
-  let found : Array[(Body, @brep.Edge)] = []
   let ends = names.map(name => {
-    let (body, brep, edge, by) = self.found_edge(f, name, at)
-    // Two names of a corner name two edges: where the body has one edge for both, the corner
-    // isn't told by them (the original then takes the nearest corner of any body).
-    if found.iter().any(o => physical_equal(o.0, body) && o.1 == edge) {
-      raise Failure::NotCovered("a corner whose edges are one here")
-    }
-    found.push((body, edge))
+    let (_, brep, edge, by) = self.found_edge(f, name, at)
     [edge.vertices.0, edge.vertices.1].filter_map(v => {
       brep.vertices.get(v).map(v => by.point(v.point))
     })
@@ -695,38 +688,7 @@ fn Run::named_vertex(
   guard best is Some(p) else {
     raise NotCovered("finding a corner again whose edges no longer meet")
   }
-  if (p - at).len() > near(at) && self.on_one_rim(f, at, names) {
-    raise NotCovered("a corner picked on a rim that has it elsewhere here")
-  }
   p
-}
-
-///|
-/// Whether all `names` are pieces of what runs between the same two faces, and `at` still lies on
-/// it. Not in the original: which point of a rim cut in pieces the original keeps isn't known for
-/// every body here, and with another one the numbers of the pieces mean others.
-fn Run::on_one_rim(
-  self : Run,
-  f : Feature,
-  at : @values.Vec3,
-  names : Array[String],
-) -> Bool raise Failure {
-  guard names is [first, .. rest] else { return false }
-  let stem = strip_edge_number(first)
-  guard rest.all(n => strip_edge_number(n) == stem) else { return false }
-  for body in self.bodies {
-    guard EdgeTable::of(body.shape, makers=self.makers()) is Some(table) else {
-      continue
-    }
-    let here = into_body(self.seen_from(f, body), at)
-    for i, name in table.names {
-      if strip_edge_number(name) == stem &&
-        table.distance(i, here) <= 1.0e-5 * (1.0 + here.len()) {
-        return true
-      }
-    }
-  }
-  false
 }
 
 ///|

@@ -194,7 +194,7 @@ fn Wall::foot(self : Wall, p : @values.Vec3) -> Foot {
   let mut u = self.lo
   let mut best = inf
   let see = (t : Double) => {
-    let d = self.flat.at(t).0.dist(p)
+    let d = self.flat.spot(t).dist(p)
     if d < best {
       best = d
       u = t
