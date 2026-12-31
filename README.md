@@ -323,30 +323,30 @@ vertices.
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 64,584 of them. 53,774 came out the same. 5,808 of them are new in this
-count; most of those were made to try cases known to be hard. The others:
+feature each, were built here and in the app: 64,584 of them. 53,683 came out the same. That is 91 fewer than in
+version 21.2: they were right, but are of the kinds this version refuses. The others:
 
-- 5,841 where this port refuses a step
+- 5,938 where this port refuses a step
 - 512 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 2,569 where both SolidCraft and this port refuse a step
+- 2,571 where both SolidCraft and this port refuse a step
 - 578 differ in the number of edges or corners
-- 771 where the app refuses a step and this port builds it
+- 769 where the app refuses a step and this port builds it
 - 6 where the bodies are not the same ones
 - 26 where which piece of a cut body has which name is in doubt, and the body says so
-- 343 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name. 93 of
-  them have a cut that reaches part of the way into a bend before Recognize Sheet Metal, and 18 a round cut on the line of a
-  bend (see the limits below)
+- 215 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name; it was 343 in
+  version 21.2. In 17 of them SolidCraft's own body is broken: a round cut centred exactly on the start of a bend. Moved by
+  0.001 mm, SolidCraft gives the body built here
 - 101 where the released app shows two walls closer than a thousandth of the part as one, by an older rule than its source has
-- 63 where a step fails here and not in the app
+- 185 where a step fails here and not in the app; 122 of them at Recognize Sheet Metal, with a cut partway into a bend
 
 Volumes and areas can't show a shape that is mirrored or in the wrong place. So where the volumes agree, the
-centre of mass and the outer box were compared too, for 66,277 bodies that carry no note. All agree but 83.
+centre of mass and the outer box were compared too, for 66,895 bodies that carry no note. All agree but 75.
 In 7 a sketch takes over lines of another sketch or a corner of a body and the file was made with the two out of step.
 30 overlap or just touch by a few millionths of a millimetre, and their centres differ by at most two
 ten-thousandths of the size. In 15 the app's box is larger by a skin of no thickness, and in one it leaves out the tip of
 a thin piece. Seven are known cases where the
 app refuses a step that is built here or its own numbers are off, and one is a hexagon whose unfolding step says that
-it may lie elsewhere. The last 22 are sheets from the new designs: eight with such a cut before Recognize Sheet Metal, six
+it may lie elsewhere. The last 14 are sheets: six
 that the app refuses to unfold and shows folded, and eight with a flange on the other one of two pieces of a wall that mirror
 each other.
 
@@ -409,25 +409,28 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
   partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
   weren't affected in the designs we tried, and three designs with straight edges weren't either.
-- **A chamfer with two different distances, or with a distance and an angle, can be wrong without a word on some edges.**
-  The page's own Chamfer tool makes only chamfers with one distance, so this concerns designs from SolidCraft that are
-  opened here, and programs that use the packages. One distance was right in all the designs we tried, but for the rare case at the end.
-  - On a straight edge whose two faces lean alike, mostly after a Move step has turned the body: the two sizes can be the
-    wrong way round. This happened in 56 of 312 designs made to try it. The volume is often the same then, so look at the edge.
-  - On the rim of a circle that was drawn and extruded, as a hole or a boss, at an upright wall, and on bodies revolved
-    about a level axis: the two sizes can be the wrong way round. This happened in 36 of 87 such designs, and in 10 of 24
-    with a part of a circle. Holes made with the
-    Hole step, cylinders, and circles about an upright axis were right.
-  - On the rim of a ball-shaped or ring-shaped pocket: an angle takes off another amount, and two distances can be the wrong
-    way round when the picked point lies where two pieces of the rim meet.
-  - Between a side wall of a body swept along a straight line drawn as a spline and a ball or a lengthwise cylinder: the
-    chamfer takes off 26 to 85% more than SolidCraft's, with one distance too. This was so in all such designs we
-    measured; edges at the ends of the sweep were right.
+- **Some chamfers on a sweep or a pipe along a straight line drawn as a spline have another size than in SolidCraft, without a
+  word.** Between a flat side wall of a sweep and a ball or a cylinder lying along the wall they take off up to 2.2 times as
+  much; beside a round wall of the sweep 15 to 22% less. Beside a flat cut along a pipe they take off 21% less on the outer wall and
+  26% more on the inner one. Edges at the ends, and holes, cones and pins that cross the wall, were right. Draw such a path as a line. The
+  next version refuses these chamfers.
 - **Edges and faces of a chamfer or round that a later cut parts in pieces.** Two things can go wrong when a step picks one:
   - In a design from SolidCraft, *Change what it is made on* can mark another piece than the one the step uses. OK then
     moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
   - A design saved here with a step on an edge of such a piece can stop at that step in SolidCraft, with the message that the
     reference "no longer exists as it was picked". Pick the edge again there.
+- **Version 21.3 refuses some steps that versions up to 21.2 could build wrong without a word. A saved design can stop at
+  such a step now;** the message says why.
+  - Chamfers with two different distances, or with a distance and an angle. The page's own Chamfer tool makes only chamfers with one
+    distance, so this concerns designs from SolidCraft and programs that use the packages. The two sizes could be the
+    wrong way round: on straight edges, mostly after a Move step had turned the body, which is right now; on the rims of
+    drawn circles and arcs in upright walls, on bodies revolved about a level axis, and on upright edges beside a round
+    wall, which are refused now, because SolidCraft's choice of side can't be told there. This also refuses some that were
+    right. One distance works, and for a round hole or a boss so does the Hole or the Cylinder step.
+  - Chamfers with an angle on the rim of a ball-shaped or ring-shaped pocket: they took off another amount.
+  - Recognize Sheet Metal where a cut reaches only part of the way into a bend and it isn't known which piece of the bend
+    SolidCraft reads: 0.7% of the volume in one design we tried, up to 5% with cuts from both sides. Make such a cut
+    after this step.
 - **Export flat patterns again if a DXF file came from version 19 or earlier** and the sheet has countersunk or
   counterbored holes, or holes that just touch a bend or the edge: the holes could be too small or missing there.
   This also holds for sheets made with Convert or Recognize Sheet Metal. The design needs no change.
@@ -534,9 +537,6 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   wider. Check such cuts.
 - A slanted cut through a bend of a sheet metal part is read as its shadow on the sheet, as in SolidCraft: its walls end
   up square to the sheet, as a laser cuts them, and it takes more than the slanted tool itself.
-- Recognize Sheet Metal can build a wrong body without a word where a slot reaches only part of the way into a bend from
-  one side: 0.7% of the volume in one design we tried, up to 5% with slots from both sides. Make such a cut after this step.
-  The next version refuses these bodies.
 - A surface swept along arcs or splines thickens to the side SolidCraft chooses. Versions up to 17 sometimes took
   the other side: check older parts. A surface swept from a profile that leans on a path with a corner is refused
   where SolidCraft leaves the sheet open at the corner.
@@ -579,9 +579,6 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   design has joints, the bodies it may place otherwise say so.
 - Along the end of some surface chamfers SolidCraft may take a slightly different curve; the
   sheet says so.
-- A chamfer with two sizes, or with a size and an angle, round the rim of a turned body whose two sides lean alike can
-  have the two sizes the other way round than in SolidCraft, and nothing says so. In 92 such designs that was so in 33.
-  Look at the result, and swap the sizes where they are the wrong way round.
 - A chamfer along the slanted rim of a cone keeps its distance all the way here. The app
   sometimes lets it drift from the distance asked, so the two can differ there, by up to
   0.04% of the volume in the designs compared. The body's note says so.
