@@ -82,6 +82,24 @@ fn build_any(s : @weld.Settings, parts : Array[Part]) -> Making raise Refusal {
     uncovered(weld_called(s.weld_type))
   }
   let line = picked(s, "line", parts)
+  match curved_fillet(s, line, parts) {
+    None => build_flat(s, line, parts)
+    Some(Ok(made)) => made
+    Some(Err(why)) =>
+      build_flat(s, line, parts) catch {
+        NotCovered(_) as e => raise e
+        _ => raise why
+      }
+  }
+}
+
+///|
+/// A fillet by the builders for flat faces, straight corners and rings.
+fn build_flat(
+  s : @weld.Settings,
+  line : Array[Picked],
+  parts : Array[Part],
+) -> Making raise Refusal {
   let faces = match line {
     [a, b] if !a.edge && !b.edge => Some((a, b))
     _ => None

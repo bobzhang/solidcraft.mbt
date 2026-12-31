@@ -2,6 +2,7 @@ import {
   "bobzhang/solidcraft/boolean",
   "bobzhang/solidcraft/brep",
   "bobzhang/solidcraft/channel",
+  "bobzhang/solidcraft/curvedbead",
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/dxf",
   "bobzhang/solidcraft/extrude",

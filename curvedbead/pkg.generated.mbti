@@ -1,0 +1,123 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/curvedbead"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const HOLLOW_LEFT : String = "not cut away in the hollow"
+
+pub fn fillet(Joint, Size) -> Bead raise Refusal
+
+pub fn fillet_sewn(Joint, Size, Ends) -> Sewn raise Refusal
+
+pub fn read(Array[Pick], Array[Body], Array[String], Bool, Bool) -> Reading? raise Refusal
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refusal {
+  Size
+  Edge
+  Short(Double)
+  Face(String)
+  Nowhere(String)
+  Unsteady(at~ : @values.Vec3, why~ : String)
+  Fit(Double)
+  Sew(String)
+  Layout(String)
+  Nothing(String)
+  NotCovered(String)
+}
+pub fn Refusal::message(Self) -> String
+
+// Types and methods
+pub(all) struct Bead {
+  bodies : Array[@brep.Brep]
+  notices : Array[String]
+  stats : Stats
+}
+
+pub struct Body {
+  brep : @brep.Brep
+  // private fields
+}
+pub fn Body::edge_middle(Self, Int32) -> @values.Vec3?
+pub fn Body::new(@brep.Brep) -> Self raise Refusal
+
+pub struct Cover {
+  body : Body
+  // private fields
+}
+pub fn Cover::left_open(Self) -> Bool
+pub fn Cover::new(Body) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum End {
+  Square
+  Taper
+  Round
+}
+
+pub(all) struct Ends {
+  shapes : (End?, End?)
+  meets : Array[@values.Vec3]
+  seats : Array[(Int32, Int32)]
+}
+pub fn Ends::both(End) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Finish {
+  Flat
+  Concave(Double)
+  Convex(Double)
+}
+
+pub(all) struct Joint {
+  wall : Body
+  wall_face : Int32
+  edge : Int32
+  seat : Body
+  seat_face : Int32
+  others : Array[Cover]
+}
+
+pub(all) struct Pick {
+  part : Int32
+  index : Int32
+  edge : Bool
+}
+
+type Reading
+pub fn Reading::weld(Self, Size, End) -> Weld raise Refusal
+
+pub struct Sewn {
+  bead : Bead
+  // private fields
+}
+pub fn Sewn::trimmed(Self, Array[Cover]) -> Bead raise Refusal
+
+pub(all) struct Size {
+  legs : (Double, Double)
+  finish : Finish
+}
+
+#derive(@debug.Debug)
+pub(all) struct Stats {
+  length : Double
+  mut covered : Double
+  mut spans : Int32
+  mut faces : Int32
+  mut open : (Double, Double)
+}
+
+pub(all) struct Weld {
+  bodies : Array[@brep.Brep]
+  notices : Array[String]
+}
+
+// Type aliases
+
+// Traits

@@ -264,7 +264,11 @@ fn fillet_in_planes(
 
 ///|
 /// How thick the thinner of a joint's two parts is there, to 0.01.
-fn thinner_sheet(joint : Joint, parts : Array[Part]) -> Double? raise Refusal {
+fn thinner_sheet(
+  joint : Joint,
+  parts : Array[Part],
+  ends_only~ : Bool = false,
+) -> Double? raise Refusal {
   let off = 0.05
   guard on_both(joint.pair, parts, tight=true) is Some((a, b)) else {
     return None
@@ -291,7 +295,7 @@ fn thinner_sheet(joint : Joint, parts : Array[Part]) -> Double? raise Refusal {
     let n = on.normal
     let way = across(other.normal, n).unwrap_or(other.normal)
     let inside = at - n.scale(off)
-    if first(part, inside, -n) is Some(d) {
+    if !ends_only && first(part, inside, -n) is Some(d) {
       take(d + off)
     }
     if part.flat(on.face) &&

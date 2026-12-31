@@ -75,6 +75,7 @@ pub(all) enum Notice {
   PassLayout(Array[UInt32])
   PassesNotShown
   Groove(String, warning~ : Bool)
+  Curved(String)
   RootBead(Double?)
 }
 pub fn Notice::said(Self) -> String?

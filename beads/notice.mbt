@@ -106,6 +106,8 @@ pub(all) enum Notice {
   PassesNotShown
   /// What a groove's fill or its plates have to tell, in words.
   Groove(String, warning~ : Bool)
+  /// What the beads of a curved joint have to tell, in words.
+  Curved(String)
   /// A root bead drawn lower than asked, so high, or not at all.
   RootBead(Double?)
 }
@@ -197,6 +199,7 @@ pub fn Notice::text(self : Notice) -> String? {
       )
     }
     Groove(text, ..) => Some("\{capital(text)}.")
+    Curved(text) => Some(text)
     RootBead(Some(height)) =>
       Some(
         "The root opening is too narrow for the root bead asked for: it is drawn \{fixed(height, 1)} mm high.",
