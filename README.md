@@ -398,10 +398,11 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 **Limits to know of.** The first four can give a wrong result without a word; they were found on 31 December.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
-  box cut only partway into the sheet (a pocket) are mixed up between the two programs. A dimension placed on one of these
-  walls here sits on the opposite wall in SolidCraft, and the other way round, without a message: 20 mm from the edge can
-  become 30 mm. Notes, balloons and centre lines do the same. The size of the pocket itself stays right, and so do boxes cut all
-  the way through. Before you use such a drawing, check every dimension from a pocket's wall to something else.
+  pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
+  or in the unfolded sheet. A dimension placed on one of these walls here sits on the opposite wall in SolidCraft, and the
+  other way round, without a message: 20 mm from the edge can become 30 mm. Notes, balloons and centre lines do the same. The
+  size of the pocket itself stays right. Boxes cut all the way through and pockets from drawn outlines are right. Before you
+  use such a drawing, check every dimension from such a wall to something else.
 - **A step that takes a piece of a round rim can take too long a piece, without a word.** This happens where a cut or a
   joined body ends flush on the face around a hole or a boss and crosses its rim, also when it takes nothing away.
   SolidCraft ends the edge there; here the edge runs on. The steps are a ruled surface along the edge, a plane at a point
