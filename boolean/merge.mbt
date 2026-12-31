@@ -150,6 +150,79 @@ fn Work::reaches(self : Work, s : Sheet, srf : Srf) -> Bool {
 }
 
 ///|
+/// Whether the record gives the face's ring by no more than its net.
+fn Fac::by_form(self : Fac) -> Bool {
+  self.srf is Torus(_, ..) &&
+  self.rec.surface is (Spline(..) | RationalSpline(..))
+}
+
+///|
+/// Whether an edge of the other body on this ring stays there though the ring runs on: where
+/// either record gives no more than the net of a rounding, as of the mirror image of one, and
+/// the original doesn't see that the two are parts of one ring; and where the other's part goes
+/// beyond this one's, as over a gap that a hole left in it.
+fn Work::shows_a_net(self : Work, a : Arc, f : Fac) -> Bool {
+  guard f.srf is Torus(_, ..) else { return false }
+  let p = a.middle()
+  self.faces
+  .iter()
+  .any(g => {
+    g.op != f.op &&
+    g.srf is Torus(_, ..) &&
+    (g.by_form() || f.by_form() || !self.one_turn(f, g)) &&
+    g.box.holds(p, self.eps) &&
+    g.loops
+    .iter()
+    .any(l => {
+      l
+      .iter()
+      .any(u => {
+        let e = self.edges[u.edge]
+        e.box.holds(p, self.eps) && e.crv.nearest(p, e.t0, e.t1).1 <= self.eps
+      })
+    })
+  })
+}
+
+///|
+/// Whether an edge is another ball's seam on this one that comes to a pole of both: the
+/// original leaves it, beside the ball's own.
+fn Work::halves_a_ball(self : Work, a : Arc, f : Fac) -> Bool {
+  guard f.srf is Sphere(x, ..) && a.src is Piece(k) else { return false }
+  let e = self.edges[k]
+  guard e.op != f.op &&
+    e.faces is [i, .. rest] &&
+    rest.iter().all(j => j == i) &&
+    self.faces[i].srf is Sphere(_, ..) else {
+    return false
+  }
+  [a.v0, a.v1]
+  .iter()
+  .any(v => !(x.turn(self.verts[v]) is Some((rho, _)) && rho > self.eps))
+}
+
+///|
+/// Whether a face on a flat net comes to all four of its ends.
+fn Work::fills(self : Work, f : Fac, w : Net) -> Bool {
+  let slack = 10.0 * self.eps
+  let ends = Array::make(4, false)
+  for l in f.loops {
+    for u in l {
+      let e = self.edges[u.edge]
+      for t in e.crv.stations(e.t0, e.t1, 8) {
+        let q = w.foot(e.crv.at(t))
+        let (a, b) = (q.j.u.len(), q.j.v.len())
+        ends[0] = ends[0] || (q.u - w.lo.x) * a <= slack
+        ends[1] = ends[1] || (w.hi.x - q.u) * a <= slack
+        ends[2] = ends[2] || (q.v - w.lo.y) * b <= slack
+        ends[3] = ends[3] || (w.hi.y - q.v) * b <= slack
+      }
+    }
+  }
+  !ends.contains(false)
+}
+
+///|
 /// Joins faces over the edges where the bodies met on one surface.
 fn Work::merge_faces(
   self : Work,
@@ -160,6 +233,7 @@ fn Work::merge_faces(
   let gone : Map[Int32, Bool] = Map([])
   let touched : Map[Int32, Bool] = Map([])
   let seams = []
+  let waiting = []
   let (lent, gives) = self.lent(sheets, uses)
   for id, u in uses {
     let a = self.arcs[id]
@@ -182,6 +256,11 @@ fn Work::merge_faces(
       // (a stretch of a wall that goes to the plane it lies in, and the rest of the wall)
       continue
     }
+    if self.shows_a_net(a, f) ||
+      self.shows_a_net(a, g) ||
+      self.halves_a_ball(a, f) {
+      continue
+    }
     let p = a.middle()
     if s.face != t.face {
       let on = (f : Fac) => f.srf.turns() && self.on_seam(f, p)
@@ -199,7 +278,8 @@ fn Work::merge_faces(
         touched[a.v1] = true
         continue
       }
-      guard same_surface(f.srf, g.srf, p, a.box.diagonal(), self.eps) is Some(_) else {
+      if same_surface(f.srf, g.srf, p, a.box.diagonal(), self.eps) is None &&
+        same_within(f.srf, g.srf, a.box, self.eps) is None {
         continue
       }
       if !self.reaches(s, g.srf) || !self.reaches(t, f.srf) {
@@ -209,6 +289,10 @@ fn Work::merge_faces(
       let n = f.outward(p).scale(if s.forward == f.out { 1.0 } else { -1.0 })
       let m = g.outward(p).scale(if t.forward == g.out { 1.0 } else { -1.0 })
       if n.dot(m) < 0.0 {
+        continue
+      }
+      if f.map is Direct(v) && g.map is Direct(w) && f.srf is Plane(..) {
+        waiting.push((id, (i, v), (j, w)))
         continue
       }
     }
@@ -238,6 +322,44 @@ fn Work::merge_faces(
       up[kept] = lost
     } else if x != y {
       up[lost] = kept
+    }
+  }
+  // Two faces on flat nets, when all else has joined. A net ends, so the pieces on one side must
+  // lie on the other's net; but a face that has joined another is a plane from then on, and so
+  // to the original is one that an earlier cut has left short of an end of its net.
+  let mut more = true
+  while more {
+    more = false
+    for pair in waiting {
+      let (id, (i, v), (j, w)) = pair
+      if gone.contains(id) {
+        continue
+      }
+      let (x, y) = (root(up, i), root(up, j))
+      let free = (r : Int32, i : Int32, own : Net, other : Net) => {
+        let mut on = true
+        for k, s in sheets {
+          if root(up, k) == r {
+            if s.face != sheets[i].face {
+              return true
+            }
+            on = on && self.sheet_on(s, other)
+          }
+        }
+        on || !self.fills(self.faces[sheets[i].face], own)
+      }
+      if x == y || free(x, i, v, w) || free(y, j, w, v) {
+        let a = self.arcs[id]
+        gone[id] = true
+        touched[a.v0] = true
+        touched[a.v1] = true
+        if x < y {
+          up[y] = x
+        } else if y < x {
+          up[x] = y
+        }
+        more = true
+      }
     }
   }
   // what lies on the written face's seam stays, a seam run on over the other body too
@@ -523,14 +645,15 @@ fn Work::one_turn(self : Work, f : Fac, g : Fac) -> Bool {
 }
 
 ///|
-/// Whether an edge on the surface of a cylinder's or cone's part passes over one of the
-/// part's straight ends: between its samples it may run over a narrow gap.
+/// Whether an edge on the surface of a part of a cylinder, a cone or a ring passes over one of
+/// the part's ends along its turn: between its samples it may run over a narrow gap.
 fn Work::passes(self : Work, f : Fac, e : Edg) -> Bool {
-  guard f.srf is (Cylinder(_, ..) | Cone(_, ..)) && f.srf.axis() is Some(a) else {
+  guard f.srf is (Cylinder(_, ..) | Cone(_, ..) | Torus(_, ..)) &&
+    f.srf.axis() is Some(a) else {
     return false
   }
   let (lo, hi) = f.map.angles().0
-  if hi - lo > TAU - 1.0e-9 {
+  if hi - lo > TAU - 1.0e-9 || !(hi > lo) {
     return false
   }
   for th in [lo, hi] {

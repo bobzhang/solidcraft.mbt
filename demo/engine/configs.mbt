@@ -74,7 +74,7 @@ fn row_key(value : Json?) -> @design.RowKey? {
 #export_name("configure")
 pub fn configure(text : String) -> String {
   let mut out = ""
-  let why = changed(s => out = change_table(s, text))
+  let why = changed(shapes=false, s => out = change_table(s, text))
   if why != "" {
     return why
   }
