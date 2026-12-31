@@ -395,7 +395,7 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.** The first six can give a wrong result without a word; they were found on 31 December.
+**Limits to know of.** The first seven can give another result than SolidCraft without a word; they were found on 31 December.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
@@ -428,6 +428,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   least one of them bent, and was drawn towards the section. SolidCraft then starts at the far end, this version at the
   section. Shape and size are right, only the place is not. To avoid it, draw the path away from the section, starting at
   the section. Sweeps that make solids and pipes aren't affected.
+- **A thread's own chamfer can differ on a shaft whose end is chamfered already.** This concerns threads made as "Only a
+  note of it" with "Chamfered" set to an end, where the chamfer that is there is deeper than about half of the thread's
+  (from 0.32 mm on an M6 shaft). SolidCraft 0.70.0 then takes more off that end: 0.4% to 1% of the shaft in the designs we tried. To avoid
+  it, leave the end unchamfered and let the thread chamfer it, or set "Chamfered" to "No end".
 - **On the page, an edge that a cut has divided in two can't be filleted or chamfered, and can't take a flange or a hem.**
   The step stops with the message that the reference no longer exists, also right after you picked the edge, and picking it
   again doesn't help. Make the step before the cut instead, where the design allows it.
