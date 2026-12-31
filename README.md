@@ -420,8 +420,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
     Hole step, cylinders, and circles about an upright axis were right.
   - On the rim of a ball-shaped or ring-shaped pocket: an angle takes off another amount, and two distances can be the wrong
     way round when the picked point lies where two pieces of the rim meet.
-  - In the wall of a sweep whose path is a straight line drawn as a spline, chamfers beside balls and lengthwise round
-    cuts can be off, with one distance too.
+  - Between a side wall of a body swept along a straight line drawn as a spline and a ball or a lengthwise cylinder: the
+    chamfer takes off about a quarter to nearly double more than SolidCraft's, with one distance too. This was so in all such designs we tried;
+    edges at the ends of the sweep were right.
 - **Edges and faces of a chamfer or round that a later cut parts in pieces.** Two things can go wrong when a step picks one:
   - In a design from SolidCraft, *Change what it is made on* can mark another piece than the one the step uses. OK then
     moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
