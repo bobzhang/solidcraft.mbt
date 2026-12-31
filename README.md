@@ -323,27 +323,32 @@ vertices.
 tests, where the released app is still wrong. 2 the app itself does not build.
 
 Second, small designs, most of them random with two to nine steps and the rest made to try one
-feature each, were built here and in the app: 58,776 of them. 50,416 came out the same. The others:
+feature each, were built here and in the app: 64,584 of them. 53,774 came out the same. 5,808 of them are new in this
+count; most of those were made to try cases known to be hard. The others:
 
-- 4,172 where this port refuses a step
-- 429 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
-- 2,206 where both SolidCraft and this port refuse a step
-- 516 differ in the number of edges or corners
-- 673 where the app refuses a step and this port builds it
+- 5,841 where this port refuses a step
+- 512 where the released app is known to be off: it gives up on a step, is less exact, or its newer source says otherwise (each checked by a formula, an integral or the source)
+- 2,569 where both SolidCraft and this port refuse a step
+- 578 differ in the number of edges or corners
+- 771 where the app refuses a step and this port builds it
 - 6 where the bodies are not the same ones
 - 26 where which piece of a cut body has which name is in doubt, and the body says so
-- 219 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name
+- 343 differ in volume or area by more than one part in a million, or in which piece of a cut body has which name. 93 of
+  them have a cut that reaches part of the way into a bend before Recognize Sheet Metal, and 18 a round cut on the line of a
+  bend (see the limits below)
 - 101 where the released app shows two walls closer than a thousandth of the part as one, by an older rule than its source has
-- 12 where a step fails here and not in the app
+- 63 where a step fails here and not in the app
 
 Volumes and areas can't show a shape that is mirrored or in the wrong place. So where the volumes agree, the
-centre of mass and the outer box were compared too, for 64,975 bodies that carry no note. All agree but 61.
+centre of mass and the outer box were compared too, for 66,277 bodies that carry no note. All agree but 83.
 In 7 a sketch takes over lines of another sketch or a corner of a body and the file was made with the two out of step.
 30 overlap or just touch by a few millionths of a millimetre, and their centres differ by at most two
 ten-thousandths of the size. In 15 the app's box is larger by a skin of no thickness, and in one it leaves out the tip of
 a thin piece. Seven are known cases where the
 app refuses a step that is built here or its own numbers are off, and one is a hexagon whose unfolding step says that
-it may lie elsewhere.
+it may lie elsewhere. The last 22 are sheets from the new designs: eight with such a cut before Recognize Sheet Metal, six
+that the app refuses to unfold and shows folded, and eight with a flange on the other one of two pieces of a wall that mirror
+each other.
 
 Third, the samples of the demo are compared with several settings
 of their parameters each: `node demo/check.mjs`.
@@ -470,6 +475,20 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - Where a round or chamfer makes several bands between the same two faces, for example on the rim of a boss with a notch,
   the bands have other names here than in SolidCraft. In a design made there, a later step that picks such a band is
   mostly refused: 44 of the 48 tried. We know of no wrong body from it.
+- A very narrow chamfer round a cone with two different distances is made here with the distances given. SolidCraft takes
+  off more: mostly 1 to 20%, on very flat cones up to 4.5 times as much. This happens where the smaller distance is under
+  about 0.06 mm on a 45 degree cone; on tilted cylinders and spherical rims under about 0.01 mm, by less than 1%.
+  Nothing says so here yet; the next version adds a note.
+- **A step that takes a piece of a round rim can take too long a piece, without a word.** This happens where a cut or a
+  joined body ends flush on the face around a hole or a boss and crosses its rim, also when it takes nothing away.
+  SolidCraft ends the edge there; here the edge runs on. The steps are a ruled surface along the edge, a plane at a point
+  along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
+  partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
+  weren't affected in the designs we tried, and three designs with straight edges weren't either.
+- A loft whose sections cross each other, or whose wall folds back, makes a body that crosses itself. SolidCraft makes it
+  too, but mostly refuses to combine it where it crosses itself. Here, intersecting such a body with another gave a wrong
+  solid without a word in 2 of the 254 designs we tried. The same can happen with such bodies from a STEP file. Look
+  at the loft before you combine it.
 - Laying a slit tube flat is sometimes refused because "the sheet runs into itself", though it doesn't. The next version
   builds these.
 - Version 21.2 puts right how a body with a single face, such as a ball, is told to lie inside another one that has an
