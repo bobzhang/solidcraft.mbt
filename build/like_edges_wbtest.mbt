@@ -141,7 +141,8 @@ test "a round on a rebuilt sheet picked in SolidCraft" {
     519.276684102,
     @values.vec3(12.007706296701736, -1.5420675649622397, 5.000000000000001),
   )
-  assert_eq(numbers_said(notes), true)
+  // the sheet's faces have SolidCraft's numbers, so nothing is in doubt
+  assert_eq(numbers_said(notes), false)
 }
 
 ///|
@@ -158,7 +159,8 @@ test "a round on a faired sheet picked in SolidCraft" {
     912.780553651,
     @values.vec3(21.160984982439356, 0.593721711546065, 5.0000000000000036),
   )
-  assert_eq(numbers_said(notes), true)
+  // the sheet's faces have SolidCraft's numbers, so nothing is in doubt
+  assert_eq(numbers_said(notes), false)
 }
 
 ///|
@@ -247,7 +249,8 @@ test "a name without a pick on it says so where its number was another one" {
     1599.08413204,
     @values.vec3(-1.2523150158160508, -7.102231381634422, 7.4093140789450125),
   )
-  assert_eq(numbers_said(notes), true)
+  assert_eq(notes.filter(n => n.has_prefix(FITS_NOT)).length(), 1)
+  assert_eq(numbers_said(notes), false)
 }
 
 ///|

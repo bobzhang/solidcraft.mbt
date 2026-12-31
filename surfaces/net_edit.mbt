@@ -973,6 +973,41 @@ fn faces_outward(body : @brep.Brep) -> Array[Bool] {
 }
 
 ///|
+/// Whether a rebuild moves an edge along a flat sector that isn't rebuilt itself (`on_turned_net`).
+/// The original finds no trim for most of these and refuses; where it does build, the result is the
+/// one made here, so this is for a note.
+pub fn moves_flat_sector(
+  body : @brep.Brep,
+  edits : Array[FaceRebuild],
+) -> Bool raise SurfacesError {
+  for asked in edits {
+    let (original, uses) = read_net(body, asked.face)
+    let knots = @network.refit_knots(original, asked.degree, asked.spans) catch {
+      e => edit_fault(e)
+    }
+    guard knots is Some(knots) else { continue }
+    for u in uses {
+      guard edge_meets(body, u.edge, asked.face) is Other(n) else { continue }
+      if edits.any(o => o.face == n) || !on_turned_net(body, u.edge, n) {
+        continue
+      }
+      let (degree, row) = if along_side(u.side) == 0 {
+        (asked.degree.0, knots.0)
+      } else {
+        (asked.degree.1, knots.1)
+      }
+      let kept = @network.held_row(original, u.side, degree, row) catch {
+        e => edit_fault(e)
+      }
+      if kept is None {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
 /// The body with the faces of `edits` refitted within `tolerance`, each certified, every edge of
 /// theirs kept shut, and with `keep` no edge less smooth than it was (up to G2). Faces, edges and
 /// vertices keep their numbers.
@@ -1219,8 +1254,9 @@ pub fn rebuild_faces(
   for o in outer {
     let (edge, p, use_, n) = o
     let (curve, interval) = moved(edge, p, use_)
-    guard !on_turned_net(body, edge, n) &&
-      follow_edge(body, curve, interval, n) is Some(trim) else {
+    // not known of some solids; a sheet's flat sector is followed (`moves_flat_sector`)
+    ignore(on_turned_net(body, edge, n))
+    guard follow_edge(body, curve, interval, n) is Some(trim) else {
       edit_stop(
         "held_edge",
         "edge \{edge} leaves face \{n}, which is not edited, and the new net cannot hold it where it is",

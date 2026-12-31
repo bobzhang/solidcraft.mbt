@@ -185,7 +185,7 @@ export class Sketcher {
     const at = pts.length ? pts : [[-40, -25], [40, 25]], xs = at.map(p => p[0]), ys = at.map(p => p[1]);
     const a = [Math.min(...xs), Math.min(...ys)], b = [Math.max(...xs), Math.max(...ys)];
     c.target = this.world([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-    const r = this.view.canvas.getBoundingClientRect(), cover = { left: 0, right: 0, ...this.view.covered?.(), ...(r.width > 700 && { right: 322 }) }, wide = Math.max(r.width - cover.left - cover.right, 200) / Math.max(r.height, 1);
+    const r = this.view.canvas.getBoundingClientRect(), cover = { left: 0, right: 0, ...this.view.covered?.(), ...(r.width > 700 && !this.view.tiled && { right: 322 }) }, wide = Math.max(r.width - cover.left - cover.right, 200) / Math.max(r.height, 1);
     c.distance = Math.max((b[1] - a[1]) / 2, (b[0] - a[0]) / 2 / wide, 5) * 1.35 / 0.4;
     const [right] = c.basis();
     c.target = V.add(c.target, V.mul(right, ((cover.right - cover.left) / 2 / Math.max(r.height, 1)) * 2 * c.halfHeight()));
@@ -807,12 +807,13 @@ export class Sketcher {
     }
     return best;
   }
-  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. */
+  /** The places a tool was clicked at, numbered when their order matters; words stand beside theirs. With `full` false only a ring. */
   #spots(g, w, h) {
     const color = document.documentElement.dataset.theme === "light" ? "#b25c00" : "#ffb45c";
-    for (const { at, text } of this.spots) {
+    for (const { at, text, full } of this.spots) {
       const [x, y] = this.view.cam.toScreen(at, w, h);
-      g.fillStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : 3.5, 0, 7); g.fill();
+      g.fillStyle = g.strokeStyle = color; g.beginPath(); g.arc(x, y, text && text.length < 3 ? 9 : full == null ? 3.5 : full ? 6 : 4, 0, 7);
+      if (full === false) { g.lineWidth = 1.6; g.stroke(); } else g.fill();
       if (text?.length > 2) {
         g.font = "600 12px system-ui"; g.textAlign = "left"; g.textBaseline = "middle";
         const wide = g.measureText(text).width; g.beginPath(); g.roundRect(x + 8, y - 10, wide + 12, 20, 5); g.fill(); g.fillStyle = "#1b1f27"; g.fillText(text, x + 14, y + 0.5);

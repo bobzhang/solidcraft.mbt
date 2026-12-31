@@ -22,6 +22,35 @@ fn say_of_pick(what : String, name : String) -> Unit {
 }
 
 ///|
+/// What the note of a pick that fits no edge or face its name may mean begins with.
+const FITS_NOT : String = "the place picked no longer fits: "
+
+///|
+/// Says that the name alone decides, which up to version 21 another edge or face had.
+fn say_it_fits_not(what : String, name : String) -> Unit {
+  let note = "\{FITS_NOT}\{what} `\{elided(name)}` may be another \{what} than before; pick it again"
+  if !said_of_picks.val.contains(note) {
+    said_of_picks.val.push(note)
+  }
+}
+
+///|
+/// Leaves out what is said of a pick in general where it is known to fit nothing.
+fn Run::drop_weaker_notes(self : Run) -> Unit {
+  let subjects = self.notes.filter_map(n => {
+    n
+    .strip_prefix(FITS_NOT)
+    .bind(rest => rest.split_once(" may be another ").map(x => x.0.to_owned()))
+  })
+  if !subjects.is_empty() {
+    self.notes.retain(n => {
+      !(n.split_once(" was found by geometry") is Some((subject, _)) &&
+      subjects.contains(subject.to_owned()))
+    })
+  }
+}
+
+///|
 /// What `make` gives, with what the lookups in it say, which is left out of the step's.
 fn[T] overhearing(
   make : () -> T raise Failure,
@@ -237,9 +266,16 @@ fn EdgeTable::picked_otherwise(
       Some(One({ edge, point: near, verified: false, on_point: true, }))
     }
     None => {
-      if !(named < self.reach()) &&
+      // the pick is on none of them, or on another as well
+      let slack = fmax(self.size * 1.0e-6, 1.0e-6)
+      let off = !(named < self.reach())
+      if (off || like.any(x => x.1 <= 2.0 * named + slack)) &&
         former_edge_names(self.brep, self.faces).get(i) != Some(name) {
-        say_of_pick("edge", name)
+        if off {
+          say_it_fits_not("edge", name)
+        } else {
+          say_of_pick("edge", name)
+        }
       }
       None
     }
@@ -292,10 +328,57 @@ fn FaceFinder::picked_otherwise(
       At(body, one)
     }
     None => {
-      if named > reach && table.faces[i].before() != name {
-        say_of_pick("face", name)
+      let slack = fmax(table.size * 1.0e-6, 1.0e-6)
+      if (named > reach || like.any(x => x.1 <= 2.0 * named + slack)) &&
+        table.faces[i].before() != name {
+        if named > reach {
+          say_it_fits_not("face", name)
+        } else {
+          say_of_pick("face", name)
+        }
       }
       At(body, i)
     }
   }
+}
+
+///|
+/// The edge that had this name up to version 21, where the pick is on it, with a word: for names
+/// that nothing has any more.
+fn EdgeTable::formerly(
+  self : EdgeTable,
+  name : String,
+  near : @values.Vec3,
+) -> Lookup? {
+  guard self.faces.any(face => face.before() != face.name) else { return None }
+  let on = former_edge_names(self.brep, self.faces)
+    .mapi((i, was) => (i, was))
+    .filter(x => x.1 == name && self.distance(x.0, near) < self.reach())
+  guard on is [(edge, _)] else { return None }
+  say_of_pick("edge", name)
+  Some(One({ edge, point: near, verified: false, on_point: true, }))
+}
+
+///|
+/// The same for a face, on the first of `bodies` that has one.
+fn FaceFinder::formerly(
+  self : FaceFinder,
+  bodies : Array[Int32],
+  name : String,
+  p : @values.Vec3,
+) -> FaceLookup? raise Failure {
+  for body in bodies {
+    let faces = self.table(body).faces
+    let had = []
+    for i, face in faces {
+      if face.name != name && face.before() == name {
+        had.push(i)
+      }
+    }
+    if !had.is_empty() && self.on(body, had, p, on_reach) is [face] {
+      say_of_pick("face", name)
+      return Some(At(body, face))
+    }
+  }
+  None
 }

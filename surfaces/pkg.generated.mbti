@@ -55,6 +55,8 @@ pub fn midsurface(@brep.Brep, Array[(Int32, Int32)], MidSpec) -> Array[Made] rai
 
 pub fn moved_on_own_nets(@brep.Brep, @values.Vec3, (Int32) -> (@values.Vec3, @values.Vec3, @values.Vec3)?) -> @brep.Brep raise SurfacesError
 
+pub fn moves_flat_sector(@brep.Brep, Array[FaceRebuild]) -> Bool raise SurfacesError
+
 pub fn mutual_trim(@brep.Brep, @brep.Brep, Keep, Keep, Bool) -> (Made, Made) raise SurfacesError
 
 pub fn net_side(@brep.Surface, ((Double, Double), (Double, Double)), @values.Vec2, @values.Vec2, (Double, Double)) -> @brep.Curve raise SurfacesError

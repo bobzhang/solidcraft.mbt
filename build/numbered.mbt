@@ -127,6 +127,10 @@ fn FaceFinder::numbered(
   guard on is [(b, i)] else {
     raise NotCovered("finding the face `\{elided(name)}` again")
   }
+  let face = self.table(b).faces[i]
+  if face.name != name && face.before() != face.name && face.before() == name {
+    say_of_pick("face", name)
+  }
   // A sweep's walls round a corner of its path are numbered in another order there.
   if self.run.document.features.any(g => {
       g.kind == "sweep" && "F\{g.id}" == maker
@@ -188,6 +192,11 @@ fn EdgeTable::numbered(
     }
   }
   if on is [edge] {
+    if self.names[edge] != name &&
+      self.faces.any(face => face.before() != face.name) &&
+      former_edge_names(self.brep, self.faces).get(edge) == Some(name) {
+      say_of_pick("edge", name)
+    }
     Some(One({ edge, point: near, verified: false, on_point: true, }))
   } else {
     Some(Unsure)
