@@ -1,0 +1,61 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/meshsteps"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/meshcut",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn convert_mesh(@build.Model, @components.Active, String, tolerance? : String, how? : Method, repair? : Bool, name? : String) -> MeshStep raise @timeline.Refused
+
+pub fn fit_section(@sketch.Sketch, @meshcut.Cutter, @values.Plane) -> Array[String] raise @timeline.Refused
+
+pub fn reduce_mesh(@build.Model, @components.Active, String, Amount, name? : String) -> Reduced raise @timeline.Refused
+
+pub fn section_stack(@build.Model, @components.Active, String, @json.Json, String, from? : String, to? : String, most? : Int32, extrude? : Bool, name? : String) -> Stack raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+pub(all) enum Amount {
+  Triangles(Int32)
+  Percent(Double)
+}
+
+pub struct MeshStep {
+  feature : UInt64
+  body : String
+  said : Array[String]
+}
+
+pub(all) enum Method {
+  Standard
+  Reconstruct
+}
+
+pub struct Reduced {
+  step : MeshStep
+  original : Int32
+  target : Int32
+  achieved : Int32
+}
+
+pub struct Stack {
+  sketches : Array[UInt64]
+  planes : Int32
+  empty : Int32
+  slabs : Array[UInt64]
+  bodies : Array[String]
+  skipped : Array[(UInt64, String)]
+  folder : UInt64
+}
+
+// Type aliases
+
+// Traits

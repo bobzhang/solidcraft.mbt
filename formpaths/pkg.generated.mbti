@@ -1,0 +1,103 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/formpaths"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/forms",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn edge_profile(Array[(String, Array[@geom.PathSpan])]) -> Profile raise @forms.FormError
+
+pub fn extrude_edges(@forms.Form?, BodySource, @forms.ExtrudeSettings, placement? : @forms.Placement, regenerate? : Bool) -> @forms.Form raise @forms.FormError
+
+pub fn extrude_form(@forms.Form?, Source, @forms.ExtrudeSettings, placement? : @forms.Placement, regenerate? : Bool) -> @forms.Form raise @forms.FormError
+
+pub fn pipe_edges(@forms.Form?, BodySource, @forms.PipeSettings, placement? : @forms.Placement, regenerate? : Bool) -> @forms.Form raise @forms.FormError
+
+pub fn pipe_form(@forms.Form?, Source, @forms.PipeSettings, placement? : @forms.Placement, regenerate? : Bool) -> @forms.Form raise @forms.FormError
+
+pub fn sketch_path(@sketch.Sketch, @values.Plane, UInt64, Array[String]) -> Network raise @forms.FormError
+
+pub fn sketch_profile(@sketch.Sketch, @values.Plane, UInt64, Array[String]) -> Profile raise @forms.FormError
+
+pub fn sketch_source(@sketch.Sketch, UInt64, Array[String]) -> @forms.PipeSource raise @forms.FormError
+
+// Errors
+
+// Types and methods
+pub(all) struct BodyEdge {
+  name : String
+  pick : @values.Vec3
+  curve : @brep.Curve
+  interval : (Double, Double)
+}
+
+pub(all) struct BodySource {
+  body : String
+  edges : Array[BodyEdge]
+}
+pub fn BodySource::cage(Self, @forms.Pipe) -> @forms.Cage raise @forms.FormError
+pub fn BodySource::segments(Self, @forms.Pipe) -> Array[Segment] raise @forms.FormError
+
+pub(all) struct Chain {
+  key : String
+  edges : Array[(Int32, Bool)]
+  first : Int32
+  last : Int32
+  closed : Bool
+}
+
+pub(all) struct Edge {
+  key : String
+  points : Array[@values.Vec3]
+}
+
+pub struct Network {
+  edges : Array[Edge]
+  nodes : Array[@values.Vec3]
+  degree : Array[Int32]
+  chains : Array[Chain]
+}
+pub fn Network::extruded(Self, @forms.ExtrudeSettings, Map[String, Array[Piece]], Double, @values.Vec3?) -> @forms.Cage raise @forms.FormError
+pub fn Network::new(Array[Edge]) -> Self raise @forms.FormError
+pub fn Network::pipe(Self, @forms.PipeSettings) -> (@forms.Cage, Array[Segment]) raise @forms.FormError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Piece {
+  last : Int32
+  leaves : @values.Vec3
+  arrives : @values.Vec3
+}
+
+pub struct Profile {
+  network : Network
+  pieces : Map[String, Array[Piece]]
+  tolerance : Double
+}
+pub fn Profile::extruded(Self, @forms.ExtrudeSettings, toward? : @values.Vec3) -> @forms.Cage raise @forms.FormError
+
+pub(all) struct Segment {
+  key : String
+  diameter : Double
+  samples : Int32
+  path : Array[@values.Vec3]
+  faces : (Int32, Int32)
+}
+
+pub(all) struct Source {
+  sketch : @sketch.Sketch
+  plane : @values.Plane
+  id : UInt64
+  curves : Array[String]
+}
+pub fn Source::cage(Self, @forms.Pipe) -> @forms.Cage raise @forms.FormError
+pub fn Source::segments(Self, @forms.Pipe) -> Array[Segment] raise @forms.FormError
+
+// Type aliases
+
+// Traits

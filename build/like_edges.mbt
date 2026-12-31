@@ -158,8 +158,8 @@ fn Makers::within(self : Makers, name : String) -> Bool {
 
 ///|
 /// The name without what only an order tells: the numbers `~k`, and with `faces` those of faces
-/// without a role.
-fn order_out(name : String, faces : Bool) -> String {
+/// without a role, with `ties` those that tell pieces apart.
+fn order_out(name : String, faces : Bool, ties~ : Bool = false) -> String {
   let parts = name.split("~").map(x => x.to_owned()).to_array()
   let out = StringBuilder()
   for i, part in parts {
@@ -172,11 +172,65 @@ fn order_out(name : String, faces : Bool) -> String {
     }
     out.write_string(part[k:].to_owned())
   }
-  if faces {
-    numbers_out(out.to_string())
+  let out = if faces { numbers_out(out.to_string()) } else { out.to_string() }
+  if ties {
+    ties_out(out)
   } else {
-    out.to_string()
+    out
   }
+}
+
+///|
+/// The name without the numbers of its pieces: `F1:FormPatch2#[F3:+x]#4` is `F1:FormPatch2#[F3:+x]`.
+fn ties_out(name : String) -> String {
+  let out = StringBuilder()
+  let mut k = 0
+  while k < name.length() {
+    if name[k] == '#' && name.get_char(k + 1) is Some('0'..<='9') {
+      k += 1
+      while name.get_char(k) is Some('0'..<='9') {
+        k += 1
+      }
+      continue
+    }
+    out.write_char(name.get_char(k).unwrap_or(' '))
+    k += 1
+  }
+  out.to_string()
+}
+
+///|
+/// The edge the pick lies on, of those whose name differs from `name`, which no edge has, only in
+/// the numbers of pieces.
+fn EdgeTable::swapped_edge(
+  self : EdgeTable,
+  name : String,
+  near : @values.Vec3,
+) -> Lookup {
+  let wanted = ties_out(name)
+  let like = []
+  for k, own in self.names {
+    if ties_out(own) == wanted {
+      like.push((k, self.distance(k, near)))
+    }
+  }
+  match picked_instead(@double.infinity, like, self.reach(), self.size) {
+    Some([edge]) => {
+      say_of_pick("edge", name)
+      One({ edge, point: near, verified: false, on_point: true, })
+    }
+    _ => Unsure
+  }
+}
+
+///|
+/// Whether the name is of a piece of a Form's patch, or an edge of one, whose number SolidCraft may
+/// have given to another piece.
+fn EdgeTable::may_swap(self : EdgeTable, name : String) -> Bool {
+  name.contains(":FormPatch") &&
+  self.faces.any(face => {
+    face.level && face.name.contains(":FormPatch") && speaks_of(name, face.name)
+  })
 }
 
 ///|
@@ -206,13 +260,14 @@ fn EdgeTable::picked_otherwise(
   near : @values.Vec3,
 ) -> Lookup? {
   let faces = self.makers.within(name)
-  if !faces && !name.contains("~") {
+  let ties = self.may_swap(name)
+  if !faces && !ties && !name.contains("~") {
     return None
   }
-  let wanted = order_out(name, faces)
+  let wanted = order_out(name, faces, ties~)
   let like = []
   for k, own in self.names {
-    if k != i && order_out(own, faces) == wanted {
+    if k != i && order_out(own, faces, ties~) == wanted {
       like.push((k, self.distance(k, near)))
     }
   }
@@ -257,15 +312,16 @@ fn FaceFinder::picked_otherwise(
 ) -> FaceLookup raise Failure {
   let table = self.table(body)
   let faces = self.run.makers().within(name)
-  if !faces && !name.contains("~") {
+  let ties = table.may_swap(name)
+  if !faces && !ties && !name.contains("~") {
     return At(body, i)
   }
-  let wanted = order_out(name, faces)
+  let wanted = order_out(name, faces, ties~)
   let own = self.halves(body, i)
   let far = face_distances(table.brep, p)
   let like = []
   for k, face in table.faces {
-    if !own.contains(k) && order_out(face.name, faces) == wanted {
+    if !own.contains(k) && order_out(face.name, faces, ties~) == wanted {
       like.push((k, far.get(k).unwrap_or(@double.infinity)))
     }
   }

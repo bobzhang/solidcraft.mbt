@@ -282,7 +282,7 @@ fn drawn_points(g : Geom) -> Array[Vec2] {
 
 ///|
 /// The box round a drawing, as a sketch draws it.
-fn bounds_of(geoms : Array[Geom]) -> (Vec2, Vec2)? {
+pub fn bounds_of(geoms : Array[Geom]) -> (Vec2, Vec2)? {
   let mut lo = vec2(@double.infinity, @double.infinity)
   let mut hi = vec2(@double.neg_infinity, @double.neg_infinity)
   let mut any = false

@@ -67,8 +67,8 @@ export default page => {
         start ??= text;
         return { call: "try_redefine", args: [i, text] };
       },
-      /** Whether all is as it was, and no pick is to get another name. */
-      same: feature => JSON.stringify(with_all(feature)) === start && !form.lost.length && !form.renames,
+      /** Whether all is as it was. */
+      same: feature => JSON.stringify(with_all(feature)) === start && !form.lost.length,
       apply: feature => page.change("Rebuilding", "redefine", i, JSON.stringify(with_all(feature)), back),
       left: () => page.roll(back),
       /** Another tool is asked for: it opens once the history is where it was. */
