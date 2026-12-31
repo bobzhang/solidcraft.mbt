@@ -57,6 +57,8 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     None
   }
+  let mut tip = None
+  let mut clearance = 0.0
   let kind : @dress.HoleKind = match field(f.fields, "hole") {
     None => Simple
     Some(Object(fields)) => {
@@ -67,35 +69,42 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
           | "cb_diameter"
           | "cb_depth"
           | "cs_diameter"
-          | "cs_angle")) &&
+          | "cs_angle"
+          | "head_clearance")) &&
           !(value is (Null | False)) {
           raise NotCovered("a hole with `\{name}`")
         }
       }
-      let pointed = field(fields, "tip_angle") is Some(_)
+      if field(fields, "tip_angle") is Some(_) {
+        tip = Some(self.value_of(fields, "tip_angle", Angle))
+      }
       match fields.get("type") {
         Some(String("simple")) => Simple
         Some(String("drilled")) =>
-          Drilled(tip_angle=self.value_of(fields, "tip_angle", Angle))
-        Some(String("counterbore" | "countersink")) if pointed =>
-          raise NotCovered("a drill point under a wider entry")
+          Drilled(
+            tip_angle=tip.unwrap_or(self.value_of(fields, "tip_angle", Angle)),
+          )
         Some(String("counterbore")) =>
           Counterbore(
             diameter=self.value_of(fields, "cb_diameter", Length),
             depth=self.value_of(fields, "cb_depth", Length),
           )
-        Some(String("countersink")) =>
+        Some(String("countersink")) => {
+          if field(fields, "head_clearance") is Some(_) {
+            clearance = self.value_of(fields, "head_clearance", Length)
+          }
           Countersink(
             diameter=self.value_of(fields, "cs_diameter", Length),
             angle=self.value_of(fields, "cs_angle", Angle),
           )
+        }
         _ => raise NotCovered("a hole of this kind")
       }
     }
     _ => raise Invalid("damaged design: `hole` is not a hole's kind")
   }
   self.check_thread(f, diameter)
-  let drill : Drill = { diameter, depth, kind, }
+  let drill : Drill = { diameter, depth, kind, tip, clearance, }
   if self.bodies.is_empty() ||
     self.targets(f, f.names("participants")).is_empty() {
     if self.unsure {
@@ -160,7 +169,7 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   let mut start = p
   let mut dir = dir
   if free {
-    for i in self.targets(f, participants) {
+    for i in self.drilled(f, participants) {
       if on_skin(self.met_by_hole(f, i), p, dir) {
         raise Invalid(
           "the hole's position is already on a face. Omit from_position",
@@ -170,7 +179,7 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     start = self.surface_start(f, p, dir, participants)
     if turned {
-      let own = self.targets(f, participants).map(i => self.met_by_hole(f, i))
+      let own = self.drilled(f, participants).map(i => self.met_by_hole(f, i))
       let way = into_face(own, start, dir)
       dir = if way == dir && !participants.is_empty() {
         into_face(self.bodies.filter_map(b => b.shape.brep), start, dir)
@@ -259,7 +268,7 @@ fn Run::cut_holes(
 ) -> Unit raise Failure {
   self.hole_starts[f.id] = (starts, dir)
   let participants = f.names("participants")
-  let cut = self.targets(f, participants)
+  let cut = self.drilled(f, participants)
   let tools = []
   for one in starts {
     let (start, role) = one
@@ -299,6 +308,9 @@ fn Run::cut_holes(
     self.notes.push("the hole removes no material")
   } else if missed > 0 && took.length() == starts.length() {
     self.notes.push("\{missed} of \{starts.length()} holes remove no material")
+  }
+  if missed == took.length() {
+    self.note_mesh(f, [], tools)
   }
   let gone = gone.filter(name => self.find(name) is None)
   if !gone.is_empty() {
@@ -408,6 +420,9 @@ fn Run::depth_to(
 ) -> Double raise Failure {
   let mut d = (t - start).dot(dir)
   for i, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("a hole beside a body not rebuilt")
     }

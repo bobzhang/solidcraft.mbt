@@ -7,8 +7,10 @@
 /// A body's record with its faces' names. One that is not changed is the same object with
 /// the same revision, however often the design is worked out again.
 pub struct Shape {
-  /// `None`: this package can't make it; the body says why (`not_final`).
+  /// `None`: it is a mesh, or this package can't make it and the body says why (`not_final`).
   brep : @brep.Brep?
+  /// Its triangles, where it is a mesh. It has no names for them.
+  mesh : Mesh?
   /// The names of `brep`'s faces, in their order.
   faces : Array[FaceName]
   /// Different for every record made.
@@ -129,6 +131,7 @@ let revisions : Ref[Int32] = Ref(0)
 /// The shape of a body this package can't make.
 let nothing : Shape = {
   brep: None,
+  mesh: None,
   faces: [],
   revision: 0,
   still: None,
@@ -153,6 +156,7 @@ fn Shape::own(self : Shape, own : Array[Bool]) -> Array[Bool] {
 fn Shape::new(
   brep : @brep.Brep?,
   faces : Array[FaceName],
+  mesh? : Mesh,
   still? : (@brep.Brep, Placement),
   said~ : String = "",
   same~ : Bool = false,
@@ -164,6 +168,7 @@ fn Shape::new(
   revisions.val += 1
   {
     brep,
+    mesh,
     faces,
     revision: revisions.val,
     still,
@@ -188,7 +193,7 @@ fn Shape::at(self : Shape, by : Placement) -> Shape raise Failure {
       return entry.1
     }
   }
-  if self.brep is None {
+  if self.brep is None && self.mesh is None {
     return self
   }
   let made = self.carried(by, self.faces)
@@ -206,7 +211,12 @@ fn Shape::carried(
   by : Placement,
   names : Array[FaceName],
 ) -> Shape raise Failure {
-  guard self.brep is Some(brep) else { return nothing }
+  guard self.brep is Some(brep) else {
+    return match self.mesh {
+      Some(mesh) => Shape::new(None, [], mesh=mesh.moved(by))
+      None => nothing
+    }
+  }
   let (base, all) = match self.still {
     Some((base, before)) => (base, before.then(by))
     None => (brep, by)
@@ -459,16 +469,17 @@ fn boolean_brep(
   tool : @brep.Brep,
   kind : BooleanKind,
 ) -> (@brep.Brep, Array[Array[(Int32, Int32)]])? raise Failure {
-  boolean_said(target, tool, kind).map(made => (made.0, made.1))
+  let (made, origins, _) = boolean_said(target, tool, kind)
+  made.map(made => (made, origins))
 }
 
 ///|
-/// `boolean_brep`, with what the result warns of, or empty.
+/// `boolean_brep`, with what the result warns of, or empty: that may tell why nothing is left.
 fn boolean_said(
   target : @brep.Brep,
   tool : @brep.Brep,
   kind : BooleanKind,
-) -> (@brep.Brep, Array[Array[(Int32, Int32)]], String)? raise Failure {
+) -> (@brep.Brep?, Array[Array[(Int32, Int32)]], String) raise Failure {
   let (op, doing) = match kind {
     Join => (@boolean.Op::Union, "joining")
     Cut => (@boolean.Op::Difference, "cutting")
@@ -479,9 +490,7 @@ fn boolean_said(
     BadOperand(why) | NotCovered(why) | Ambiguous(why) | Failed(why) =>
       raise Failure::NotCovered("\{doing} bodies like these (\{why})")
   }
-  made.body.map(body => {
-    (body, made.origins.map(o => o.faces), made.note.unwrap_or(""))
-  })
+  (made.body, made.origins.map(o => o.faces), made.note.unwrap_or(""))
 }
 
 ///|

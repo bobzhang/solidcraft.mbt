@@ -1,0 +1,178 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/routes"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/cables",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/motion",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn accept(@build.Model, UInt64) -> @cables.CableRoute raise @timeline.Refused
+
+pub fn body(@build.Model, UInt64, corner_radius? : Double, name? : String) -> CableStep raise @timeline.Refused
+
+pub fn cable_routes(@design.Design) -> Array[@cables.CableRoute] raise @timeline.Refused
+
+pub fn check(@build.Model, Checking, radius? : Double, od? : Double, cut_length? : Double, wall? : NewWall, against? : Against, motion? : Map[String, @json.Json]) -> Checked raise @timeline.Refused
+
+pub fn create(@build.Model, Array[NewAnchor], name? : String, od? : Double, length? : CableLength, ribbon? : @cables.Ribbon) -> @cables.CableRoute raise @timeline.Refused
+
+pub fn delete(@build.Model, UInt64) -> Unit raise @timeline.Refused
+
+pub fn drawn(@build.Model) -> Array[(UInt64, String, Array[@values.Vec3])] raise @timeline.Refused
+
+pub fn edit(@build.Model, UInt64, anchors? : Array[NewAnchor], name? : String, od? : Double?, length? : CableLength?, ribbon? : @cables.Ribbon?) -> @cables.CableRoute raise @timeline.Refused
+
+pub fn find(@design.Design, String) -> UInt64 raise @timeline.Refused
+
+pub fn listed(@build.Model) -> Array[(@cables.CableRoute, Array[Result[Seen, Broken]])] raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+pub(all) enum Against {
+  Tube(Array[Where])
+  Cable(Array[Where])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Broken {
+  Path
+  Point
+  Component
+  Source
+}
+pub fn Broken::said(Self) -> String
+
+pub struct CableCheck {
+  poses : Array[Pose]
+  tightest : Found?
+  below_radius : Int32?
+  self_contact : Found?
+  followed_accepted : Bool?
+}
+
+pub(all) enum CableLength {
+  Spans(Array[Double])
+  Cut(Double)
+}
+
+pub struct CableStep {
+  feature : UInt64
+  body : String
+  notes : Array[String]
+}
+
+pub struct Checked {
+  points : Array[Array[@values.Vec3]]
+  measured : @cables.Measured
+  folding : Array[Int32]
+  routed : Array[Double?]
+  corners : Array[Int32]
+  rounded : Array[@cables.Rounded]?
+  cable : CableCheck?
+  ribbon : RibbonCheck?
+  clearance : Clearance?
+  overlaps : Overlaps?
+  stopped : @motion.Stopped?
+}
+pub fn Checked::rounded_lengths(Self) -> (Double, Double)?
+
+pub(all) enum Checking {
+  Saved(UInt64)
+  Unsaved(Array[NewAnchor], lengths~ : Array[Double]?)
+}
+
+pub struct Clearance {
+  nearest : (Int32, String, Double, @values.Vec3)?
+  stopped_at : Int32?
+}
+
+pub struct Found {
+  sample : Int32
+  span : Int32
+  mm : Double
+  at : @values.Vec3
+}
+
+pub(all) struct NewAnchor {
+  on : Where
+  point : @values.Vec3
+  radius : Double?
+  round : Bool
+  direction : @values.Vec3?
+  slides : Bool
+  normal : @values.Vec3?
+}
+
+pub(all) struct NewWall {
+  on : Where
+  point : @values.Vec3
+  normal : @values.Vec3
+  radius : Double?
+}
+
+pub struct Overlaps {
+  bodies : Array[String]
+  samples : Array[Array[Verdict]]
+}
+
+pub enum Pose {
+  Solved(@cables.Shape, touch~ : (@values.Vec3, Double?)?)
+  Failed(@cables.ShapeError)
+}
+
+pub struct RibbonBend {
+  anchor : Int32
+  radius : Double
+  degrees : Double
+  edgewise : Bool
+  folds : Bool
+  at_sample : Int32
+}
+
+pub struct RibbonCheck {
+  ribbon : @cables.Ribbon
+  bends : Array[RibbonBend]
+  twists : Array[RibbonTwist]
+  steepest : Double?
+  unlaid : Array[(Int32, String)]
+}
+
+pub struct RibbonTwist {
+  from : Int32
+  to : Int32
+  degrees : Double
+  length : Double
+  per_mm : Double
+  at_sample : Int32
+}
+
+pub struct Seen {
+  on : String
+  at : @values.Vec3
+  direction : @values.Vec3?
+  normal : @values.Vec3?
+}
+
+pub enum Verdict {
+  Apart
+  Overlaps(Double)
+  Unsure(String)
+  Unchecked(String)
+}
+
+pub(all) enum Where {
+  Along(Array[UInt64])
+  Named(String)
+}
+
+// Type aliases
+
+// Traits

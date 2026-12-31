@@ -268,16 +268,19 @@ fn Run::corner_body(
     guard self.find(name) is Some(i) else { raise Unknown("body `\{name}`") }
     return i
   }
-  if self.bodies.is_empty() {
+  if self.solids() == 0 {
     raise Invalid("there is no body")
   }
-  if self.bodies.length() == 1 {
-    return 0
+  if self.only_solid() is Some(only) {
+    return only
   }
   let mut common = self.bodies.mapi((i, _) => i)
   let seen : Array[Int32] = []
   for p in picks {
     let far = self.bodies.map(b => {
+      if b.is_mesh() {
+        return @double.infinity
+      }
       guard b.shape.brep is Some(brep) else {
         raise Failure::NotCovered("a corner that may be on `\{b.name}`,")
       }
