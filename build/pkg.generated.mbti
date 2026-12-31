@@ -31,6 +31,7 @@ pub fn split_lines(@brep.Brep, Array[FaceName]) -> Array[Array[@values.Vec3]]
 // Errors
 #derive(Eq, @debug.Debug)
 type Failure
+pub fn Failure::message(Self) -> String
 
 pub(all) suberror LinkError {
   CantLink(String)
@@ -271,6 +272,7 @@ pub fn Model::keep_names(Self, leaving? : Array[UInt64]) -> Bool raise @design.D
 pub fn Model::let_go(Self, @joints.Drag) -> @joints.Reached raise @joints.JointError
 pub fn Model::limit_joint(Self, UInt64, Int32, (String, String)?) -> @joints.Edited raise @joints.JointError
 pub fn Model::link_joints(Self, (UInt64, Int32), (UInt64, Int32), Double, offset? : String, replace? : Int32) -> @joints.Linked raise @joints.JointError
+pub fn Model::locate_face(Self, Shown, String, @values.Vec3) -> NamedPick
 pub fn Model::marker(Self) -> Int32
 pub fn Model::members_at(Self, String, Bool) -> Array[String]
 pub fn Model::name_joint_origin(Self, @joints.Origin, name? : String, export_frame? : Bool) -> String raise @joints.JointError
@@ -297,7 +299,7 @@ pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
 pub fn Model::source_bodies(Self, String, parts~ : Bool) -> Array[SourceBody] raise LinkError
 pub fn Model::standings(Self) -> Array[(Array[UInt64], Placement)]
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
-pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64]) -> @joints.Drag raise @joints.JointError
+pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64], scope? : @joints.Scope) -> @joints.Drag raise @joints.JointError
 pub fn Model::trial(Self) -> Self raise @design.DesignError
 pub fn Model::update(Self) -> Unit raise @design.DesignError
 pub fn Model::uses(Self, String) -> Int32 raise @design.DesignError
@@ -323,6 +325,13 @@ pub fn NamedEdges::name(Self, Int32) -> String
 pub fn NamedEdges::points(Self, Int32, Int32) -> Array[@values.Vec3]
 pub fn NamedEdges::round(Self, Int32) -> EdgeRound?
 pub fn NamedEdges::size(Self) -> Double
+
+pub(all) enum NamedPick {
+  At(Int32, on~ : Bool)
+  Several(Array[Int32])
+  Gone
+  Unsure
+}
 
 pub struct NotedThread {
   feature : UInt64
@@ -427,15 +436,19 @@ pub struct Shown {
   opacity : Double
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   face_color_names : Array[(Int32, String)]
+  face_looks_doubt : String?
   features : Array[Int32]
   not_final : String?
+  remark : String?
   threads : Array[NotedThread]
   threads_doubt : String?
   name_note : String?
 }
 pub fn Shown::bounds(Self) -> (@values.Vec3, @values.Vec3)?
+pub fn Shown::edge_chain(Self, Int32) -> Array[Int32]
 pub fn Shown::edge_names(Self) -> Array[String]
 pub fn Shown::face_middle(Self, Int32) -> @values.Vec3?
+pub fn Shown::locate_edge(Self, String, @values.Vec3) -> (NamedPick, @values.Vec3)
 
 pub struct SketchPlane {
   plane : @values.Plane

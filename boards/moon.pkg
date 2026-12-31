@@ -1,0 +1,27 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/gerber",
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/sketchfile",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+}
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/gerber",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
+} for "test"
