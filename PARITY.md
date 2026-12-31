@@ -2,7 +2,9 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 703 can be done in it and 103 partly; designs made with 2 more open and rebuild. 321 are not there.
+Of 1129 commands that make sense in a web page, 660 can be done in it and 146 partly; designs made with 2 more open and rebuild. 321 are not there.
+
+"Partly" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -16,10 +18,10 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Sketch | 170 | 136 | 12 | 1 | 21 | 0 |
-| Solid modelling | 50 | 39 | 8 | 0 | 3 | 0 |
-| Surfaces | 33 | 23 | 0 | 1 | 9 | 0 |
-| Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
-| Sheet metal | 22 | 14 | 4 | 0 | 4 | 0 |
+| Solid modelling | 50 | 21 | 26 | 0 | 3 | 0 |
+| Surfaces | 33 | 9 | 14 | 1 | 9 | 0 |
+| Construction geometry | 25 | 18 | 6 | 0 | 1 | 0 |
+| Sheet metal | 22 | 10 | 8 | 0 | 4 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
 | Components | 40 | 31 | 3 | 0 | 6 | 0 |
 | Assembly joints | 21 | 21 | 0 | 0 | 0 | 0 |
@@ -41,9 +43,9 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
 | expr | 1 | 1 | 0 | 0 | 0 | 0 |
-| face | 1 | 1 | 0 | 0 | 0 | 0 |
+| face | 1 | 0 | 1 | 0 | 0 | 0 |
 | form | 45 | 0 | 0 | 0 | 45 | 0 |
-| frame | 18 | 14 | 1 | 0 | 3 | 0 |
+| frame | 18 | 11 | 4 | 0 | 3 | 0 |
 | layout | 6 | 0 | 0 | 0 | 6 | 0 |
 | library | 18 | 0 | 0 | 0 | 13 | 5 |
 | material | 8 | 4 | 2 | 0 | 2 | 0 |
@@ -78,7 +80,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 6 | 0 | 0 | 1 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 703 | 103 | 2 | 321 | 53 |
+| **All** | 1182 | 660 | 146 | 2 | 321 | 53 |
 
 ## Sketch
 
@@ -240,48 +242,48 @@ Not there: `sketch.auto_project`, `sketch.brush_3d`, `sketch.constraint.on_plane
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Align | `solid.align` | page |  |
+| Align | `solid.align` | partly | All three directions are always aligned; they can't be chosen one by one. |
 | Boundary Fill | `solid.boundary_fill` | page |  |
 | Bounding Solid | `solid.bounding_solid` | page |  |
 | Box | `solid.box` | page |  |
-| Cell Grid | `solid.cell_grid` | page |  |
-| Chamfer | `solid.chamfer` | page |  |
+| Cell Grid | `solid.cell_grid` | partly | One cell size; no separate pitches, shift of rows or keep-out areas. |
+| Chamfer | `solid.chamfer` | partly | One distance for all edges; not two distances, nor a distance and an angle, and always with the edges that run on smoothly. |
 | Coil | `solid.coil` | page |  |
-| Combine | `solid.combine` | page |  |
-| Cone | `solid.cone` | page |  |
-| Cylinder | `solid.cylinder` | page |  |
+| Combine | `solid.combine` | partly | Without a gap, rounded edges or a placement of the tools. |
+| Cone | `solid.cone` | partly | Placed by a click or typed numbers; not by distances from edges. |
+| Cylinder | `solid.cylinder` | partly | Placed by a click or typed numbers; not by distances from edges. |
 | Dogbone | `solid.dogbone` | page |  |
 | Dome | `solid.dome` | page |  |
-| Draft | `solid.draft` | page |  |
-| Emboss | `solid.emboss` | page |  |
+| Draft | `solid.draft` | partly | One side at a time, sloped from a base plane or a construction plane; not from a flat face. |
+| Emboss | `solid.emboss` | partly | Turned, but not moved in the plane. |
 | Extrude (E) | `solid.extrude` | partly | A distance, up to a face or through everything; not to the next body, nor from another face. |
-| Fillet (F) | `solid.fillet` | page | One radius for all edges picked. |
+| Fillet (F) | `solid.fillet` | partly | One radius for all edges picked, always with the edges that run on smoothly; no setback at corners. |
 | Finger Joint | `solid.finger_joint` | page |  |
 | Hole (H) | `solid.hole` | partly | At a point of a face or the points of a sketch, sized for metric screws and threads; not up to a face, no inch sizes. |
-| Loft | `solid.loft` | page |  |
+| Loft | `solid.loft` | partly | Through sketches; no rails, points or tangency at the ends. |
 | Mirror | `solid.mirror` | partly | Bodies and steps, across a plane; not single faces. |
 | Move/Copy (M) | `solid.move` | page |  |
 | Offset Face | `solid.offset_face` | page |  |
 | Circular Pattern | `solid.pattern.circular` | partly | Bodies and steps about the origin axes or a construction axis; not about an edge. |
-| Pattern on Path | `solid.pattern.path` | page |  |
+| Pattern on Path | `solid.pattern.path` | partly | Along the lines of a sketch from their start; not along edges, nor from another place on them. |
 | Rectangular Pattern | `solid.pattern.rectangular` | partly | Bodies and steps along the origin axes; not up to an object. |
-| Pipe | `solid.pipe` | page |  |
+| Pipe | `solid.pipe` | partly | Along the lines of a sketch; not along edges of a body. |
 | Press Pull (Q) | `solid.press_pull` | partly | Move Face pushes faces; Extrude does the regions. |
 | Remove | `solid.remove` | page |  |
 | Replace Face | `solid.replace_face` | page |  |
 | Revolve | `solid.revolve` | page |  |
-| Rib | `solid.rib` | page |  |
-| Scale | `solid.scale` | page |  |
+| Rib | `solid.rib` | partly | Along all lines of a sketch; no slope of the walls, not to both sides. |
+| Scale | `solid.scale` | partly | One factor for all directions, about the middle or the origin; not a factor for each direction, nor about a point picked. |
 | Shell | `solid.shell` | page |  |
 | Sphere | `solid.sphere` | page |  |
 | Split Body | `solid.split_body` | partly | Along a plane, a flat face or a line of a sketch; not along curves or surfaces. |
 | Split Face | `solid.split_face` | page |  |
-| Sweep | `solid.sweep` | page |  |
-| Tab and Slot | `solid.tab_slot` | page |  |
-| Thread | `solid.thread` | page |  |
+| Sweep | `solid.sweep` | partly | Along the lines of a sketch; no rails, no edges of a body as the path. |
+| Tab and Slot | `solid.tab_slot` | partly | The number of tabs, their width and the play; none of the other measures, such as spacing, reliefs or how far they stand out. |
+| Thread | `solid.thread` | partly | Over the whole wall in the usual class; no length, class, several starts or measures of one's own. |
 | Torus | `solid.torus` | page |  |
 | Transform Face | `solid.transform_face` | page |  |
-| Web | `solid.web` | page |  |
+| Web | `solid.web` | partly | Along all lines of a sketch; no slope of the walls, not to both sides. |
 | Wedge | `solid.wedge` | page |  |
 | Living Hinge | `solid.living_hinge` | page |  |
 | Parting Draft | `solid.parting_draft` | page |  |
@@ -294,25 +296,25 @@ Not there: `solid.convert_blend`, `solid.loft.handles`, `solid.cam`.
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Blend Surface | `surface.blend` | page |  |
-| Boundary Surface | `surface.boundary` | page | Between two to four lines of one sketch. |
-| Surface Chamfer | `surface.chamfer` | page |  |
-| Extend | `surface.extend` | page | By a distance; not up to something. |
-| Surface Extrude | `surface.extrude` | page |  |
+| Blend Surface | `surface.blend` | partly | How smoothly it meets each side; no bulge, and not joined to the surfaces. |
+| Boundary Surface | `surface.boundary` | partly | Between two to four lines of one sketch; no smooth start from neighbours. |
+| Surface Chamfer | `surface.chamfer` | partly | One or two distances; not a distance and an angle, and it doesn't extend the surfaces. |
+| Extend | `surface.extend` | partly | By a distance; not up to something, nor at an angle. |
+| Surface Extrude | `surface.extrude` | partly | By a distance; not up to something, no slope. |
 | Fair Surface | `surface.fair` | page |  |
-| Surface Fillet | `surface.fillet` | page |  |
-| Surface Loft | `surface.loft` | page | Through the lines of sketches; no rails, centre line or edges. |
+| Surface Fillet | `surface.fillet` | partly | Only as far as both surfaces reach; it doesn't extend them. |
+| Surface Loft | `surface.loft` | partly | Through the lines of sketches; no rails, centre line or edges. |
 | Match Surface | `surface.match` | page |  |
-| Midsurface | `surface.midsurface` | page |  |
-| Offset Surface | `surface.offset` | page |  |
-| Patch | `surface.patch` | page |  |
+| Midsurface | `surface.midsurface` | partly | The walls are clicked one by one; pairs aren't found and proposed. |
+| Offset Surface | `surface.offset` | partly | One face at a time, without those that run on smoothly from it. |
+| Patch | `surface.patch` | partly | All edges meet the faces beside them in the same way. |
 | Reverse Normal | `surface.reverse_normal` | page |  |
-| Surface Revolve | `surface.revolve` | page |  |
+| Surface Revolve | `surface.revolve` | partly | About an axis of the design; not about a line, nor to both sides. |
 | Ruled Surface | `surface.ruled` | page |  |
 | Stitch | `surface.stitch` | page |  |
-| Surface Sweep | `surface.sweep` | page | Along the lines of a sketch; twist and size at the end only for a closed section, no rails. |
-| Thicken | `surface.thicken` | page |  |
-| Trim | `surface.trim` | page | By a plane, a face, a whole surface, the lines of a sketch, or two by each other; not yet lines at an angle, some lines only, or several parts kept. |
+| Surface Sweep | `surface.sweep` | partly | Along the lines of a sketch; twist and size at the end only for a closed section, no rails. |
+| Thicken | `surface.thicken` | partly | Always a new body; not joined to or cut from another. |
+| Trim | `surface.trim` | partly | By a plane, a face, a whole surface, the lines of a sketch, or two by each other; not yet lines at an angle, some lines only, or several parts kept. |
 | Unstitch | `surface.unstitch` | page |  |
 | Untrim | `surface.untrim` | page |  |
 | Edit Face | `surface.edit_face` | page |  |
@@ -332,7 +334,7 @@ Not there: `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`
 | Axis Through Two Planes | `construct.axis.two_planes` | page |  |
 | Axis Through Two Points | `construct.axis.two_points` | page |  |
 | Plane | `construct.plane` | page |  |
-| Plane at Angle | `construct.plane.at_angle` | page |  |
+| Plane at Angle | `construct.plane.at_angle` | partly | About a line in the plane; a line elsewhere can't give the direction only. |
 | Plane Through Axis And Point | `construct.plane.axis_point` | partly | Lines of a construction or an axis work, edges of a body are refused. |
 | Midplane | `construct.plane.midplane` | page |  |
 | Offset Plane | `construct.plane.offset` | page |  |
@@ -342,10 +344,10 @@ Not there: `surface.midsurface_analyze`, `surface.morph`, `surface.offset_curve`
 | Plane Through Three Points | `construct.plane.three_points` | page |  |
 | Plane Through Two Edges | `construct.plane.two_edges` | partly | Lines of a construction or an axis work, edges of a body are refused. |
 | Point | `construct.point` | page |  |
-| Point Along Path | `construct.point.along_path` | page |  |
+| Point Along Path | `construct.point.along_path` | partly | Along one edge; not along those that run on smoothly from it. |
 | Point at Average of Points | `construct.point.average` | page |  |
 | Point At Center Of Circle/Sphere/Torus | `construct.point.center` | page |  |
-| Point At Edge And Plane | `construct.point.edge_plane` | page |  |
+| Point At Edge And Plane | `construct.point.edge_plane` | partly | Where there are two crossings, the other one can't be chosen. |
 | Point Through Three Planes | `construct.point.three_planes` | page |  |
 | Point Through Two Edges | `construct.point.two_edges` | page |  |
 | Point At Vertex | `construct.point.vertex` | page |  |
@@ -357,18 +359,18 @@ Not there: `construct.plane.along_path`.
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Bead | `sheet.bead` | page |  |
-| Convert to Sheet Metal | `sheet.convert` | page |  |
+| Convert to Sheet Metal | `sheet.convert` | partly | With a thickness and a bend radius; the rule and the side can't be chosen, and the body isn't kept. |
 | Corner Join | `sheet.corner_join` | page |  |
 | Export Bend Table | `sheet.export_bend_table` | page |  |
 | Export Flat Pattern as DXF | `sheet.export_dxf` | page |  |
-| Flange | `sheet.flange` | page | Base plates have a tool of their own. |
+| Flange | `sheet.flange` | partly | Plain walls along whole edges; no ends set back, reliefs, contours or rules. Base plates have a tool of their own. |
 | Create Flat Pattern | `sheet.flat_pattern` | partly | The sheet can be laid flat; there is no flat pattern beside the model. |
 | Fold | `sheet.fold` | page |  |
-| Hem | `sheet.hem` | page |  |
+| Hem | `sheet.hem` | partly | Closed hems only, without a gap. |
 | Sheet Metal Rules | `sheet.manage_rules` | partly | A rule is made from a thickness and a bend radius; there is no list to edit. |
 | Path Flange | `sheet.path_flange` | page |  |
 | Perforate | `sheet.perforate` | partly | Round holes only, in the flat pattern or cut into the bent part too. |
-| Recognize Sheet Metal | `sheet.recognize` | page |  |
+| Recognize Sheet Metal | `sheet.recognize` | partly | With the rule it finds; another one can't be chosen. |
 | Refold | `sheet.refold` | page |  |
 | List Sheet Metal Rules | `sheet.rules` | partly | A rule is made from a thickness and a bend radius; there is no list to edit. |
 | Tab | `sheet.tab` | page |  |
@@ -860,7 +862,7 @@ Outside: `engine.commands`, `engine.describe`, `engine.script_types`. Describes 
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Delete Face | `face.delete` | page |  |
+| Delete Face | `face.delete` | partly | One face, and the hole is always closed. |
 
 ## form
 
@@ -871,10 +873,10 @@ Not there: `form.blend.export`, `form.blend.import`, `form.edit`, `form.pipe`, `
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Cope Round Tube | `frame.cope` | page |  |
-| End Cap | `frame.end_cap` | page |  |
+| End Cap | `frame.end_cap` | partly | Set in by a distance; not by a share of the wall. |
 | Export Cope Template as DXF | `frame.export_cope_dxf` | page |  |
 | Gusset | `frame.gusset` | page |  |
-| Frame Member | `frame.member` | page | On the lines of one sketch, with a section of the library or typed dimensions. |
+| Frame Member | `frame.member` | partly | On the lines of one sketch, with a section of the library or typed dimensions; one way of meeting for all corners. |
 | Multi-Trim Corner | `frame.multi_trim` | page |  |
 | Mounting Plate | `frame.plate` | page |  |
 | Insert Profile | `frame.profile.insert` | page |  |
@@ -883,7 +885,7 @@ Not there: `form.blend.export`, `form.blend.import`, `form.edit`, `form.pipe`, `
 | Remove Tube | `frame.remove_member` | page |  |
 | Rotate Member | `frame.rotate_member` | page |  |
 | Trim/Extend | `frame.trim` | page |  |
-| Endplate Connector | `frame.end_plate` | page |  |
+| Endplate Connector | `frame.end_plate` | partly | On ends of members; not against a face, nor with its counterpart. |
 | Joint Plate | `frame.joint_plate` | partly | One joint at a time, and not fitted to holes that are there. |
 
 Not there: `frame.end_plate.inspect`, `frame.end_plate.split`, `frame.joint_plate.check`.
