@@ -101,6 +101,9 @@ pub fn Model::standings(self : Model) -> Array[(Array[UInt64], Placement)] {
 ///|
 /// The box of the body where it is shown, as tight as it is: its least and greatest corner.
 pub fn Shown::bounds(self : Shown) -> (@values.Vec3, @values.Vec3)? {
+  if self.mesh is Some(mesh) {
+    return Some(mesh.body().bounds())
+  }
   guard self.brep is Some(brep) else { return None }
   let box = exact_box(brep) catch { _ => return None }
   if box.lo.x <= box.hi.x {
@@ -138,16 +141,13 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
       _ => []
     }
   })
-  let face_looks : Map[String, Array[(String, Paint)]] = Map([])
+  let face_looks : Map[String, Array[FacePaint]] = Map([])
   for item in list_in(looks, "faces") {
-    if item
-      is Object(
-        { "body": String(body), "name": String(name), "look": look, .. },
-      ) &&
-      Paint::given(Some(look)) is Some(paint) {
+    if item is Object({ "body": String(body), .. } as fields) &&
+      FacePaint::read(fields) is Some(paint) {
       match face_looks.get(body) {
-        Some(list) => list.push((name, paint))
-        None => face_looks[body] = [(name, paint)]
+        Some(list) => list.push(paint)
+        None => face_looks[body] = [paint]
       }
     }
   }
@@ -163,14 +163,17 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
           None => body.file_look.bind(l => l.body)
         }
     }
-    let on_faces = []
-    if face_looks.get(body.name) is Some(list) {
-      for i, face in body.shape.faces {
-        for entry in list {
-          if entry.0 == face.name || face.synonyms.contains(entry.0) {
-            on_faces.push((i, entry.1))
-          }
-        }
+    let on_faces : Array[(Int32, Paint)] = []
+    let unsure = []
+    for paint in face_looks.get(body.name).unwrap_or([]) {
+      let (faces, sure) = document.painted(body.shape, paint)
+      if !sure {
+        unsure.push(paint.name.unwrap_or("a face"))
+      }
+      // A later colour takes the place of an earlier one.
+      on_faces.retain(x => !faces.contains(x.0))
+      for i in faces {
+        on_faces.push((i, paint.paint))
       }
     }
     // A look given to the body takes the place of all colours from its file, one given to a face
@@ -238,6 +241,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         component: body.component,
         path,
         brep: shape.brep,
+        mesh: shape.mesh,
         faces: shape.faces,
         sheet: body.is_surface(),
         holes: match body.shape.metal {
@@ -255,6 +259,13 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         face_color_names: on_faces.filter_map(x => {
           x.1.name.map(name => (x.0, name))
         }),
+        face_looks_doubt: if unsure.is_empty() {
+          None
+        } else {
+          Some(
+            "The colour given to \{unsure.map(n => "`\{elided(n)}`").join(", ")} may belong on another face.",
+          )
+        },
         features: body.changed,
         not_final: if why.is_empty() {
           None

@@ -7,6 +7,7 @@ import {
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/tess",
   "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/trimesh",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/sorted_set",
@@ -15,8 +16,10 @@ import {
 
 import {
   "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
   "bobzhang/solidcraft/joints",
   "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/trimesh",
   "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",

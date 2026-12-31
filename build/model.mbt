@@ -77,8 +77,10 @@ pub struct Shown {
   path : Array[UInt64]
   /// Where this place puts the body. Two places of one body differ by this only.
   place : Placement
-  /// Its record, where it is in the design; `None` when it can't be made.
+  /// Its record, where it is in the design; `None` when it is a mesh or can't be made.
   brep : @brep.Brep?
+  /// Its triangles, where it is a mesh.
+  mesh : Mesh?
   /// The names of its faces, in their order.
   faces : Array[FaceName]
   /// It is a surface: it has an area and no volume.
@@ -96,6 +98,8 @@ pub struct Shown {
   face_looks : Array[(Int32, (Int32, Int32, Int32), Double)]
   /// What those colours are called in a file: the face and the name.
   face_color_names : Array[(Int32, String)]
+  /// Why one of those colours may belong on another face, or a colour is missing.
+  face_looks_doubt : String?
   /// The features that made and changed it, by their places in the timeline.
   features : Array[Int32]
   /// Why it is not as SolidCraft makes it, in plain sentences.
@@ -436,6 +440,7 @@ fn Run::new(
     poses: [],
     posed_from: 0,
     astray: false,
+    reserved: Set::from_iter(document.reserved_body_names.iter()),
     behind: Map([]),
     filed: None,
     settled_at: Map([]),
@@ -462,6 +467,12 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
     self.bodies = after.copy()
     let counter = self.counter
     let outcome = if f.suppressed {
+      for n in f.body_names {
+        let n = n.trim().to_owned()
+        if !n.is_empty() {
+          self.reserved.insert(n)
+        }
+      }
       Suppressed
     } else {
       self.depth = self.depth_after()
@@ -484,7 +495,7 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
         outcome
       } catch {
         e => {
-          let e = match e {
+          let e = match self.mesh_failure(f, e) {
             Unknown(_) if self.unsure =>
               Failure::NotCovered("what it needs from an earlier step")
             Unknown(what) => Unknown(self.body_choices(f, what, after))

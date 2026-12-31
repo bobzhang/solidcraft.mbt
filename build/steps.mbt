@@ -209,6 +209,9 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "boss" => self.boss_step(f)
     "patch" => self.patch_step(f)
     "import" => self.import_step(f)
+    "mesh_import" => self.mesh_import_step(f)
+    "mesh_convert" => self.mesh_convert_step(f)
+    "mesh_reduce" => self.mesh_reduce_step(f)
     "align" => self.align_step(f)
     "cell_grid" => self.cell_grid_step(f)
     "living_hinge" => self.living_hinge_step(f)
@@ -1634,6 +1637,11 @@ fn Run::join_copies(
       raise NotCovered("joined copies of a surface")
     }
     if body.shape.brep is None {
+      if body.is_mesh() {
+        raise Failure::Invalid(
+          "joining the pattern's copies: invalid input: a union \{NEEDS_SOLID}",
+        )
+      }
       raise NotCovered("a body this step works on")
     }
     for why in body.missing() {
@@ -1984,6 +1992,9 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
         (tool, world)
       }
     }
+    if tool.is_mesh() || self.bodies[at].is_mesh() {
+      raise Failure::Invalid("invalid input: a boolean \{NEEDS_SOLID}")
+    }
     if tool.shape.metal is Some(m) && m.sheet.is_crossed() {
       raise Failure::NotCovered("combining sheet metal that runs into itself")
     }
@@ -2056,9 +2067,8 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     shape = self.one(
       "combine|\{f.id}|\{operation}|\{shape.revision}|\{tool.key}\{self.naming_key(target)}",
       () => {
-        guard boolean_said(a, tool.brep, kind) is Some((brep, origins, said)) else {
-          return nothing
-        }
+        let (brep, origins, said) = boolean_said(a, tool.brep, kind)
+        guard brep is Some(brep) else { return { ..nothing, said, } }
         let trace = before.traced_with(f.id, tool, origins)
         let names = derived_names(
           trace.paths,
@@ -2087,7 +2097,7 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     }
   }
   if !left && kind is Intersect {
-    raise empty_intersection(f, [target])
+    raise empty_intersection(f, [target], shape.said)
   }
   if left && !took && !tools.is_empty() {
     self.note_unchanged(f, kind)

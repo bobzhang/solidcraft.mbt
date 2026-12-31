@@ -20,7 +20,7 @@ fn Bystander::read(
   }
   let b = self.shown
   let part = match b.brep {
-    None => Err("its shape isn't known here")
+    None => Err(no_shape(b))
     Some(brep) =>
       Ok(readings.part(b, brep)) catch {
         MeasureError(why) => Err(why)

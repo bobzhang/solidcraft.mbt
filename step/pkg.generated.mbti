@@ -10,9 +10,9 @@ import {
 // Values
 pub fn read(BytesView, closed_surfaces? : Bool) -> Import raise StepError
 
-pub fn write(Array[Part], header? : Header) -> String raise StepError
+pub fn write(Array[Part], header? : Header, brief? : Bool) -> String raise StepError
 
-pub fn write_products(Array[Product], Int32, header? : Header) -> String raise StepError
+pub fn write_products(Array[Product], Int32, header? : Header, brief? : Bool) -> String raise StepError
 
 // Errors
 #derive(Eq, @debug.Debug)

@@ -244,11 +244,17 @@ fn FaceFinder::among(
   if found.is_empty() {
     return self.resuffixed(stems, name, p)
   }
-  // The halves of a round wall are one face to the original.
+  // The halves of a round wall are one face to the original, and have one name; what a cut parted
+  // are two.
   let found = {
     let once : Array[(Int32, Int32)] = []
     for x in found {
-      if !once.any(y => y.0 == x.0 && self.halves(y.0, y.1).contains(x.1)) {
+      let name = self.table(x.0).faces[x.1].name
+      if !once.any(y => {
+          y.0 == x.0 &&
+          self.table(y.0).faces[y.1].name == name &&
+          self.halves(y.0, y.1).contains(x.1)
+        }) {
         once.push(x)
       }
     }
@@ -561,6 +567,9 @@ fn Run::picked_faces(
       }
       if self.bodies.length() > 1 {
         for other in 0..<b {
+          if self.bodies[other].is_mesh() {
+            continue
+          }
           // A Thread looks at the bodies of its own component first.
           if title == "Thread" &&
             self.bodies[b].component == f.component &&
@@ -733,11 +742,14 @@ fn Run::first_box(
   let marked = list_in(self.document.root, "first_box_picks").any(id => {
     whole(Some(id)) == Some(f.id)
   })
-  if !marked || self.bodies.length() < 2 {
+  if !marked || self.solids() < 2 {
     return None
   }
   let mut best = (@double.infinity, 0)
   for i, body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("telling which body a face is picked on")
     }
@@ -799,17 +811,20 @@ fn Run::body_nearest(
   finder : FaceFinder,
   p : @values.Vec3,
 ) -> Int32 raise Failure {
-  if self.bodies.is_empty() {
+  if self.solids() == 0 {
     if self.unsure {
       raise NotCovered("what it needs from an earlier step")
     }
     raise Invalid("there is no body")
   }
-  if self.bodies.length() == 1 {
-    return 0
+  if self.only_solid() is Some(only) {
+    return only
   }
   let mut best = (@double.infinity, 0)
   for b in 0..<self.bodies.length() {
+    if self.bodies[b].is_mesh() {
+      continue
+    }
     let mut near = @double.infinity
     for d in face_distances(finder.table(b).brep, p) {
       near = fmin(near, d)

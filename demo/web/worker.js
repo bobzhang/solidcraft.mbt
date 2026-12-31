@@ -298,6 +298,13 @@ async function handle(data) {
       given.set(data.call, [data.files, data.more]);
       return postMessage({ type: "part", id: data.id, value: text.startsWith("{") ? JSON.parse(text) : {} });
     }
+    if (data.as === "made") {
+      // An answer and the file that goes with it.
+      const text = give(data.call, data.files, data.more), error = refusal(text);
+      if (error) throw new Error(error);
+      const bytes = get(engine.exported());
+      return postMessage({ type: "part", id: data.id, value: { ...JSON.parse(text), bytes } }, [bytes.buffer]);
+    }
     if (data.as === "design") {
       const size = engine.save();
       if (size < 0) throw new Error("The design could not be read.");

@@ -189,9 +189,7 @@ pub fn machinability(
       guard model.bodies().iter().find_first(b => b.title == n) is Some(b) else {
         raise Refused("There is no body \{n}.")
       }
-      guard b.brep is Some(brep) else {
-        raise Refused("The shape of \{n} isn't known here.")
-      }
+      guard b.brep is Some(brep) else { raise Refused(without_shape(b)) }
       picked.push((n, brep))
     }
   }

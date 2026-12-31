@@ -82,6 +82,9 @@ fn Run::face_drawn_on(self : Run, f : Feature) -> @values.Plane? raise Failure {
   let mut size = 0.0
   let near = []
   for body in self.bodies {
+    if body.is_mesh() {
+      continue
+    }
     guard body.shape.brep is Some(brep) else {
       raise NotCovered("`\{body.name}`, which this step works on,")
     }

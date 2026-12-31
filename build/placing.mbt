@@ -514,6 +514,9 @@ fn Run::shown_points(
   self : Run,
   body : Body,
 ) -> Array[@values.Vec3] raise Failure {
+  if body.shape.mesh is Some(mesh) {
+    return mesh.body().points
+  }
   guard body.shape.brep is Some(brep) else {
     raise NotCovered("a box around `\{body.name}`, which wasn't rebuilt,")
   }

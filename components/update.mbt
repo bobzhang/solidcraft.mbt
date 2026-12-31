@@ -398,7 +398,8 @@ fn take_again(
     let others = Set::from_iter(
       model.own_bodies().iter().filter(b => b.feature != id).map(b => b.name),
     )
-    let old = version(link, feature)
+    let held = with_records(model, feature)
+    let old = version(link, held)
     if old.names.length() != here.length() {
       refuse(
         "\{top}: it doesn't say which body of its design each of its bodies was: it can't be read again here yet",
@@ -411,7 +412,7 @@ fn take_again(
     }
     let said = taken.said.copy()
     let fields = taken.records(shown)
-    let same = same_bodies(feature, fields)
+    let same = same_bodies(held, fields)
     let aligned : Realigned = if same {
       {
         names: here,
@@ -520,6 +521,21 @@ fn failing(model : @build.Model) -> Map[UInt64, String] {
       out[f.id] = "\{f.name}: \{why}"
     }
   }
+  out
+}
+
+///|
+/// An import feature with its bodies, which a package has in a file of its own.
+fn with_records(
+  model : @build.Model,
+  feature : Map[String, Json],
+) -> Map[String, Json] raise @timeline.Refused {
+  let records = model.design.import_records(feature) catch {
+    e => refuse(e.to_string())
+  }
+  guard records is Some(records) else { return feature }
+  let out = feature.copy()
+  out["records"] = Json::object(records)
   out
 }
 
