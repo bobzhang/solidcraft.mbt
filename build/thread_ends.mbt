@@ -426,11 +426,6 @@ fn ThreadOn::end_rings(
       }
       continue
     }
-    let end = if (tip.at - self.wall.origin).dot(self.wall.axis) == self.start {
-      self.wall.lo
-    } else {
-      self.wall.hi
-    }
     let at_wall = {
       ..tip,
       at: self.wall.origin +
@@ -442,7 +437,6 @@ fn ThreadOn::end_rings(
         },
       ),
     }
-    ignore(end)
     match at_wall.opening(brep, self.wall.radius, internal) {
       None =>
         if tip.chamfer(radius, internal, ask.modeled) is Some(cone) {
@@ -465,7 +459,25 @@ fn ThreadOn::end_rings(
         }
         let eps = 1.0e-6 * (1.0 + radius)
         let lowest = fmax(open.rise - cone.2, 0.0)
-        if ![open.rise, lowest].any(h => s * (own(h) - there(h)) > eps) {
+        let cuts = [open.rise, lowest].any(h => s * (own(h) - there(h)) > eps)
+        // SolidCraft 0.70.0 takes no chamfer deeper than half of its own for the break of an edge:
+        // it cuts another where the thread's wall starts. Its tests leave a noted thread's end
+        // alone that is chamfered wider already.
+        if 2.0 * open.rise > cone.2 {
+          if cuts || ask.modeled {
+            if tip.chamfer(radius, internal, ask.modeled) is Some(cone) {
+              rings.push(
+                end_cone(brep, tip.at, tip.out, cone, internal, tip.room),
+              )
+            }
+          } else {
+            kept = Some(
+              "the \{self.spelled(ask)} thread's chamfer was not cut at an end that has a wider one already: SolidCraft 0.70 cuts it again behind that one",
+            )
+          }
+          continue
+        }
+        if !cuts {
           continue
         }
         match open.flat_to {

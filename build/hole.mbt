@@ -57,6 +57,8 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
   } else {
     None
   }
+  let mut tip = None
+  let mut clearance = 0.0
   let kind : @dress.HoleKind = match field(f.fields, "hole") {
     None => Simple
     Some(Object(fields)) => {
@@ -67,35 +69,42 @@ fn Run::hole_step(self : Run, f : Feature) -> Unit raise Failure {
           | "cb_diameter"
           | "cb_depth"
           | "cs_diameter"
-          | "cs_angle")) &&
+          | "cs_angle"
+          | "head_clearance")) &&
           !(value is (Null | False)) {
           raise NotCovered("a hole with `\{name}`")
         }
       }
-      let pointed = field(fields, "tip_angle") is Some(_)
+      if field(fields, "tip_angle") is Some(_) {
+        tip = Some(self.value_of(fields, "tip_angle", Angle))
+      }
       match fields.get("type") {
         Some(String("simple")) => Simple
         Some(String("drilled")) =>
-          Drilled(tip_angle=self.value_of(fields, "tip_angle", Angle))
-        Some(String("counterbore" | "countersink")) if pointed =>
-          raise NotCovered("a drill point under a wider entry")
+          Drilled(
+            tip_angle=tip.unwrap_or(self.value_of(fields, "tip_angle", Angle)),
+          )
         Some(String("counterbore")) =>
           Counterbore(
             diameter=self.value_of(fields, "cb_diameter", Length),
             depth=self.value_of(fields, "cb_depth", Length),
           )
-        Some(String("countersink")) =>
+        Some(String("countersink")) => {
+          if field(fields, "head_clearance") is Some(_) {
+            clearance = self.value_of(fields, "head_clearance", Length)
+          }
           Countersink(
             diameter=self.value_of(fields, "cs_diameter", Length),
             angle=self.value_of(fields, "cs_angle", Angle),
           )
+        }
         _ => raise NotCovered("a hole of this kind")
       }
     }
     _ => raise Invalid("damaged design: `hole` is not a hole's kind")
   }
   self.check_thread(f, diameter)
-  let drill : Drill = { diameter, depth, kind, }
+  let drill : Drill = { diameter, depth, kind, tip, clearance, }
   if self.bodies.is_empty() ||
     self.targets(f, f.names("participants")).is_empty() {
     if self.unsure {

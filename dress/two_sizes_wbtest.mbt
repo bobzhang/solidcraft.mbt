@@ -119,3 +119,87 @@ test "two sizes on the rim of a ball's pocket" {
     content="not covered: a blend larger than the faces beside its edges",
   )
 }
+
+///|
+test "an upright corner beside a round wall" {
+  let slab = @primitives.make_box(v3(-10.0, -8.0, 0.0), v3(20.0, 16.0, 9.0)).brep
+  let round = (x : Double, z : Double, r : Double, h : Double) => {
+    @primitives.make_cylinder(v3(x, 0.0, z), v3(0.0, 0.0, 1.0), r, h).brep
+  }
+  let bitten = combined(slab, round(10.0, -1.0, 4.0, 11.0), Difference).0
+  let corner = EdgePicks::at([v3(10.0, 4.0, 4.5)])
+  let made = chamfer(bitten, corner, 0.5, side=Distance(0.3), exact_walls=true)
+  has_volume("lh-032", made, 2653.13586836)
+  let bulged = combined(slab, round(8.0, 0.0, 3.0, 9.0), Union).0
+  let valley = EdgePicks::at([v3(10.0, 5.0.sqrt(), 4.5)])
+  let made = chamfer(bulged, valley, 0.3, side=Distance(0.5), exact_walls=true)
+  has_volume("lh-060", made, 2908.3098887)
+  // a body that may have been mirrored: SolidCraft's round wall leans by its last digits
+  let why = why_not(() => chamfer(bitten, corner, 0.5, side=Distance(0.3)))
+  assert_true(why.contains(SIDE_UNTOLD))
+}
+
+///|
+test "a chamfer by its angle along a round wall" {
+  let turn = 30.0 * PI / 180.0
+  let up = v3(0.0, 0.0, 1.0)
+  let slab = @primitives.make_box(v3(-10.0, -8.0, 0.0), v3(20.0, 16.0, 9.0)).brep
+  let bitten = combined(
+      slab,
+      @primitives.make_cylinder(v3(12.0, 0.0, -1.0), up, 5.0, 11.0).brep,
+      Difference,
+    ).0
+  let by = (b : @brep.Brep, y : Double, x : Double, flip : Bool, angle : Double) => {
+    chamfer(
+      b,
+      EdgePicks::at([v3(x, y, 4.5)]),
+      0.4,
+      side=Angle(angle),
+      flip~,
+      exact_walls=true,
+    )
+  }
+  has_volume(
+    "lh-031",
+    by(bitten, 21.0.sqrt(), 10.0, false, turn),
+    2701.08041595,
+  )
+  let two = combined(
+      @primitives.make_cylinder(v3(-4.0, 0.0, 0.0), up, 6.0, 9.0).brep,
+      @primitives.make_cylinder(v3(4.0, 0.0, 0.0), up, 6.0, 9.0).brep,
+      Union,
+    ).0
+  let y = 20.0.sqrt()
+  has_volume("lh-150", by(two, -y, 0.0, true, turn), 1813.22386644)
+  has_volume("lh-151", by(two, y, 0.0, false, turn), 1813.22386644)
+  // past the straight corner's room, as in the original
+  let why = why_not(() => by(two, y, 0.0, false, 2.9))
+  assert_true(why.contains("never reaches the other face"))
+}
+
+///|
+test "the rim of a deep ball pocket rounded wide" {
+  // SolidCraft finds no such round (zr-box-balldeep-r12): what it takes off is
+  // pi times the integral of (3.7^2 - 0.2^2)^.5 - (r^2 - (s - r)^2)^.5 squared less
+  // 2.5^2 - (s - 1)^2, from the wall to where the round meets the ball
+  let ball = @primitives.make_sphere(v3(5.0, 0.0, 7.0), 2.5).brep
+  let pocket = combined(pierced_wall(), ball, Difference).0
+  let rim = EdgePicks::at([v3(6.0, 1.4728114385841482, 8.755228323146504)])
+  let made = fillet(pocket, rim, 1.2, tangent_chain=true)
+  has_volume(
+    "zr-box-balldeep-r12",
+    made,
+    1964.687319991367 - 6.3169638023166295,
+  )
+}
+
+///|
+test "the rim of a ball pocket chamfered by its angle" {
+  // bm-00-0-a: the two arcs of the rim give second sizes that differ in the last digit
+  let ball = @primitives.make_sphere(v3(5.0, 0.0, 7.0), 2.5).brep
+  let pocket = combined(pierced_wall(), ball, Difference).0
+  let rim = EdgePicks::at([v3(6.0, 1.7524736089633797, 8.476088157898053)])
+  let side = ChamferSide::Angle(35.0 / 180.0 * PI)
+  let made = chamfer(pocket, rim, 0.6, side~, tangent_chain=true)
+  has_volume("bm-00-0-a", made, 1963.1033964)
+}

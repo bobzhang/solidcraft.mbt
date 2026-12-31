@@ -1,0 +1,19 @@
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/capface",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/forms",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/mesh",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/surfaces",
+  "bobzhang/solidcraft/tess",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/double",
+}
+
+import {
+  "bobzhang/solidcraft/brep",
+  "moonbitlang/core/cmp",
+} for "test"

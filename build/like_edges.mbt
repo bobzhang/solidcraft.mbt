@@ -22,6 +22,29 @@ fn say_of_pick(what : String, name : String) -> Unit {
 }
 
 ///|
+/// Says that a name of one piece of a face, or of an edge of one (`now`: the faces found by it),
+/// found the whole one: the design has changed, or SolidCraft divides the face.
+fn say_of_whole(what : String, name : String, now : Array[FaceName]) -> Unit {
+  if !name.contains("#[") {
+    return
+  }
+  let pieces = ways_to_split(name)
+    .fold(init=[name], (all : Array[String], way) => [..all, way.0, way.1])
+    .filter(part => part.contains("#[") && !part.contains("|"))
+  let whole = (face : FaceName) => {
+    let names = [face.name, ..face.synonyms, ..face.aliases]
+    !names.any(n => n.contains("#")) &&
+    pieces.any(part => names.any(n => n == strip_piece(part)))
+  }
+  if now.any(whole) {
+    let note = "\{what} `\{elided(name)}` was picked on one part of a wall that is in one piece here, and all of it is taken; check it"
+    if !said_of_picks.val.contains(note) {
+      said_of_picks.val.push(note)
+    }
+  }
+}
+
+///|
 /// What `make` gives, with what the lookups in it say, which is left out of the step's.
 fn[T] overhearing(
   make : () -> T raise Failure,
@@ -106,14 +129,51 @@ fn former_edge_names(
 }
 
 ///|
-/// The name the face had up to version 21.
+/// The name the face had up to version 21. One that ends in a number (`F7:side:c1#2`) may be of the
+/// face this one is a piece of now.
 fn FaceName::before(self : FaceName) -> String {
   for other in self.aliases {
-    if other.strip_prefix(FORMER) is Some(name) {
-      return name.to_owned()
+    guard other.strip_prefix(FORMER) is Some(former) else { continue }
+    let former = former.to_owned()
+    match former.rev_split_once("#") {
+      Some((stem, k)) if all_digits(k) =>
+        if self.name.strip_prefix("\{stem}#") is Some(rest) {
+          let n = digits_from(rest.to_owned(), 0)
+          if n > 0 {
+            return former + rest[n:].to_owned()
+          }
+        }
+      Some(_) => return former
+      // a band had its number alone, any other face its piece's name as now
+      None if former.contains(":blend(") => return former
+      None => {
+        let stem = strip_piece(self.name)
+        return former + self.name[stem.length():].to_owned()
+      }
     }
   }
   self.name
+}
+
+///|
+/// Where the digits of `s` from `at` on end.
+fn digits_from(s : String, at : Int32) -> Int32 {
+  let mut k = at
+  while k < s.length() && s[k] is ('0'..<='9') {
+    k = k + 1
+  }
+  k
+}
+
+///|
+/// Whether an edge between the faces `a` and `b`, or a piece of one, had this name up to version 21,
+/// its number `~k` left out.
+fn was_called(name : String, a : FaceName, b : FaceName) -> Bool {
+  let (a, b) = (a.before(), b.before())
+  ways_to_split(strip_edge_number(name)).any(way => {
+    (descends(a, way.0) && descends(b, way.1)) ||
+    (descends(b, way.0) && descends(a, way.1))
+  })
 }
 
 ///|
@@ -197,6 +257,97 @@ fn picked_instead(
 }
 
 ///|
+/// Whether the face was called `name` up to version 21 and isn't now, or is a part of the one that
+/// `name` is a piece of.
+fn FaceName::was(self : FaceName, name : String) -> Bool {
+  let former = self.before()
+  former != self.name &&
+  (former == name || strip_piece(former) == strip_piece(name)) &&
+  strip_piece(self.name) != strip_piece(name)
+}
+
+///|
+/// The face that was called `name` up to version 21 and isn't now, where the pick `p` is on it and
+/// not on the one of that name.
+fn EdgeTable::changed_places(
+  self : EdgeTable,
+  name : String,
+  p : @values.Vec3,
+) -> Int32? raise Failure {
+  let far = face_distances(self.brep, p)
+  let mut named = @double.infinity
+  let was = []
+  for i, face in self.faces {
+    let d = far.get(i).unwrap_or(@double.infinity)
+    if face.name == name {
+      named = fmin(named, d)
+    } else if self.makers.may_have_been(face, name) {
+      was.push((i, d))
+    }
+  }
+  match picked_instead(named, was, on_reach(self.size), self.size) {
+    Some([one]) => Some(one)
+    _ => None
+  }
+}
+
+///|
+/// Whether `p` is on a face that has the name now.
+fn EdgeTable::on_named(
+  self : EdgeTable,
+  name : String,
+  p : @values.Vec3,
+) -> Bool raise Failure {
+  let far = face_distances(self.brep, p)
+  self.faces
+  .mapi((i, face) => (i, face))
+  .any(x => {
+    x.1.name == name && far.get(x.0) is Some(d) && d <= on_reach(self.size)
+  })
+}
+
+///|
+/// Whether one of the edge's faces had another name up to version 21.
+fn EdgeTable::renamed_side(self : EdgeTable, i : Int32) -> Bool {
+  self.sides[i].any(f => {
+    self.faces.get(f) is Some(face) && face.before() != face.name
+  })
+}
+
+///|
+/// Whether `name` has no number of an order in it, and no edge but `i` answers to it, now or up to
+/// version 21.
+fn EdgeTable::alone_called(self : EdgeTable, i : Int32, name : String) -> Bool {
+  let ways = ways_to_split(name)
+  !name.contains("~") &&
+  !self.sides
+  .mapi((k, sides) => (k, sides))
+  .any(edge => {
+    edge.0 != i &&
+    edge.1 is [a, b] &&
+    (
+      self.between(ways, a, b) is Some(Exact | Piece) ||
+      was_called(name, self.faces[a], self.faces[b]) ||
+      ways.any(way => {
+        let x = order_out(self.faces[a].before(), false)
+        let y = order_out(self.faces[b].before(), false)
+        (x, y) == way || (y, x) == way
+      })
+    )
+  })
+}
+
+///|
+/// Whether a pick as far from the one named is on another just as well.
+fn between_both(
+  named : Double,
+  like : Array[(Int32, Double)],
+  size : Double,
+) -> Bool {
+  like.any(x => x.1 <= 2.0 * named + fmax(size * 1.0e-6, 1.0e-6))
+}
+
+///|
 /// What a saved name means that edge `i` has now, where only an order tells it from others: the
 /// one it was picked on, with a word; `None` for `i` itself.
 fn EdgeTable::picked_otherwise(
@@ -206,13 +357,22 @@ fn EdgeTable::picked_otherwise(
   near : @values.Vec3,
 ) -> Lookup? {
   let faces = self.makers.within(name)
-  if !faces && !name.contains("~") {
+  let other = self.renamed_side(i)
+  if !faces && !name.contains("~") && !other {
     return None
   }
   let wanted = order_out(name, faces)
   let like = []
   for k, own in self.names {
-    if k != i && order_out(own, faces) == wanted {
+    if k != i &&
+      (
+        ((faces || name.contains("~")) && order_out(own, faces) == wanted) ||
+        (
+          other &&
+          self.sides[k] is [a, b] &&
+          was_called(name, self.faces[a], self.faces[b])
+        )
+      ) {
       like.push((k, self.distance(k, near)))
     }
   }
@@ -237,7 +397,10 @@ fn EdgeTable::picked_otherwise(
       Some(One({ edge, point: near, verified: false, on_point: true, }))
     }
     None => {
-      if !(named < self.reach()) &&
+      if (
+          !(named < self.reach()) ||
+          (other && between_both(named, like, self.size))
+        ) &&
         former_edge_names(self.brep, self.faces).get(i) != Some(name) {
         say_of_pick("edge", name)
       }
@@ -257,15 +420,23 @@ fn FaceFinder::picked_otherwise(
 ) -> FaceLookup raise Failure {
   let table = self.table(body)
   let faces = self.run.makers().within(name)
-  if !faces && !name.contains("~") {
+  let other = table.faces[i].before() != table.faces[i].name
+  if !faces && !name.contains("~") && !other {
     return At(body, i)
   }
   let wanted = order_out(name, faces)
-  let own = self.halves(body, i)
+  // those that changed numbers are faces of their own, though they lie on one surface
+  let own = self
+    .halves(body, i)
+    .filter(k => k == i || table.faces[k].before() == table.faces[k].name)
   let far = face_distances(table.brep, p)
   let like = []
   for k, face in table.faces {
-    if !own.contains(k) && order_out(face.name, faces) == wanted {
+    if !own.contains(k) &&
+      (
+        ((faces || name.contains("~")) && order_out(face.name, faces) == wanted) ||
+        (other && descends(face.before(), name))
+      ) {
       like.push((k, far.get(k).unwrap_or(@double.infinity)))
     }
   }
@@ -292,10 +463,103 @@ fn FaceFinder::picked_otherwise(
       At(body, one)
     }
     None => {
-      if named > reach && table.faces[i].before() != name {
+      if (!(named <= reach) || (other && between_both(named, like, table.size))) &&
+        table.faces[i].before() != name {
         say_of_pick("face", name)
       }
       At(body, i)
     }
   }
+}
+
+///|
+/// The step and part (`F4:rest:side:`) of a side's name with a number behind (`F4:rest:side:0#2`).
+/// Up to version 21 the sides of a rest's or groove's inner wall were counted anew, so the names of
+/// both walls had such numbers.
+fn part_sides(name : String) -> String? {
+  guard name.split_once("#") is Some((stem, _)) else { return None }
+  for part in [":rest:side:", ":groove:side:"] {
+    if stem.split_once(part) is Some((step, k)) &&
+      !step.contains(":") &&
+      !step.contains("|") &&
+      all_digits(k) {
+      return Some(step.to_owned() + part)
+    }
+  }
+  None
+}
+
+///|
+/// What `found` is of a side of a part by a name with a number: where the pick is on one other side
+/// of that part and not on it, that one.
+fn FaceFinder::of_part_side(
+  self : FaceFinder,
+  bodies : Array[Int32],
+  name : String,
+  p : @values.Vec3,
+  found : FaceLookup,
+) -> FaceLookup raise Failure {
+  guard part_sides(name) is Some(part) else { return found }
+  let there = []
+  for b in bodies {
+    let faces = self.table(b).faces
+    let sides = Array::makei(faces.length(), i => i).filter(i => {
+      faces[i].name.has_prefix(part)
+    })
+    for i in self.on(b, sides, p, size => fmax(size * 1.0e-6, 1.0e-6)) {
+      there.push((b, i))
+    }
+  }
+  match (found, there) {
+    (At(b, i), _) if there.contains((b, i)) => found
+    (_, [(b, i)]) => {
+      say_of_pick("face", name)
+      At(b, i)
+    }
+    (At(_, _), _) => {
+      say_of_pick("face", name)
+      found
+    }
+    _ => found
+  }
+}
+
+///|
+/// The same of an edge of such a side.
+fn EdgeTable::of_part_edge(
+  self : EdgeTable,
+  name : String,
+  near : @values.Vec3,
+  found : Lookup,
+) -> Lookup {
+  let wanted = ways_to_split(name).filter(way => {
+    part_sides(way.0) is Some(_) || part_sides(way.1) is Some(_)
+  })
+  guard wanted is [(a, b), ..] else { return found }
+  let is_of = (face : FaceName, part : String) => {
+    match part_sides(part) {
+      Some(sides) => face.name.has_prefix(sides)
+      None => strip_piece(face.name) == strip_piece(part)
+    }
+  }
+  let same = fmax(self.size * 1.0e-6, 1.0e-6)
+  if found is One(hit) && self.distance(hit.edge, near) <= same {
+    return found
+  }
+  let there = Array::makei(self.sides.length(), i => i).filter(i => {
+    self.sides[i] is [x, y] &&
+    (
+      (is_of(self.faces[x], a) && is_of(self.faces[y], b)) ||
+      (is_of(self.faces[x], b) && is_of(self.faces[y], a))
+    ) &&
+    self.distance(i, near) <= same
+  })
+  if there is [edge] {
+    say_of_pick("edge", name)
+    return One({ edge, point: near, verified: false, on_point: true, })
+  }
+  if found is One(_) {
+    say_of_pick("edge", name)
+  }
+  found
 }

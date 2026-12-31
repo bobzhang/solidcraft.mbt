@@ -24,6 +24,8 @@ priv struct Named {
   face : FaceName
   /// The faces it came from: the operand's number, and the face's there.
   origins : Array[(Int32, Int32)]
+  /// Its place among the faces of its name, where its feature says it.
+  place : Int32?
 }
 
 ///|
@@ -110,6 +112,7 @@ fn derived_names(
   centres : () -> Array[@values.Vec3],
   by_place : Bool,
   feature : UInt64,
+  places~ : Array[Int32?] = [],
 ) -> Array[FaceName] {
   let named = origins.mapi((i, from) => {
     let from = from.copy()
@@ -127,7 +130,7 @@ fn derived_names(
     let face = merged(names).unwrap_or(
       FaceName::unverified("F\{feature}:face:\{i}"),
     )
-    { face, origins: from, }
+    { face, origins: from, place: places.get(i).bind(x => x), }
   })
   qualified(named, adjacent, if by_place { Some(centres) } else { None })
 }
@@ -233,6 +236,7 @@ fn qualified(
   let verified = named.map(x => x.face.verified)
   let level = named.map(x => x.face.level)
   let n = named.length()
+  let former : Map[Int32, String] = Map([])
   let mut worked_out : Array[@values.Vec3]? = None
   let in_order = (tied : Array[Int32]) => {
     let at = match (worked_out, centres) {
@@ -299,8 +303,22 @@ fn qualified(
       }
       // Numbered by what they came from when that differs, else as they lie.
       let from = i => named[i].origins.map(o => "\{o.0}.\{o.1}").join(" ")
-      let distinct = count_distinct(tied.map(from)) == tied.length()
-      let tied = if !distinct {
+      let places = tied.filter_map(i => named[i].place)
+      let along = places.length() == tied.length() &&
+        count_distinct(places.map(p => p.to_string())) == tied.length()
+      let distinct = along || count_distinct(tied.map(from)) == tied.length()
+      let tied = if along {
+        // up to version 21 they were numbered as they lie
+        let known = tied.map(i => level[i])
+        for k, i in in_order(tied.copy()) {
+          former[i] = "\{FORMER}\{key}#\{k + 1}"
+        }
+        for k, i in tied {
+          level[i] = known[k]
+        }
+        stable_sort(tied, (a, b) => named[a].place.compare(named[b].place))
+        tied
+      } else if !distinct {
         in_order(tied)
       } else if centres is None {
         stable_sort(tied, (a, b) => named[a].origins.compare(named[b].origins))
@@ -344,6 +362,10 @@ fn qualified(
   named.mapi((i, x) => {
     ..x.face,
     name: names[i],
+    aliases: match former.get(i) {
+      Some(name) if name != FORMER + names[i] => [..x.face.aliases, name]
+      _ => x.face.aliases
+    },
     verified: verified[i],
     level: level[i],
   })

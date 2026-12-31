@@ -203,3 +203,22 @@ test "a counterbore over a whole bend is refused where its walls overlap in the 
     assert_true(why.contains("overlap in the flat: not supported yet"))
   }
 }
+
+///|
+/// SolidCraft reads such an edge at even steps, which leaves its last point a hair before the
+/// bend's end, and the curve through them turns back there.
+test "a round hole across a bend's end has SolidCraft's outline to the last point" {
+  let model = across_model(
+    (
+      #|{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"origin","name":"XY"},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[120,0],"fixed":false},{"id":"p2","pos":[120,60],"fixed":false},{"id":"p3","pos":[0,60],"fixed":false}],"curves":[{"id":"e0","type":"line","a":0,"b":1,"construction":false},{"id":"e1","type":"line","a":1,"b":2,"construction":false},{"id":"e2","type":"line","a":2,"b":3,"construction":false},{"id":"e3","type":"line","a":3,"b":0,"construction":false}]}}
+      #|{"id":2,"name":"S2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
+      #|{"id":3,"name":"S3","type":"sheet_flange","suppressed":false,"edges":[[60.0,60,0]],"height":"20","angle":"90 deg","position":"outside"}
+      #|{"id":4,"name":"Sk4","type":"sketch","suppressed":false,"plane":{"type":"origin","name":"XY"},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[60.0,62],"fixed":false}],"curves":[{"id":"c0","type":"circle","c":0,"r":5,"construction":false}]}}
+      #|{"id":5,"name":"E5","type":"extrude","suppressed":false,"sketch":4,"profiles":{"type":"all"},"operation":"cut","extent":{"convention":"total_distance","direction":"symmetric","distance":"300"}}
+    ),
+  )
+  guard! model.bodies() is [{ brep: Some(brep), .. }]
+  let m = @tess.measure(brep)
+  assert_true((m.volume - 23698.415436756342).abs() < 1.0e-4)
+  assert_true((m.area - 20072.238708876128).abs() < 1.0e-4)
+}

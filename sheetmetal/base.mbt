@@ -9,6 +9,9 @@ pub(all) struct Made {
   body : @brep.Brep
   /// Each face's name in the app, `None` where it gives it none: `F2:top`, `F3:far:F2:side:l1`.
   names : Array[String?]
+  /// The place of each wall a cut left among those of its name, from 1, by where they start along
+  /// what was drawn.
+  places : Array[Int32?]
   /// What each face is.
   faces : Array[SheetFace]
   /// What folds made of a panel's face that they parted: `F30:fold:1`, `F30:fold:stay`; empty for
@@ -96,6 +99,7 @@ pub fn base(
         region: { outer, holes, },
         made: Drawn(drawn),
         placed: true,
+        wound: None,
       },
     ],
     joints: [],
@@ -120,19 +124,57 @@ pub fn base(
 }
 
 ///|
-/// `built`, for a bend that must not leave a loose chip of the panel it stands on.
+/// `built`, with a note where the new bends part the sheet.
 fn Sheet::built_whole(
   self : Sheet,
   feature : String,
   notes : Array[String],
 ) -> Made raise SheetError {
   let made = self.built(feature, notes)
-  guard made.body.shells.length() <=
-    1 + self.roots.length() + self.loose.length() else {
-    raise NotCovered("a bend that leaves a loose piece of the panel beside it")
+  let whole = 1 + self.roots.length() + self.loose.length()
+  let pieces = made.body.shells.length()
+  if pieces <= whole {
+    return made
   }
-  made
+  { ..made, notes: [..made.notes, "\{COMES_APART} \{pieces} pieces"], }
 }
+
+///|
+/// Where `flat` has no bend relief past a bend's end that a panel runs on past, the relief having no
+/// width: a note for each, at the end on that panel's tangent line.
+fn Sheet::unrelieved(
+  self : Sheet,
+  flat : Flat,
+) -> Array[String] raise SheetError {
+  let notes = []
+  if flat.unrelieved.is_empty() {
+    return notes
+  }
+  let places = self.places()
+  for x in flat.unrelieved {
+    let (j, panel, u) = x
+    guard self.bend(j) is Some((joint, bend)) else { continue }
+    // The first panel's material lies left of its anchor, the second's right.
+    let (an, side) = if joint.a.panel == panel {
+      (joint.a, 1.0)
+    } else {
+      (joint.b, -1.0)
+    }
+    let c = an.origin +
+      an.dir.scale(u) +
+      an.dir.left().scale(side * bend.setback(self.rule))
+    let place = spot(at(places, panel).point(lifted(c, 0.0)))
+    let note = "no bend relief at \{place}: the relief width \{decimals(self.rule.relief_width, 4)} mm leaves nothing to cut"
+    if !notes.contains(note) {
+      notes.push(note)
+    }
+  }
+  notes
+}
+
+///|
+/// Said, as SolidCraft doesn't, of a bend or a relief that parts the sheet it is made on.
+pub const COMES_APART : String = "the sheet comes apart into"
 
 ///|
 /// The sheet's body as it stands, its bends' ends settled.
@@ -149,6 +191,7 @@ fn Sheet::built(
       sheet.check_bead(b, flat, pieces, [], None, [])
     }
   }
+  more.append(sheet.unrelieved(flat))
   let bores = sheet.bores(flat, pieces)
   pieces.append(sheet.loose_pieces(flat))
   let crossed = sheet.crosses(flat, pieces)
@@ -187,8 +230,8 @@ fn Sheet::built(
       }
     }
   })
-  let (names, known) = sheet.names(feature, flat, pieces, roles)
+  let (names, places, known) = sheet.names(feature, flat, pieces, roles)
   let sheet = { ..sheet, known, crossed, }
   let folds = sheet.faces_by_fold(faces)
-  { sheet, body, names, faces, folds, notes: notes + more, sunk: [], }
+  { sheet, body, names, places, faces, folds, notes: notes + more, sunk: [], }
 }

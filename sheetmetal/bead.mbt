@@ -1085,6 +1085,7 @@ pub fn Sheet::takes_bead(
   a : @values.Vec3,
   b : @values.Vec3,
 ) -> Bool raise SheetError {
+  self.refuse_wound()
   ignore(self.bead_line(plane, a, b)) catch {
     Refused(_) => return false
     e => raise e
@@ -1107,6 +1108,7 @@ pub fn Sheet::bead(
   pockets~ : Array[Footprint] = [],
   feature~ : String,
 ) -> Made raise SheetError {
+  self.refuse_wound()
   guard !self.unfolded else {
     raise Refused("refold the sheet before adding beads")
   }

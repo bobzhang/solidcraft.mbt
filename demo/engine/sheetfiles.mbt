@@ -29,15 +29,18 @@ pub fn sheet_file(asked : String) -> String {
         }
       }
       Some(String("dxf")) => {
-        let file = @sheetfile.export_dxf(
-          body,
-          flat,
-          @sheetfile.Options::read(asked),
-        )
+        let options = @sheetfile.Options::read(asked)
+        let file = @sheetfile.export_dxf(body, flat, options)
         answer["text"] = Json::string(file.text)
         answer["bends"] = Json::number(@sheetfile.bend_count(flat).to_double())
-        if file.warning is Some(why) {
-          answer["warning"] = Json::string(why)
+        let lacks = if options.bend_lines && !writes_rolls(body, flat) {
+          "This file lacks the lines where the rolls of the sheet begin and end."
+        } else {
+          ""
+        }
+        let why = [file.warning.unwrap_or(""), lacks].filter(w => w != "")
+        if !why.is_empty() {
+          answer["warning"] = Json::string(why.join(" "))
         }
       }
       _ => raise Unfit("`format` must be dxf or csv")
@@ -47,4 +50,14 @@ pub fn sheet_file(asked : String) -> String {
     e => { "error": Json::string(reason(e)) }
   }
   answer.stringify()
+}
+
+///|
+/// Whether a DXF of the flat pattern has the lines of its rolls, if there are any: they have a
+/// layer of their own unless told otherwise.
+fn writes_rolls(body : String, flat : @build.FlatDrawing) -> Bool raise {
+  flat.sheet.rolls.is_empty() ||
+  @sheetfile.export_dxf(body, flat, @sheetfile.Options::new()).text.contains(
+    "ROLL",
+  )
 }

@@ -33,6 +33,8 @@ fn dressed_names(
   made : @dress.Dressed,
   by_place : Bool,
   feature : UInt64,
+  picked? : Array[Int32],
+  unfound? : (@values.Vec3) -> String,
 ) -> Array[FaceName] {
   let former = former_edge_names(source, target.faces)
   let blends = edge_names(source, target.faces).mapi((i, name) => {
@@ -47,7 +49,17 @@ fn dressed_names(
   let inner = target.faces.map(n => {
     made_from(n.name, n.before(), n.verified, n => "F\{feature}:inner(\{n})")
   })
-  // The first of the rounds meeting at a vertex gives the patch there its name.
+  let faces = (origins, operands) => {
+    derived_names(
+      origins,
+      operands,
+      adjacent_faces(made.body),
+      () => face_middles(made.body),
+      by_place,
+      feature,
+    )
+  }
+  let before = first_origins(source, made)
   let blended = made.faces.filter_map(from => {
     if from is Blend(edge~, ..) {
       Some(edge)
@@ -55,7 +67,80 @@ fn dressed_names(
       None
     }
   })
-  let origins = made.faces.map(from => {
+  if blended.is_empty() {
+    return faces(before, [target.faces, blends, inner])
+  }
+  let from = blend_origins(
+    source,
+    made,
+    set_of_edges([..blended, ..picked.unwrap_or([])]),
+  )
+  // A band that comes from none is called after the pick it is nearest.
+  let mut middles : Array[@values.Vec3] = []
+  let nearest = made.faces.mapi((i, f) => {
+    guard f is (Blend(..) | Corner(_)) &&
+      from[i].is_empty() &&
+      unfound is Some(called) else {
+      return FaceName::unverified("")
+    }
+    if middles.is_empty() {
+      middles = face_middles(made.body)
+    }
+    FaceName::unverified(called(middles[i]))
+  })
+  let origins = made.faces.mapi((i, f) => {
+    if f is (Blend(..) | Corner(_)) {
+      if from[i].is_empty() {
+        [(3, i)]
+      } else {
+        from[i].map(e => (1, e))
+      }
+    } else {
+      before[i]
+    }
+  })
+  let names = faces(origins, [target.faces, blends, inner, nearest])
+  if origins == before {
+    return names
+  }
+  // Up to version 21 each had the name of its own edge.
+  let old = faces(before, [target.faces, blends, inner])
+  names.mapi((i, n) => {
+    let was = old[i].before()
+    let aliases = n.aliases.filter(a => !a.has_prefix(FORMER))
+    {
+      ..n,
+      aliases: if was == n.name {
+        aliases
+      } else {
+        [FORMER + was, ..aliases]
+      },
+    }
+  })
+}
+
+///|
+fn set_of_edges(edges : Array[Int32]) -> Array[Int32] {
+  let out = Set::from_array(edges).to_array()
+  out.sort()
+  out
+}
+
+///|
+/// Where the faces of `made` come from as their names had it up to version 21: a band from its own
+/// edge, a patch where bands meet from the first of theirs.
+fn first_origins(
+  source : @brep.Brep,
+  made : @dress.Dressed,
+) -> Array[Array[(Int32, Int32)]] {
+  let blended = made.faces.filter_map(from => {
+    if from is Blend(edge~, ..) {
+      Some(edge)
+    } else {
+      None
+    }
+  })
+  made.faces.map(from => {
     match from {
       Operand(i) | Outer(i) => [(0, i)]
       Blend(edge~, ..) => [(1, edge)]
@@ -74,14 +159,6 @@ fn dressed_names(
       _ => []
     }
   })
-  derived_names(
-    origins,
-    [target.faces, blends, inner],
-    adjacent_faces(made.body),
-    () => face_middles(made.body),
-    by_place,
-    feature,
-  )
 }
 
 ///|
@@ -1076,6 +1153,7 @@ fn Run::blended(
         allow_nearest~,
         tangent_chain=chain,
         keep_edges~,
+        exact_walls=self.exact_walls(f, target.name),
       )
     }
   } catch {
@@ -1124,12 +1202,35 @@ fn Run::blended(
   if made.warning != "" {
     notes.push(made.warning)
   }
+  let points = points_in(f.fields.get("edges")).unwrap_or([])
+  let saved = f.names("edge_names")
+  // Where these can't be told, as beside earlier rounds, the bands go by the edges they took up.
+  let picked = @dress.blended_edges(
+    brep,
+    picks,
+    face_names~,
+    allow_nearest~,
+    tangent_chain=chain,
+  ) catch {
+    _ => []
+  }
   let names = dressed_names(
     target.shape,
     brep,
     made,
     self.document.format >= 29,
     f.id,
+    picked~,
+    unfound=c => {
+      let mut k = 0
+      for i, p in points {
+        if p.dist(c) < points[k].dist(c) {
+          k = i
+        }
+      }
+      let edge = saved.get(k).unwrap_or(k.to_string())
+      "F\{f.id}:blend(\{edge})"
+    },
   )
   Shape::new(
     Some(made.body),

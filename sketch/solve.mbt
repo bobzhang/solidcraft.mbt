@@ -69,12 +69,13 @@ pub fn SolveReport::keeps_orientation(self : SolveReport) -> Bool {
 }
 
 ///|
-/// The freedoms to show: not where the points of an infinite line sit on it.
+/// The freedoms to show: not where the points of an infinite line sit on it, and those of the
+/// drawn 3D curves too.
 pub fn SolveReport::shown_dof(self : SolveReport) -> Int32 {
-  if self.dof > self.sliding {
-    self.dof - self.sliding
-  } else {
-    0
+  let flat = if self.dof > self.sliding { self.dof - self.sliding } else { 0 }
+  match self.wires {
+    Some(wires) => flat + wires.dof
+    None => flat
   }
 }
 
