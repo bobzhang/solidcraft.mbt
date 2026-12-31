@@ -395,7 +395,7 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.** The first four can give a wrong result without a word; they were found on 31 December.
+**Limits to know of.** The first five can give a wrong result without a word; they were found on 31 December.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
@@ -419,6 +419,10 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
     moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
   - A design saved here with a step on an edge of such a piece can stop at that step in SolidCraft, with the message that the
     reference "no longer exists as it was picked". Pick the edge again there.
+- **Pieces of a piece can have each other's names.** When a cut parts a body into pieces and a later cut parts one of the
+  split-off pieces (such as "Body1 (1)") again, the new pieces can be named the other way round than in SolidCraft, and
+  nothing says so. A later step that uses a piece by its name then takes the other one in the other program. This was so in 12 of 200
+  designs made to try it. If a design with such cuts goes from one program to the other, check the steps after them.
 - **Version 21.3 refuses some steps that versions up to 21.2 could build wrong without a word. A saved design can stop at
   such a step now;** the message says why.
   - Chamfers with two different distances, or with a distance and an angle. The page's own Chamfer tool makes only chamfers with one
