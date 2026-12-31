@@ -654,6 +654,11 @@ fn Solid::normal(self : Solid, face : Int32) -> @values.Vec3? {
 }
 
 ///|
+fn Solid::has_flat_face(self : Solid) -> Bool {
+  self.brep.faces.any(f => f.surface is (Plane(..) | PlaneThrough(..)))
+}
+
+///|
 /// The body nearest to a point, one that the point is in first; of two as near, the one placed
 /// earlier.
 fn body_near(
@@ -721,28 +726,6 @@ fn earlier(a : Array[UInt64], b : Array[UInt64]) -> Int32 {
     }
   }
   a.length().compare(b.length())
-}
-
-///|
-/// Whether a flat face with the outward normal `n` lies in a plane through `p`.
-fn Solid::flat_through(
-  self : Solid,
-  p : @values.Vec3,
-  n : @values.Vec3,
-) -> Bool {
-  for face in 0..<self.brep.faces.length() {
-    let origin = match self.brep.faces[face].surface {
-      Plane(origin~, ..) => origin
-      PlaneThrough(origin~, ..) => origin
-      _ => continue
-    }
-    if self.normal(face) is Some(m) &&
-      m.dot(n) > 1.0 - 1.0e-9 &&
-      (p - origin).dot(m).abs() <= 1.0e-6 {
-      return true
-    }
-  }
-  false
 }
 
 ///|

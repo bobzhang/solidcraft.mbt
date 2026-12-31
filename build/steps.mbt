@@ -244,6 +244,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "emboss" => self.emboss_step(f)
     "rib" => self.rib_step(f)
     "thread" => self.thread_step(f)
+    "shaft_spline" => self.shaft_spline_step(f)
     "thicken" => self.thicken_step(f)
     "snap_fit" => self.snap_fit_step(f)
     "body_transfer" => self.transfer_step(f)

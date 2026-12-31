@@ -368,34 +368,39 @@ fn body_called(
 }
 
 ///|
-/// The outward normal of the flat face at `p`: of the nearest one, where `p` lies in its plane.
+/// The outward normal of the flat face at `p` on the part that `path` places, as `outward_normal`
+/// finds it: of the nearest one, where `p` lies in its plane. None where it doesn't, and on a part
+/// without flat faces.
 fn outward_at(
   model : @build.Model,
+  solids : Array[Solid],
   path : Array[UInt64],
   p : @values.Vec3,
-) -> @values.Vec3? {
+) -> @values.Vec3? raise @timeline.Refused {
   try {
     let setting = model.joint_setting()
     guard setting.path_world(path) is Some(world) &&
       world.inverse() is Some(back) else {
-      return None
+      raise @joints.JointError::Invalid("occurrence transform")
     }
-    let on = model.joint_side(
-      if path.is_empty() {
-        Geometry(0, OnFace(p, x=None))
-      } else {
-        OnCopy(path, OnFace(p, x=None))
-      },
+    let pick = back.point(p)
+    let frame = setting.on_part(
+      @joints.Origin::new(
+        path.last().unwrap_or(0),
+        FaceCenter(pick~, face=None, x=None),
+      ),
     )
-    let frame = setting.on_part(on)
-    let centre = frame.point(@values.vec3(0, 0, 0))
-    let normal = frame.vector(@values.vec3_z)
-    if (back.point(p) - centre).dot(normal).abs() > 1.0e-6 {
+    let normal = frame.axis(2)
+    if (pick - frame.axis(3)).dot(normal).abs() > 1.0e-6 {
       return None
     }
     world.vector(normal).normalized()
   } catch {
-    _ => None
+    Invalid(_) if !solids.any(s => s.path == path && s.has_flat_face()) => None
+    e =>
+      raise Refused(
+        "the way out of the flat face at `at` can't be found: \{e.message()}",
+      )
   }
 }
 
@@ -427,10 +432,7 @@ fn seats_for(
         add_seat(seats, {
           wall: HoleWall::flat(p),
           solid,
-          flat: match outward_at(model, solid.path, p) {
-            Some(n) if solid.flat_through(p, n) => Some(n)
-            _ => None
-          },
+          flat: outward_at(model, solids, solid.path, p),
         })
       }
     }

@@ -784,3 +784,26 @@ test "parts are seated where the app seats them" {
     @debug.assert_eq(Json::array(on), @json.parse(joints))
   }
 }
+
+///|
+test "a part at a free point stands on the plane nearest to it, as in the app" {
+  let design =
+    #|{"format":"solidcraft/99","name":"T","units":"mm","next_id":40,"params":[],"features":[{"id":1,"name":"Box1","type":"box","corner":[0,0,0],"length":"100","width":"60","height":"20","operation":"new_body","body_names":["Body1"]},{"id":2,"name":"Box2","type":"box","corner":[70,10,20],"length":"20","width":"20","height":"15","operation":"new_body","body_names":["Body2"]}]}
+  // the point, and the way out there: on edges and beside another body not of the face under it
+  let places = [
+    ((40.0, 33.0, 20.0), (0.0, 0.0, 1.0)),
+    ((91.78, 33.0, 20.0), (0.0, 0.0, -1.0)),
+    ((100.0, 57.55, 20.0), (1.0, 0.0, 0.0)),
+    ((86.59, 30.0, 0.0), (0.0, 1.0, 0.0)),
+  ]
+  for place in places {
+    let ((x, y, z), way) = place
+    let (_, r) = made(
+      design,
+      "{\"family\": \"hex_nut\", \"size\": \"M6\", \"at\": [\{x}, \{y}, \{z}]}",
+    )
+    guard r.directions is [d] else { fail("one part") }
+    let off = (d.x - way.0).abs() + (d.y - way.1).abs() + (d.z - way.2).abs()
+    assert_true(off < 1.0e-9, msg="\{x} \{y} \{z}: \{d.x} \{d.y} \{d.z}")
+  }
+}

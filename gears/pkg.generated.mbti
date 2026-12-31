@@ -4,6 +4,7 @@ package "bobzhang/solidcraft/gears"
 import {
   "bobzhang/solidcraft/build",
   "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/shaftspline",
   "bobzhang/solidcraft/timeline",
   "bobzhang/solidcraft/values",
   "moonbitlang/core/debug",
@@ -23,7 +24,13 @@ pub fn insert_gear(@build.Model, @components.Active, Map[String, @json.Json]) ->
 
 pub fn insert_pulley(@build.Model, @components.Active, Map[String, @json.Json]) -> InsertedPulley raise @timeline.Refused
 
+pub fn insert_spline(@build.Model, @components.Active, Map[String, @json.Json]) -> Spline raise @timeline.Refused
+
+pub fn redefine_spline(@build.Model, UInt64, Map[String, @json.Json]) -> Spline raise @timeline.Refused
+
 pub fn saved_values(@build.Model, UInt64) -> Map[String, @json.Json]? raise @timeline.Refused
+
+pub fn spline_preview(Map[String, @json.Json]) -> @shaftspline.Plan raise @timeline.Refused
 
 // Errors
 
@@ -83,6 +90,15 @@ pub fn Pulley::of(Map[String, @json.Json]) -> Self raise @timeline.Refused
 pub fn Pulley::outside_radius(Self) -> Double
 pub fn Pulley::pitch_diameter(Self) -> Double
 pub fn Pulley::width(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub struct Spline {
+  feature : UInt64
+  name : String
+  bodies : Array[String]
+  warning : String?
+  plan : @shaftspline.Plan?
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Teeth {

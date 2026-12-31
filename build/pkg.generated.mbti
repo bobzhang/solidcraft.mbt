@@ -259,6 +259,7 @@ pub fn Model::frame_joint_origin(Self, String, Bool) -> Unit raise @joints.Joint
 pub fn Model::frame_member_info(Self, String) -> MemberInfo?
 pub fn Model::frame_member_of(Self, String) -> (UInt64, String)?
 pub fn Model::frame_names(Self, UInt64) -> Map[String, String]
+pub fn Model::free_body_names(Self, Array[String]) -> Array[String]
 pub fn Model::group_rigidly(Self, Array[UInt64]) -> @joints.Grouped raise @joints.JointError
 pub fn Model::hole_starts(Self, UInt64) -> (Array[(@values.Vec3, String)], @values.Vec3)?
 pub fn Model::inputs(Self, Int32) -> Array[(String, String)]
@@ -276,6 +277,7 @@ pub fn Model::locate_face(Self, Shown, String, @values.Vec3) -> NamedPick
 pub fn Model::marker(Self) -> Int32
 pub fn Model::members_at(Self, String, Bool) -> Array[String]
 pub fn Model::name_joint_origin(Self, @joints.Origin, name? : String, export_frame? : Bool) -> String raise @joints.JointError
+pub fn Model::names_at(Self, Array[@values.Vec3]) -> Array[String]
 pub fn Model::new_frame_names(Self, UInt64) -> Map[String, String]
 pub fn Model::of(@design.Design) -> Self raise @design.DesignError
 pub fn Model::open(Bytes) -> Self raise @design.DesignError
@@ -297,6 +299,7 @@ pub fn Model::sketch_now(Self, UInt64) -> @sketch.Sketch?
 pub fn Model::sketch_trouble(Self, UInt64) -> String?
 pub fn Model::solve_joints(Self) -> @joints.Placed? raise @joints.JointError
 pub fn Model::source_bodies(Self, String, parts~ : Bool) -> Array[SourceBody] raise LinkError
+pub fn Model::spline_pick(Self, @values.Vec3, bore~ : Bool) -> SplinePick?
 pub fn Model::standings(Self) -> Array[(Array[UInt64], Placement)]
 pub fn Model::sweep_joint(Self, @limits.Ask, String, String, gaps? : Bool, apply? : Bool) -> @limits.Sweep raise @joints.JointError
 pub fn Model::take_hold(Self, UInt64, @values.Vec3, path? : Array[UInt64], scope? : @joints.Scope) -> @joints.Drag raise @joints.JointError
@@ -466,6 +469,11 @@ pub struct SourceBody {
   faces : Array[String]
   surface : Bool
   back : Placement
+}
+
+pub struct SplinePick {
+  radius : Double
+  start : @values.Vec3?
 }
 
 // Type aliases

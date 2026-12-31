@@ -98,12 +98,19 @@ test "inch lengths are fractions" {
 }
 
 ///|
-/// A plate with a hole through it, `faces` of its faces left.
-fn plate(faces? : Int32) -> Solid raise {
+/// A plate with a hole through it.
+fn drilled_plate() -> (@build.Model, Solid) raise {
   let text =
     #|{"format": "solidcraft/99", "name": "T", "units": "mm", "next_id": 40, "params": [], "features": [{"id": 1, "name": "Box1", "type": "box", "corner": [0, 0, 0], "length": "40", "width": "30", "height": "10", "operation": "new_body", "body_names": ["Body1"]}, {"id": 2, "name": "Cyl2", "type": "cylinder", "base": [15, 15, 0], "axis": [0, 0, 1], "radius": "3", "height": "10", "operation": "cut", "participants": ["Body1"]}]}
   let model = @build.Model::open(@utf8.encode(text))
   guard solids(model) is [solid] else { fail("no plate") }
+  (model, solid)
+}
+
+///|
+/// The plate, `faces` of its faces left.
+fn plate(faces? : Int32) -> Solid raise {
+  let (_, solid) = drilled_plate()
   match faces {
     Some(n) => {
       let brep = { ..solid.brep, faces: solid.brep.faces[:n].to_owned(), }
@@ -143,4 +150,27 @@ test "a pick on a body whose faces can't be read is refused, not taken as beside
     ] {
     assert_true(said(ask).has_prefix(why))
   }
+}
+
+///|
+test "the way out of a flat face is found, clearly absent, or refused" {
+  let (model, solid) = drilled_plate()
+  let (top, inside) = (@values.vec3(30, 15, 10), @values.vec3(30, 15, 5))
+  guard outward_at(model, [solid], [], top) is Some(n) else {
+    fail("no way out")
+  }
+  assert_true(near(n.z, 1.0))
+  assert_true(outward_at(model, [solid], [], inside) is None)
+  // a place the design doesn't have
+  let elsewhere = { ..solid, path: [77], }
+  assert_eq(
+    said(() => ignore(outward_at(model, [elsewhere], [77], top))),
+    "the way out of the flat face at `at` can't be found: occurrence transform",
+  )
+  // a ball has no flat face
+  let ball =
+    #|{"format": "solidcraft/99", "name": "T", "units": "mm", "next_id": 40, "params": [], "features": [{"id": 1, "name": "Ball1", "type": "sphere", "center": [0, 0, 0], "radius": "10", "operation": "new_body", "body_names": ["Body1"]}]}
+  let model = @build.Model::open(@utf8.encode(ball))
+  guard solids(model) is [round] else { fail("no ball") }
+  assert_true(outward_at(model, [round], [], @values.vec3(10, 0, 0)) is None)
 }
