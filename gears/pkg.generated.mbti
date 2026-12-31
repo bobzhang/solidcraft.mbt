@@ -1,0 +1,108 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/gears"
+
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/components",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub let belts : ReadOnlyArray[Belt]
+
+pub fn diameters(Double, Int32, Double, shift? : Double, clearance? : Double, internal? : Bool) -> (Double, Double, Double, Double)?
+
+pub fn edit_gear(@build.Model, UInt64, Map[String, @json.Json]) -> Gear raise @timeline.Refused
+
+pub fn gear_of(Map[String, @json.Json]) -> (Teeth, Extent) raise @timeline.Refused
+
+pub fn insert_gear(@build.Model, @components.Active, Map[String, @json.Json]) -> Gear raise @timeline.Refused
+
+pub fn insert_pulley(@build.Model, @components.Active, Map[String, @json.Json]) -> InsertedPulley raise @timeline.Refused
+
+pub fn saved_values(@build.Model, UInt64) -> Map[String, @json.Json]? raise @timeline.Refused
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Belt {
+  id : String
+  pitch : Double
+  pld : Double
+  depth : Double
+  groove_radius : Double
+  flange : Double
+  width : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Extent {
+  width : Double
+  rim : Double
+  bore : Double
+  bore_offset : Double
+  helix : Double
+  double : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Gear {
+  component : UInt64
+  occurrence : UInt64
+  name : String
+  pitch_diameter : Double
+  base_diameter : Double
+  tip_diameter : Double
+  root_diameter : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub struct InsertedPulley {
+  component : UInt64
+  occurrence : UInt64
+  name : String
+  pitch_diameter : Double
+  outside_diameter : Double
+  width : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Pulley {
+  belt : Belt
+  grooves : Int32
+  belt_width : Double
+  flanges : Bool
+  bore : (Double, Double)?
+}
+pub fn Pulley::flange_diameter(Self) -> Double
+pub fn Pulley::of(Map[String, @json.Json]) -> Self raise @timeline.Refused
+pub fn Pulley::outside_radius(Self) -> Double
+pub fn Pulley::pitch_diameter(Self) -> Double
+pub fn Pulley::width(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Teeth {
+  modul : Double
+  count : Int32
+  pressure_angle : Double
+  shift : Double
+  backlash : Double
+  flank_points : Int32
+  internal : Bool
+  clearance : Double
+  thicker : Bool
+}
+pub fn Teeth::base_radius(Self) -> Double
+pub fn Teeth::new(Double, Int32, Double) -> Self
+pub fn Teeth::outline(Self) -> Array[@values.Vec2] raise @timeline.Refused
+pub fn Teeth::pitch_radius(Self) -> Double
+pub fn Teeth::root_radius(Self) -> Double
+pub fn Teeth::tip_radius(Self) -> Double
+
+// Type aliases
+
+// Traits

@@ -50,6 +50,8 @@ pub struct ShownNote {
   id : UInt64
   view : UInt64?
   box : Aabb2
+  /// The box round its text alone, when it says something.
+  text_box : Aabb2?
   text : String
   /// Whether the text holds fields, which a new text would replace.
   fields : Bool
@@ -365,6 +367,43 @@ fn note_leader(
 }
 
 ///|
+/// The box round the note's text, reading `text`; none when it says nothing.
+fn Note::text_box(
+  self : Note,
+  text : String,
+  lettering : Lettering,
+) -> Aabb2? raise DrawingError {
+  if text.is_empty() {
+    return None
+  }
+  let cap = self.cap.unwrap_or(TEXT_MM)
+  let align = self.align.unwrap_or(Left)
+  let { half, .. } = lettering.text(text, cap, wrap?=self.wrap, align~)
+  let centre = self.box_centre(half)
+  Some({ min: centre - half, max: centre + half, })
+}
+
+///|
+/// What to say when the text of the note, on the sheet at `box`, runs off the paper.
+fn Note::off_paper(self : Note, box : Aabb2, size : Vec2) -> String? {
+  let near = 1.0e-6
+  if box.min.x >= -near &&
+    box.min.y >= -near &&
+    box.max.x <= size.x + near &&
+    box.max.y <= size.y + near {
+    return None
+  }
+  let stands = match self.align {
+    Some(Left) => "starting at"
+    Some(Center) | None => "centred on"
+    Some(Right) => "ending at"
+  }
+  Some(
+    "its text runs off the paper: it spans \{fixed(box.min.x, 1)} to \{fixed(box.max.x, 1)} mm across and \{fixed(box.min.y, 1)} to \{fixed(box.max.y, 1)} mm up a \{fixed(size.x, 0)} x \{fixed(size.y, 0)} mm sheet, \{stands} its place",
+  )
+}
+
+///|
 /// A note reading `text`, at its place, with a leader to each of `tips`; and why one of these isn't
 /// drawn.
 fn Note::items(
@@ -502,7 +541,7 @@ fn Picked::note_end(self : Picked) -> (String, Json) raise DrawingError {
     Point(point) => ("corner", point.to_json())
     Straight(edge, _) | Round(edge, ..) | Curved(edge) =>
       ("edge", edge.to_json())
-    Side(_) =>
+    Side(_) | ByFace(_) =>
       raise Invalid(
         "a leader goes to an edge, a corner or a centre, not to the outline of a round face",
       )
