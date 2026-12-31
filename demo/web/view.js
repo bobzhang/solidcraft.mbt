@@ -446,6 +446,8 @@ export class View {
     }
     return low;
   }
+  /** All there is to see: the bodies shown with the point clouds; the pictures where there is neither. */
+  extent() { return around(this.bounds(), this.clouded) || this.pictured; }
   /** The box round what is shown (all bodies when nothing is), or round the bodies given. */
   bounds(only) {
     const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
@@ -1263,7 +1265,7 @@ export class View {
   }
   aspect() { const r = this.canvas.getBoundingClientRect(); return r.width / Math.max(r.height, 1); }
   fit(only, time) {
-    const c = this.framed((this.anim?.to || this.cam).copy(), this.bounds(only) || (only ? null : around(this.pictured, this.clouded))); // where it is turning to
+    const c = this.framed((this.anim?.to || this.cam).copy(), only ? this.bounds(only) : this.extent()); // where it is turning to
     if (c) time === 0 ? ((this.anim = null), (this.cam = c), this.redraw()) : this.moveTo(c, time);
   }
   /** `c` moved to show the box in the part of the canvas that no panel covers. */
@@ -1287,7 +1289,7 @@ export class View {
   look(name) {
     const c = (this.anim?.to || this.cam).copy();
     c.setView(name);
-    this.moveTo((name === "home" && this.framed(c, this.bounds() || around(this.pictured, this.clouded))) || c);
+    this.moveTo((name === "home" && this.framed(c, this.extent())) || c);
   }
 }
 export { V, VIEWS, frame, setFrame, sideOf };
