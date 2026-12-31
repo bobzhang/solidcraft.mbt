@@ -49,6 +49,7 @@ pub fn Sheet::hem(
   flip~ : Bool = false,
   feature~ : String,
 ) -> Made raise SheetError {
+  self.refuse_wound()
   guard !self.unfolded else {
     raise Refused("refold the sheet before adding hems")
   }
@@ -103,6 +104,7 @@ pub fn Sheet::hem(
       region: polygon([v2(0.0, 0.0), v2(0.0, -leg), v2(len, -leg), v2(len, 0.0)]),
       made: ByBend,
       placed: false,
+      wound: None,
     })
     sheet.joints.push({
       a: { panel: e.panel, origin: e.a + d.scale(back.0), dir: d, },
@@ -117,6 +119,7 @@ pub fn Sheet::hem(
         far: (0.0, len),
         relief: (Bare, Bare),
         k_factor: None,
+        roll: None,
         keeps: [],
       }),
     })

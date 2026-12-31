@@ -258,6 +258,7 @@ async function handle(data) {
     const error = sketch(data);
     if (CHANGES.has(data.call)) deadly.clear();
     if (data.call === "try") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_try(JSON.stringify(data.arg))) });
+    if (data.call === "chain") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_chain(data.arg)) });
     if (data.call === "copy") return postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(engine.sketch_copy(JSON.stringify(data.arg))) });
     postMessage({ type: "sketch", id: data.id, error, state: JSON.parse(data.call === "shape" ? engine.sketch_shape(data.arg) : engine.sketch_state()) });
   } else if (data.type === "sketched") {
@@ -298,6 +299,13 @@ async function handle(data) {
       given.set(data.call, [data.files, data.more]);
       return postMessage({ type: "part", id: data.id, value: text.startsWith("{") ? JSON.parse(text) : {} });
     }
+    if (data.as === "made") {
+      // An answer and the file that goes with it.
+      const text = give(data.call, data.files, data.more), error = refusal(text);
+      if (error) throw new Error(error);
+      const bytes = get(engine.exported());
+      return postMessage({ type: "part", id: data.id, value: { ...JSON.parse(text), bytes } }, [bytes.buffer]);
+    }
     if (data.as === "design") {
       const size = engine.save();
       if (size < 0) throw new Error("The design could not be read.");
@@ -326,7 +334,7 @@ async function handle(data) {
     const error = engine.export(data.kind === "step" ? "step " + new Date().toISOString().slice(0, 19) : data.kind, JSON.stringify(data.bodies));
     if (error) throw new Error(error);
     const bytes = get(engine.exported());
-    postMessage({ type: "file", bytes, name: last.name + "." + data.kind, note: [data.note, engine.export_lacks()].filter(Boolean).join(" ") }, [bytes.buffer]);
+    postMessage({ type: "file", bytes, name: last.name + (data.kind.endsWith(" laid") ? " to print." : ".") + data.kind.replace(" laid", ""), note: [data.note, engine.export_lacks()].filter(Boolean).join(" ") }, [bytes.buffer]);
   } else if (data.type === "save") {
     const note = engine.keep_view(JSON.stringify(data.view || { bodies: {}, constructions: [] }));
     const size = engine.save();

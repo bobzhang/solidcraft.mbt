@@ -784,6 +784,7 @@ pub fn Sheet::takes_fold(
   a : @values.Vec3,
   b : @values.Vec3,
 ) -> Bool raise SheetError {
+  self.refuse_wound()
   if a == b {
     return false
   }
@@ -806,6 +807,7 @@ pub fn Sheet::side_kept(
   as_before~ : Bool = false,
   pockets~ : Array[Footprint] = [],
 ) -> FoldSide raise SheetError {
+  self.refuse_wound()
   guard angle.is_finite() &&
     radius.is_finite() &&
     a.is_finite() &&
@@ -828,6 +830,7 @@ pub fn Sheet::touches(
   p : @values.Vec3,
   near : Double,
 ) -> Bool raise SheetError {
+  self.refuse_wound()
   for i, place in self.places() {
     let q = place.inverse().point(p)
     if !(q.z >= -near && q.z <= self.rule.thickness + near) {
@@ -921,6 +924,7 @@ fn Sheet::fold_setup(
       far: (0.0, 0.0),
       relief: (Bare, Bare),
       k_factor: None,
+      roll: None,
       keeps: [],
     },
   }

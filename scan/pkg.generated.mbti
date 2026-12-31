@@ -1,0 +1,69 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/scan"
+
+import {
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const DEFAULT_TOLERANCE : Double = 1.0e-6
+
+pub const MATRIX_TOLERANCE : Double = 1.0e-9
+
+pub const MAX_POINTS : Int32 = 100_000
+
+pub fn align(PlaneFit, Direction, @values.Vec3, flip_normal? : Bool, flip_direction? : Bool, target? : Frame, tolerance? : Double) -> Alignment raise Refused
+
+pub fn fit_plane(ArrayView[@values.Vec3], Double) -> PlaneFit raise Refused
+
+pub fn middle(ArrayView[@values.Vec3]) -> @values.Vec3 raise Refused
+
+pub fn placement(@json.Json, tolerance? : Double) -> @joints.Mat raise Refused
+
+pub fn plane(@values.Vec3, @values.Vec3) -> PlaneFit raise Refused
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub struct Alignment {
+  plane : PlaneFit
+  origin : @values.Vec3
+  off_plane : Double
+  source : Frame
+  target : Frame
+  place : @joints.Mat
+}
+
+pub(all) enum Direction {
+  Between(@values.Vec3, @values.Vec3)
+  Along(@values.Vec3)
+}
+
+pub struct Frame {
+  origin : @values.Vec3
+  x : @values.Vec3
+  y : @values.Vec3
+  z : @values.Vec3
+}
+pub fn Frame::new(@values.Vec3, x~ : @values.Vec3, z~ : @values.Vec3) -> Self raise Refused
+pub fn Frame::world() -> Self
+
+pub struct PlaneFit {
+  origin : @values.Vec3
+  normal : @values.Vec3
+  samples : Int32
+  rms : Double
+  farthest : Double
+  planar : Bool
+}
+
+// Type aliases
+
+// Traits
