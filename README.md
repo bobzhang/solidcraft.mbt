@@ -395,7 +395,7 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.** The first seven can give another result than SolidCraft without a word; they were found on 31 December.
+**Limits to know of.** The first eight can give another result than SolidCraft without a word; they were found on 31 December.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
@@ -432,6 +432,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   note of it" with "Chamfered" set to an end, where the chamfer that is there is deeper than about half of the thread's
   (from 0.32 mm on an M6 shaft). SolidCraft 0.70.0 then takes more off that end: 0.4% to 1% of the shaft in the designs we tried. To avoid
   it, leave the end unchamfered and let the thread chamfer it, or set "Chamfered" to "No end".
+- **A cut thread can start too close to the tip on a shaft whose end is chamfered already,** such as a bolt from
+  SolidCraft's library whose thread is cut as a real groove. The full thread begins one chamfer's width nearer to the tip than in
+  SolidCraft: 0.6 mm on an M6, 0.9 mm on an M10. The rest of the thread is right. Where that matters, use "Only a note of it".
 - **On the page, an edge that a cut has divided in two can't be filleted or chamfered, and can't take a flange or a hem.**
   The step stops with the message that the reference no longer exists, also right after you picked the edge, and picking it
   again doesn't help. Make the step before the cut instead, where the design allows it.
