@@ -395,7 +395,7 @@ volume and area agree, and the app has a sliver of an edge there that this port 
 **Files of older versions.** Some steps meant something else in older versions of SolidCraft. A design is read by
 the rules of the format it was saved in; a step whose old meaning isn't covered is refused with the reason.
 
-**Limits to know of.** The first ten can give another result than SolidCraft without a word; they were found on 31 December and 1 January.
+**Limits to know of.** The first eleven can give another result than SolidCraft without a word; they were found on 31 December and 1 January.
 
 - **Drawings of sheet metal that go from this port to SolidCraft or back: check dimensions at pockets.** Opposite walls of a
   pocket, made with the Box step and cut only partway into the sheet, are mixed up between the two programs, also on a flange
@@ -416,6 +416,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
 - **In a design from SolidCraft, a step picked on one part of a wall can take the whole wall, without a word.** SolidCraft
   leaves some walls of joined sweeps in two parts that are one here. In the two designs tried, Surface Offset made 45.1 mm²
   instead of 22.5, and a ruled surface was 2 mm² instead of 1. Check such surfaces.
+- **Offset Face can build a body that SolidCraft refuses, without a word,** where the moved face ends exactly on another
+  edge. We found it in three blocks with a ball or a cone cut out; in two of them we also saw that one face isn't drawn.
+  Move the face a little less or more. The next version refuses this step with a message.
 - **Some chamfers on a sweep or a pipe along a straight line drawn as a spline have another size than in SolidCraft, without a
   word.** Between a flat side wall of a sweep and a ball or a cylinder lying along the wall they take off up to 2.2 times as
   much; beside a round wall of the sweep 15 to 22% less. Beside a flat cut along a pipe they take off 21% less on the outer wall and
