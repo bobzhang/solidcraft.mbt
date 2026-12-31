@@ -1,0 +1,33 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/meshstep"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const DEFAULT_TOLERANCE : Double = 0.05
+
+pub const MAX_FACES : Int32 = 100_000
+
+pub fn stl_to_step(BytesView, String, tolerance? : Double, unit? : String, repair? : Bool) -> Converted raise Refused
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub struct Converted {
+  step : String
+  name : String
+  triangles : Int32
+  faces : Int32
+  volume : Double
+  said : String
+}
+
+// Type aliases
+
+// Traits

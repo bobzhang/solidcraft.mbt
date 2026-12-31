@@ -150,8 +150,3 @@ fn Draft::line_runs_clear(
     raise too_large()
   }
 }
-
-///|
-fn flat_dot(a : @values.Vec2, b : @values.Vec2) -> Double {
-  a.x * b.x + a.y * b.y
-}

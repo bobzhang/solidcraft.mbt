@@ -1,4 +1,5 @@
 import {
+  "bobzhang/solidcraft/shaftspline",
   "bobzhang/solidcraft/threads",
   "bobzhang/solidcraft/between",
   "bobzhang/solidcraft/boolean",

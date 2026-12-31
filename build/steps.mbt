@@ -244,6 +244,7 @@ fn Run::step(self : Run, f : Feature) -> Outcome raise Failure {
     "emboss" => self.emboss_step(f)
     "rib" => self.rib_step(f)
     "thread" => self.thread_step(f)
+    "shaft_spline" => self.shaft_spline_step(f)
     "thicken" => self.thicken_step(f)
     "snap_fit" => self.snap_fit_step(f)
     "body_transfer" => self.transfer_step(f)
@@ -2056,9 +2057,8 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     shape = self.one(
       "combine|\{f.id}|\{operation}|\{shape.revision}|\{tool.key}\{self.naming_key(target)}",
       () => {
-        guard boolean_said(a, tool.brep, kind) is Some((brep, origins, said)) else {
-          return nothing
-        }
+        let (brep, origins, said) = boolean_said(a, tool.brep, kind)
+        guard brep is Some(brep) else { return { ..nothing, said, } }
         let trace = before.traced_with(f.id, tool, origins)
         let names = derived_names(
           trace.paths,
@@ -2087,7 +2087,7 @@ fn Run::combine_step(self : Run, f : Feature) -> Unit raise Failure {
     }
   }
   if !left && kind is Intersect {
-    raise empty_intersection(f, [target])
+    raise empty_intersection(f, [target], shape.said)
   }
   if left && !took && !tools.is_empty() {
     self.note_unchanged(f, kind)

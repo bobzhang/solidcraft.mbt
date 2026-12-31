@@ -6,6 +6,14 @@
 const SAME : Double = 1.0e-7
 
 ///|
+/// How far off the line through both the corner of two joined lines may lie (`ZONE_TOL_3D`).
+const JOINED : Double = 1.0e-5
+
+///|
+/// The sine of the most they may turn there: `ANG_TOL_DEG`, half a degree.
+const RUNS_ON : Double = 0.008726535498373935
+
+///|
 /// The corners of flat outlines, those nearer than `SAME` made one.
 priv struct Corners {
   points : Array[@values.Vec2]
@@ -209,6 +217,98 @@ fn meetings(
       }
     }
   }
+  touches_met(s, t, out)
+}
+
+///|
+/// How far apart two of the points round one touch may be, and how far the curves may turn from
+/// each other there.
+const TOUCH_REACH : Double = 1.0e-3
+
+///|
+const TOUCH_TURN : Double = 1.0e-2
+
+///|
+/// The points where two curves meet, those round one place where they only touch made one: the
+/// curves lie within `SAME` of each other for a way there, which gives many.
+fn touches_met(
+  s : @values.Seg2,
+  t : @values.Seg2,
+  points : Array[@values.Vec2],
+) -> Array[@values.Vec2] {
+  if points.length() < 2 {
+    return points
+  }
+  let way = (c : @values.Seg2, x : Double) => {
+    if x <= 0.0 {
+      c.start_tangent()
+    } else if x < 1.0 {
+      c.part(x, 1.0).start_tangent()
+    } else {
+      c.end_tangent()
+    }
+  }
+  // how far the two turn from each other at `x` of `s`
+  let turned = (x : Double) => {
+    let y = t.closest_param(s.point_at(x))
+    let (u, v) = (way(s, x), way(t, y))
+    if u.dot2(v) < 0.0 {
+      -u.cross2(v)
+    } else {
+      u.cross2(v)
+    }
+  }
+  let places = points.map(p => (s.closest_param(p), p))
+  places.sort_by((a, b) => a.0.compare(b.0))
+  let out = []
+  let mut i = 0
+  while i < places.length() {
+    let mut k = i
+    while k + 1 < places.length() &&
+          places[k].1.dist2(places[k + 1].1) <= TOUCH_REACH &&
+          turned(places[k].0).abs() <= TOUCH_TURN &&
+          turned(places[k + 1].0).abs() <= TOUCH_TURN {
+      k += 1
+    }
+    if k == i {
+      out.push(places[i].1)
+      i += 1
+      continue
+    }
+    let mut x0 = places[i].0
+    let mut x1 = places[k].0
+    let (first, last) = (turned(x0), turned(x1))
+    let x = if (first < 0.0) != (last < 0.0) {
+      for _ in 0..<50 {
+        let m = (x0 + x1) / 2.0
+        if (turned(m) < 0.0) == (first < 0.0) {
+          x0 = m
+        } else {
+          x1 = m
+        }
+      }
+      (x0 + x1) / 2.0
+    } else if first.abs() <= last.abs() {
+      x0
+    } else {
+      x1
+    }
+    let p = s.point_at(x)
+    if p.dist2(t.point_at(t.closest_param(p))) <= 1.0e-9 {
+      // an end of one of the two there is the place itself
+      let end = [s.start(), s.end(), t.start(), t.end()]
+        .iter()
+        .find_first(e => {
+          e.dist2(p) <= 1.0e-6 && points.any(q => q.dist2(e) <= SAME)
+        })
+      out.push(end.unwrap_or(p))
+    } else {
+      for j in i..<=k {
+        out.push(places[j].1)
+      }
+    }
+    i = k + 1
+  }
   out
 }
 
@@ -328,6 +428,98 @@ fn split_in_two(q : Array[Double]) -> (Array[Double], Array[Double]) {
 }
 
 ///|
+/// A polynomial on the Bernstein basis at `t`.
+fn bernstein(q : Array[Double], t : Double) -> Double {
+  let row = q.copy()
+  for n = row.length() - 1; n > 0; n = n - 1 {
+    for i in 0..<n {
+      row[i] = row[i] * (1.0 - t) + row[i + 1] * t
+    }
+  }
+  row.get(0).unwrap_or(0.0)
+}
+
+///|
+/// Where such a polynomial changes its sign: between the turning points it only rises or falls.
+fn sign_changes(q : Array[Double]) -> Array[Double] {
+  if q.length() < 2 {
+    return []
+  }
+  let steps = q[1:].to_owned().mapi((i, x) => x - q[i])
+  let turns = [0.0, ..sign_changes(steps), 1.0]
+  let out = []
+  for i in 1..<turns.length() {
+    let mut x0 = turns[i - 1]
+    let mut x1 = turns[i]
+    let below = bernstein(q, x0) < 0.0
+    if below == (bernstein(q, x1) < 0.0) {
+      continue
+    }
+    for _ in 0..<60 {
+      let m = (x0 + x1) / 2.0
+      if (bernstein(q, m) < 0.0) == below {
+        x0 = m
+      } else {
+        x1 = m
+      }
+    }
+    out.push((x0 + x1) / 2.0)
+  }
+  out
+}
+
+///|
+/// How far off a line a curve may turn back and still only touch it.
+const TOUCHES : Double = 1.0e-11
+
+///|
+/// The crossings of a curve that touches the line without crossing it there, each touch once;
+/// `None` where it touches it nowhere. `off` is its way off the line.
+fn touching(off : Array[Double]) -> Array[Double]? {
+  let steps = off[1:].to_owned().mapi((i, x) => x - off[i])
+  let turns = [0.0, ..sign_changes(steps), 1.0]
+  let ways = turns.map(t => bernstein(off, t))
+  let touch = (i : Int32) => ways[i].abs() <= TOUCHES
+  if off.all(x => x.abs() <= TOUCHES) ||
+    !turns
+    .iter()
+    .take(turns.length() - 1)
+    .drop(1)
+    .any(t => bernstein(off, t).abs() <= TOUCHES) {
+    return None
+  }
+  let out = []
+  for i, t in turns {
+    if touch(i) {
+      // an end that is as good as the turning point next to it is that one
+      if !(out.last() is Some(last) && t - last <= 1.0e-6) {
+        out.push(t)
+      }
+    } else if ways[i].abs() <= SAME && (i == 0 || i == turns.length() - 1) {
+      out.push(t)
+    }
+    if i + 1 < turns.length() &&
+      !touch(i) &&
+      !touch(i + 1) &&
+      (ways[i] < 0.0) != (ways[i + 1] < 0.0) {
+      let mut x0 = t
+      let mut x1 = turns[i + 1]
+      let below = ways[i] < 0.0
+      for _ in 0..<60 {
+        let m = (x0 + x1) / 2.0
+        if (bernstein(off, m) < 0.0) == below {
+          x0 = m
+        } else {
+          x1 = m
+        }
+      }
+      out.push((x0 + x1) / 2.0)
+    }
+  }
+  Some(out)
+}
+
+///|
 /// Where a cubic, a conic or a curve of a higher degree crosses the line through `a` along `u`:
 /// its way off the line is a polynomial (for a conic, once its weight is taken out) whose control
 /// values hold it, halved until each crossing is alone.
@@ -342,6 +534,9 @@ fn curve_crossings(
     Conic(a=p, apex~, b=q, w~) => [away(p), away(apex) * w, away(q)]
     Bezier(ps) => ps.map(away)
     _ => return []
+  }
+  if touching(off) is Some(ts) {
+    return ts
   }
   let out = []
   let todo = [(off, 0.0, 1.0)]
@@ -457,7 +652,7 @@ fn left_of(a : @values.Vec2, b : @values.Vec2, p : @values.Vec2) -> Bool {
 }
 
 ///|
-/// Whether the loop goes round `p`, told by its lines and arcs themselves: `holds` takes an arc for
+/// Whether the loop goes round `p`, told by its lines, arcs and conics themselves: `holds` takes a curve for
 /// a run of chords, which is too coarse beside a hole that only just crosses a line.
 fn @values.Loop2::has(self : @values.Loop2, p : @values.Vec2) -> Bool {
   let mut inside = false
@@ -479,6 +674,21 @@ fn @values.Loop2::has(self : @values.Loop2, p : @values.Vec2) -> Bool {
             inside = !inside
           }
         }
+      Conic(a=from, apex~, b=to, w~) => {
+        // The same: in the triangle of its points, the conic's side of the chord is where
+        // the share of the apex squared is under 4 w^2 times the shares of the ends.
+        let whole = (to - from).cross2(apex - from)
+        if whole != 0.0 && left == (whole > 0.0) {
+          let of_apex = (to - from).cross2(p - from) / whole
+          let of_to = (p - from).cross2(apex - from) / whole
+          let of_from = 1.0 - of_apex - of_to
+          if of_to > 0.0 &&
+            of_from > 0.0 &&
+            of_apex * of_apex < 4.0 * w * w * of_from * of_to {
+            inside = !inside
+          }
+        }
+      }
       _ => return self.holds(p)
     }
   }
@@ -573,8 +783,10 @@ fn chained(
 ///|
 /// The pieces of one edge that follow each other made one again, and edges in one line. Two arcs
 /// round one circle stay two, and a whole circle stays parted where it starts, as the original's
-/// kernel leaves them.
-fn rejoined(run : Array[Bit]) -> Array[@values.Seg2] {
+/// kernel leaves them. `sides` is how many edges the first of the two sides had: where one of its
+/// lines meets one of the other's, they are one as `prepare_vertex_join` of
+/// solidcore-kernel/src/topology/brep/p5.rs takes them to be.
+fn rejoined(run : Array[Bit], sides : Int32) -> Array[@values.Seg2] {
   let joins = (x : @values.Seg2, y : @values.Seg2) => {
     match (x, y) {
       (Line(a~, b~), Line(a=c, b=d)) => {
@@ -603,7 +815,23 @@ fn rejoined(run : Array[Bit]) -> Array[@values.Seg2] {
       _ => x
     }
   }
+  let runs_on = (x : Bit, y : Bit) => {
+    guard (x.from < sides) != (y.from < sides) &&
+      x.seg is Line(a~, b~) &&
+      y.seg is Line(a=c, b=d) &&
+      (d - a).unit2() is Some(whole) &&
+      (b - a).unit2() is Some(u) &&
+      (d - c).unit2() is Some(v) else {
+      return false
+    }
+    u.dot2(v) > 0.0 &&
+    u.cross2(v).abs() <= RUNS_ON &&
+    (b - a).cross2(whole).abs() <= JOINED
+  }
   let joins = (x : Bit, y : Bit) => {
+    if runs_on(x, y) {
+      return true
+    }
     (x.seg is Line(..) || (x.from == y.from && (x.order - y.order).abs() == 1)) &&
     joins(x.seg, y.seg)
   }
@@ -887,7 +1115,9 @@ fn combine(
   if kept.is_empty() && whole.is_empty() {
     return []
   }
-  nested([..chained(kept, corners).map(rejoined), ..whole])
+  nested(
+    [..chained(kept, corners).map(run => rejoined(run, ea.length())), ..whole],
+  )
 }
 
 ///|

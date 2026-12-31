@@ -1,0 +1,21 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/sketchinfo"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn constraint_name(@sketch.ConstraintKind) -> String
+
+pub fn inspect(@sketch.Sketch, @values.Plane, world? : @values.Plane, report? : @sketch.SolveReport, expression? : (String) -> String?) -> @json.Json raise @sketch.SketchError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -189,7 +189,7 @@ export default page => {
       ...list.joints.map(j => el("div", { className: "row joints-row" + (j.suppressed ? " off" : ""), title: j.problem || `${j.a} and ${j.b}`, onclick: () => { chosen = j.id; show("one"); page.redraw(); } }, el("span", { className: "name" + (j.problem ? " bad" : ""), textContent: j.name }), el("span", { className: "n", textContent: j.suppressed ? "off" : title(j) }))),
       ...(list.links?.length ? [el("h3", { textContent: "Moving together" }), ...list.links.map((l, i) => el("div", { className: "row", title: l.what === "cam" ? `${l.b} rides on the outline that ${l.a} turns` : `${l.b}: ${l.to} is ${l.ratio} times ${l.a}: ${l.from}` }, el("span", { className: "name", textContent: l.a === l.b ? `${LINKED[l.what]}: ${l.a}` : `${LINKED[l.what]}: ${l.a}, ${l.b}` }), el("span", { className: "n", textContent: l.what === "cam" ? "" : String(+l.ratio.toFixed(3)) }), el("button", { title: "Let them move apart", textContent: "×", onclick: () => change("Taking the link away", "joint_uncouple", i) })))] : []),
       ...(list.groups?.length ? [el("h3", { textContent: "Held together" }), ...list.groups.map(g => el("div", { className: "row", title: g.parts.join(", ") }, el("span", { className: "name", textContent: g.name }), el("span", { className: "n", textContent: `${g.parts.length} parts` })))] : []),
-      ...said(),
+      ...(list.joints.length ? [me.scoped()] : []), ...said(),
       page.button("New joint", begin, true),
       ...(free.length ? [el("h3", { textContent: "Parts that can still move" }), ...free.slice(0, 100).map(f => el("div", { className: "row" }, el("span", { className: "name", textContent: f.part }), el("span", { className: "n", textContent: f.free === 1 ? "1 way" : `${f.free} ways` })))] : []),
     ];
@@ -244,6 +244,9 @@ export default page => {
 
   const me = {
     name: "joints",
+    scope: "chain", // what goes along with a dragged part
+    /** The choice of what a dragged part takes along. */
+    scoped: () => { const x = el("select", { id: "joints-scope", onchange: () => { me.scope = x.value; } }, ...[["chain", "It, and all that is joined to it"], ["subassembly", "It, inside its subassembly"], ["own", "It alone, by its own joint"]].map(([v, t]) => el("option", { value: v, textContent: t }))); x.value = me.scope; return el("div", { className: "field" }, el("label", { htmlFor: x.id, textContent: "A drag moves" }), x); },
     menu: { title: "Assembly", icon: "joint", items: () => [["joint", "New joint", "Hold two parts together and choose what may still move", begin], ["joint", "Move together", "Gears, a rack and pinion, a screw, or one joint that follows another", beginPair], ["joint", "Hold together", "Parts that move as one", beginGroup], ["joint", "Joint origins", "Places with a name, for joints made later", beginPlaces], ["joint", "All joints", "Move the parts, set limits, change and delete joints", () => { show("list"); page.open(me); load(); }]] },
     icons: { joint: '<circle cx="12" cy="12" r="3"/><path d="M12 9V3H4v12h5.2M12 15v6h8V9h-5.2"/>' },
     render: () => ({ make: paneMake, list: paneList, one: paneOne, pair: panePair, group: paneGroup, places: panePlaces })[mode](),
@@ -251,7 +254,7 @@ export default page => {
     // In the list and at one joint a part follows the pointer, its joints with it.
     grab(hit) {
       if ((mode !== "list" && mode !== "one") || !list?.joints?.length || hit.body == null) return null;
-      const id = ++grabbed, asks = to => JSON.stringify({ drag: id, body: page.state.bodies[hit.body].key, at: hit.point, to });
+      const id = ++grabbed, asks = to => JSON.stringify({ drag: id, body: page.state.bodies[hit.body].key, at: hit.point, to, scope: me.scope });
       let to = null, told = "";
       return {
         move(point) { if (id !== grabbed) return; to = point; page.preview("joint_try_reach", asks(to)).then(no => { if (id === grabbed && no !== told) { told = no; why = no; notes = []; page.redraw(); } }); },

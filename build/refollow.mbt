@@ -346,6 +346,17 @@ fn Run::plane_now(
       return None
     }
     if !tilted && off.abs() <= OUTLINE_FIT {
+      // The anchor counts where the saved plane says otherwise.
+      if plain &&
+        lineage &&
+        !is_on(anchor, "moved_frame") &&
+        lineage_frame(at, n) is Some(frame) {
+        let (origin, x) = measured(frame.origin, frame.x, frame.y)
+        if (!centred && (origin - saved.origin).len() > OUTLINE_FIT) ||
+          (x - saved.x).len() > 1.0e-9 {
+          return seated({ origin, x, y: n.cross(x), })
+        }
+      }
       return seated(saved)
     }
     guard plain && lineage && lineage_frame(saved.origin, before) is Some(frame) else {
@@ -782,7 +793,11 @@ fn Run::follow_link(
   }
   if link.get("source") is Some(Object(source)) &&
     text_in(source, "type") is Some("vertex") {
-    return self.vertex_stays(plane, sketch, link, source, placed)
+    return self.follow_corner(plane, sketch, link, source, placed)
+  }
+  if link.get("source") is Some(Object(source)) &&
+    text_in(source, "type") is Some("sketch_curve" | "sketch_point") {
+    return self.follow_drawn(plane, sketch, link, source, placed)
   }
   guard text_in(link, "id") is Some(id) &&
     field(link, "placement") is None &&
@@ -811,6 +826,70 @@ fn Run::follow_link(
     // saved without its edges' names
     return edges_by_place(plane, sketch, curves, all, placed)
   }
+  let by_name = (placed : Map[Int32, @values.Vec2]) => {
+    self.edges_by_name(f, plane, sketch, curves, names, all, at, placed)
+  }
+  if !self.renamed_in_sheets(names) {
+    return by_name(placed)
+  }
+  // Up to version 21 other edges had these names: where each curve was tells.
+  let (named, lain) = (placed.copy(), placed.copy())
+  let on = by_name(named)
+  let took = if edges_by_place(plane, sketch, curves, all, lain) is Some(_) {
+    if !(on is Some(_)) ||
+      lain
+      .iter()
+      .any(x => !(named.get(x.0) is Some(q) && (q - x.1).len() <= SAME_POINT)) {
+      say_of_pick("edge", names[0])
+    }
+    lain
+  } else {
+    guard on is Some(_) else { return None }
+    say_of_pick("edge", names[0])
+    named
+  }
+  for i, p in took {
+    placed[i] = p
+  }
+  Some(())
+}
+
+///|
+/// Whether a face of sheet metal here may have had another name up to version 21, which is in one
+/// of `names`, of faces or edges.
+fn Run::renamed_in_sheets(self : Run, names : Array[String]) -> Bool {
+  let makers = self.makers()
+  let sides = []
+  for name in names {
+    for way in ways_to_split(strip_edge_number(name)) {
+      sides.push(way.0)
+      sides.push(way.1)
+    }
+    if !name.contains("|") {
+      sides.push(name)
+    }
+  }
+  self.bodies.any(body => {
+    body.shape.metal is Some(_) &&
+    body.shape.faces.any(face => {
+      sides.any(side => side != "" && makers.may_have_been(face, side))
+    })
+  })
+}
+
+///|
+/// `follow_link` for an outline saved with the names of its edges.
+fn Run::edges_by_name(
+  self : Run,
+  f : Feature,
+  plane : @values.Plane,
+  sketch : @sketch.Sketch,
+  curves : Array[Int32],
+  names : Array[String],
+  all : Array[@brep.Edge],
+  at : @values.Vec3,
+  placed : Map[Int32, @values.Vec2],
+) -> Unit? {
   guard !curves.is_empty() &&
     curves.length() == names.length() &&
     all.length() == names.length() &&
@@ -894,8 +973,8 @@ fn edges_by_place(
 }
 
 ///|
-/// A corner a sketch holds that its body still has where it was.
-fn Run::vertex_stays(
+/// Put a point a sketch holds of a body's corner where that corner is now.
+fn Run::follow_corner(
   self : Run,
   plane : @values.Plane,
   sketch : @sketch.Sketch,
@@ -912,14 +991,23 @@ fn Run::vertex_stays(
     self.bodies.iter().find_first(b => b.name == name) is Some(body) &&
     !body.differs() &&
     body.shape.brep is Some(brep) &&
-    brep.vertices.iter().any(v => (v.point - at).len() <= SAME_POINT) else {
+    corner_meant(body.shape, brep, text_in(link, "vertex_name"), at)
+    is Some(corner) else {
     return None
   }
-  let spot = plane.to_local(at)
+  if text_in(link, "vertex_name") is None &&
+    (corner - at).len() > fmax(exact_size(brep) * 2.0e-3, 1.0e-3) {
+    self.notes.push(
+      "projected vertex of \{name} was re-found on the nearest geometry",
+    )
+  }
+  let spot = plane.to_local(corner)
   for i, p in sketch.points {
     if p.link == Some(id) {
-      guard (p.pos - spot).len() <= OUTLINE_FIT else { return None }
-      placed[i] = p.pos
+      if placed.get(i) is Some(q) && !((q - spot).len() <= SAME_POINT) {
+        return None
+      }
+      placed[i] = spot
     }
   }
   Some(())

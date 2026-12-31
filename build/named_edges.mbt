@@ -6,6 +6,10 @@
 /// The names of a body's edges, for looking them up.
 struct NamedEdges {
   table : EdgeTable
+  /// The steps (`F7`) whose faces without a role's name have the original's numbers.
+  counted : Array[String]
+  /// The body is sheet metal: which of a cut's walls another cut parted may differ too.
+  sheet : Bool
 }
 
 ///|
@@ -35,7 +39,12 @@ pub struct EdgeRound {
 ///|
 /// The body's edges by name; None for a body without exact faces.
 pub fn Body::named_edges(self : Body) -> NamedEdges? {
-  EdgeTable::of(self.shape).map(table => { table, })
+  let counted = match self.shape.metal {
+    Some(metal) => metal.counted_steps
+    None => []
+  }
+  let sheet = self.shape.metal is Some(_)
+  EdgeTable::of(self.shape).map(table => { table, counted, sheet, })
 }
 
 ///|
@@ -79,10 +88,10 @@ pub fn NamedEdges::find(self : NamedEdges, name : String) -> NamedEdge {
 /// The edges whose names differ from `name` in the kernel's numbers alone: which of them has which
 /// number may differ from SolidCraft's.
 pub fn NamedEdges::alike(self : NamedEdges, name : String) -> Array[Int32] {
-  let name = without_numbers(name)
+  let name = self.without_numbers(name)
   let out = []
   for i, other in self.table.names {
-    if without_numbers(other) == name {
+    if self.without_numbers(other) == name {
       out.push(i)
     }
   }
@@ -90,9 +99,21 @@ pub fn NamedEdges::alike(self : NamedEdges, name : String) -> Array[Int32] {
 }
 
 ///|
+/// The step written before position `end` of a name: `F7` of `F3:+z|F7:face:6`.
+fn step_before(chars : Array[Char], end : Int32) -> String {
+  let mut start = end
+  while start > 0 && chars[start - 1] is ('0'..<='9' | 'F') {
+    start -= 1
+  }
+  String::from_array(chars[start:end].to_owned())
+}
+
+///|
 /// A name without the numbers a kernel gives: `#2` of edges, `~2` of split faces and the `6` of
-/// `F2:face:6`.
-fn without_numbers(name : String) -> String {
+/// `F2:face:6`, except of the steps `counted`. In sheet metal what tells the pieces of such a face
+/// apart goes with it (`#[F16:+y]`): there the original can have parted another one, and takes the
+/// name for all of the face that has the number.
+fn NamedEdges::without_numbers(self : NamedEdges, name : String) -> String {
   let chars = name.to_array()
   let out = StringBuilder()
   let mut i = 0
@@ -102,13 +123,28 @@ fn without_numbers(name : String) -> String {
       (
         chars[i] == ':' &&
         i >= 5 &&
-        chars[i - 5:i].to_owned() == [':', 'f', 'a', 'c', 'e']
+        chars[i - 5:i].to_owned() == [':', 'f', 'a', 'c', 'e'] &&
+        !self.counted.contains(step_before(chars, i - 5))
       )
     if numbered {
       while j < chars.length() && chars[j] is ('0'..<='9') {
         j += 1
       }
       if j > i + 1 {
+        if self.sheet && chars[i] == ':' && chars[j:] is ['#', '[', ..] {
+          let mut depth = 0
+          while j < chars.length() {
+            match chars[j] {
+              '[' => depth += 1
+              ']' => depth -= 1
+              _ => ()
+            }
+            j += 1
+            if depth == 0 && chars[j - 1] == ']' {
+              break
+            }
+          }
+        }
         i = j
         continue
       }
@@ -327,12 +363,223 @@ pub fn NamedEdges::faces_alike(
   self : NamedEdges,
   name : String,
 ) -> Array[Int32] {
-  let name = without_numbers(name)
+  let name = self.without_numbers(name)
   let out = []
   for i, face in self.table.faces {
-    if without_numbers(face.name) == name {
+    if self.without_numbers(face.name) == name {
       out.push(i)
     }
   }
   out
+}
+
+///|
+/// Whether the body is sheet metal.
+pub fn NamedEdges::is_sheet(self : NamedEdges) -> Bool {
+  self.sheet
+}
+
+///|
+/// The edges that a version up to 21 may have meant by `name`, in which it gave a number: all between
+/// the same faces as far as those have the name of a role, which meant what it does now or, for the wall
+/// of a pocket, what `named_until_21` tells. A role that no face has now may have been any.
+pub fn NamedEdges::maybe_until_21(
+  self : NamedEdges,
+  name : String,
+) -> Array[Int32] {
+  let every = { ..self, counted: [], }
+  let has = (face : Int32, name : String) => {
+    self.table.level(face, name) is Some(level) && level.exactly()
+  }
+  // The names each side may have now; None where that can't be told.
+  let side = (wanted : String) => {
+    let names = [wanted, ..self.named_until_21(wanted)]
+    if every.without_numbers(wanted) != wanted ||
+      !Array::makei(self.table.faces.length(), i => i).any(face => {
+        names.any(name => has(face, name))
+      }) {
+      None
+    } else {
+      Some(names)
+    }
+  }
+  let ways = ways_to_split(strip_edge_number(name)).map(way => {
+    (side(way.0), side(way.1))
+  })
+  let may_be = (face : Int32, wanted : Array[String]?) => {
+    match wanted {
+      None => true
+      Some(names) => names.any(name => has(face, name))
+    }
+  }
+  let out = []
+  for i, sides in self.table.sides {
+    let (a, b) = match sides {
+      [a, b, ..] => (a, b)
+      [a] => (a, a)
+      [] => continue
+    }
+    if ways.is_empty() ||
+      ways.any(way => {
+        (may_be(a, way.0) && may_be(b, way.1)) ||
+        (may_be(b, way.0) && may_be(a, way.1))
+      }) {
+      out.push(i)
+    }
+  }
+  out
+}
+
+///|
+/// Whether `name`, given by a version up to 21, has a number that may be of another edge or face of
+/// this sheet now: those versions numbered some otherwise, and nothing in the body tells which. The
+/// pieces of one circle are the same to all that is named by them.
+pub fn NamedEdges::number_until_21(self : NamedEdges, name : String) -> Bool {
+  if !self.sheet {
+    return false
+  }
+  let every = { ..self, counted: [], }
+  let bare = every.without_numbers(name)
+  if bare == name {
+    return false
+  }
+  if bare.contains(":face") {
+    return true
+  }
+  let mut first : EdgeRound? = None
+  let mut pieces = 0
+  for i, other in self.table.names {
+    if every.without_numbers(other) != bare {
+      continue
+    }
+    guard self.round(i) is Some(round) else { return true }
+    let near = 1.0e-6 * fmax(1.0, self.size())
+    if first is Some(one) &&
+      !((one.center - round.center).len() <= near &&
+      (one.radius - round.radius).abs() <= near) {
+      return true
+    }
+    first = Some(round)
+    pieces += 1
+  }
+  pieces < 2
+}
+
+///|
+/// The present names of the edges or faces that were called `name` up to version 21, where that is
+/// another one's name now or none's: none where the name means what it did, or nothing had it, and
+/// several where an order told them apart. Those of version 21 name the walls of a pocket in a
+/// sheet after the ones across from them.
+pub fn NamedEdges::named_until_21(
+  self : NamedEdges,
+  name : String,
+) -> Array[String] {
+  let table = self.table
+  let saved = name
+  let name = without_converted_walls(saved)
+  let now : Map[String, String] = Map([])
+  for face in table.faces {
+    let was = strip_piece(face.before())
+    let own = strip_piece(face.name)
+    if was != own && !was.contains("(") {
+      now[was] = own
+    }
+  }
+  let own = [..table.faces.map(f => f.name), ..table.names].filter(n => n != "")
+  let mut out = []
+  if !now.is_empty() {
+    let wanted = name_in_order(renamed_walls(name, now))
+    if wanted != name_in_order(name) {
+      out = own.filter(n => name_in_order(n) == wanted)
+      if out.is_empty() {
+        let wanted = name_in_order(strip_edge_number(renamed_walls(name, now)))
+        out = own.filter(n => name_in_order(strip_edge_number(n)) == wanted)
+      }
+    }
+  }
+  if out.is_empty() && name != saved {
+    let wanted = name_in_order(name)
+    out = own.filter(n => name_in_order(n) == wanted)
+  }
+  if out.is_empty() && name.contains(":blend(") {
+    let former = former_edge_names(table.brep, table.faces)
+    out = [
+      ..table.faces
+      .filter(f => f.before() == name && f.name != name)
+      .map(f => f.name),
+      ..table.names
+      .mapi((i, n) => (i, n))
+      .filter(x => former.get(x.0) == Some(name) && x.1 != name)
+      .map(x => x.1),
+    ]
+  }
+  Set::from_array(out).to_array()
+}
+
+///|
+/// `name` with each face in it that is a key of `now` called by its value.
+fn renamed_walls(name : String, now : Map[String, String]) -> String {
+  let out = StringBuilder()
+  let mut from = 0
+  let put = (to : Int32) => {
+    let word = name[from:to].to_owned()
+    out.write_string(now.get(word).unwrap_or(word))
+  }
+  for i in 0..<name.length() {
+    if name[i] is ('(' | ')' | '[' | ']' | '|' | ',' | '#' | '~') {
+      put(i)
+      out.write_string(name[i:i + 1].to_owned())
+      from = i + 1
+    }
+  }
+  put(name.length())
+  out.to_string()
+}
+
+///|
+/// `name` with the faces of each edge in it and those around each piece in one order.
+fn name_in_order(name : String) -> String {
+  if name.length() > 2048 {
+    return name
+  }
+  let parts = []
+  let part = StringBuilder()
+  let mut i = 0
+  while i < name.length() {
+    match name[i] {
+      '(' | '[' => {
+        let mut depth = 1
+        let mut j = i + 1
+        while j < name.length() && depth > 0 {
+          match name[j] {
+            '(' | '[' => depth += 1
+            ')' | ']' => depth -= 1
+            _ => ()
+          }
+          j += 1
+        }
+        if depth > 0 {
+          return name
+        }
+        let inside = split_top_level(name[i + 1:j - 1].to_owned()).map(
+          name_in_order,
+        )
+        part.write_string(name[i:i + 1].to_owned())
+        part.write_string(sorted(inside).join(","))
+        part.write_string(name[j - 1:j].to_owned())
+        i = j
+      }
+      '|' => {
+        parts.push(part.to_string())
+        part.reset()
+        i += 1
+      }
+      _ => {
+        part.write_string(name[i:i + 1].to_owned())
+        i += 1
+      }
+    }
+  }
+  parts.push(part.to_string())
+  sorted(parts).join("|")
 }

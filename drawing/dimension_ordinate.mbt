@@ -379,6 +379,7 @@ fn OnView::ordinate(
     lines: [],
     boxes,
     measured: [],
+    extensions: [],
     by_size: found.by_size,
     by_place: false,
   })

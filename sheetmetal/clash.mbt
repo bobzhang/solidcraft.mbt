@@ -24,8 +24,9 @@ const LOOKS : Int32 = 400
 priv struct Lump {
   region : @values.Region2
   lay : Lay
-  /// Its edges as chords in space.
-  chords : Array[(@values.Vec3, @values.Vec3)]
+  /// Its edges as chords in space, each with the way the edge itself takes from its start (0) to its
+  /// end (1): a chord cuts across what lies beside a curved one.
+  chords : Array[(@values.Vec3, @values.Vec3, (Double) -> @values.Vec3)]
   lo : @values.Vec3
   hi : @values.Vec3
 }
@@ -36,7 +37,10 @@ fn Lump::of(
   lay : Lay,
   rule : Rule,
 ) -> Lump raise SheetError {
-  let chords = []
+  let chords : Array[(@values.Vec3, @values.Vec3, (Double) -> @values.Vec3)] = []
+  let straight = (a : @values.Vec3, b : @values.Vec3) => {
+    chords.push((a, b, f => a.lerp(b, f)))
+  }
   for s in edges_of(region) {
     let n = match (lay, s) {
       (Level(_, _), Line(..)) => 1
@@ -45,21 +49,23 @@ fn Lump::of(
     // half way through too: like pieces in one plane have no other edge inside each other
     for depth in [0.0, rule.thickness / 2.0, rule.thickness] {
       for i in 0..<n {
-        let f = (k : Int32) => {
-          lay.point(rule, s.point_at(k.to_double() / n.to_double()), depth)
+        let f = (k : Double) => {
+          lay.point(
+            rule,
+            s.point_at((i.to_double() + k) / n.to_double()),
+            depth,
+          )
         }
-        chords.push((f(i), f(i + 1)))
+        chords.push((f(0.0), f(1.0), f))
       }
     }
-    chords.push(
-      (
-        lay.point(rule, s.start(), 0.0),
-        lay.point(rule, s.start(), rule.thickness),
-      ),
+    straight(
+      lay.point(rule, s.start(), 0.0),
+      lay.point(rule, s.start(), rule.thickness),
     )
   }
   let mid = inside_point(region)
-  chords.push((lay.point(rule, mid, 0.0), lay.point(rule, mid, rule.thickness)))
+  straight(lay.point(rule, mid, 0.0), lay.point(rule, mid, rule.thickness))
   let mut lo = v3(@double.infinity, @double.infinity, @double.infinity)
   let mut hi = -lo
   for c in chords {
@@ -90,11 +96,14 @@ fn Lay::flat_point(
       let sheet = bend.surface_radius(rule)
       let out = sheet - sign * q.z
       let up = bend.setback(rule) - d.dot2(joint.a.dir.left())
+      // the turn nearest the bend's middle: a roll goes past half a turn
       let phi = @det.atan2(up, out)
+      let phi = if phi < bend.angle / 2.0 - PI { phi + TAU } else { phi }
       let depth = sign * (sheet - (out * out + up * up).sqrt())
       let v = phi * bend.neutral(rule) - bend.setback(rule)
       (frame.at(d.dot2(joint.a.dir), v), depth)
     }
+    Conical(c) => c.flat_point(p)
   }
 }
 
@@ -117,7 +126,7 @@ fn Lump::runs_into(
 ) -> Bool raise SheetError {
   let t = rule.thickness
   for c in self.chords {
-    let (a, b) = c
+    let (a, b, way) = c
     if fmax(a.x, b.x) < other.lo.x ||
       fmin(a.x, b.x) > other.hi.x ||
       fmax(a.y, b.y) < other.lo.y ||
@@ -161,16 +170,18 @@ fn Lump::runs_into(
         }
         ts.sort()
         for i in 1..<ts.length() {
-          let m = p + (q - p).scale((ts[i - 1] + ts[i]) / 2.0)
-          if well_inside(other.region, m, by) {
+          let f = (ts[i - 1] + ts[i]) / 2.0
+          let m = p + (q - p).scale(f)
+          if well_inside(other.region, m, by) &&
+            inside(way(from + (to - from) * f)) {
             return true
           }
         }
       }
-      Round(_, _, _, _) => {
+      Round(_, _, _, _) | Conical(_) => {
         let n = fmin(a.dist(b) / t * 4.0 + 2.0, LOOKS.to_double()).to_int()
         for i in 0..<=n {
-          if inside(a.lerp(b, i.to_double() / n.to_double())) {
+          if inside(way(i.to_double() / n.to_double())) {
             return true
           }
         }
@@ -187,6 +198,7 @@ fn Sheet::crosses(
   self : Sheet,
   flat : Flat,
   pieces : Array[(Piece, @values.Region2)],
+  laid_straight~ : Bool = false,
 ) -> Bool raise SheetError {
   if self.joints.is_empty() {
     return false
@@ -277,7 +289,11 @@ fn Sheet::crosses(
   let lumps = pieces.map(p => {
     let lay = match p.0 {
       OfPanel(i) | TabOf(panel=i, ..) =>
-        Level(at(flat.places, i).inverse(), at(places, i))
+        if laid_straight {
+          Level(at(flat.places, i).inverse(), at(places, i))
+        } else {
+          at(self.panels, i).folded(at(flat.places, i), at(places, i))
+        }
       OfZone(z) => {
         let zone = at(flat.zones, z)
         guard self.bend(zone.joint) is Some((joint, bend)) else {
@@ -305,6 +321,20 @@ fn Sheet::crosses(
     }
   }
   false
+}
+
+///|
+/// Whether the sheet has a roll for a panel that would run into another piece if it lay straight at
+/// its start. Some cuts of such sheets leave another area than in SolidCraft, which isn't explained
+/// yet.
+pub fn Sheet::rolls_on(self : Sheet) -> Bool raise SheetError {
+  if self.unfolded {
+    return false
+  }
+  let flat = self.flat()
+  let pieces = flat.pieces()
+  pieces.append(self.loose_pieces(flat))
+  self.crosses(flat, pieces, laid_straight=true)
 }
 
 ///|
