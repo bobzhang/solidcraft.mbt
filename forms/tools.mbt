@@ -341,14 +341,19 @@ fn Form::extrude(
 ///|
 /// Extrude faces or the edges of an opening while they are dragged: the first position with
 /// `checkpoint`, the others for the same faces or edges without. `by` is the whole move so far, as
-/// shown.
+/// shown: of the points of the cage or, with `surface`, of the surface over them.
 pub fn Form::drag_extrusion(
   self : Form,
   faces : Array[Int32],
   edges : Array[(Int32, Int32)],
   by : @values.Vec3,
   checkpoint~ : Bool = true,
+  surface~ : Bool = false,
 ) -> Unit raise FormError {
+  if surface {
+    self.drag_surface_extrusion(faces, edges, by, checkpoint)
+    return
+  }
   let { placement, symmetry, hierarchy, .. } = self.definition
   if hierarchy is Some(h) && h.has_quad_cap() {
     deny("extrusion on a Form with a derived cap is not supported yet")
@@ -361,6 +366,9 @@ pub fn Form::drag_extrusion(
   } else {
     guard self.drag is Some(drag) else {
       deny("start an extrusion gesture first")
+    }
+    if drag.source is Surface(_) {
+      deny("continue the extrusion with its original surface mode")
     }
     if drag.revision != self.revision ||
       drag.faces != faces ||
@@ -386,6 +394,7 @@ pub fn Form::drag_extrusion(
       self.adopt_hierarchy(edited, checkpoint)
       front
     }
+    Surface(_) => deny("continue the extrusion with its original surface mode")
   }
   self.drag = Some({
     source,
@@ -532,7 +541,7 @@ pub fn Form::unweld_parts(
     }
     fitted(self.definition, halves)
     self.adopt(halves.0, true)
-    return Some(self.add_part(name, halves.1))
+    return Some(self.push_part(name, halves.1))
   }
   let (a, b) = self.definition.cage.split_seam(edges)
   if !separate {
@@ -559,11 +568,15 @@ pub fn Form::unweld_parts(
     frozen: second,
   }
   self.adopt({ ..other, cage: a.cage, frozen: first, }, true)
-  Some(self.add_part(name, other))
+  Some(self.push_part(name, other))
 }
 
 ///|
-fn Form::add_part(self : Form, name : String, definition : Definition) -> Int32 {
+fn Form::push_part(
+  self : Form,
+  name : String,
+  definition : Definition,
+) -> Int32 {
   let id = self.next_part
   self.parts = [..self.parts, { id, name, definition, }]
   self.next_part += 1

@@ -39,6 +39,8 @@ pub const MAX_GROUP_NAME : Int32 = 200
 
 pub const MAX_LIMIT : Double = 1.0e9
 
+pub const MAX_LINK_ENTITIES : Int32 = 20000
+
 pub const MAX_REAL : Double = 1.0e9
 
 pub const MAX_SPLINE_POINTS : Int32 = 500
@@ -408,11 +410,29 @@ pub struct Link {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum LinkGeom {
+  Point(@values.Vec2)
+  Line(@values.Vec2, @values.Vec2)
+  Circle(@values.Vec2, Double)
+  Arc(c~ : @values.Vec2, a~ : @values.Vec2, b~ : @values.Vec2)
+  Conic(a~ : @values.Vec2, apex~ : @values.Vec2, b~ : @values.Vec2, rho~ : Double)
+  Ellipse(c~ : @values.Vec2, major~ : @values.Vec2, minor~ : Double)
+  Spline(pts~ : Array[@values.Vec2], control~ : Bool, degree~ : Int32, periodic~ : Bool, nurbs~ : Nurbs?)
+}
+pub fn LinkGeom::spot(Self) -> @values.Vec2
+
+#derive(Eq, @debug.Debug)
 pub(all) enum LinkKind {
   Project
   Include
   Intersect
   Text
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LinkUpdate {
+  rebuilt : Bool
+  dropped : Array[String]
 }
 
 #derive(Eq)
@@ -630,11 +650,13 @@ pub fn Sketch::convex_offset_supported(Self, Array[(String, Bool)]) -> Bool rais
 pub fn Sketch::copy(Self) -> Self
 pub fn Sketch::coupled(Self, Array[Int32], Array[Int32]) -> (Array[Bool], Array[Bool])
 pub fn Sketch::curve_index(Self, String) -> Int32?
+pub fn Sketch::curve_link_geom(Self, Int32) -> LinkGeom?
 pub fn Sketch::curve_locked(Self, Int32) -> Bool
 pub fn Sketch::cut_sources(Self) -> Array[Bool]
 pub fn Sketch::detach_offset_points(Self) -> Array[String] raise SketchError
 pub fn Sketch::determined_by(Self, Int32) -> Array[Int32]
 pub fn Sketch::discard_spline_handles(Self, String) -> Unit
+pub fn Sketch::draw_link(Self, String, Array[LinkGeom]) -> Unit raise SketchError
 pub fn Sketch::draw_wire(Self, Array[@values.Vec3], WireShape) -> String raise SketchError
 pub fn Sketch::drawn_wires(Self) -> Array[(String, WireShape, Array[@values.Vec3])] raise SketchError
 pub fn Sketch::driven_values(Self) -> Map[String, @expr.Value]
@@ -675,6 +697,10 @@ pub fn Sketch::join_wire_ends(Self, Array[String]) -> Array[String] raise Sketch
 pub fn Sketch::keep_sides_at_zero(Self, Array[@values.Vec2]) -> Unit
 pub fn Sketch::kind_residual(Self, ConstraintKind) -> Double
 pub fn Sketch::link(Self, String) -> Link?
+pub fn Sketch::link_curves(Self, String) -> Array[Int32]
+pub fn Sketch::link_curves_differing(Self, Self, String) -> Array[String]
+pub fn Sketch::link_geometry(Self, String) -> Array[LinkGeom]
+pub fn Sketch::link_points(Self, String) -> Array[Int32]
 pub fn Sketch::locked_points(Self) -> Array[Bool]
 pub fn Sketch::locks_a_closed_group(Self, ConstraintKind) -> Bool
 pub fn Sketch::loose_inside_closed(Self, Array[Constraint]) -> (String, String)?
@@ -686,6 +712,7 @@ pub fn Sketch::measure(Self, ConstraintKind) -> Double?
 pub fn Sketch::move_line_towards(Self, Int32, @values.Vec2, @values.Vec2, Double, (Self, Self) -> Bool, budget? : Budget) -> Bool
 pub fn Sketch::move_point_towards(Self, Int32, @values.Vec2, Double, (Self, Self) -> Bool, budget? : Budget) -> Bool
 pub fn Sketch::move_wire_point(Self, WirePoint, @values.Vec3) -> Unit raise SketchError
+pub fn Sketch::name_link_curves(Self, String, Array[LinkGeom], Array[String]) -> Unit
 pub fn Sketch::natural_handle_splines(Self) -> Array[Int32]
 pub fn Sketch::new() -> Self
 pub fn Sketch::offset_boundary(Self, String) -> Array[String] raise SketchError
@@ -710,6 +737,7 @@ pub fn Sketch::point_index(Self, String) -> Int32?
 pub fn Sketch::point_locked(Self, Int32) -> Bool
 pub fn Sketch::point_used_by_curve(Self, Int32) -> Bool
 pub fn Sketch::polyline(Self, Int32) -> Array[@values.Vec2]
+pub fn Sketch::positions_in(Self, Self) -> Array[@values.Vec2]?
 pub fn Sketch::prune_groups(Self) -> Array[String]
 pub fn Sketch::prune_groups_and_axes(Self) -> Unit
 pub fn Sketch::prune_patterns(Self) -> Unit
@@ -719,12 +747,14 @@ pub fn Sketch::refresh_offsets(Self) -> Unit raise SketchError
 pub fn Sketch::refresh_pattern_spacings(Self) -> Unit raise SketchError
 pub fn Sketch::release_offsets_following(Self, Array[String]) -> Unit
 pub fn Sketch::release_pattern_radius(Self, Int32) -> Unit
+pub fn Sketch::relink(Self, String, Self, String) -> LinkUpdate raise SketchError
 pub fn Sketch::remove_curves(Self, Array[Int32]) -> Unit
 pub fn Sketch::remove_points(Self, Array[Int32]) -> Unit
 pub fn Sketch::remove_spline_point(Self, Int32, Int32) -> Bool raise SketchError
 pub fn Sketch::remove_wire_constraints(Self, Array[String]) -> Unit
 pub fn Sketch::remove_wires(Self, Array[String]) -> Unit raise SketchError
 pub fn Sketch::rename_parameter(Self, String, String, word? : Bool) -> Int32 raise SketchError
+pub fn Sketch::renew_link(Self, String, Array[LinkGeom], names? : Array[String]) -> LinkUpdate raise SketchError
 pub fn Sketch::renew_natural_handles(Self, Array[Int32]) -> Unit
 pub fn Sketch::repair_spline_handles(Self) -> Array[String] raise SketchError
 pub fn Sketch::replace_equation_curve(Self, Int32, EquationFit, Formulas) -> Unit raise SketchError
@@ -750,6 +780,7 @@ pub fn Sketch::to_json(Self) -> @json.Json
 pub fn Sketch::unfollowed(Self, wires? : WireReport, texts? : Array[TextValues]) -> Array[Unfollowed]
 pub fn Sketch::ungroup(Self, String) -> (Array[String], Released) raise SketchError
 pub fn Sketch::unlink_curve(Self, String, LinkedBy) -> (Array[String], Array[String]) raise SketchError
+pub fn Sketch::update_link(Self, String, Array[LinkGeom], names? : Array[String]) -> LinkUpdate raise SketchError
 pub fn Sketch::update_pattern(Self, Int32, SketchPatternKind) -> Unit raise SketchError
 pub fn Sketch::validate(Self, ConstraintKind) -> Unit raise SketchError
 pub fn Sketch::validate_freeform_chain_offsets(Self) -> Unit raise SketchError

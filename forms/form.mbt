@@ -216,6 +216,8 @@ priv struct Response {
 priv enum DragSource {
   Plain(Cage)
   Refined(Hierarchy, Symmetry?)
+  /// For one that moves the surface.
+  Surface(Definition)
 }
 
 ///|
@@ -297,6 +299,21 @@ pub fn Form::revision(self : Form) -> Int32 {
 /// The other Forms beside it.
 pub fn Form::parts(self : Form) -> Array[Part] {
   self.parts.copy()
+}
+
+///|
+/// Put another Form beside this one, as it was kept, without a step to take back. Gives its number.
+pub fn Form::add_part(
+  self : Form,
+  name : String,
+  definition : Definition,
+) -> Int32 raise FormError {
+  if self.parts.length() >= MAX_PARTS || !part_name(name) {
+    deny("A Form requires a bounded part count and name")
+  }
+  Form::new(definition, levels=0) |> ignore
+  self.revision += 1
+  self.push_part(name, definition)
 }
 
 ///|
@@ -1098,6 +1115,17 @@ pub fn Form::set_surface_points(
     return
   }
   let (ids, positions) = self.movable(ids, positions)
+  self.put_surface(ids, positions, checkpoint)
+}
+
+///|
+/// Put points on the surface at `positions` in the frame of the Form.
+fn Form::put_surface(
+  self : Form,
+  ids : Array[Int32],
+  positions : Array[@values.Vec3],
+  checkpoint : Bool,
+) -> Unit raise FormError {
   if self.definition.hierarchy is Some(hierarchy) {
     self.set_refined(hierarchy, ids, positions, checkpoint, true)
   } else if self.definition.symmetry is Some(symmetry) {

@@ -158,11 +158,12 @@ pub(all) struct Fit {
 }
 
 type Form
+pub fn Form::add_part(Self, String, Definition) -> Int32 raise FormError
 pub fn Form::apply_tool(Self) -> Unit raise FormError
 pub fn Form::begin_tool(Self) -> Unit raise FormError
 pub fn Form::cancel_tool(Self) -> Unit raise FormError
 pub fn Form::definition(Self) -> Definition
-pub fn Form::drag_extrusion(Self, Array[Int32], Array[(Int32, Int32)], @values.Vec3, checkpoint? : Bool) -> Unit raise FormError
+pub fn Form::drag_extrusion(Self, Array[Int32], Array[(Int32, Int32)], @values.Vec3, checkpoint? : Bool, surface? : Bool) -> Unit raise FormError
 pub fn Form::edit_fitted(Self, (Self) -> Unit raise FormError, (Definition) -> Unit raise FormError) -> Unit raise FormError
 pub fn Form::extruded_edges(Self) -> Array[(Int32, Int32)]
 pub fn Form::faces(Self) -> Array[Array[Int32]]
