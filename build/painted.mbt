@@ -66,6 +66,19 @@ fn Document::painted(
   }
   if paint.name is Some(name) {
     let name = face_written_now(name)
+    // A band's name of version 21, which several may answer to now.
+    if name.contains(":blend(") &&
+      shape.faces.filter(face => face.before() == name) is [own] &&
+      own.name != name {
+      let one = table.former_band(
+        name,
+        paint.point.unwrap_or(@values.vec3_zero),
+      )
+      return match one {
+        Some(i) if shape.faces[i].before() == name => ([i], true)
+        _ => ([], false)
+      }
+    }
     let all = shape.faces.mapi((i, _) => i)
     let named = all.filter(i => {
       table.level(i, name) is Some(level) && level.exactly()

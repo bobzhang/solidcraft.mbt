@@ -216,6 +216,16 @@ fn FaceFinder::among(
   name : String,
   p : @values.Vec3,
 ) -> FaceLookup raise Failure {
+  self.of_former_band(bodies, name, p, self.among_now(bodies, name, p))
+}
+
+///|
+fn FaceFinder::among_now(
+  self : FaceFinder,
+  bodies : Array[Int32],
+  name : String,
+  p : @values.Vec3,
+) -> FaceLookup raise Failure {
   if self.numbered(bodies, name, p) is Some(found) {
     return found
   }
@@ -261,7 +271,8 @@ fn FaceFinder::among(
     once
   }
   if found is [(b, i)] {
-    return if best is Some(Exact) {
+    let face = self.table(b).faces[i]
+    return if best is Some(Exact) || face.before() != face.name {
       self.picked_otherwise(b, i, name, p)
     } else {
       At(b, i)

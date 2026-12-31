@@ -23,7 +23,8 @@ pub fn Shown::locate_edge(
   guard EdgeTable::of(Shape::new(self.brep, self.faces)) is Some(table) else {
     return (Gone, near)
   }
-  match table.locate_named(name, near) {
+  let found = table.of_former_band(name, near, table.locate_named(name, near))
+  match found {
     One(hit) => (At(hit.edge, on=hit.on_point), hit.point)
     Pieces(hits) => (Several(hits.map(h => h.edge)), near)
     Gone => (Gone, near)
