@@ -26,6 +26,8 @@ pub fn bom_list(String) -> String
 
 pub fn bom_number(String) -> String
 
+pub fn cable_routes() -> String
+
 pub fn canvas_do(Int32, String) -> String
 
 pub fn canvas_picture(String) -> String
@@ -45,6 +47,16 @@ pub fn chosen() -> String
 pub fn chosen_set(String) -> String
 
 pub fn chosen_sets() -> String
+
+pub fn cloud_deviation(String) -> String
+
+pub fn cloud_do(Int32, String) -> String
+
+pub fn cloud_drawn(String) -> String
+
+pub fn clouds() -> String
+
+pub fn clouds_told() -> String
 
 pub fn compare_picture(Int32, Int32, Int32, String) -> String
 
@@ -304,6 +316,10 @@ pub fn robot_say(String) -> String
 
 pub fn rough_mesh(Int32) -> Int32
 
+pub fn route_check(String) -> String
+
+pub fn route_do(String) -> String
+
 pub fn save() -> Int32
 
 pub fn saved_sections() -> String
@@ -359,6 +375,10 @@ pub fn space_do(String) -> String
 pub fn space_facts(String) -> String
 
 pub fn space_try(String) -> String
+
+pub fn spline_radius(String, Bool) -> String
+
+pub fn spline_teeth(String) -> String
 
 pub fn stability(String) -> String
 
@@ -417,6 +437,10 @@ pub fn weld_file(String) -> String
 pub fn weld_list() -> String
 
 pub fn weld_preview(String) -> String
+
+pub fn weld_size(String) -> String
+
+pub fn weld_symbols(String) -> String
 
 pub fn where_used(String, Bool) -> String
 

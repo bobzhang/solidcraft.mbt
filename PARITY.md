@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 683 can be done in it and 103 partly; designs made with 3 more open and rebuild. 340 are not there.
+Of 1129 commands that make sense in a web page, 703 can be done in it and 103 partly; designs made with 2 more open and rebuild. 321 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -56,19 +56,19 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | parameters | 18 | 14 | 4 | 0 | 0 | 0 |
 | parts | 6 | 4 | 2 | 0 | 0 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
-| pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
+| pointcloud | 6 | 6 | 0 | 0 | 0 | 0 |
 | pulley | 1 | 1 | 0 | 0 | 0 | 0 |
 | render | 65 | 2 | 4 | 0 | 59 | 0 |
 | scan | 1 | 0 | 0 | 0 | 1 | 0 |
 | select | 12 | 5 | 3 | 0 | 4 | 0 |
 | selection | 2 | 0 | 1 | 0 | 1 | 0 |
 | settings | 7 | 0 | 0 | 0 | 7 | 0 |
-| shaft_spline | 1 | 0 | 0 | 1 | 0 | 0 |
+| shaft_spline | 1 | 1 | 0 | 0 | 0 | 0 |
 | storage | 5 | 0 | 0 | 0 | 0 | 5 |
 | tab | 31 | 11 | 3 | 0 | 9 | 8 |
 | ui | 6 | 2 | 0 | 0 | 4 | 0 |
 | view | 64 | 38 | 7 | 0 | 19 | 0 |
-| weld | 16 | 6 | 2 | 0 | 8 | 0 |
+| weld | 16 | 13 | 2 | 0 | 1 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
 | assemble | 3 | 2 | 1 | 0 | 0 | 0 |
@@ -76,9 +76,9 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | gear | 2 | 0 | 2 | 0 | 0 | 0 |
 | generator | 6 | 0 | 0 | 0 | 6 | 0 |
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
-| route | 7 | 0 | 0 | 0 | 7 | 0 |
+| route | 7 | 6 | 0 | 0 | 1 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 683 | 103 | 3 | 340 | 53 |
+| **All** | 1182 | 703 | 103 | 2 | 321 | 53 |
 
 ## Sketch
 
@@ -1021,7 +1021,14 @@ Outside: `plugin.check`, `plugin.edit`, `plugin.grants`, `plugin.inspect`, `plug
 
 ## pointcloud
 
-Not there: `pointcloud.delete`, `pointcloud.deviation`, `pointcloud.edit`, `pointcloud.insert`, `pointcloud.list`, `pointcloud.reload`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Delete Point Cloud | `pointcloud.delete` | page |  |
+| Point Cloud Deviation | `pointcloud.deviation` | page |  |
+| Edit Point Cloud | `pointcloud.edit` | page |  |
+| Insert Point Cloud | `pointcloud.insert` | page |  |
+| Point Clouds | `pointcloud.list` | page |  |
+| Reload Point Cloud | `pointcloud.reload` | page |  |
 
 ## pulley
 
@@ -1077,7 +1084,7 @@ Not there: `settings.profile.apply`, `settings.profile.delete`, `settings.profil
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Shaft Spline | `shaft_spline.insert` | engine |  |
+| Shaft Spline | `shaft_spline.insert` | page |  |
 
 ## storage
 
@@ -1171,16 +1178,23 @@ Not there: `view.history_layout`, `view.layout`, `view.next_tab`, `view.parts_li
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Weld | `weld.create` | partly | Fillet welds along straight edges. Butt, edge, seam, plug, spot, stud, surfacing and tack welds, passes, corners where beads meet and curved joints are refused in words, and symbols aren't drawn. |
+| Weld | `weld.create` | partly | Fillet welds along straight edges. All around, in passes, corners wrapped or mitred. Butt, edge, seam, plug, spot, stud, surfacing and tack welds can't be made on the page, nor stretches of a joint. |
 | Delete Weld | `weld.delete` | page |  |
+| Copy Weld | `weld.copy` | page |  |
 | Suppress Weld | `weld.suppress` | page |  |
+| Convert Welds to Bodies | `weld.to_bodies` | page |  |
+| Delete Weld Symbol | `weld.symbol.delete` | page |  |
 | Edit Welds | `weld.edit` | partly | Not the tests a weld is to pass. |
 | Execution Class | `weld.execution_class` | page |  |
 | Weld Sequence | `weld.sequence` | page |  |
+| Size Up To | `weld.size_up_to` | page |  |
 | Weld Status | `weld.status` | page |  |
+| Move Weld Symbol | `weld.symbol.place` | page |  |
+| Weld Symbol Look | `weld.symbol.look` | page |  |
+| Show or Hide Weld Symbols | `weld.symbol.visibility` | page |  |
 | Export Welds | `weld.export` | page |  |
 
-Not there: `weld.copy`, `weld.to_bodies`, `weld.symbol.delete`, `weld.size_up_to`, `weld.symbol.place`, `weld.symbol.look`, `weld.symbol.visibility`, `weld.import_points`.
+Not there: `weld.import_points`.
 
 ## window
 
@@ -1219,7 +1233,16 @@ Not there: `markup.list`, `markup.add`, `markup.edit`, `markup.reply`, `markup.i
 
 ## route
 
-Not there: `route.check`, `route.create`, `route.list`, `route.edit`, `route.accept`, `route.delete`, `route.body`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Route Check | `route.check` | page |  |
+| New Cable Route | `route.create` | page |  |
+| List Cable Routes | `route.list` | page |  |
+| Edit Cable Route | `route.edit` | page |  |
+| Accept Cable Installation | `route.accept` | page |  |
+| Delete Cable Route | `route.delete` | page |  |
+
+Not there: `route.body`.
 
 ## named_selection
 
