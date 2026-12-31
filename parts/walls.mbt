@@ -100,12 +100,31 @@ fn Solid::holds(self : Solid, p : @values.Vec3, reach : Double) -> Bool {
 }
 
 ///|
+/// What to say where a body can't be asked about its faces: no answer isn't a no.
+fn Solid::unread(self : Solid, e : Error) -> @timeline.Refused {
+  Refused("the faces of `\{self.title}` can't be read: \{@timeline.said(e)}")
+}
+
+///|
+/// Which of the points are in the body; none where one of them lies on its skin.
+fn Solid::inside(
+  self : Solid,
+  points : Array[@values.Vec3],
+) -> Array[Bool]? raise @timeline.Refused {
+  Some(@boolean.contains(self.brep, points)) catch {
+    Ambiguous(_) => None
+    e => raise self.unread(e)
+  }
+}
+
+///|
+/// Whether `p` is on a face, or within `near` of it.
 fn Solid::on(
   self : Solid,
   face : Int32,
   p : @values.Vec3,
   near : Double,
-) -> Bool {
+) -> Bool raise @timeline.Refused {
   try {
     let caster = match self.caster {
       Some(caster) => caster
@@ -117,13 +136,16 @@ fn Solid::on(
     }
     caster.on_face(face, p, near)
   } catch {
-    _ => false
+    e => raise self.unread(e)
   }
 }
 
 ///|
 /// Whether a point is in the air. One on the skin isn't.
-fn Solid::outside(self : Solid, p : @values.Vec3) -> Bool {
+fn Solid::outside(
+  self : Solid,
+  p : @values.Vec3,
+) -> Bool raise @timeline.Refused {
   // The middle of a blind hole's floor lies on it: a little to each side tells it from air.
   let step = most(self.size * 1.0e-7, 1.0e-6)
   let around = [
@@ -135,8 +157,7 @@ fn Solid::outside(self : Solid, p : @values.Vec3) -> Bool {
     p + @values.vec3(0, 0, step),
     p - @values.vec3(0, 0, step),
   ]
-  let inside = @boolean.contains(self.brep, around) catch { _ => return false }
-  !inside.contains(true)
+  self.inside(around) is Some(inside) && !inside.contains(true)
 }
 
 ///|
@@ -191,7 +212,10 @@ fn Solid::round(self : Solid, face : Int32) -> Round? {
 
 ///|
 /// The points of an edge, close enough for how far it reaches.
-fn Solid::along_edge(self : Solid, edge : Int32) -> Array[@values.Vec3] {
+fn Solid::along_edge(
+  self : Solid,
+  edge : Int32,
+) -> Array[@values.Vec3] raise @timeline.Refused {
   if self.points.get(edge) is Some(points) {
     return points
   }
@@ -201,7 +225,7 @@ fn Solid::along_edge(self : Solid, edge : Int32) -> Array[@values.Vec3] {
     { chord: most(self.size * 1.0e-6, 1.0e-5), angle: Some(0.05), },
     self.size,
   ) catch {
-    _ => []
+    e => raise self.unread(e)
   }
   self.points[edge] = points
   points
@@ -209,7 +233,10 @@ fn Solid::along_edge(self : Solid, edge : Int32) -> Array[@values.Vec3] {
 
 ///|
 /// A face as a cylinder as far as its edges reach, whatever they are.
-fn Solid::cylinder(self : Solid, face : Int32) -> Round? {
+fn Solid::cylinder(
+  self : Solid,
+  face : Int32,
+) -> Round? raise @timeline.Refused {
   if self.round(face) is Some(round) {
     return Some(round)
   }
@@ -244,7 +271,11 @@ fn Solid::cylinder(self : Solid, face : Int32) -> Round? {
 
 ///|
 /// How far `p` is from a face.
-fn Solid::distance(self : Solid, face : Int32, p : @values.Vec3) -> Double {
+fn Solid::distance(
+  self : Solid,
+  face : Int32,
+  p : @values.Vec3,
+) -> Double raise @timeline.Refused {
   let far = self.size + (p - self.low).len()
   let mut nearest = @double.infinity
   if self.on(face, p, far) {
@@ -280,7 +311,10 @@ fn Solid::distance(self : Solid, face : Int32, p : @values.Vec3) -> Double {
 
 ///|
 /// The cylinder that `p` is nearest to, where no other face is nearer.
-fn Solid::nearest_cylinder(self : Solid, p : @values.Vec3) -> Round? {
+fn Solid::nearest_cylinder(
+  self : Solid,
+  p : @values.Vec3,
+) -> Round? raise @timeline.Refused {
   let mut best : (Double, Round?)? = None
   let near = self.size * 0.05
   let eps = most(self.size * 1.0e-12, 1.0e-12)
@@ -378,7 +412,11 @@ fn HoleWall::flat(p : @values.Vec3) -> HoleWall {
 }
 
 ///|
-fn Solid::wall(self : Solid, round : Round, q : @values.Vec3) -> HoleWall {
+fn Solid::wall(
+  self : Solid,
+  round : Round,
+  q : @values.Vec3,
+) -> HoleWall raise @timeline.Refused {
   let (along, _) = round.place(q)
   let end = if along - round.start < round.end - along {
     round.start
@@ -618,7 +656,10 @@ fn Solid::normal(self : Solid, face : Int32) -> @values.Vec3? {
 ///|
 /// The body nearest to a point, one that the point is in first; of two as near, the one placed
 /// earlier.
-fn body_near(solids : Array[Solid], p : @values.Vec3) -> Solid? {
+fn body_near(
+  solids : Array[Solid],
+  p : @values.Vec3,
+) -> Solid? raise @timeline.Refused {
   if solids.length() == 1 {
     return Some(solids[0])
   }
@@ -647,8 +688,7 @@ fn body_near(solids : Array[Solid], p : @values.Vec3) -> Solid? {
     if best is Some((d, _)) && bound > d + 1.0e-9 {
       break
     }
-    let within = bound == 0.0 &&
-      (@boolean.contains(solid.brep, [p]) catch { _ => [] }).contains(true)
+    let within = bound == 0.0 && solid.inside([p]) is Some([true])
     let d = if within {
       0.0
     } else {
@@ -737,7 +777,7 @@ fn Solid::picked_wall(
   self : Solid,
   pick : Picked,
   inner~ : Bool,
-) -> (HoleWall, Int32)? {
+) -> (HoleWall, Int32)? raise @timeline.Refused {
   let near = most(self.near(), 1.0e-6)
   if pick.edge {
     guard pick.index >= 0 &&
@@ -789,7 +829,7 @@ fn Solid::picked_wall(
 fn Solid::curved_mouth(
   self : Solid,
   pick : Picked,
-) -> (HoleWall, @values.Vec3)? {
+) -> (HoleWall, @values.Vec3)? raise @timeline.Refused {
   let near = most(self.near(), 1.0e-6)
   for face in pick.faces(self) {
     guard self.brep.faces.get(face) is Some({ surface: Cylinder(..), .. }) &&
@@ -817,13 +857,13 @@ fn Solid::curved_mouth(
     }
     // A hole has air inside its wall and material behind it.
     let behind = least(0.05 / round.radius, 0.01)
-    let sides = @boolean.contains(self.brep, [
-      middle + u.scale(round.radius * (1.0 - behind)),
-      middle + u.scale(round.radius * (1.0 + behind)),
-    ]) catch {
-      _ => continue
+    guard self.inside([
+        middle + u.scale(round.radius * (1.0 - behind)),
+        middle + u.scale(round.radius * (1.0 + behind)),
+      ])
+      is Some([false, true]) else {
+      continue
     }
-    guard sides is [false, true] else { continue }
     let (along, _) = round.place(pick.point)
     let mut mouth = None
     for side in [(round.start, -1.0), (round.end, 1.0)] {
@@ -831,9 +871,8 @@ fn Solid::curved_mouth(
       let beyond = [0.0, 0.75, 1.1, 1.5].map(radii => {
         round.point(end + way * round.radius * radii)
       })
-      let inside = @boolean.contains(self.brep, beyond) catch { _ => [true] }
       // A drill point leaves the centre of its rim in air too, with material a little further on.
-      if inside.contains(true) {
+      guard self.inside(beyond) is Some(inside) && !inside.contains(true) else {
         continue
       }
       let off = (end - along).abs()
@@ -863,7 +902,10 @@ fn Solid::curved_mouth(
 
 ///|
 /// Where a pick seats a part: in a hole, or on a flat face with its outward normal.
-fn Solid::seat_of(self : Solid, pick : Picked) -> (HoleWall, @values.Vec3?)? {
+fn Solid::seat_of(
+  self : Solid,
+  pick : Picked,
+) -> (HoleWall, @values.Vec3?)? raise @timeline.Refused {
   if self.picked_wall(pick, inner=false) is Some((wall, _)) {
     return Some((wall, None))
   }

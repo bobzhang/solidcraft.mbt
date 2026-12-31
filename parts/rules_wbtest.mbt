@@ -96,3 +96,51 @@ test "inch lengths are fractions" {
     assert_eq(length_label(inch, bad), None)
   }
 }
+
+///|
+/// A plate with a hole through it, `faces` of its faces left.
+fn plate(faces? : Int32) -> Solid raise {
+  let text =
+    #|{"format": "solidcraft/99", "name": "T", "units": "mm", "next_id": 40, "params": [], "features": [{"id": 1, "name": "Box1", "type": "box", "corner": [0, 0, 0], "length": "40", "width": "30", "height": "10", "operation": "new_body", "body_names": ["Body1"]}, {"id": 2, "name": "Cyl2", "type": "cylinder", "base": [15, 15, 0], "axis": [0, 0, 1], "radius": "3", "height": "10", "operation": "cut", "participants": ["Body1"]}]}
+  let model = @build.Model::open(@utf8.encode(text))
+  guard solids(model) is [solid] else { fail("no plate") }
+  match faces {
+    Some(n) => {
+      let brep = { ..solid.brep, faces: solid.brep.faces[:n].to_owned(), }
+      { ..solid, brep, caster: None, }
+    }
+    None => solid
+  }
+}
+
+///|
+fn said(ask : () -> Unit raise @timeline.Refused) -> String {
+  try ask() catch {
+    e => @timeline.said(e)
+  } noraise {
+    _ => "an answer"
+  }
+}
+
+///|
+test "a pick on a body whose faces can't be read is refused, not taken as beside it" {
+  let (on, off) = (@values.vec3(18, 15, 5), @values.vec3(30, 15, 5))
+  let whole = plate()
+  guard hole_at([whole], on) is Some((wall, _)) else { fail("no hole") }
+  assert_true(near(wall.radius, 3.0) && wall.open)
+  assert_true(hole_at([whole], off) is None)
+  assert_true(whole.on(0, @values.vec3(500, 500, 500), 1.0e-3) is false)
+  // a point on the skin is an answer
+  assert_true(whole.inside([on]) is None && !whole.outside(on))
+  let broken = plate(faces=6)
+  let why = "the faces of `\{broken.title}` can't be read: "
+  for
+    ask in [
+      () => ignore(broken.on(0, on, 1.0e-3)),
+      () => ignore(broken.outside(off)),
+      () => ignore(broken.distance(0, on)),
+      () => ignore(body_near([broken, whole], off)),
+    ] {
+    assert_true(said(ask).has_prefix(why))
+  }
+}
