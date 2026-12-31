@@ -363,6 +363,21 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
       made["sheet"] = id_text(d.sheets[0].id)
       return
     }
+    if what == "open_file" {
+      guard file is Some(bytes) else { raise Unfit("No file was given.") }
+      let d = drawing_from_file(
+        bytes,
+        asked_text(asked, "design").unwrap_or(""),
+        asked.get("anyway") is Some(True),
+        all,
+        ids,
+      )
+      all.push(d)
+      @drawing.keep_drawings(s.model.design, all)
+      made["drawing"] = id_text(d.id)
+      made["sheet"] = id_text(d.sheets[0].id)
+      return
+    }
     let d = asked_drawing(s, asked)
     if what == "delete" {
       @drawing.keep_drawings(s.model.design, all.filter(o => o.id != d.id))
@@ -440,7 +455,21 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
         guard beside is Some(beside) else {
           raise Unfit("Choose the side of the view the new one goes to.")
         }
-        told(d.add_projected(parent, beside, at, bodies_to_draw(s), ids))
+        told(
+          d.add_projected(
+            parent,
+            beside,
+            at,
+            bodies_to_draw(s),
+            ids,
+            axonometry=if beside is Diagonal(_, _) &&
+              asked.get("dimetric") is Some(True) {
+              Dimetric
+            } else {
+              Isometric
+            },
+          ),
+        )
       }
       "detail" =>
         told(
@@ -521,6 +550,30 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
         made["dimension"] = id_text(id)
         next
       }
+      "overall" => {
+        let bodies = bodies_to_draw(s)
+        guard asked_text(asked, "body") is Some(key) &&
+          s.model.bodies().iter().find_first(b => b.key == key) is Some(body) else {
+          raise Unfit("The body is not there any more.")
+        }
+        let (next, id) = d.add_overall(
+          view(),
+          body.name,
+          height=asked.get("height") is Some(True),
+          path=body.path,
+          {
+            ..@drawing.NewDimension::usual(),
+            decimals: asked_whole(asked, "decimals").unwrap_or(
+              @drawing.NewDimension::usual().decimals,
+            ),
+          },
+          bodies,
+          ids,
+          lettering?=sheet_letters.val,
+        )
+        made["dimension"] = id_text(id)
+        next
+      }
       "dimension_set" => {
         let bodies = bodies_to_draw(s)
         let picks = asked_picks(asked).map(at => {
@@ -571,7 +624,26 @@ fn drawing_changed(text : String, file : Bytes?) -> String {
               None =>
                 match furnished(d, what, asked, file, ids, made) {
                   Some(next) => next
-                  None => raise Unfit("There is no such change of a drawing.")
+                  None =>
+                    match drawn_on(s, d, what, asked, file, ids, made) {
+                      Some(next) => next
+                      None =>
+                        match mended(s, d, what, asked) {
+                          Some(next) => next
+                          None =>
+                            match set_up(s, d, what, asked, made) {
+                              Some(next) => next
+                              None =>
+                                match moved_by(s, d, what, asked, made) {
+                                  Some(next) => next
+                                  None =>
+                                    raise Unfit(
+                                      "There is no such change of a drawing.",
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -746,7 +818,12 @@ fn asked_picture(
 ///|
 /// The name of the side a view looks from, or "" when it is none of the usual ones.
 fn seen_from(basis : @values.Plane) -> String {
-  let toward = basis.x.cross(basis.y)
+  side_towards(basis.x.cross(basis.y))
+}
+
+///|
+/// The name of the usual view that looks from `toward`, or "".
+fn side_towards(toward : @values.Vec3) -> String {
   for
     name in [
       "front", "back", "top", "bottom", "left", "right", "iso_front_right", "iso_front_left",
@@ -840,6 +917,8 @@ pub fn drawing_show(text : String) -> String {
     if @json.parse(text) is Object(asked) {
       furnished_on(d, asked_sheet(d, asked), picture, out)
       out["tags"] = Json::array(revision_tags(d, asked_sheet(d, asked)))
+      drawn_there(d, asked_sheet(d, asked), picture, s.model, out)
+      out["spacing"] = number(Some(d.dimension_spacing()))
     }
     for
       key, value in {
@@ -886,7 +965,8 @@ pub fn drawing_show(text : String) -> String {
 
 ///|
 /// Put a sheet as a file in the memory, `kind` being "svg", "dxf" or "pdf", which holds every sheet
-/// of the drawing when the request names none, "template", the drawing's formats alone, or "imported",
+/// of the drawing when the request names none, "own", the drawing in a file that names the `design`'s
+/// file, "template", the drawing's formats alone, or "imported",
 /// the template that `drawing_import` read last: what went
 /// wrong, "", or `{without: [{sheet, what: [text]}]}` where the file was made but lacks something;
 /// `exported` then has the length. Refused while this port can't draw something on the sheet.
@@ -902,6 +982,14 @@ pub fn drawing_file(kind : String, text : String) -> String {
         raise Unfit("No sheet format was read.")
       }
       put(template.to_file())
+      return ""
+    }
+    if kind == "own" {
+      guard @json.parse(text)
+        is Object({ "design": String(design), .. } as asked) else {
+        raise Unfit("Nothing was asked.")
+      }
+      put(with_design_file(asked_drawing(s, asked), Some(design)).to_file())
       return ""
     }
     if kind == "template" {

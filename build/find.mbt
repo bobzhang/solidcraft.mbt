@@ -193,6 +193,9 @@ fn EdgeTable::level(self : EdgeTable, index : Int32, name : String) -> Level? {
       },
     )
   }
+  if face.same_band(name, self.faces) {
+    return Some(Exact)
+  }
   if face.aliases.contains(name) {
     return Some(Alias)
   }
@@ -351,15 +354,54 @@ fn EdgeTable::locate(
   name : String,
   near : @values.Vec3,
 ) -> Lookup {
-  let found = self.locate_one(name, near)
-  // Its number, or that of an edge its faces are made from, is another one than the name's.
+  let found = self.of_former_band(
+    name,
+    near,
+    match self.locate_one(name, near) {
+      Gone | Unsure as lost => self.formerly(name, near).unwrap_or(lost)
+      found => found
+    },
+  )
+  // Its number, or that of an edge its faces are made from, is another one than the name's; or
+  // the pieces are named otherwise, and the pick is on another edge.
   if found is One(hit) &&
     self.names[hit.edge] != name &&
-    name.contains("~") &&
-    order_out(self.names[hit.edge], false) == order_out(name, false) {
+    !self.named_outright(hit.edge, name) &&
+    (
+      (
+        name.contains("~") &&
+        (
+          order_out(self.names[hit.edge], false) == order_out(name, false) ||
+          (
+            !hit.on_point &&
+            self.through(near) is Some(other) &&
+            other != hit.edge
+          )
+        )
+      ) ||
+      (
+        self.renamed_side(hit.edge) &&
+        self.sides[hit.edge] is [a, b] &&
+        was_called(name, self.faces[a], self.faces[b]) &&
+        !self.alone_called(hit.edge, name)
+      )
+    ) {
     say_of_pick("edge", name)
   }
   found
+}
+
+///|
+/// Whether the faces beside the edge are the very ones named, and nothing but they tells it.
+fn EdgeTable::named_outright(
+  self : EdgeTable,
+  edge : Int32,
+  name : String,
+) -> Bool {
+  strip_edge_number(name) == name &&
+  strip_edge_number(self.names[edge]) == self.names[edge] &&
+  self.sides[edge] is [a, b] &&
+  self.between(ways_to_split(name), a, b) is Some(Exact)
 }
 
 ///|
@@ -572,6 +614,10 @@ fn EdgeTable::locate_named(
     cands.push(i)
   }
   if cands is [i] {
+    if self.renamed_side(i) &&
+      self.picked_otherwise(i, name, near) is Some(found) {
+      return found
+    }
     let found = hit(i)
     if !numbered || found.on_point {
       return One(found)

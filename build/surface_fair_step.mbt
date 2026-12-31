@@ -40,8 +40,8 @@ fn Run::surface_fair_step(self : Run, f : Feature) -> Unit raise Failure {
   let body = self.bodies[i]
   let finder = FaceFinder::new(self, f)
   let brep = finder.table(i).brep
-  let names = f.names("face_names")
   let points = points_of(f, "faces")
+  let named = self.named_picks(f, i, points, f.names("face_names"))
   let picked = []
   if points.is_empty() {
     for k in 0..<brep.faces.length() {
@@ -49,11 +49,9 @@ fn Run::surface_fair_step(self : Run, f : Feature) -> Unit raise Failure {
     }
   }
   for k, p in points {
-    let written = names.get(k).unwrap_or("")
-    let face = if written == "" {
-      finder.face_under(i, "Fair", p)
-    } else {
-      face_at(body.shape, p, written)
+    let face = match named[k] {
+      Some(face) => face
+      None => finder.face_under(i, "Fair", p)
     }
     if !picked.contains(face) {
       picked.push(face)
@@ -66,14 +64,14 @@ fn Run::surface_fair_step(self : Run, f : Feature) -> Unit raise Failure {
   if picked.iter().any(face => self.cut_at_mitre(brep, face, self.at)) {
     raise NotCovered("the net of a wall cut at a sweep's mitre")
   }
-  let key = "surface_fair|\{f.id}|\{body.shape.revision}|\{keyed(picked)}|\{bits(opts.strength)}|\{opts.iterations}|\{opts.keep_edges}|\{bits(tolerance)}" +
+  let key = "surface_fair|\{f.id}|\{body.shape.revision}|\{keyed(picked)}|\{bits(opts.strength)}|\{opts.iterations}|\{opts.keep_edges}|\{bits(tolerance)}|\{self.places_key()}" +
     self.naming_key(name)
   let shape = self.one(key, () => {
     let (made, report) = @surfaces.fair_faces(brep, picked, opts) catch {
       e => raise sheet_failure(e, "fairing a surface")
     }
     let said = "faired \{picked.length()} face(s): energy \{fixed(report.energy_before, 6)} → \{fixed(report.energy_after, 6)} in \{report.steps} step(s), control points moved up to \{fixed(report.movement, 4)} mm"
-    self.remade(f, name, { ..made, notes: [said], }, [body.shape])
+    self.remade_by_place(f, name, { ..made, notes: [said], }, [body.shape])
   })
   self.notes.push(shape.said)
   self.change(i, shape)

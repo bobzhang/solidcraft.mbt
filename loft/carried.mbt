@@ -301,18 +301,12 @@ fn refuse_lying_along(
 }
 
 ///|
-/// The profile moved along `path` as it is drawn. Every wall is the sum of a side of the profile
-/// and a piece of the path, exactly; splines that run on smoothly are one piece. The profile's
-/// planes stay parallel and the path crosses them one way, so nothing meets itself.
-fn moved_along(
-  plane : @values.Plane,
-  region : @values.Region2,
+/// The curves a profile that only moves goes along, each with whether it starts at a corner of the path:
+/// its lines and arcs, and the splines that run on smoothly as one; and which of them are of a smooth run of
+/// several.
+fn moving_pieces(
   path : Array[@geom.PathSpan],
-  from~ : Carry = Carry::still(),
-) -> Solid raise LoftError {
-  let drawn = profile_runs(plane, region)
-  let runs = drawn.map(l => l.map(r => { ..r, curve: from.curve(r.curve), }))
-  let start = at(path, 0).start()
+) -> (Array[(SectionCurve, Bool)], Array[Bool]) raise LoftError {
   let pieces : Array[(SectionCurve, Bool)] = []
   let free : Array[Bool] = []
   for run in smooth_runs(path) {
@@ -344,6 +338,23 @@ fn moved_along(
       free.push(several)
     }
   }
+  (pieces, free)
+}
+
+///|
+/// The profile moved along `path` as it is drawn. Every wall is the sum of a side of the profile
+/// and a piece of the path, exactly; splines that run on smoothly are one piece. The profile's
+/// planes stay parallel and the path crosses them one way, so nothing meets itself.
+fn moved_along(
+  plane : @values.Plane,
+  region : @values.Region2,
+  path : Array[@geom.PathSpan],
+  from~ : Carry = Carry::still(),
+) -> Solid raise LoftError {
+  let drawn = profile_runs(plane, region)
+  let runs = drawn.map(l => l.map(r => { ..r, curve: from.curve(r.curve), }))
+  let start = at(path, 0).start()
+  let (pieces, free) = moving_pieces(path)
   let parts : Array[Part] = []
   for piece in pieces {
     let c = piece.0
