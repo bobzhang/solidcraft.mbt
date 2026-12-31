@@ -346,33 +346,113 @@ fn Model::samples_on(
 }
 
 ///|
-/// `offset_faces`, and whether SolidCraft may refuse it: a single flat face moved in needs a point of
-/// the body behind it that its search can reach. `canvases` lists, per face, the pieces of planes
-/// it may have been made on; without one for every flat face nothing is known of that. Where there
-/// may be no such point, the result must be sound (`Model::sound_after`), or it is refused.
+/// Why SolidCraft may refuse a move that is right here.
+pub(all) enum Doubt {
+  /// Its search finds no point of the body far enough behind the face.
+  NoRoom
+  /// The face ends level with another flat face it reaches: its result, which leaves the two apart,
+  /// fails its check.
+  Level
+}
+
+///|
+/// `offset_faces`, and why SolidCraft may refuse it, if it may. A single flat face moved in needs a
+/// point of the body behind it that its search can reach. `canvases` lists, per face, the pieces of
+/// planes it may have been made on; without one for every flat face nothing is known of that. Where
+/// there may be no such point, the result must be sound (`Model::sound_after`), or it is refused.
 pub fn offset_faces_in_doubt(
   body : @brep.Brep,
   faces : Array[Int32],
   distance : Double,
   canvases : Array[Array[Canvas]],
   apart~ : Array[Int32] = [],
-) -> (Edited, Bool) raise FacesError {
+) -> (Edited, Doubt?) raise FacesError {
   let picked = check_faces(body, faces)
-  if !(distance < -1.0e-9 && distance >= -FARTHEST) || canvases.is_empty() {
-    return (offset_faces(body, faces, distance, apart~), false)
+  let made = offset_faces(body, faces, distance, apart~)
+  if distance.abs() < 1.0e-9 {
+    return (made, None)
   }
   let model = Model::of(body)
-  guard model.with_same_surface(picked, apart) is [i] &&
+  let all = model.with_same_surface(picked, apart)
+  if distance < 0.0 &&
+    all is [i] &&
+    !canvases.is_empty() &&
     model.canvases(canvases) is Some(known) &&
     known[i] is Some(own) &&
-    !model.has_room(body, model.face(i), -distance, own, known) else {
-    return (offset_faces(body, faces, distance, apart~), false)
+    !model.has_room(body, model.face(i), -distance, own, known) {
+    if !model.sound_after(body, i, -distance, made.body) {
+      raise Refused(NO_ROOM)
+    }
+    return (made, Some(NoRoom))
   }
-  let made = offset_faces(body, faces, distance, apart~)
-  if !model.sound_after(body, i, -distance, made.body) {
-    raise Refused(NO_ROOM)
+  if made.ends_level(all) {
+    return (made, Some(Level))
   }
-  (made, true)
+  (made, None)
+}
+
+///|
+/// Whether a flat face made of those moved has become one with another, or meets one in its plane
+/// along a line.
+fn Edited::ends_level(
+  self : Edited,
+  moved : Array[Int32],
+) -> Bool raise FacesError {
+  let now = Model::of(self.body)
+  let flat : Array[(Bool, @values.Vec3, @values.Vec3, MFace)] = []
+  for k, f in now.faces {
+    guard f is Some({ sup: Plane(o, n), .. } as f) else { continue }
+    let from = at(self.faces, k)
+    let mine = from.iter().any(i => moved.contains(i))
+    if mine && from.iter().any(i => !moved.contains(i)) {
+      return true
+    }
+    flat.push((mine, o, n.scale(f.outward()), f))
+  }
+  let near = 1.0e-7 * fmax(now.size, 1.0)
+  for a in flat {
+    for b in flat {
+      if a.0 &&
+        !b.0 &&
+        a.2.dot(b.2) > 1.0 - 1.0e-12 &&
+        (b.1 - a.1).dot(a.2).abs() <= near &&
+        now.outlines_touch(a.3, b.3, 10.0 * near) {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Whether the outlines of two faces in one plane, neither of which runs into the other, touch in
+/// more than a point: at two ends of edges of theirs. Where a round one only touches a wall in one
+/// point SolidCraft builds the move (19 of 19 recorded).
+fn Model::outlines_touch(
+  self : Model,
+  f : MFace,
+  g : MFace,
+  near : Double,
+) -> Bool raise FacesError {
+  let mut first : @values.Vec3? = None
+  for l in [..f.loops, ..g.loops] {
+    for u in l {
+      let ends = self.edge(u.edge).ends
+      for v in [ends.0, ends.1] {
+        let p = at(self.vertices, v).point
+        let on = (k : MFace) => {
+          self.has_corner(k, p, near) || self.on_outline(k, p, near)
+        }
+        if on(f) && on(g) {
+          match first {
+            None => first = Some(p)
+            Some(q) => if (p - q).len() > 10.0 * near { return true }
+          }
+        }
+      }
+    }
+  }
+  false
 }
 
 ///|

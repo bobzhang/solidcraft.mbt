@@ -229,6 +229,41 @@ fn Mill::of(body : @brep.Brep, setups : Array[@values.Vec3]) -> Mill {
     }
     out
   })
+  let forward = out_of_material(body, labels)
+  {
+    body,
+    setups,
+    forward,
+    labels,
+    samples,
+    outlines,
+    kits: Map([]),
+    wide: Map([]),
+    failed: false,
+  }
+}
+
+///|
+/// For each face whether the normal of the surface it is named by, not of the NURBS form it may
+/// be written on, points out of the material; none where that can't be told.
+pub fn outward_faces(body : @brep.Brep) -> Array[Bool?] {
+  out_of_material(
+    body,
+    body.faces.map(face => {
+      if face.nurbs is None {
+        None
+      } else {
+        Some(Surf::from(face.surface)) catch {
+          _ => None
+        }
+      }
+    }),
+  )
+}
+
+///|
+/// `labels` are the surfaces the faces are named by, needed where a face has a NURBS form.
+fn out_of_material(body : @brep.Brep, labels : Array[Surf?]) -> Array[Bool?] {
   let forward : Array[Bool?] = Array::make(body.faces.length(), None)
   for shell in body.shells {
     if shell is Faces(faces~, ..) {
@@ -246,17 +281,7 @@ fn Mill::of(body : @brep.Brep, setups : Array[@values.Vec3]) -> Mill {
         .map(turned => way != turned)
     }
   }
-  {
-    body,
-    setups,
-    forward,
-    labels,
-    samples,
-    outlines,
-    kits: Map([]),
-    wide: Map([]),
-    failed: false,
-  }
+  forward
 }
 
 ///|

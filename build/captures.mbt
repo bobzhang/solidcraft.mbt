@@ -349,19 +349,24 @@ fn compared(assembly : @joints.Assembly) -> Bool {
 }
 
 ///|
-/// Whether the joint was moved after its position was captured. SolidCraft leaves the parts there
-/// then, though it counts the joint as at the captured values.
-fn driven_since(j : @joints.Joint) -> Bool {
+/// Whether the joint was moved after the position `values` was captured of it: it stays there until
+/// the design is opened again.
+fn driven_since(j : @joints.Joint, values : Array[Double]) -> Bool {
   guard j.rest.get("captured") is Some(captured) else { return false }
-  let there = joint_at(j, joint_numbers(Some(captured)), j.exprs.values)
-  there.values.length() != j.values.length() ||
-  there.values.mapi((i, v) => (v - j.values[i]).abs() > 1.0e-9).any(x => x)
+  let apart = (a : Array[Double], b : Array[Double]) => {
+    a.length() != b.length() ||
+    a.mapi((i, v) => (v - b[i]).abs() > 1.0e-9).any(x => x)
+  }
+  let there = joint_at(j, values, j.exprs.values).values
+  let last = joint_at(j, joint_numbers(Some(captured)), j.exprs.values).values
+  !apart(there, last) && apart(there, j.values)
 }
 
 ///|
 /// The joints solved with the values captured before the marker, the parts starting from where the
-/// captured moves put them; none when that can't be worked out.
-fn Model::settled(self : Model) -> Settled? {
+/// captured moves put them; none when that can't be worked out. With `opening`, captured moves
+/// keep their parts even from a joint driven since.
+fn Model::settled(self : Model, opening~ : Bool = false) -> Settled? {
   let document = self.run.document
   let before = document.occurrences.copy()
   defer document.put_back(before)
@@ -386,7 +391,12 @@ fn Model::settled(self : Model) -> Settled? {
   }
   try {
     let assembly = self.joints()
-    if !compared(assembly) || assembly.joints.any(driven_since) {
+    // Inside a flexible part SolidCraft leaves the parts there, though the joint goes back.
+    if !compared(assembly) ||
+      assembly.joints.any(j => {
+        (!j.a.inside.is_empty() || !j.b.inside.is_empty()) &&
+        driven_since(j, joint_numbers(j.rest.get("captured")))
+      }) {
       return None
     }
     let joints = assembly.joints.map(j => {
@@ -394,11 +404,17 @@ fn Model::settled(self : Model) -> Settled? {
         j
       } else if captured.get(j.id) is Some(item) {
         let (values, exprs) = self.run.captured_values(j, item)
+        if !opening && self.marker == document.marker && driven_since(j, values) {
+          return j
+        }
         let rest = j.rest.copy()
         if !rest.contains("base_values") {
-          rest["base_values"] = numbers(j.values)
-          if j.exprs.values.any(e => e is Some(_)) {
-            rest["base_exprs"] = exprs_json(j.exprs.values)
+          let (base, by) = self.undriven
+            .get(j.id)
+            .unwrap_or((j.values, j.exprs.values))
+          rest["base_values"] = numbers(base)
+          if by.any(e => e is Some(_)) {
+            rest["base_exprs"] = exprs_json(by)
           }
         }
         rest["captured"] = numbers(values)
@@ -418,9 +434,26 @@ fn Model::settled(self : Model) -> Settled? {
         j
       }
     })
-    let placed = self
-      .joint_setting()
-      .resolve({ ..assembly, joints, }, count=false)
+    let setting = self.joint_setting()
+    let mut placed = setting.resolve({ ..assembly, joints, }, count=false)
+    if document.wanderer(setting, assembly, placed.solution.fixed) is Some(_) {
+      return None
+    }
+    // A captured move keeps its part, unless rigid joints tie it to a fixed one.
+    if opening &&
+      !assembly.joints.any(j => {
+        !j.suppressed && j.rest.get("base_values") is Some(Array(_))
+      }) {
+      let held = document.captured_parts()
+      let tied = setting.tied(assembly)
+      let solution = placed.solution.holding(occ => {
+        held.contains(occ) && !tied.contains(occ)
+      })
+      placed = {
+        written: setting.write(placed.written.assembly, solution),
+        solution,
+      }
+    }
     if !placed.solution.errors.is_empty() ||
       placed.solution.ran_out ||
       !values_kept(joints, placed.written.assembly.joints) {
@@ -438,6 +471,63 @@ fn Model::settled(self : Model) -> Settled? {
       assembly: placed.written.assembly,
       poses: placed.written.poses,
     })
+  } catch {
+    _ => None
+  }
+}
+
+///|
+/// A component that joints tie to a part inside it, when that part is held still and its position is
+/// captured: SolidCraft moves the component again by the captured move each time it solves the
+/// joints, so that it stands elsewhere whenever the design is opened.
+fn Document::wanderer(
+  self : Document,
+  setting : @joints.Setting,
+  assembly : @joints.Assembly,
+  fixed : Array[UInt64],
+) -> String? {
+  let captured = self.captured_parts()
+  let joints = [
+    ..assembly.joints.filter(j => !j.suppressed),
+    ..setting.rigid_group_joints(assembly),
+  ]
+  for part in self.occurrences {
+    guard part.parent != 0 &&
+      captured.contains(part.id) &&
+      fixed.contains(part.id) else {
+      continue
+    }
+    let joined = Set([part.id])
+    let mut count = 0
+    while joined.length() > count {
+      count = joined.length()
+      for j in joints {
+        let (a, b) = (j.a.occurrence, j.b.occurrence)
+        if joined.contains(a) || joined.contains(b) {
+          joined.insert(a)
+          joined.insert(b)
+        }
+      }
+    }
+    for o in self.occurrences {
+      if o.component == part.parent &&
+        joined.contains(o.id) &&
+        !fixed.contains(o.id) {
+        return Some(o.name)
+      }
+    }
+  }
+  None
+}
+
+///|
+/// The component of `Document::wanderer`, with the joints as they are.
+fn Model::wanderer(self : Model) -> String? {
+  try {
+    let setting = self.joint_setting()
+    let assembly = self.joints()
+    let fixed = setting.solve(assembly, count=false).fixed
+    self.run.document.wanderer(setting, assembly, fixed)
   } catch {
     _ => None
   }
@@ -483,9 +573,28 @@ fn same_values(a : @joints.Joint, b : @joints.Joint) -> Bool {
 }
 
 ///|
+/// The occurrences that steps of the timeline moved when positions were captured.
+fn Document::captured_parts(self : Document) -> Set[UInt64] {
+  let out = Set([])
+  for f in self.features {
+    if f.kind == "capture_position" {
+      for item in list_in(f.fields, "moves") {
+        if item is Object(move_) && whole(move_.get("occurrence")) is Some(id) {
+          out.insert(id)
+        }
+      }
+    }
+  }
+  out
+}
+
+///|
 /// Writes where captured positions and joints put the parts at the end of the history into the
-/// design. Whether that changed it.
-fn Model::settle_captures(self : Model) -> Bool raise @design.DesignError {
+/// design (`sync_capture_position_state`). Whether that changed it.
+fn Model::settle_captures(
+  self : Model,
+  opening~ : Bool = false,
+) -> Bool raise @design.DesignError {
   let document = self.run.document
   guard document.is_held() else { return false }
   let shown = self.marker
@@ -493,17 +602,8 @@ fn Model::settle_captures(self : Model) -> Bool raise @design.DesignError {
   defer {
     self.marker = shown
   }
-  guard self.settled() is Some(settled) else { return false }
-  let first = Map([])
-  for f in document.features {
-    if f.kind == "capture_position" {
-      for item in list_in(f.fields, "moves") {
-        if item is Object(move_) && whole(move_.get("occurrence")) is Some(id) {
-          first[id] = true
-        }
-      }
-    }
-  }
+  guard self.settled(opening~) is Some(settled) else { return false }
+  let first = document.captured_parts()
   let moved = []
   for o in document.occurrences {
     if settled.at.get(o.id) is Some(now) && o.transform.moved_to(now) {
@@ -538,6 +638,7 @@ fn Model::settle_captures(self : Model) -> Bool raise @design.DesignError {
 fn Model::stand(self : Model) -> Unit {
   let document = self.run.document
   self.run.astray = false
+  self.run.wanders = None
   document.poses = None
   guard document.is_held() else { return }
   match self.run.filed {
@@ -553,6 +654,9 @@ fn Model::stand(self : Model) -> Unit {
     }
   }
   match settled {
+    // at the end, where the design has them
+    Some(settled) if self.marker == document.marker =>
+      document.poses = settled.poses
     Some(settled) => {
       for i, o in document.occurrences {
         if settled.at.get(o.id) is Some(transform) {
@@ -561,8 +665,44 @@ fn Model::stand(self : Model) -> Unit {
       }
       document.poses = settled.poses
     }
-    None => self.run.astray = true
+    None => {
+      self.run.astray = true
+      self.run.wanders = self.wanderer()
+    }
   }
+}
+
+///|
+/// Where the parts stand once the design is saved and opened again, when that is worked out from
+/// captured positions and joints.
+fn Model::reopened(self : Model) -> Map[UInt64, Placement]? {
+  guard self.run.document.is_held() else { return None }
+  let shown = self.marker
+  self.marker = self.run.document.marker
+  defer {
+    self.marker = shown
+  }
+  self.settled(opening=true).map(s => s.at)
+}
+
+///|
+/// The joints driven without their position being captured, by id: when the design is opened again,
+/// captured positions put their parts elsewhere than the joints' values say.
+pub fn Model::uncaptured_joints(
+  self : Model,
+) -> Array[UInt64] raise @joints.JointError {
+  guard self.reopened() is Some(at) else { return [] }
+  let setting = self.joint_setting()
+  let assembly = self.joints()
+  let solution = setting.solve(assembly, count=false)
+  let parts = setting.parts.map(p => {
+    match at.get(p.id) {
+      Some(at) if @joints.Mat::from_columns(at.columns) is Some(transform) =>
+        { ..p, transform, }
+      _ => p
+    }
+  })
+  { ..setting, parts, }.apart(assembly, solution)
 }
 
 ///|
@@ -576,16 +716,7 @@ pub fn Model::parts_known(self : Model) -> Bool {
 /// (`sync_capture_position_state`).
 pub fn Model::write_poses(self : Model) -> Unit raise @design.DesignError {
   guard !self.run.poses.is_empty() else { return }
-  let captured = Set([])
-  for f in self.run.document.features {
-    if f.kind == "capture_position" {
-      for item in list_in(f.fields, "moves") {
-        if item is Object(move_) && whole(move_.get("occurrence")) is Some(id) {
-          captured.insert(id)
-        }
-      }
-    }
-  }
+  let captured = self.run.document.captured_parts()
   let saved = Map([])
   for item in list_in(self.run.document.root, "occurrences") {
     if item is Object({ "id": id, "transform": at, .. }) &&

@@ -269,7 +269,8 @@ priv struct Beside {
 /// Learned from the original: a round loses, and so refuses, a hole that the line across its
 /// band from a rim's own vertex runs through; at an inner corner it loses a boss that stands in
 /// the band whole, and at a boss's foot a hole too. A chamfer loses these without a word: such a
-/// body is not made here.
+/// body is not made here. A hole right through at one wall's foot stays open
+/// under either.
 fn blend_past_islands(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
@@ -1048,7 +1049,18 @@ fn Draft::lies_beside(
     if round && (whole_rim || v > 0.0) {
       raise self.lost_in_band(rim, what, style)
     }
-    guard round else { raise NotCovered("a hole or a boss a chamfer covers") }
+    // (a chamfer at one wall's foot leaves a hole that goes through open; it fills a blind one and
+    // loses a boss without a word, and at two walls the original refuses)
+    guard round ||
+      (
+        v < 0.0 &&
+        !whole_rim &&
+        cuts.length() == 1 &&
+        edge.curve is Line(..) &&
+        island.rims.length() == 2
+      ) else {
+      raise NotCovered("a hole or a boss a chamfer covers")
+    }
   }
   { island, reach, depth, width, }
 }
@@ -1264,6 +1276,14 @@ fn blend_all(
       Refused(why) => raise Refused(why)
       e if !styled =>
         blend_rim_past(b, c, warning) catch {
+          _ if e.is_a_corner() || e.is_too_large() =>
+            blend_rim_seamless(b, c, warning) catch {
+              _ if c.iter().all(c => c.2 is Round(_)) =>
+                blend_sewn_layers(b, c, warning, before) catch {
+                  _ => raise e
+                }
+              _ => raise e
+            }
           _ if c.iter().all(c => c.2 is Round(_)) =>
             blend_sewn_layers(b, c, warning, before) catch {
               _ => raise e
