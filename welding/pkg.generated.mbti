@@ -8,11 +8,16 @@ import {
   "bobzhang/solidcraft/timeline",
   "bobzhang/solidcraft/values",
   "bobzhang/solidcraft/weld",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
 pub fn asked_settings(@build.Model, Map[String, @json.Json]) -> (@weld.Settings, @weld.Symbol?) raise @timeline.Refused
+
+pub fn bead_colour(@weld.Settings) -> (Byte, Byte, Byte)
+
+pub fn beads_to_bodies(@build.Model, Array[UInt64]) -> (Array[BodyMade], Array[NotConverted]) raise @timeline.Refused
 
 pub fn copy_weld(@build.Model, UInt64, onto? : Map[String, String], offset? : @values.Vec3, mirror? : (@values.Vec3, @values.Vec3)) -> Laid raise @timeline.Refused
 
@@ -50,6 +55,8 @@ pub fn size_up_to(@build.Model, Map[String, @json.Json], String, @json.Json) -> 
 
 pub fn suppress_welds(@build.Model, Array[UInt64], Bool) -> Array[UInt64] raise @timeline.Refused
 
+pub fn symbol_stands(@build.Model, id? : UInt64) -> Array[SymbolStand] raise @timeline.Refused
+
 pub fn symbols_look(@build.Model) -> @weld.Look? raise @timeline.Refused
 
 pub fn weld_sequence(@build.Model) -> Array[(UInt64, String)] raise @timeline.Refused
@@ -65,11 +72,26 @@ pub fn welds_json(@build.Model, wanted? : Wanted, laid? : Map[UInt64, Array[UInt
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct BodyMade {
+  weld : UInt64
+  feature : UInt64
+  body : String
+}
+
 pub(all) struct Laid {
   id : UInt64
   number : UInt32
   notes : Array[String]
   beads : Array[@brep.Brep]
+  notices : Array[@beads.Notice]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NotConverted {
+  id : UInt64
+  name : String
+  why : String
 }
 
 pub(all) enum Placing {
@@ -101,6 +123,12 @@ pub(all) enum Status {
   Unknown(String)
 }
 pub fn Status::told(Self) -> (String, String?)
+
+pub(all) struct SymbolStand {
+  id : UInt64
+  ties : Array[@beads.Tie]
+  why : String?
+}
 
 pub(all) struct Wanted {
   ids : Array[UInt64]?

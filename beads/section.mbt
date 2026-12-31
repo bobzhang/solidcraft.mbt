@@ -112,13 +112,6 @@ fn bulge_arc(from : Vec2, bulge : Double, to : Vec2) -> Seg2? {
 }
 
 ///|
-fn arc_about(center : Vec2, p : Vec2, q : Vec2, ccw : Bool) -> Seg2? {
-  let turn = turn_between(center, p, q)
-  let sweep = if ccw { turn } else { turn - 2.0 * PI }
-  bulge_arc(p, @det.tan(sweep / 4.0), q)
-}
-
-///|
 fn turn_between(center : Vec2, p : Vec2, q : Vec2) -> Double {
   let (dp, dq) = (p - center, q - center)
   let turn = @det.atan2(dq.y, dq.x) - @det.atan2(dp.y, dp.x)
@@ -185,7 +178,14 @@ fn straight_section(
   let sides = match run_out {
     None => [single]
     Some(o) =>
-      match run_out_face(single, l, r, face, o) {
+      match
+        @channel.run_out(
+          single,
+          (l, r),
+          (line(l, root), line(r, root)),
+          face.contour(),
+          o,
+        ) {
         Some(all) => all
         None => return None
       }
@@ -210,87 +210,6 @@ fn deepest(l : Vec2, r : Vec2) -> Double {
   }
   let least = at(l, e).min(at(r, -e))
   0.5 * c * @det.tan(least / 2.0)
-}
-
-///|
-/// The face with each toe run out `o` over its leg's plane, round into the face.
-fn run_out_face(
-  single : Seg2,
-  l : Vec2,
-  r : Vec2,
-  face : Face,
-  o : Double,
-) -> Array[Seg2]? {
-  let chord = r - l
-  let width = len2(chord)
-  let e = chord.scale(1.0 / width)
-  let n = left_of(e)
-  let m = (l + r).scale(0.5)
-  let a = 0.5 * width
-  let (top, big) = match face {
-    Flat => (m, None)
-    Convex(h) => (m + n.scale(h), Some((a * a + h * h) / (2.0 * h)))
-    Concave(d) => (m - n.scale(d), Some(-(a * a + d * d) / (2.0 * d)))
-  }
-  let side = (toe : Vec2, other : Vec2) => {
-    let d = toe.scale(1.0 / len2(toe))
-    let t = toe + d.scale(o)
-    let normal = left_of(d)
-    let out = if dot2(normal, other - toe) >= 0.0 { normal } else { -normal }
-    (line(toe, t), t, out)
-  }
-  let blend = (t : Vec2, out : Vec2) => {
-    let w = t - top
-    let met = match big {
-      Some(b) => two_level_blend(w, n, out, b)
-      None => {
-        let tilt = out - n
-        let r = 2.0 * dot2(n, w) / dot2(tilt, tilt)
-        if r > 0.0 && r < 1.0e300 {
-          Some((r, w + tilt.scale(r)))
-        } else {
-          None
-        }
-      }
-    }
-    met.map(x => (t + out.scale(x.0), top + x.1))
-  }
-  let on_half = (q : Vec2, first : Bool) => {
-    let along = dot2(q - l, e)
-    let off = dot2(q - l, n)
-    let half = if first {
-      along > 0.0 && along <= a * (1.0 + 1.0e-9)
-    } else {
-      along >= a * (1.0 - 1.0e-9) && along < width
-    }
-    half &&
-    (match big {
-      Some(b) if b > 0.0 => off >= -1.0e-9 * width
-      Some(_) => off <= 1.0e-9 * width
-      None => true
-    })
-  }
-  let (left_piece, t_left, out_left) = side(l, r)
-  let (right_piece, t_right, out_right) = side(r, l)
-  guard blend(t_left, out_left) is Some((c_left, q_left)) &&
-    blend(t_right, out_right) is Some((c_right, q_right)) &&
-    on_half(q_left, true) &&
-    on_half(q_right, false) else {
-    return None
-  }
-  let minor = (c : Vec2, p : Vec2, q : Vec2) => {
-    arc_about(c, p, q, turn_between(c, p, q) <= PI)
-  }
-  let middle = match single {
-    Arc(center~, sweep~, ..) => arc_about(center, q_left, q_right, sweep > 0.0)
-    _ => Some(line(q_left, q_right))
-  }
-  guard minor(c_left, t_left, q_left) is Some(first) &&
-    middle is Some(middle) &&
-    minor(c_right, q_right, t_right) is Some(last) else {
-    return None
-  }
-  Some([left_piece, first, middle, last, reversed(right_piece)])
 }
 
 ///|
@@ -335,21 +254,10 @@ fn throats(size : Size, angle : Double, depth : Double) -> (Double, Double)? {
 }
 
 ///|
-/// The circle tangent to a side at `t` and to an arc of radius `big` whose top `t` is `w` from:
-/// its radius, and where it meets the arc, from that top.
-fn two_level_blend(
-  w : Vec2,
-  n : Vec2,
-  out : Vec2,
-  big : Double,
-) -> (Double, Vec2)? {
-  let tilt = out - n
-  let power = dot2(w, w) + 2.0 * big * dot2(n, w)
-  let reach = 0.5 * big * dot2(tilt, tilt) - dot2(out, w)
-  let r = power / (2.0 * reach)
-  if r > 0.0 && r < 1.0e300 {
-    Some((r, (w + tilt.scale(r)).scale(big / (big + r))))
-  } else {
-    None
+fn Face::contour(self : Face) -> @channel.Contour {
+  match self {
+    Flat => Flat
+    Convex(h) => Convex(h)
+    Concave(h) => Concave(h)
   }
 }

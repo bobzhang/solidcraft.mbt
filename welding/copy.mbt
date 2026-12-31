@@ -151,7 +151,7 @@ pub fn copy_weld(
   let settings = world.copied(weld.settings, onto, placing)
   let (settings, built) = placed(world, settings)
   let notes = notes(model, built)
-  let (id, number) = add(root, welds, settings, weld.symbol)
+  let (id, number) = add(world, root, welds, settings, weld.symbol)
   take(model, root)
-  { id, number, notes, beads: built.beads, }
+  { id, number, notes, beads: built.beads, notices: built.notices, }
 }

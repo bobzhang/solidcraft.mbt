@@ -39,6 +39,8 @@ pub(all) struct FillOptions {
   second_face : Contour?
   /// `None` fills the whole channel.
   depth : Double?
+  /// How far the face runs out past each toe, blended into the wall's line or arc carried on.
+  run_out : Double?
 }
 
 ///|
@@ -288,6 +290,7 @@ pub fn Channel::fill(
     }
   }
   let count = pieces(face) +
+    (if options.run_out is Some(_) { 4 } else { 0 }) +
     right_wall.length() +
     left_wall.length() +
     (if second_used { pieces(second) } else { bottom.length() })
@@ -411,6 +414,19 @@ pub fn Channel::fill(
   }
   guard face_path is Some(face_path) else {
     raise unbuilt_at(Face, l0, r0, face)
+  }
+  let face_path = match options.run_out {
+    None => face_path
+    Some(o) => {
+      if o <= ZONE {
+        raise Invalid("a run-out no longer than the zone tolerance")
+      }
+      guard run_out(face_path[0], (l0, r0), (left[0], right[0]), face, o)
+        is Some(all) else {
+        raise Refused(BlendedToesOffChord(Face), None)
+      }
+      all
+    }
   }
   // the loop, clockwise: face, right wall down, bottom, left wall up
   let segs = [
@@ -536,6 +552,14 @@ fn Channel::check(
   }
   if options.depth is Some(s) && !positive(s) {
     raise Invalid("a depth that is not finite and positive")
+  }
+  if options.run_out is Some(o) {
+    if !positive(o) {
+      raise Invalid("a run-out that is not finite and positive")
+    }
+    if options.face is ConvexBlended(..) {
+      raise Invalid("a run-out on a face whose toes are already blended")
+    }
   }
 }
 
@@ -749,6 +773,126 @@ fn two_level_blend(
   } else {
     None
   }
+}
+
+///|
+/// The face `face` (one line or arc from the toe `l` to the toe `r`, its outside on the left) run
+/// out `o` past each toe: beyond a toe its wall's first line or arc carries on away from the wall,
+/// and the circle tangent to that side `o` past the toe and to the face joins them. `None` where a
+/// circle meets the face outside its own toe's half, or a round side is too narrow for `o`.
+pub fn run_out(
+  face : Seg2,
+  toes : (Vec2, Vec2),
+  walls : (Seg2, Seg2),
+  contour : Contour,
+  o : Double,
+) -> Array[Seg2]? {
+  let (l, r) = toes
+  let chord = r - l
+  let width = len2(chord)
+  let e = chord.scale(1.0 / width)
+  let n = left_normal(e)
+  let m = (l + r).scale(0.5)
+  let a = 0.5 * width
+  // the face's top or bottom and its signed radius
+  let (top, big) = match contour {
+    Flat => (m, None)
+    Convex(h) => (m + n.scale(h), Some((a * a + h * h) / (2.0 * h)))
+    Concave(d) => (m - n.scale(d), Some(-(a * a + d * d) / (2.0 * d)))
+    ConvexBlended(..) => return None
+  }
+  // a toe's side to where the circle touches it, and the way in to the fill there
+  let side = (wall : Seg2, toe : Vec2, other : Vec2) => {
+    match wall {
+      Line(a=p, b~) => {
+        let run = p - b
+        let d = run.scale(1.0 / len2(run))
+        let t = toe + d.scale(o)
+        let normal = left_normal(d)
+        let out = if dot2(normal, other - toe) >= 0.0 {
+          normal
+        } else {
+          -normal
+        }
+        Some((Seg2::Line(a=toe, b=t), t, out))
+      }
+      Arc(center~, radius~, start~, sweep~) => {
+        let turn = o / radius
+        if turn >= 0.5 * PI {
+          return None
+        }
+        let piece = Seg2::Arc(
+          center~,
+          radius~,
+          start~,
+          sweep=if sweep < 0.0 { turn } else { -turn },
+        )
+        let t = @geom.seg_end(piece)
+        let radial = (t - center).scale(1.0 / radius)
+        let out = if dot2(toe - center, other - toe) >= 0.0 {
+          radial
+        } else {
+          -radial
+        }
+        Some((piece, t, out))
+      }
+      _ => None
+    }
+  }
+  let blend = (t : Vec2, out : Vec2) => {
+    let w = t - top
+    let met = match big {
+      Some(b) => two_level_blend(w, n, out, b)
+      None => {
+        let tilt = out - n
+        let r = 2.0 * dot2(n, w) / dot2(tilt, tilt)
+        if r > 0.0 && r < 1.0e300 {
+          Some((r, w + tilt.scale(r)))
+        } else {
+          None
+        }
+      }
+    }
+    met.map(x => (t + out.scale(x.0), top + x.1))
+  }
+  let on_half = (q : Vec2, first : Bool) => {
+    let along = dot2(q - l, e)
+    let off = dot2(q - l, n)
+    let half = if first {
+      along > 0.0 && along <= a * (1.0 + 1.0e-9)
+    } else {
+      along >= a * (1.0 - 1.0e-9) && along < width
+    }
+    half &&
+    (match big {
+      Some(b) if b > 0.0 => off >= -1.0e-9 * width
+      Some(_) => off <= 1.0e-9 * width
+      None => true
+    })
+  }
+  guard side(walls.0, l, r) is Some((left_piece, t_left, out_left)) &&
+    side(walls.1, r, l) is Some((right_piece, t_right, out_right)) &&
+    blend(t_left, out_left) is Some((c_left, q_left)) &&
+    blend(t_right, out_right) is Some((c_right, q_right)) &&
+    on_half(q_left, true) &&
+    on_half(q_right, false) else {
+    return None
+  }
+  let minor = (c : Vec2, p : Vec2, q : Vec2) => {
+    let (dp, dq) = (p - c, q - c)
+    let turn = @det.atan2(dq.y, dq.x) - @det.atan2(dp.y, dp.x)
+    arc_about(c, p, q, rem_euclid(turn, TAU) <= PI)
+  }
+  let middle = match face {
+    Arc(center~, sweep~, ..) => arc_about(center, q_left, q_right, sweep > 0.0)
+    _ => Some(Seg2::Line(a=q_left, b=q_right))
+  }
+  guard minor(c_left, t_left, q_left) is Some(first) &&
+    middle is Some(middle) &&
+    minor(c_right, q_right, t_right) is Some(last) else {
+    return None
+  }
+  Some([left_piece, first, middle, last, @geom.seg_reversed(right_piece)])
 }
 
 ///|

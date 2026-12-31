@@ -17,6 +17,8 @@ pub fn loop_crosses(Array[@values.Seg2], Array[Int32], Double) -> Bool
 
 pub fn near_miss(Double) -> Double
 
+pub fn run_out(@values.Seg2, (@values.Vec2, @values.Vec2), (@values.Seg2, @values.Seg2), Contour, Double) -> Array[@values.Seg2]?
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror FillError {
@@ -63,6 +65,7 @@ pub(all) struct FillOptions {
   face : Contour
   second_face : Contour?
   depth : Double?
+  run_out : Double?
 }
 
 #derive(Eq, @debug.Debug)

@@ -24,8 +24,8 @@ fn out_of_parts(
         next.push(piece)
         continue
       }
-      let common = shared_by(piece, part)
       let whole = piece.volume()
+      let common = shared_by(piece, part, INSIDE_SHARE * whole)
       let shared = match common {
         Some(c) => c.volume()
         None => 0.0
@@ -62,6 +62,13 @@ fn along_whole_run(bead : Part, common : Part) -> Bool raise Refusal {
 }
 
 ///|
+/// Whether two beads share more than a thousandth of the smaller.
+fn overlap(a : Part, b : Part) -> Bool raise Refusal {
+  let least = 1.0e-3 * a.volume().min(b.volume())
+  shared_by(a, b, least) is Some(common) && common.volume() > least
+}
+
+///|
 /// The beads with those that share some volume joined into one.
 fn crossings_joined(beads : Array[Part]) -> Array[Part] raise Refusal {
   let joined : Array[Part] = []
@@ -72,8 +79,7 @@ fn crossings_joined(beads : Array[Part]) -> Array[Part] raise Refusal {
       // passes of one bead share walls, never volume
       if (bead.pass_of == 0 || bead.pass_of != joined[k].pass_of) &&
         boxes_cross(bead, joined[k]) &&
-        shared_by(bead, joined[k]) is Some(common) &&
-        common.volume() > 1.0e-3 * bead.volume().min(joined[k].volume()) &&
+        overlap(bead, joined[k]) &&
         combined(joined[k], bead, Union) is Some(one) {
         // the last takes its place
         let last = joined.unsafe_pop()

@@ -7,6 +7,7 @@ pub(all) struct Laid {
   number : UInt32
   notes : Array[String]
   beads : Array[@brep.Brep]
+  notices : Array[@beads.Notice]
 }
 
 ///|
@@ -260,7 +261,7 @@ fn placed(
     }
   }
   let settings = world.chained(settings)
-  let built = @beads.build(settings, world.parts) catch {
+  let built = world.beads(settings) catch {
     e => refuse(words(world.model, e.message()))
   }
   (world.name_new_picks(settings), built)
@@ -274,7 +275,13 @@ pub fn preview_weld(
 ) -> Laid raise @timeline.Refused {
   let (settings, _) = settings_of(model, asked)
   let (_, built) = placed(World::of(model), settings)
-  { id: 0, number: 0, notes: notes(model, built), beads: built.beads, }
+  {
+    id: 0,
+    number: 0,
+    notes: notes(model, built),
+    beads: built.beads,
+    notices: built.notices,
+  }
 }
 
 ///|
@@ -313,7 +320,8 @@ pub fn create_weld(
   asked : Map[String, Json],
 ) -> Laid raise @timeline.Refused {
   let (settings, symbol) = settings_of(model, asked)
-  let (settings, built) = placed(World::of(model), settings)
+  let world = World::of(model)
+  let (settings, built) = placed(world, settings)
   let notes = notes(model, built)
   let root = root_of(model)
   let welds = records_in(root)
@@ -324,16 +332,23 @@ pub fn create_weld(
     welds[at] = { ..welds[at], settings, symbol, }
     put_welds(root, welds)
     take(model, root)
-    return { id: old, number: welds[at].number, notes, beads: built.beads, }
+    return {
+      id: old,
+      number: welds[at].number,
+      notes,
+      beads: built.beads,
+      notices: built.notices,
+    }
   }
-  let (id, number) = add(root, welds, settings, symbol)
+  let (id, number) = add(world, root, welds, settings, symbol)
   take(model, root)
-  { id, number, notes, beads: built.beads, }
+  { id, number, notes, beads: built.beads, notices: built.notices, }
 }
 
 ///|
 /// Adds a weld to those of the design: its identity and number.
 fn add(
+  world : World,
   root : Map[String, Json],
   welds : Array[@weld.Record],
   settings : @weld.Settings,
@@ -347,7 +362,13 @@ fn add(
       "the source id \{source.shown()} is already on a point of weld \{weld.name()}",
     )
   }
-  if @weld.place_taken(welds, settings) is Some(weld) {
+  // on the faces and edges their picks name now
+  let now = welds.map(w => {
+    { ..w, settings: world.follow(w.settings).0, } catch {
+      _ => w
+    }
+  })
+  if @weld.place_taken(now, settings) is Some(weld) {
     refuse(
       "weld \{weld.name()} is already here, on the same side: edit it instead",
     )

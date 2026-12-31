@@ -378,3 +378,97 @@ test "a weld laid is refused twice in one place, and replaced with its number ke
   assert_eq(@welding.welds(model).length(), 1)
   assert_true((volume(laid.beads[0]) - 320.0).abs() < 1.0e-9)
 }
+
+///|
+/// The original's test (`crates/engine/src/tests.rs`); the look of the process isn't drawn here.
+test "a weld converted to a body lays no bead of its own until that body is gone" {
+  let plate = boxed(1, (-50.0, -30.0, -8.0), (100.0, 60.0, 8.0))
+  plate["body_names"] = ["Plate"]
+  let stem = boxed(2, (-50.0, -4.0, 0.0), (100.0, 8.0, 40.0))
+  stem["body_names"] = ["Stem"]
+  let model = model_of({ "features": features([plate, stem]) })
+  let top = index_of(model, "Plate", (0.0, 0.0, 1.0), 0.0)
+  let fillet = (side : Double, more : Map[String, Json]) => {
+    let asked : Map[String, Json] = {
+      "weld_type": "fillet",
+      "picks": {
+        "line": [
+          { "body": "Plate", "index": top, "face": [0, 20.0 * side, 0] },
+          {
+            "body": "Stem",
+            "index": index_of(model, "Stem", (0.0, 1.0, 0.0), 4.0 * side),
+            "face": [0, 4.0 * side, 20],
+          },
+        ],
+      },
+    }
+    for key, value in more {
+      asked[key] = value
+    }
+    @welding.create_weld(model, asked).id
+  }
+  let id = fillet(-1.0, {
+    "process": "135",
+    "size": { "a": 4 },
+    "bead_colour": [200, 30, 30],
+  })
+  let other = fillet(1.0, {})
+  ignore(@welding.suppress_welds(model, [other], true))
+  let bead = () => @welding.weld_status(model, id~)[0]
+  let own = volume(bead().beads[0])
+  let (made, skipped) = @welding.beads_to_bodies(model, [])
+  debug_inspect(
+    skipped,
+    content="[{ id: \{other}, name: \"W2\", why: \"it is suppressed\" }]",
+  )
+  assert_eq(made.map(b => (b.weld, b.body)), [(id, "W1 fillet 1")])
+  assert_eq(@welding.welds(model).length(), 2)
+  assert_true(bead().status is Converted(_) && bead().beads.is_empty())
+  let bodies = model.bodies()
+  assert_eq(bodies.map(b => b.title), ["Plate", "Stem", "W1 fillet 1"])
+  assert_true((volume(bodies[2].brep.unwrap()) - own).abs() <= 1.0e-6 * own)
+  assert_eq(bodies[2].color, Some((200, 30, 30)))
+  assert_eq(
+    refusal(() => ignore(@welding.beads_to_bodies(model, [id]))),
+    "W1: it is converted already",
+  )
+  assert_eq(
+    refusal(() => ignore(@welding.beads_to_bodies(model, []))),
+    "W1: it is converted already; W2: it is suppressed",
+  )
+  // The body deleted: the weld lays its bead again, and is converted again.
+  ignore(model.design.delete_feature(made[0].feature))
+  model.update()
+  assert_true(bead().status is Built)
+  let (again, _) = @welding.beads_to_bodies(model, [id])
+  assert_eq(again.length(), 1)
+  assert_eq(model.bodies().length(), 3)
+  assert_true(
+    saved(model, "weld_bodies")
+    is Some([{ "weld": Number(a, ..), "feature": Number(b, ..), .. }]) &&
+    a.to_uint64() == id &&
+    b.to_uint64() == again[0].feature,
+  )
+}
+
+///|
+test "the welds' symbols stand at their joints and follow the parts" {
+  let model = fillet_on_tee(-4.0, 60.0)
+  let id = @welding.welds(model)[0].id
+  let run = () => {
+    guard @welding.symbol_stands(model) is [{ id: of, ties: [tie], why: None, }] &&
+      of == id else {
+      fail("no one symbol")
+    }
+    (tie.at(0.5), tie.side)
+  }
+  let (middle, side) = run()
+  assert_true(
+    (middle.x + 4.0).abs() < 1.0e-6 && (middle.z - 8.0).abs() < 1.0e-6,
+  )
+  assert_true(side.x < -0.1 && side.z > 0.1)
+  ignore(@welding.show_symbols(model, [id], false))
+  assert_eq(@welding.symbol_stands(model).length(), 1)
+  ignore(@welding.delete_symbols(model, [id]))
+  assert_true(@welding.symbol_stands(model).is_empty())
+}

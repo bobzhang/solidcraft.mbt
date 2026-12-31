@@ -80,7 +80,7 @@ fn Grooves::fill(
       side(self.parts.1, self.faces.1, "right"),
     )
   }
-  fill_groove(l, r, { face, second_face, depth, }, None)
+  fill_groove(l, r, { face, second_face, depth, run_out: None, }, None)
 }
 
 ///|

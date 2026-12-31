@@ -650,7 +650,13 @@ fn butt_from(
   let build = fn(second_face : @channel.Contour?) -> Making raise Refusal {
     let left = { part: pa, faces: sa.faces, outer: sa.outer, called: "Left", }
     let right = { part: pb, faces: sb.faces, outer: sb.outer, called: "Right", }
-    match fill_groove(left, right, { face, second_face, depth, }, s.root_gap) {
+    match
+      fill_groove(
+        left,
+        right,
+        { face, second_face, depth, run_out: None, },
+        s.root_gap,
+      ) {
       Filled(bead, notices, frame) => {
         let number = if other_side { 2 } else { 1 }
         { beads: lay_groove(s, bead, frame, number, notices), notices, }

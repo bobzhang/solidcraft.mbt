@@ -72,7 +72,7 @@ fn picked(
     let index = index.to_int()
     let at = match (pick.edge, pick.face) {
       (Some(q), _) => {
-        let near = on_chain(q, parts[part].edges()[index].1)
+        let near = on_chain(q, parts[part].rim(index))
         match near {
           Some((d, on)) if d <= PICK_SNAP => Some(on)
           _ => Some(q)
@@ -528,11 +528,15 @@ fn thicker_here(
 }
 
 ///|
+/// How far off a curved face the point behind the standing part may lie.
+const FAR_SNAP = 2.0
+
+///|
 /// The same joint behind the part that stands on the other: `None` where there is no corner.
 fn far_side(joint : Joint, parts : Array[Part]) -> Joint? raise Refusal {
   guard on_both(joint.pair, parts) is Some((a, b)) else { return None }
-  if !parts[a.part].flat(a.face) || !parts[b.part].flat(b.face) {
-    uncovered("the other side of a weld on a curved face")
+  if bar_other_side(joint, parts) is Some(far) {
+    return Some(far)
   }
   let (p, q) = joint.pair
   for turn in [((p, a), (q, b)), ((q, b), (p, a))] {
@@ -554,10 +558,17 @@ fn far_side(joint : Joint, parts : Array[Part]) -> Joint? raise Refusal {
     let m = base.normal
     let foot = off - m.scale(dot(off - base_at, m))
     let below = parts[base.part]
-    guard below.face_within(foot, 0.05) is Some(f) &&
-      below.on(f, foot, 0.1) is Some((foot, _)) else {
-      continue
+    let near = match below.face_within(foot, 0.05) {
+      Some(f) => below.on(f, foot, 0.1)
+      None => None
     }
+    // a curved face runs on behind the standing part off its tangent plane
+    let near = if near is None && !below.flat(base.face) {
+      below.on(base.face, foot, FAR_SNAP)
+    } else {
+      near
+    }
+    guard near is Some((foot, _)) else { continue }
     let pair = if turn.0.0 == p && wall.part == a.part && wall.face == a.face {
       (h, foot)
     } else {

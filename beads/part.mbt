@@ -17,6 +17,8 @@ pub struct Part {
   priv mut pass_of : Int32
   /// The pieces it was glued from, lying apart.
   priv mut made_of : Array[Part]
+  /// A simpler body that holds it, asked where it can't be intersected itself.
+  priv mut held_in : Part?
 }
 
 ///|
@@ -30,6 +32,7 @@ pub fn Part::new(name : String, brep : @brep.Brep) -> Part {
     box: None,
     pass_of: 0,
     made_of: [],
+    held_in: None,
   }
 }
 
@@ -44,6 +47,10 @@ fn Part::caster(self : Part) -> @boolean.Caster raise Refusal {
 }
 
 ///|
+/// How near a face a point is for its round edges to be asked themselves.
+const ROUND_EDGE = 2.0
+
+///|
 /// How far `p` is from each face.
 fn Part::distances(self : Part, p : Vec3) -> Array[Double] raise Refusal {
   let near = match self.nearness {
@@ -54,7 +61,28 @@ fn Part::distances(self : Part, p : Vec3) -> Array[Double] raise Refusal {
       n
     }
   }
-  made(() => near.distances(p))
+  let far = made(() => near.distances(p))
+  // the faces are read from a mesh, which leaves a round edge by its chords
+  for edge in self.brep.edges {
+    guard edge.curve is Circle(frame~, radius~) &&
+      edge.uses.any(u => far[u.face] > 1.0e-9 && far[u.face] < ROUND_EDGE) else {
+      continue
+    }
+    let v = p - frame.origin
+    let (x, y) = (dot(v, frame.x_axis), dot(v, frame.y_axis))
+    let around = @det.atan2(y, x)
+    let (from, to) = (edge.interval.0 / radius, edge.interval.1 / radius)
+    let turns = ((from - around) / (2.0 * PI)).ceil()
+    if around + 2.0 * PI * turns > to {
+      continue
+    }
+    let up = dot(v, cross(frame.x_axis, frame.y_axis))
+    let off = @det.hypot((x * x + y * y).sqrt() - radius, up)
+    for u in edge.uses {
+      far[u.face] = far[u.face].min(off)
+    }
+  }
+  far
 }
 
 ///|
@@ -350,10 +378,19 @@ fn combined(a : Part, b : Part, op : @boolean.Op) -> Part? raise Refusal {
 
 ///|
 /// What two bodies share. One glued from pieces that can't be intersected whole is tried piece by
-/// piece: none of them sharing anything is an answer too.
-fn shared_by(a : Part, b : Part) -> Part? raise Refusal {
+/// piece: none of them sharing anything is an answer too. So is a share of up to `least` between the
+/// simpler bodies that hold them.
+fn shared_by(a : Part, b : Part, least : Double) -> Part? raise Refusal {
   combined(a, b, Intersection) catch {
     NotCovered(_) as why => {
+      if a.held_in is Some(_) || b.held_in is Some(_) {
+        let (p, q) = (a.held_in.unwrap_or(a), b.held_in.unwrap_or(b))
+        if combined(p, q, Intersection) is Some(common) &&
+          common.volume() > least {
+          raise why
+        }
+        return None
+      }
       if a.made_of.is_empty() && b.made_of.is_empty() {
         raise why
       }
@@ -377,8 +414,9 @@ pub fn Part::on_edge(
   index : Int32,
   p : Vec3,
 ) -> Bool raise Refusal {
-  self.edges().get(index) is Some(e) &&
-  on_chain(p, e.1) is Some((d, _)) &&
+  index >= 0 &&
+  index < self.brep.edges.length() &&
+  on_chain(p, self.rim(index)) is Some((d, _)) &&
   d <= TOUCH
 }
 

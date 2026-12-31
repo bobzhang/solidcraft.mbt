@@ -9,6 +9,12 @@ pub struct Built {
 }
 
 ///|
+/// The same, for adding notices to it.
+pub fn Built::copy(self : Built) -> Built {
+  { beads: self.beads.copy(), notices: self.notices.copy(), }
+}
+
+///|
 /// The same while it is being built.
 priv struct Making {
   mut beads : Array[Part]
@@ -122,7 +128,10 @@ fn build_fillet(
   if passes && s.blend_toes {
     uncovered("a fillet laid in passes")
   }
-  let made = if s.all_around {
+  let all_joints = joints_of(line, parts).0
+  let made = if runs_closed(all_joints, parts) {
+    closed_run(s, line, all_joints, parts)
+  } else if s.all_around {
     all_around(s, line, parts)
   } else if s.both_sides {
     let made = one_side(s, line, parts, false)
@@ -246,9 +255,6 @@ fn one_side(
   if s.stretch is Some(_) {
     uncovered("a weld on a stretch of its joint")
   }
-  if s.ends != "square" || (s.last_end is Some(e) && e != "square") {
-    uncovered("tapered and rounded ends")
-  }
   if s.different_halves && (s.face2 is Some(_) || s.size.contains("h2")) {
     uncovered("a face set on each half")
   }
@@ -257,6 +263,12 @@ fn one_side(
   }
   let (picked, dropped, _) = joints_of(line, parts)
   let joints = around.unwrap_or(picked)
+  // what runs closed has no ends to shape
+  if (s.ends != "square" || (s.last_end is Some(e) && e != "square")) &&
+    !s.all_around &&
+    !runs_closed(picked, parts) {
+    uncovered("tapered and rounded ends")
+  }
   let mut skipped = dropped
   for group, picks in s.picks {
     if group != "line" && group != "start" {
@@ -318,9 +330,10 @@ fn one_side(
   // a leg longer than the thinner sheet is thick runs off the sheet's edge: made with its
   // thickness as the size
   let done : Array[(Part, Double, Joint)] = []
+  let lying : Array[Lying] = []
   let mut without = 0
   for joint in sides {
-    let one = match straight_corner(joint, parts, size, face, run_out) {
+    let one = match quick_bead(joint, parts, size, face, run_out) {
       Some(c) => Some((c, 1.0))
       None =>
         match thinner_sheet(joint, parts) {
@@ -330,21 +343,29 @@ fn one_side(
               Throat(_) => Legs(sheet, sheet)
               Legs(_, _) => size.scaled(k)
             }
-            straight_corner(joint, parts, fitted, face, run_out).map(c => (c, k))
+            quick_bead(joint, parts, fitted, face, run_out).map(c => (c, k))
           }
           _ => None
         }
     }
     let one = if one is None && run_out is None {
       straight_corner(joint, parts, size, face, None, holes=true).map(c => {
-        (c, 1.0)
+        let bead = extruded(c.frame, c.region, c.from, c.to)
+        ({ bead, lying: None, }, 1.0)
       })
     } else {
       one
     }
     match one {
-      Some((c, k)) =>
-        done.push((extruded(c.frame, c.region, c.from, c.to), k, joint))
+      Some((c, k)) => {
+        done.push((c.bead, k, joint))
+        if c.lying is Some(run) {
+          if k == 1.0 && lying.any(other => run.meets(other)) {
+            uncovered("beads along bends that meet at a corner")
+          }
+          lying.push(run)
+        }
+      }
       None => {
         if run_out is Some(_) {
           refuse(NO_BLENDED_TOES)
@@ -403,7 +424,12 @@ fn one_side(
   let laid = []
   for i, one in done {
     guard on_both(one.2.pair, parts) is Some((a, b)) else { continue }
-    if a.part != b.part &&
+    if flat_and_round(one.2, parts) is Some(at) {
+      let part = holes_beside(one.2, at, parts, size.scaled(one.1), face)
+      if part is Some(part) {
+        notices.push(HoleUnderToe(joint=i + 1, part=parts[part].name))
+      }
+    } else if a.part != b.part &&
       straight_corner(one.2, parts, size.scaled(one.1), face, None, holes=true)
       is Some(c) {
       laid.push((i + 1, c, a, b))

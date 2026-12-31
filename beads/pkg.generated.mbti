@@ -15,6 +15,10 @@ pub fn build(@weld.Settings, Array[Part]) -> Built raise Refusal
 
 pub fn size_up_to(@weld.Settings, Array[Part], String, @weld.Pick) -> Double raise Refusal
 
+pub fn spot_ties(@weld.Settings) -> Array[Tie]
+
+pub fn weld_tie(@weld.Settings, Array[Part]) -> Tie? raise Refusal
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror Refusal {
@@ -29,6 +33,7 @@ pub struct Built {
   beads : Array[@brep.Brep]
   notices : Array[Notice]
 }
+pub fn Built::copy(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Face {
@@ -95,6 +100,23 @@ pub(all) enum Size {
   Legs(Double, Double)
   Throat(Double)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolAt {
+  arrow : @values.Vec3
+  elbow : @values.Vec3?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tie {
+  run : (@values.Vec3, @values.Vec3)
+  side : @values.Vec3
+  prepared : @values.Vec3?
+}
+pub fn Tie::at(Self, Double) -> @values.Vec3
+pub fn Tie::frame(Self) -> (@values.Vec3, @values.Vec3, @values.Vec3)
+pub fn Tie::new((@values.Vec3, @values.Vec3), @values.Vec3) -> Self?
+pub fn Tie::resolve(Self, @weld.Placement) -> SymbolAt
 
 pub(all) struct Told {
   code : String

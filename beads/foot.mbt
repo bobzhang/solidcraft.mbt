@@ -340,12 +340,6 @@ fn each_side(
   parts : Array[Part],
   why : String?,
 ) -> Making raise Refusal {
-  for joint in joints {
-    guard on_both(joint.pair, parts) is Some((a, b)) else { continue }
-    if !parts[a.part].flat(a.face) || !parts[b.part].flat(b.face) {
-      uncovered("a weld all around a round part")
-    }
-  }
   let size = size_of(s)
   if in_passes(s, size) {
     uncovered("a weld in passes all around this part")
@@ -375,7 +369,14 @@ fn each_side(
     return made
   }
   let told = other_feet(s, joints, parts, size, made, picked_only)
-  made.notices.push(AroundEndsFlush)
+  // a bead across each end of a round bar
+  let before = made.beads.length()
+  for joint in joints {
+    made.beads.append(bar_ends(joint, parts, size, face_of(s)))
+  }
+  if made.beads.length() == before {
+    made.notices.push(AroundEndsFlush)
+  }
   if !told && made.beads.length() == picked_only {
     made.notices.push(
       AroundNotBuilt(

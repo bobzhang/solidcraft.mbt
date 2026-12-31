@@ -175,7 +175,7 @@ fn World::stand(
   }
   try {
     let (now, lost) = self.follow(settings)
-    let built = @beads.build(now, self.parts)
+    let built = self.beads(now)
     if lost is [why, ..] {
       built.notices.push(JointsLost(count=lost.length(), why~))
       return (Built, Some(built), settings)

@@ -65,6 +65,7 @@ priv struct Case {
   face : Contour
   second_face : Contour?
   depth : Double?
+  run_out : Double?
 }
 
 ///|
@@ -79,6 +80,7 @@ fn channel(left : Array[Seg2], right : Array[Seg2]) -> Case {
     face: Flat,
     second_face: None,
     depth: None,
+    run_out: None,
   }
 }
 
@@ -96,7 +98,12 @@ fn Case::channel(self : Case) -> Channel {
 fn section(c : Case) -> Filled raise {
   c
   .channel()
-  .fill({ face: c.face, second_face: c.second_face, depth: c.depth, })
+  .fill({
+    face: c.face,
+    second_face: c.second_face,
+    depth: c.depth,
+    run_out: c.run_out,
+  })
 }
 
 ///|
@@ -1146,4 +1153,61 @@ test "blended toes on sides at two levels are tangent to each side" {
   }
   near(a / 48_004.607_981_583_87, 1.0, 1.0e-9)
   near(b / 44_448.395_017_954_43, 1.0, 1.0e-9)
+}
+
+///|
+/// A fillet's corner: the root at 0, the legs `z` up the left wall and along the right one.
+fn fillet_corner(z : Double) -> Case {
+  channel([line(0.0, z, 0.0, 0.0)], [line(z, 0.0, 0.0, 0.0)])
+}
+
+///|
+test "a run-out blends a fillet's flat face into both legs" {
+  let (z, o) = (6.0, 2.0)
+  let filled = section({ ..fillet_corner(z), run_out: Some(o), })
+  // each run-out: the circle tangent to its leg's side `o` past the toe and to the chord, of
+  // radius o (√2 + 1), meeting the chord `o` from the toe an eighth of a turn round
+  let r = o * (2.0.sqrt() + 1.0)
+  let corner = 0.5 * o * r * (1.0 - 1.0 / 2.0.sqrt())
+  let sliver = 0.5 * r * r * (PI / 4.0 - @det.sin(PI / 4.0))
+  near(
+    @profile.Loop2Geom::signed_area(filled.region.outer),
+    0.5 * z * z + 2.0 * (corner - sliver),
+    1.0e-9,
+  )
+  assert_eq(filled.region.outer.segs.length(), 7)
+  for end in [p(0.0, z + o), p(z + o, 0.0)] {
+    assert_true(
+      filled.region.outer.segs.any(s => {
+        let d = @geom.seg_start(s) - end
+        d.x.abs() < 1.0e-9 && d.y.abs() < 1.0e-9
+      }),
+    )
+  }
+}
+
+///|
+test "a run-out blends a convex or concave fillet face and grows it" {
+  for face in ([Convex(1.0), Concave(1.0)] : Array[Contour]) {
+    let sharp = area({ ..fillet_corner(6.0), face, })
+    let blended = area({ ..fillet_corner(6.0), face, run_out: Some(1.5), })
+    assert_true(blended > sharp)
+  }
+}
+
+///|
+test "a run-out past half the face or on blended toes is refused" {
+  let (why, fit) = refused({ ..fillet_corner(6.0), run_out: Some(5.0), })
+  assert_eq(why, BlendedToesOffChord(Face))
+  assert_eq(fit, None)
+  for
+    c in (
+      [
+        (ConvexBlended(height=1.0, overlap=1.0), 1.0),
+        (Flat, 0.0),
+        (Flat, @double.not_a_number),
+      ] : Array[(Contour, Double)]) {
+    let why = invalid({ ..fillet_corner(6.0), face: c.0, run_out: Some(c.1), })
+    assert_true(why.contains("run-out"))
+  }
 }
