@@ -224,6 +224,10 @@ pub fn Drawing::repair_dimension(
   picked : Picked,
   bodies : Bodies,
 ) -> Drawing raise DrawingError {
+  let known = self.to_be_picked_again(id, bodies)
+  if !physical_equal(known, self) {
+    return known.repair_dimension(id, slot, picked, bodies)
+  }
   let d = self.stored_dimension(id)
   let view = self.resolve(d.view)
   let bodies = self.source_bodies(view, () => Ok(bodies))
@@ -279,6 +283,10 @@ pub fn Drawing::attach_dimension(
   picked : Picked,
   bodies : Bodies,
 ) -> Drawing raise DrawingError {
+  let known = self.to_be_picked_again(id, bodies)
+  if !physical_equal(known, self) {
+    return known.attach_dimension(id, slot, picked, bodies)
+  }
   let d = self.stored_dimension(id)
   let view = self.resolve(d.view)
   let bodies = self.source_bodies(view, () => Ok(bodies))

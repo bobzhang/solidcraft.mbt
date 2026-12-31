@@ -66,8 +66,9 @@ fn Document::painted(
   }
   if paint.name is Some(name) {
     let name = face_written_now(name)
-    // A band's name of version 21, which several may answer to now.
+    // A band's name of version 21 that no face has now, and that several may answer to.
     if name.contains(":blend(") &&
+      !shape.faces.any(face => face.name == name) &&
       shape.faces.filter(face => face.before() == name) is [own] &&
       own.name != name {
       let one = table.former_band(
@@ -83,8 +84,23 @@ fn Document::painted(
     let named = all.filter(i => {
       table.level(i, name) is Some(level) && level.exactly()
     })
+    // Up to version 21 another face may have had this name: the point tells, and there is a doubt.
+    let former = all.filter(i => {
+      !named.contains(i) && shape.faces[i].before() == name
+    })
     if paint.strict {
-      return (named, !named.is_empty())
+      return (named, !named.is_empty() && former.is_empty())
+    }
+    if !named.is_empty() && !former.is_empty() {
+      match seed([..named, ..former]) {
+        [one] if named.contains(one) => ()
+        [one] =>
+          return (
+            table.joined(table.with_stem(shape.faces[one].name), [one]),
+            false,
+          )
+        _ => return (named, false)
+      }
     }
     if numbered_maker(name) is Some(maker) {
       let alike = all.filter(i => {

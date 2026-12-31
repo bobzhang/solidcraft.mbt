@@ -12,6 +12,7 @@ fn a_note(at : Vec2, align : TextAlign?, wrap : Double?) -> Note {
     cap: None,
     wrap,
     align,
+    hardware: None,
   }
 }
 

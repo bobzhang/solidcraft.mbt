@@ -24,6 +24,8 @@ priv enum Carrier {
     setback~ : Double,
     /// The angles its points are read at lie within half a turn of it.
     middle~ : Double,
+    /// Whether it is a drawn arc, and no bend.
+    drawn~ : Bool,
   )
   Flare(Funnel)
 }
@@ -56,6 +58,7 @@ fn Sheet::folded_pieces(
               neutral=bend.neutral(self.rule),
               setback=0.0,
               middle=bend.angle / 2.0,
+              drawn=true,
             )
           Some({ form: Cone(c), .. }) =>
             Flare({ ..c, back: at(flat.places, i).inverse(), })
@@ -76,6 +79,7 @@ fn Sheet::folded_pieces(
           neutral=bend.neutral(self.rule),
           setback=bend.setback(self.rule),
           middle=0.0,
+          drawn=bend.roll is Some(_),
         )
       }
     }
@@ -91,7 +95,7 @@ fn Carrier::depth(self : Carrier, p : @values.Vec3) -> Sunk? {
       let q = back.point(p)
       Some({ w: q.z, deeper: place.z, at: laid.point(v2(q.x, q.y)), })
     }
-    Roll(axis~, along~, sign~, frame~, neutral~, setback~, middle~) => {
+    Roll(axis~, along~, sign~, frame~, neutral~, setback~, middle~, ..) => {
       let q = p - axis.o
       let (c, s) = (q.dot(axis.x), q.dot(axis.y))
       let rho = @det.hypot(c, s)
@@ -158,6 +162,18 @@ fn FoldedSheet::read(self : FoldedSheet, p : @values.Vec3) -> (Int32, Sunk)? {
     }
   }
   best.map(b => (b.1, b.2))
+}
+
+///|
+/// Whether any of the sheet is rolled, as a drum, a cone or a drawn arc, and not bent.
+fn FoldedSheet::rolled(self : FoldedSheet) -> Bool {
+  self.pieces.any(p => {
+    match p.0 {
+      Roll(drawn~, ..) => drawn
+      Flare(_) => true
+      Slab(..) => false
+    }
+  })
 }
 
 ///|
@@ -663,8 +679,7 @@ fn ShadowReader::follow_fold(
     for i, e in ends {
       let d = e.dist(p)
       if d <= step * 1.5 &&
-        // (one far to the side is another fold's: the original takes that too)
-        (e - p).dot(dir) > (if d > self.tol * 10.0 { 0.5 * d } else { 0.0 }) &&
+        (e - p).dot(dir) > 0.0 &&
         (away || e.dist(from) > self.tol) &&
         !(ahead is Some(a) && a.0 <= d) {
         ahead = Some((d, i))
@@ -801,9 +816,6 @@ fn ShadowReader::seed(
 /// the wall it is of.
 priv struct Outlined {
   points : Array[@values.Vec3]
-  /// Halfway along its edge from its first point to its third, and from its last to the one two
-  /// before it.
-  even : (@values.Vec3?, @values.Vec3?)
   segs : Array[@values.Seg2]
   wall : Int32
 }
@@ -945,7 +957,7 @@ fn shadow(
           stable_sort(edges[i].corners, by_place)
         }
       }
-      pieces.push({ points, even: (None, None), segs: [], wall: f, })
+      pieces.push({ points, segs: [], wall: f, })
     }
     if turned {
       continue
@@ -976,7 +988,7 @@ fn shadow(
     if pair is Some((_, a, b)) {
       let from = r.seed(f, a, b)
       let (points, _) = r.follow_fold(f, from, None, [from], edges)
-      pieces.push({ points, even: (None, None), segs: [], wall: f, })
+      pieces.push({ points, segs: [], wall: f, })
     }
   }
   for edge in edges {
@@ -995,22 +1007,10 @@ fn shadow(
         continue
       }
       let points = [edge_point(edge.edge, a)]
-      let ts = [a]
       for s in edge.samples {
         if s.0 > a && s.0 < b {
           points.push(s.1)
-          ts.push(s.0)
         }
-      }
-      ts.push(b)
-      let n = ts.length()
-      let even = if n >= 4 {
-        (
-          Some(edge_point(edge.edge, 0.5 * (a + ts[2]))),
-          Some(edge_point(edge.edge, 0.5 * (b + ts[n - 3]))),
-        )
-      } else {
-        (None, None)
       }
       points.push(edge_point(edge.edge, b))
       let inside = [0.25, 0.5, 0.75].map(u => {
@@ -1021,7 +1021,7 @@ fn shadow(
           plain_part(edge.edge, a, b, k.0, k.1)
         _ => []
       }
-      pieces.push({ points, even, segs, wall: kinds[0], })
+      pieces.push({ points, segs, wall: kinds[0], })
     }
   }
   let (loops, behind) = r.assemble(pieces, if bounded { outline } else { [] })
@@ -1124,8 +1124,9 @@ fn Carrier::met_flat(
       hi = fmax(hi, t)
     }
     guard lo < hi && hi.is_finite() && lo.is_finite() else { return [] }
-    Array::makei(63, k => {
-      o + dir.scale(lo + (hi - lo) * (k + 1).to_double() / 64.0)
+    Array::makei(WALL_STEPS - 1, k => {
+      o +
+      dir.scale(lo + (hi - lo) * (k + 1).to_double() / WALL_STEPS.to_double())
     })
   }
   let unit = (a : @values.Vec3, b : @values.Vec3) => a.cross(b).normalized()
@@ -1181,8 +1182,43 @@ fn Carrier::met_flat(
 }
 
 ///|
+/// How many steps a line along a wall is looked at in.
+const WALL_STEPS : Int32 = 64
+
+///|
+/// The lines along a round wall nearest the two sides of a flat piece it leans in: where each starts
+/// on the face that reaches as far as `rim`, a step along it, and how much deeper each step is.
+fn Carrier::leaning_lines(
+  self : Carrier,
+  s : @brep.Surface,
+  rim : Array[@values.Vec3],
+) -> Array[(@values.Vec3, @values.Vec3, Double)] {
+  guard s is Cylinder(frame~, radius~) &&
+    self is Slab(place~, ..) &&
+    frame.x_axis.cross(frame.y_axis).normalized() is Some(a) else {
+    return []
+  }
+  let lean = place.z.dot(a)
+  guard lean.abs() > 1.0e-6 && (place.z - a.scale(lean)).normalized() is Some(n) else {
+    return []
+  }
+  let mut lo = @double.infinity
+  let mut hi = -@double.infinity
+  for p in rim {
+    let t = (p - frame.origin).dot(a)
+    lo = fmin(lo, t)
+    hi = fmax(hi, t)
+  }
+  guard lo < hi && hi.is_finite() && lo.is_finite() else { return [] }
+  let step = (hi - lo) / WALL_STEPS.to_double()
+  [n.scale(radius), n.scale(-radius)].map(off => {
+    (frame.origin + off + a.scale(lo), a.scale(step), step * lean)
+  })
+}
+
+///|
 /// Whether one of `walls` runs along the sheet somewhere inside its thickness, in the pieces
-/// `reach`: what it leaves standing there the shadow takes too.
+/// `reach`, or leans so little that it ends there: what it leaves standing the shadow takes too.
 fn ShadowReader::ends_inside(
   self : ShadowReader,
   walls : Array[Int32],
@@ -1204,6 +1240,32 @@ fn ShadowReader::ends_inside(
           d.w < self.sheet.t - level &&
           self.contains(f, p) {
           return true
+        }
+      }
+      for line in carrier.leaning_lines(face.surface, rim) {
+        let (start, step, deeper) = line
+        // how deep the wall is at each step, where it is inside the thickness
+        let depths = Array::makei(WALL_STEPS + 1, i => {
+          let p = start + step.scale(i.to_double())
+          guard self.sheet.read(p) is Some((on, d)) &&
+            d.w > level &&
+            d.w < self.sheet.t - level &&
+            self.contains(f, p) else {
+            return None
+          }
+          Some((on, d.w))
+        })
+        for i, here in depths {
+          guard here is Some((on, w)) && on == k else { continue }
+          for way in [1, -1] {
+            // It ends before it comes out at a side.
+            let next = w + deeper * way.to_double()
+            if next > level &&
+              next < self.sheet.t - level &&
+              depths.get(i + way).unwrap_or(None) is None {
+              return true
+            }
+          }
         }
       }
     }

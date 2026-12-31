@@ -20,16 +20,41 @@ pub fn Shown::locate_edge(
   name : String,
   near : @values.Vec3,
 ) -> (NamedPick, @values.Vec3) {
-  guard EdgeTable::of(Shape::new(self.brep, self.faces)) is Some(table) else {
+  let makers = { ..Makers::none(), sheets: self.metal, }
+  guard EdgeTable::of(Shape::new(self.brep, self.faces), makers~) is Some(table) else {
     return (Gone, near)
   }
-  let found = table.of_former_band(name, near, table.locate_named(name, near))
-  match found {
+  // a hole's wall by the name this port gave it once in a sheet
+  let now = table.by_number(name)
+  let found = if now != name && table.numbered(now, near) is Some(One(hit)) {
+    Lookup::One(hit)
+  } else {
+    table.of_former_band(name, near, table.locate_named(name, near))
+  }
+  match table.of_other_number(name, near, found) {
+    // Between two pieces of one wall of a sheet: gone with the line that parted them there.
+    One(hit) if self.metal && !hit.on_point && parts_one_wall(name) =>
+      (Gone, near)
     One(hit) => (At(hit.edge, on=hit.on_point), hit.point)
     Pieces(hits) => (Several(hits.map(h => h.edge)), near)
     Gone => (Gone, near)
     Unsure => (Unsure, near)
   }
+}
+
+///|
+/// Whether `name` is of the edge between two pieces of one wall, or two faces of a step that only have
+/// a number, which may be such pieces.
+fn parts_one_wall(name : String) -> Bool {
+  ways_to_split(strip_edge_number(name)).any(way => {
+    let a = instance_suffix(way.0).0
+    let b = instance_suffix(way.1).0
+    a != b &&
+    (
+      strip_piece(a) == strip_piece(b) ||
+      (numbered_maker(a) is Some(maker) && numbered_maker(b) == Some(maker))
+    )
+  })
 }
 
 ///|

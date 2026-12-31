@@ -267,20 +267,24 @@ fn Sheet::keep_overhangs(self : Sheet, before : Flat) -> Unit raise SheetError {
 ///|
 /// The sheet with what `tools` cut from its body, and the body built again. `now` is that body as
 /// the cuts left it: where the sheet, less what the tools take from its flat panels (or, unfolded,
-/// from its flat), doesn't have its volume and area, the sheet can't hold the cut.
+/// from its flat), doesn't have its volume and area, the sheet can't hold the cut. `drawn`: the
+/// plane and the outlines the tools were drawn with. `drilled`: they are round holes, each a circle
+/// of the panel's chart where it is clear of all else.
 pub fn Sheet::cut(
   self : Sheet,
   tools : Array[Prism],
   now : @brep.Brep,
   feature~ : String,
   slack~ : Double = 0.0,
+  drawn? : (@values.Plane, Array[@values.Region2]),
+  drilled~ : Bool = false,
 ) -> Made raise SheetError {
   let sheet = self.copy()
   let (settled, _) = self.settle()
   let flat = settled.flat()
   let pieces = flat.pieces()
-  for tool in tools {
-    self.take_prism(sheet, tool, flat, pieces)
+  for tool in self.in_place_order(tools) {
+    self.take_prism(sheet, tool, flat, pieces, drawn, drilled)
   }
   sheet.keep_overhangs(flat)
   let made = sheet.built(feature, [])
@@ -293,6 +297,149 @@ pub fn Sheet::cut(
 }
 
 ///|
+/// One step's tools as the original's kernel orders what they leave (`canonical`): panel by panel,
+/// in each by the smallest corner of the outline, by x and then y of the panel's chart.
+fn Sheet::in_place_order(self : Sheet, tools : Array[Prism]) -> Array[Prism] {
+  if tools.length() < 2 {
+    return tools
+  }
+  let charts = self.charts() catch { _ => return tools }
+  let cell = (x : Double) => (x / 1.0e-7).round()
+  let keys = []
+  for k, tool in tools {
+    let place = (p : @values.Vec2) => {
+      tool.plane.origin + tool.plane.x.scale(p.x) + tool.plane.y.scale(p.y)
+    }
+    let mut key = None
+    for i, chart in charts {
+      if key is Some(_) || chart.z.cross(tool.plane.normal()).len() > 1.0e-9 {
+        continue
+      }
+      let back = chart.inverse()
+      for r in tool.regions {
+        for s in halved(r.outer.segs) {
+          let q = back.point(place(s.start()))
+          if key is None && !self.panels[i].region.holds(v2(q.x, q.y)) {
+            continue
+          }
+          let here = (i, cell(q.x), cell(q.y), k)
+          if key is None || (key is Some(least) && here < least) {
+            key = Some(here)
+          }
+        }
+      }
+    }
+    guard key is Some(key) else { return tools }
+    keys.push(key)
+  }
+  keys.sort()
+  keys.map(key => tools[key.3])
+}
+
+///|
+/// The edges of what was `drawn`, where `onto` takes the points of its plane.
+fn drawn_in(
+  drawn : (@values.Plane, Array[@values.Region2])?,
+  onto : (@values.Vec3) -> @values.Vec2,
+) -> Array[@values.Seg2] {
+  guard drawn is Some((plane, regions)) else { return [] }
+  let f = (p : @values.Vec2) => {
+    onto(plane.origin + plane.x.scale(p.x) + plane.y.scale(p.y))
+  }
+  let o = f(v2(0.0, 0.0))
+  let x = f(v2(1.0, 0.0)) - o
+  let over = x.cross2(f(v2(0.0, 1.0)) - o) < 0.0
+  let turn = @det.atan2(x.y, x.x)
+  let out = []
+  for r in regions {
+    for l in r.loops() {
+      for s in l.segs {
+        out.push(charted_seg(s, f, turn, over))
+      }
+    }
+  }
+  out
+}
+
+///|
+/// The one of `lines` that `s` lies along, in a sheet of thickness `t`.
+fn drawn_along(
+  lines : Array[@values.Seg2],
+  s : @values.Seg2,
+  t : Double,
+) -> @values.Seg2? {
+  let small = fmax(t * 1.0e-3, 1.0e-6)
+  let run = [s.start(), s.point_at(0.5), s.end()]
+  lines.iter().find_first(l => run.all(p => on_edge(l, p, small)))
+}
+
+///|
+/// `hole`, a circle clear of everything in this region, as the original draws a drill's: from the
+/// x axis round.
+fn @values.Region2::clear_circle(
+  self : @values.Region2,
+  hole : @values.Region2,
+) -> @values.Loop2? {
+  guard hole
+    is { outer: { segs: [Arc(center~, radius~, sweep~, ..)], }, holes: [], } &&
+    (sweep.abs() - TAU).abs() <= 1.0e-9 &&
+    self.holds(center) &&
+    self.loops().all(l => l.segs.all(s => off_seg(s, center) > radius + 2.0e-4)) else {
+    return None
+  }
+  Some(@values.Loop2::circle(center, radius))
+}
+
+///|
+/// `r`, which is to be taken out of a panel, so that what is left has each outline of it start at
+/// its smallest corner, by x and then y, as one read off a body does (`canonical` of
+/// solidcore-kernel/src/prism/sheet.rs): run back, the edge that ends there comes first. A
+/// circle whose wall has no name (`halves`) has a corner on either side, as on the body it was read
+/// off.
+fn from_smallest(r : @values.Region2, halves~ : Bool) -> @values.Region2 {
+  let cell = (x : Double) => (x / 1.0e-7).round()
+  let less = (a : @values.Vec2, b : @values.Vec2) => {
+    let (ax, bx) = (cell(a.x), cell(b.x))
+    ax < bx || (ax == bx && cell(a.y) < cell(b.y))
+  }
+  let turned = (l : @values.Loop2) => {
+    let segs = if halves { halved(l.segs) } else { l.segs }
+    let mut first = 0
+    for i, s in segs {
+      if less(s.end(), segs[first].end()) {
+        first = i
+      }
+    }
+    let n = segs.length()
+    ({ segs: Array::makei(n, i => segs[(first + i) % n]), } : @values.Loop2)
+  }
+  { outer: turned(r.outer), holes: r.holes.map(turned), }
+}
+
+///|
+fn nameless(walls : Array[String]?) -> Bool {
+  walls.unwrap_or([]).all(name => name == "")
+}
+
+///|
+/// Notes the wall of a drill's circle `c` in panel `i`.
+fn Sheet::drill(
+  self : Sheet,
+  i : Int32,
+  c : @values.Loop2,
+  names : Array[String]?,
+  folded : Bool,
+) -> Unit {
+  let segs = []
+  if names is Some([name, ..]) && name != "" {
+    for s in c.segs {
+      segs.push((s, name, Some(s)))
+    }
+  }
+  self.holes.push({ panel: i, segs, folded, })
+}
+
+///|
 /// Takes one tool's prism from `sheet`, a copy of this one that earlier tools may have cut.
 fn Sheet::take_prism(
   self : Sheet,
@@ -300,6 +447,8 @@ fn Sheet::take_prism(
   tool : Prism,
   flat : Flat,
   pieces : Array[(Piece, @values.Region2)],
+  drawn : (@values.Plane, Array[@values.Region2])?,
+  drilled : Bool,
 ) -> Unit raise SheetError {
   let t = self.rule.thickness
   let normal = tool.plane.normal()
@@ -339,18 +488,22 @@ fn Sheet::take_prism(
       seg,
     )
   }
-  for i, r in tool.regions {
-    let named = (seg : (@values.Seg2) -> @values.Seg2) => {
+  for k, r in tool.regions {
+    let named = (
+      seg : (@values.Seg2) -> @values.Seg2,
+      lines : Array[@values.Seg2],
+    ) => {
       let out = []
-      let mut k = 0
+      let mut i = 0
       for l in [r.outer, ..r.holes] {
         for s in l.segs {
-          if tool.walls.get(i) is Some(names) &&
-            names.get(k) is Some(n) &&
+          if tool.walls.get(k) is Some(names) &&
+            names.get(i) is Some(n) &&
             n != "" {
-            out.push((seg(s), n))
+            let s = seg(s)
+            out.push((s, n, drawn_along(lines, s, t)))
           }
-          k += 1
+          i += 1
         }
       }
       out
@@ -389,16 +542,33 @@ fn Sheet::take_prism(
         0
       } else {
         guard met[0].0 is OfPanel(i) else { raise Broken("a cut nowhere") }
-        sheet.take(i, carried(at(flat.places, i).inverse(), region))
+        let region = carried(at(flat.places, i).inverse(), region)
+        if drilled && at(sheet.panels, i).region.clear_circle(region) is Some(c) {
+          sheet.take(i, { outer: c, holes: [], })
+          sheet.drill(i, c, tool.walls.get(k), false)
+          continue
+        }
+        sheet.take(
+          i,
+          if drawn is None {
+            from_smallest(region, halves=nameless(tool.walls.get(k)))
+          } else {
+            region
+          },
+        )
         i
       }
       let back = at(flat.places, panel).inverse()
+      let place = self.laid_place().inverse()
       sheet.holes.push({
         panel,
-        segs: named(s => {
-          let one : @values.Loop2 = { segs: [seg(s)], }
-          carried(back, { outer: one, holes: [], }).outer.segs[0]
-        }),
+        segs: named(
+          s => carried_seg(back, seg(s)),
+          drawn_in(drawn, p => {
+            let q = place.point(p)
+            back.point(laid.point(v2(q.x, q.y)))
+          }),
+        ),
         folded: false,
       })
       continue
@@ -414,8 +584,25 @@ fn Sheet::take_prism(
         continue
       }
       guard through else { raise NotCovered("a pocket in a sheet") }
-      sheet.take(i, region)
-      sheet.holes.push({ panel: i, segs: named(seg), folded: true, })
+      if drilled && at(sheet.panels, i).region.clear_circle(region) is Some(c) {
+        sheet.take(i, { outer: c, holes: [], })
+        sheet.drill(i, c, tool.walls.get(k), true)
+        continue
+      }
+      sheet.take(
+        i,
+        if drawn is None {
+          from_smallest(region, halves=nameless(tool.walls.get(k)))
+        } else {
+          region
+        },
+      )
+      let back = place.inverse()
+      let lines = drawn_in(drawn, p => {
+        let q = back.point(p)
+        v2(q.x, q.y)
+      })
+      sheet.holes.push({ panel: i, segs: named(seg, lines), folded: true, })
     }
   }
 }

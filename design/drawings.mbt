@@ -55,11 +55,29 @@ fn Design::inline_drawings(self : Design) -> Array[Json] raise DesignError {
 }
 
 ///|
-/// The drawings, each as it is stored.
+/// The drawings, each as it is stored. One whose `id` comes before its `format` was last written
+/// by SolidCraft or by this port after version 21.2.
 pub fn Design::drawings(self : Design) -> Array[Json] raise DesignError {
+  self.settle_for_walls()
+  self.own_drawings()
+}
+
+///|
+fn Design::own_drawings(self : Design) -> Array[Json] raise DesignError {
   if self.drawn is Some(drawings) {
     return drawings.copy()
   }
+  let drawings = self.stored_drawings()
+  if !drawings.is_empty() && self.drawn_by_solidcraft() {
+    drawings.map(marked)
+  } else {
+    drawings
+  }
+}
+
+///|
+/// The drawings as the file has them.
+fn Design::stored_drawings(self : Design) -> Array[Json] raise DesignError {
   let inline = self.inline_drawings()
   guard self.archive is Some(archive) else {
     check_drawing_count(inline.length())
@@ -92,10 +110,14 @@ pub fn Design::drawings(self : Design) -> Array[Json] raise DesignError {
 /// Give the design other drawings in place of all it has. Each has its id in `id`. `files` are what
 /// their images name, `blobs/<SHA-256>.<extension>`; the design keeps them, and saves those a
 /// drawing names then. A plain design with any is saved as a package.
+///
+/// `checked`: what of them could be on another wall than was meant has been looked for
+/// (`drawings_of` of the package `drawing`). Otherwise each stays marked as it was.
 pub fn Design::set_drawings(
   self : Design,
   drawings : Array[Json],
   files~ : Array[(String, Bytes)] = [],
+  checked~ : Bool = true,
 ) -> Unit raise DesignError {
   check_drawing_count(drawings.length())
   // What can't be read isn't replaced: it would be lost.
@@ -114,16 +136,19 @@ pub fn Design::set_drawings(
   for file in files {
     self.files[file.0] = file.1
   }
+  let drawings = if checked { drawings.map(marked) } else { drawings.copy() }
   if self.archive is Some(_) {
-    self.drawn = Some(drawings.copy())
+    self.drawn = Some(drawings)
     self.edited = true
+    self.drawings_came()
     return
   }
   let edits = self.edits()
   if !(drawings.is_empty() &&
     edits.places.field(edits.places.root(), "drawings") is None) {
-    edits.set_field([], "drawings", Json::array(drawings.copy()))
-    self.become(self.with_edits(edits))
+    edits.set_field([], "drawings", Json::array(drawings))
+    self.become(self.with_edits(edits), tell=false)
+    self.drawings_came()
   }
 }
 
@@ -134,7 +159,18 @@ fn Design::drawing_parts(
 ) -> Array[(String, Bytes)]? raise DesignError {
   match self.drawn {
     Some(drawings) => Some(entries_of(drawings))
-    None => None
+    // The cache that shows SolidCraft wrote them goes with this save: the mark says it then.
+    None =>
+      if self.archive is Some(archive) &&
+        archive.entries.any(e => e.name.has_prefix(DRAWINGS)) &&
+        self.drawn_by_solidcraft() {
+        // Drawings that can't be read stay as they are, and don't keep the rest from being saved.
+        Some(entries_of(self.drawings())) catch {
+          _ => None
+        }
+      } else {
+        None
+      }
   }
 }
 
@@ -253,7 +289,7 @@ fn Design::packed(
     return document
   }
   let plain = self.with_text(text)
-  let drawings = plain.inline_drawings()
+  let drawings = plain.drawings()
   let canvases = plain.canvases()
   let drawn = images_of(drawings)
   let held = match parse(text) {

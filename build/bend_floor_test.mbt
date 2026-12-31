@@ -138,3 +138,45 @@ test "a step after a round cut beside a bend line" {
     floor=true,
   )
 }
+
+///|
+test "a groove that leans in a flange says so where it ends inside its thickness" {
+  cut_across(
+    [
+      (
+        #|{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"origin","name":"XY"},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[80,0],"fixed":false},{"id":"p2","pos":[80,60],"fixed":false},{"id":"p3","pos":[0,60],"fixed":false}],"curves":[{"id":"e0","type":"line","a":0,"b":1,"construction":false},{"id":"e1","type":"line","a":1,"b":2,"construction":false},{"id":"e2","type":"line","a":2,"b":3,"construction":false},{"id":"e3","type":"line","a":3,"b":0,"construction":false}]}}
+      ),
+      (
+        #|{"id":2,"name":"S2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
+      ),
+      (
+        #|{"id":3,"name":"S3","type":"sheet_flange","suppressed":false,"edges":[[40.0,60,0]],"height":"25","angle":"89 deg","position":"outside","radius":"3"}
+      ),
+      (
+        #|{"id":4,"name":"C4","type":"cylinder","base":["36","60.01","-90"],"axis":[0,0,1],"radius":"4","height":"180","operation":"cut"}
+      ),
+    ],
+    16825.762,
+    14443.743,
+    floor=true,
+  )
+  cut_across(
+    [
+      (
+        #|{"id":1,"name":"Sk1","type":"sketch","suppressed":false,"plane":{"type":"origin","name":"XY"},"sketch":{"constraints":[],"counters":{},"points":[{"id":"p0","pos":[0,0],"fixed":false},{"id":"p1","pos":[80,0],"fixed":false},{"id":"p2","pos":[80,60],"fixed":false},{"id":"p3","pos":[0,60],"fixed":false}],"curves":[{"id":"e0","type":"line","a":0,"b":1,"construction":false},{"id":"e1","type":"line","a":1,"b":2,"construction":false},{"id":"e2","type":"line","a":2,"b":3,"construction":false},{"id":"e3","type":"line","a":3,"b":0,"construction":false}]}}
+      ),
+      (
+        #|{"id":2,"name":"S2","type":"sheet_base","suppressed":false,"sketch":1,"profiles":{"type":"all"},"body_names":["P"],"flip":false}
+      ),
+      (
+        #|{"id":3,"name":"S3","type":"sheet_flange","suppressed":false,"edges":[[40.0,60,0]],"height":"25","angle":"88 deg","position":"outside","radius":"3"}
+      ),
+      (
+        #|{"id":4,"name":"C4","type":"cylinder","base":["36","60.01","-90"],"axis":[0,0,1],"radius":"4","height":"180","operation":"cut"}
+      ),
+    ],
+    16855.407,
+    14470.957,
+    floor=true,
+  )
+}

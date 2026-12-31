@@ -320,3 +320,42 @@ test "every edge and face is found by its name, and by the one of version 21 wit
   assert_true(faces > 0)
   said_of_picks.val = []
 }
+
+///|
+/// A flange by the outer edge of another one whose name has no number, with a pick left at the
+/// sheet's old edge: the name has meant the same in every version, so it decides.
+test "a sheet's edge named by roles alone keeps to its name wherever the pick lies" {
+  let (m, notes) = like_edge_body(
+    (
+      #|{"format": "solidcraft/99", "name": "f46", "units": "mm", "params": [], "sheet": {"active": "M", "rules": [{"name": "M", "thickness": "3 mm", "bend_radius": "2 mm", "k_factor": "0.5", "gap": "Thickness", "relief_width": "Thickness", "relief_depth": "Thickness * 0.5", "corner_relief": "Thickness * 4.0", "corner_relief_shape": "round", "hem_gap": "0.01 mm"}]}, "features": [
+      #|{"id": 1, "name": "S1", "type": "sketch", "suppressed": false, "plane": {"type": "origin", "name": "XY"}, "sketch": {"constraints": [], "counters": {}, "points": [{"id": "q0", "pos": [0, 0], "fixed": false}, {"id": "q1", "pos": [91, 0], "fixed": false}, {"id": "q2", "pos": [91, 67], "fixed": false}, {"id": "q3", "pos": [0, 67], "fixed": false}], "curves": [{"id": "l0", "type": "line", "a": 0, "b": 1, "construction": false}, {"id": "l1", "type": "line", "a": 1, "b": 2, "construction": false}, {"id": "l2", "type": "line", "a": 2, "b": 3, "construction": false}, {"id": "l3", "type": "line", "a": 3, "b": 0, "construction": false}]}},
+      #|{"id": 2, "name": "S2", "type": "sheet_base", "suppressed": false, "sketch": 1, "profiles": {"type": "all"}, "body_names": ["P"], "flip": false},
+      #|{"id": 3, "name": "S3", "type": "sheet_flange", "suppressed": false, "edges": [[45.5, 0, 3], [91, 33.5, 3]], "height": "29", "angle": "60 deg", "position": "outside", "flip": true},
+      #|{"id": 4, "name": "S4", "type": "sheet_corner_join", "suppressed": false, "covering": "F3:bend.inner:F2:side:l1|F3:bottom:F2:side:l1", "covered": "F3:bend.inner:F2:side:l0|F3:bottom:F2:side:l0", "kind": "butt"},
+      #|{"id": 5, "name": "S5", "type": "sheet_flange", "suppressed": false, "edges": [[45.5, 0, 3]], "edge_names": ["F3:far:F2:side:l0|F3:bottom:F2:side:l0"], "height": "12", "angle": "90 deg", "position": "inside"}
+      #|], "next_id": 6}
+    ),
+    "P",
+  )
+  assert_true(notes.is_empty())
+  assert_true((m.volume / 35470.0066556 - 1.0).abs() < 1.0e-6)
+  assert_true((m.area / 25137.8816783 - 1.0).abs() < 1.0e-6)
+}
+
+///|
+test "names of an edge between two pieces of one wall" {
+  let wall : Array[String] = [
+    "F5:bore:side:0#1|F5:bore:side:0#2", "F5:bore:side:0@F6.1#1|F5:bore:side:0@F6.1#2",
+    "F12:point:p1:bore:side:0#1|F12:point:p1:bore:side:0#2~1", "F8:face:14|F8:face:15",
+  ]
+  for name in wall {
+    assert_true(parts_one_wall(name), msg=name)
+  }
+  let others : Array[String] = [
+    "F5:bore:side:0#1|F2:top", "F5:bore:side:0|F5:bore:side:1", "F8:face:14|F9:face:15",
+    "F8:face:14|F2:top",
+  ]
+  for name in others {
+    assert_true(!parts_one_wall(name), msg=name)
+  }
+}

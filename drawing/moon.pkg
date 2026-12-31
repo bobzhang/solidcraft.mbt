@@ -38,3 +38,7 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
 }
+
+import {
+  "bobzhang/solidcraft/timeline",
+} for "wbtest"

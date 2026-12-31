@@ -135,7 +135,13 @@ pub fn Drawing::inspect(
         if note.on is View(view) && note.ends.length() > note.branches {
           let end = note.ends[0]
           let point = Some(
-            self.source_bodies(self.resolve(view), bodies).note_end(end),
+            {
+              let own = self.source_bodies(self.resolve(view), bodies)
+              if note.hardware is Some(hole) {
+                ignore(own.hardware_now(hole))
+              }
+              own.note_end(end)
+            },
           ) catch {
             _ => None
           }

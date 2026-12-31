@@ -826,6 +826,70 @@ fn Run::follow_link(
     // saved without its edges' names
     return edges_by_place(plane, sketch, curves, all, placed)
   }
+  let by_name = (placed : Map[Int32, @values.Vec2]) => {
+    self.edges_by_name(f, plane, sketch, curves, names, all, at, placed)
+  }
+  if !self.renamed_in_sheets(names) {
+    return by_name(placed)
+  }
+  // Up to version 21 other edges had these names: where each curve was tells.
+  let (named, lain) = (placed.copy(), placed.copy())
+  let on = by_name(named)
+  let took = if edges_by_place(plane, sketch, curves, all, lain) is Some(_) {
+    if !(on is Some(_)) ||
+      lain
+      .iter()
+      .any(x => !(named.get(x.0) is Some(q) && (q - x.1).len() <= SAME_POINT)) {
+      say_of_pick("edge", names[0])
+    }
+    lain
+  } else {
+    guard on is Some(_) else { return None }
+    say_of_pick("edge", names[0])
+    named
+  }
+  for i, p in took {
+    placed[i] = p
+  }
+  Some(())
+}
+
+///|
+/// Whether a face of sheet metal here may have had another name up to version 21, which is in one
+/// of `names`, of faces or edges.
+fn Run::renamed_in_sheets(self : Run, names : Array[String]) -> Bool {
+  let makers = self.makers()
+  let sides = []
+  for name in names {
+    for way in ways_to_split(strip_edge_number(name)) {
+      sides.push(way.0)
+      sides.push(way.1)
+    }
+    if !name.contains("|") {
+      sides.push(name)
+    }
+  }
+  self.bodies.any(body => {
+    body.shape.metal is Some(_) &&
+    body.shape.faces.any(face => {
+      sides.any(side => side != "" && makers.may_have_been(face, side))
+    })
+  })
+}
+
+///|
+/// `follow_link` for an outline saved with the names of its edges.
+fn Run::edges_by_name(
+  self : Run,
+  f : Feature,
+  plane : @values.Plane,
+  sketch : @sketch.Sketch,
+  curves : Array[Int32],
+  names : Array[String],
+  all : Array[@brep.Edge],
+  at : @values.Vec3,
+  placed : Map[Int32, @values.Vec2],
+) -> Unit? {
   guard !curves.is_empty() &&
     curves.length() == names.length() &&
     all.length() == names.length() &&

@@ -38,17 +38,23 @@ fn id_json(id : UInt64) -> Json {
 }
 
 ///|
-/// The drawing with fields of its record changed, read and checked again.
+/// The drawing with fields of its record changed, read and checked again. What is to be looked at
+/// stays so while it is on the same edges and faces, unless the items are taken `as_given`.
 fn Drawing::with_fields(
   self : Drawing,
   changes : Array[(String, Json)],
   new~ : ArrayView[ImageFile] = [],
+  as_given~ : Bool = false,
 ) -> Drawing raise DrawingError {
   let record = self.record.copy()
   for change in changes {
     // What isn't there is saved as nothing.
     if change.1 is Null {
       record.remove(change.0)
+    } else if change.1 is Array(items) &&
+      !as_given &&
+      on_model.iter().any(one => one.0 == change.0) {
+      record[change.0] = still_to_check(self.stored(change.0), items)
     } else {
       record[change.0] = change.1
     }

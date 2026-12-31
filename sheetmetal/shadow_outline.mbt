@@ -156,6 +156,20 @@ fn ShadowReader::assemble(
 }
 
 ///|
+/// Whether a point next to an end is so near it, beside the next one, that a curve through the
+/// points turns back there. How far depends on where the original has its points on the edge.
+fn turns_back(points : Array[@values.Vec2]) -> Bool {
+  let n = points.length()
+  let near = (a : Int32, b : Int32, c : Int32) => {
+    match (points.get(a), points.get(b), points.get(c)) {
+      (Some(a), Some(b), Some(c)) => a.dist2(b) < 0.3 * b.dist2(c)
+      _ => false
+    }
+  }
+  n > 3 && (near(0, 1, 2) || near(n - 1, n - 2, n - 3))
+}
+
+///|
 /// A chain of pieces as segments in the flat; None for an open one of no length.
 fn ShadowReader::path_of(
   self : ShadowReader,
@@ -175,28 +189,21 @@ fn ShadowReader::path_of(
       runs.push(Exact(segs, piece.wall))
       continue
     }
-    let in_flat = (p : @values.Vec3) => {
+    let points = piece.points.map(p => {
       guard self.sheet.read(p) is Some((_, d)) else { raise self.broken() }
       d.at
+    })
+    if self.sheet.rolled() && turns_back(points) {
+      raise NotCovered(
+        "a cut on \{self.name} of a rolled sheet that SolidCraft lays flat with a kink at a corner",
+      )
     }
-    let even = (p : @values.Vec3?) => {
-      match p {
-        Some(p) => Some(in_flat(p))
-        None => None
-      }
-    }
-    let points = even_points(
-      piece.points.map(in_flat),
-      (even(piece.even.0), even(piece.even.1)),
-      self.tol,
-    )
     if c.1 {
       points.rev_in_place()
     }
     runs.push(Through(points, piece.wall))
   }
-  // a fold straight through the sheet is a point of the flat
-  runs = runs.filter(r => r.extent() > fmax(self.tol * 1.0e-3, WELD))
+  runs = runs.filter(r => r.extent() > self.tol * 1.0e-3)
   if runs.is_empty() {
     if closed {
       raise self.broken()
@@ -258,61 +265,6 @@ fn ShadowReader::path_of(
   }
   guard !segs.is_empty() else { raise self.broken() }
   Some({ segs, joins: runs.map(r => r.ends().0), })
-}
-
-///|
-/// The points of an outline's piece without a sample so close beside an end that it is the same within
-/// `tol`, or that the cubics through them turn back there and cross the next stretch: `even` has the
-/// points of its edge to take in place of the first and the last such sample; without one it is left
-/// out. The original keeps it.
-fn even_points(
-  points : Array[@values.Vec2],
-  even : (@values.Vec2?, @values.Vec2?),
-  tol : Double,
-) -> Array[@values.Vec2] raise SheetError {
-  let points = points.copy()
-  // whether a cubic starts or ends against the way it goes
-  let back = (s : @values.Seg2) => {
-    match s {
-      Cubic(p0~, p1~, p2~, p3~) => {
-        let chord = p3 - p0
-        (p1 - p0).dot2(chord) < 0.0 || (p3 - p2).dot2(chord) < 0.0
-      }
-      _ => false
-    }
-  }
-  let mut even = even
-  while points.length() >= 4 {
-    let segs = curve_through(points)
-    let (n, m) = (points.length(), segs.length())
-    if m < 3 {
-      break
-    }
-    let close = (a : Int32, b : Int32, c : Int32) => {
-      points[a].dist2(points[b]) < 0.25 * points[b].dist2(points[c])
-    }
-    let same = (a : Int32, b : Int32) => points[a].dist2(points[b]) <= tol
-    if (same(0, 1) || back(segs[0]) || back(segs[1])) && close(0, 1, 2) {
-      match even.0 {
-        Some(p) => points[1] = p
-        None => points.remove(1) |> ignore
-      }
-      even = (None, even.1)
-    } else if (same(n - 1, n - 2) || back(segs[m - 1]) || back(segs[m - 2])) &&
-      close(n - 1, n - 2, n - 3) {
-      match even.1 {
-        Some(p) => points[n - 2] = p
-        None => points.remove(n - 2) |> ignore
-      }
-      even = (even.0, None)
-    } else {
-      break
-    }
-  }
-  if points is [a, b, c] && (a.dist2(b) <= tol || b.dist2(c) <= tol) {
-    return [a, c]
-  }
-  points
 }
 
 ///|

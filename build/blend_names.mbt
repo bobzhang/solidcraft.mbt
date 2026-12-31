@@ -249,7 +249,8 @@ fn corner_origins(
 
 ///|
 /// Whether the saved name `name` is of this very band, by another of the edges it comes from. One
-/// without the faces around it may be the name another of `faces` had up to version 21.
+/// that another of `faces` has is of that one, and one without the faces around it may be the name
+/// another had up to version 21.
 fn FaceName::same_band(
   self : FaceName,
   name : String,
@@ -260,12 +261,12 @@ fn FaceName::same_band(
   order_out(self.name, false) == order_out(name, false) &&
   split_piece(name) is (stem, _, _) &&
   self.aliases.contains(stem) &&
-  (stem != name || !faces.any(f => f.name != name && f.before() == name))
+  !faces.any(f => f.name == name || (stem == name && f.before() == name))
 }
 
 ///|
 /// Which of the things that were called `name` up to version 21 the pick means: the one it is on,
-/// else the one that had this very name. `called`: each with that name, `far` from the pick.
+/// where it is on several or none the one that had this very name. `called`: each with that name, `far` from the pick.
 fn meant_then(
   called : Array[(Int32, String)],
   name : String,
@@ -282,7 +283,15 @@ fn meant_then(
         [(i, _)] => Some(i)
         _ => None
       }
-    _ => None
+    // On two at once, as beside the line where they meet.
+    [(_, d), ..] =>
+      match
+        near.filter(x => {
+          !(x.1 > 2.0 * d + reach * 1.0e-3) && called.contains((x.0, name))
+        }) {
+        [(i, _)] => Some(i)
+        _ => None
+      }
   }
 }
 
@@ -344,8 +353,23 @@ fn EdgeTable::of_former_band(
   near : @values.Vec3,
   found : Lookup,
 ) -> Lookup {
-  if found is One(_) || !name.contains(":blend(") {
+  if found is One(hit) &&
+    (
+      hit.on_point ||
+      name.contains(":blend(") ||
+      !name.contains("#") ||
+      self.names[hit.edge] == name
+    ) {
     return found
+  }
+  if !name.contains(":blend(") {
+    let ways = ways_to_split(strip_edge_number(edge_written_now(name)))
+    // Another piece than the one named so may lie under the pick.
+    return if found is (Gone | Unsure | One(_)) {
+      self.of_former_faces(name, ways, near).unwrap_or(found)
+    } else {
+      found
+    }
   }
   let ways = ways_to_split(strip_edge_number(name))
   let called = []
@@ -383,6 +407,42 @@ fn EdgeTable::of_former_band(
         found
       }
   }
+}
+
+///|
+/// The edge at `near`, where its faces were called as one of `ways` has them up to version 21.
+fn EdgeTable::of_former_faces(
+  self : EdgeTable,
+  name : String,
+  ways : Array[(String, String)],
+  near : @values.Vec3,
+) -> Lookup? {
+  let renamed = (face : FaceName, side : String) => {
+    self.makers.may_have_been(face, side)
+  }
+  let called = (face : FaceName, side : String) => {
+    renamed(face, side) || strip_piece(face.name) == strip_piece(side)
+  }
+  let on = []
+  for i, sides in self.sides {
+    guard sides is [a, b] else { continue }
+    let (x, y) = (self.faces[a], self.faces[b])
+    // Pieces were named otherwise where a round rim lies between them.
+    let round = name.contains("#") &&
+      self.brep.edges[i].curve is (Circle(..) | Ellipse(..))
+    let meant = (u : String, v : String) => {
+      called(x, u) && called(y, v) && (round || renamed(x, u) || renamed(y, v))
+    }
+    if ways.any(way => meant(way.0, way.1) || meant(way.1, way.0)) {
+      on.push((i, self.distance(i, near)))
+    }
+  }
+  guard picked_instead(@double.infinity, on, self.reach(), self.size)
+    is Some([edge]) else {
+    return None
+  }
+  say_of_pick("edge", name)
+  Some(One({ edge, point: near, verified: false, on_point: true, }))
 }
 
 ///|
@@ -455,7 +515,103 @@ fn FaceFinder::of_former_band(
       return At(b, i)
     }
   }
+  if found is Gone {
+    return self.of_former_name(bodies, name, p).unwrap_or(found)
+  }
   found
+}
+
+///|
+/// What `found` is of a sheet's face by a name that up to version 21 was often another one's: a pick
+/// that lies on one other face tells which. A name that is certain keeps its face, with a word.
+fn FaceFinder::of_other_face(
+  self : FaceFinder,
+  bodies : Array[Int32],
+  name : String,
+  p : @values.Vec3,
+  found : FaceLookup,
+) -> FaceLookup raise Failure {
+  guard found is At(body, face) &&
+    self.table(body) is table &&
+    table.makers.sheets &&
+    table.may_mean_another(name) else {
+    return found
+  }
+  let off = face_distances(table.brep, p).get(face).unwrap_or(0.0)
+  guard off > fmax(table.size * 1.0e-6, 1.0e-6) else { return found }
+  let far = []
+  for b in bodies {
+    for i, d in face_distances(self.table(b).brep, p) {
+      far.push(((b, i), d))
+    }
+  }
+  let least = far.fold(init=@double.infinity, (least, x) => fmin(least, x.1))
+  guard least <= fmin(on_reach(table.size), off / 4.0) else { return found }
+  let there = far.filter(x => {
+    x.1 <= 4.0 * least + fmax(table.size * 1.0e-6, 1.0e-6)
+  })
+  say_of_pick("face", name)
+  if table.faces[face].name == name && table.faces[face].verified {
+    return found
+  }
+  match there {
+    [((b, i), _)] => At(b, i)
+    _ => Several
+  }
+}
+
+///|
+/// The face of `bodies` that was called `name` up to version 21, where the pick is on it: one that
+/// had this name, or the one piece of the same face, whose pieces have been told apart otherwise.
+fn FaceFinder::of_former_name(
+  self : FaceFinder,
+  bodies : Array[Int32],
+  name : String,
+  p : @values.Vec3,
+) -> FaceLookup? raise Failure {
+  let pieces = []
+  for b in bodies {
+    let table = self.table(b)
+    if table.changed_places(name, p) is Some(i) {
+      say_of_pick("face", name)
+      return Some(At(b, i))
+    }
+    if table.piece_under(name, p) is Some(i) {
+      pieces.push((b, i))
+    }
+  }
+  guard pieces is [(b, i)] else { return None }
+  say_of_pick("face", name)
+  Some(At(b, i))
+}
+
+///|
+/// The one piece of the face of which `name` calls a piece that the pick is on; for a number of a
+/// step's faces, the one of them all that it is on.
+fn EdgeTable::piece_under(
+  self : EdgeTable,
+  name : String,
+  p : @values.Vec3,
+) -> Int32? raise Failure {
+  let stem = strip_piece(name)
+  let maker = numbered_maker(name)
+  guard self.makers.sheets && (stem != name || maker is Some(_)) else {
+    return None
+  }
+  let far = face_distances(self.brep, p)
+  let on = Array::makei(self.faces.length(), i => i).filter(i => {
+    (
+      strip_piece(self.faces[i].name) == stem ||
+      (maker is Some(_) && numbered_maker(self.faces[i].name) == maker)
+    ) &&
+    far.get(i) is Some(d) &&
+    d <= on_reach(self.size)
+  })
+  if on is [one] {
+    Some(one)
+  } else {
+    None
+  }
 }
 
 ///|

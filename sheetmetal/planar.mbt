@@ -6,6 +6,14 @@
 const SAME : Double = 1.0e-7
 
 ///|
+/// How far off the line through both the corner of two joined lines may lie (`ZONE_TOL_3D`).
+const JOINED : Double = 1.0e-5
+
+///|
+/// The sine of the most they may turn there: `ANG_TOL_DEG`, half a degree.
+const RUNS_ON : Double = 0.008726535498373935
+
+///|
 /// The corners of flat outlines, those nearer than `SAME` made one.
 priv struct Corners {
   points : Array[@values.Vec2]
@@ -775,8 +783,10 @@ fn chained(
 ///|
 /// The pieces of one edge that follow each other made one again, and edges in one line. Two arcs
 /// round one circle stay two, and a whole circle stays parted where it starts, as the original's
-/// kernel leaves them.
-fn rejoined(run : Array[Bit]) -> Array[@values.Seg2] {
+/// kernel leaves them. `sides` is how many edges the first of the two sides had: where one of its
+/// lines meets one of the other's, they are one as `prepare_vertex_join` of
+/// solidcore-kernel/src/topology/brep/p5.rs takes them to be.
+fn rejoined(run : Array[Bit], sides : Int32) -> Array[@values.Seg2] {
   let joins = (x : @values.Seg2, y : @values.Seg2) => {
     match (x, y) {
       (Line(a~, b~), Line(a=c, b=d)) => {
@@ -805,7 +815,23 @@ fn rejoined(run : Array[Bit]) -> Array[@values.Seg2] {
       _ => x
     }
   }
+  let runs_on = (x : Bit, y : Bit) => {
+    guard (x.from < sides) != (y.from < sides) &&
+      x.seg is Line(a~, b~) &&
+      y.seg is Line(a=c, b=d) &&
+      (d - a).unit2() is Some(whole) &&
+      (b - a).unit2() is Some(u) &&
+      (d - c).unit2() is Some(v) else {
+      return false
+    }
+    u.dot2(v) > 0.0 &&
+    u.cross2(v).abs() <= RUNS_ON &&
+    (b - a).cross2(whole).abs() <= JOINED
+  }
   let joins = (x : Bit, y : Bit) => {
+    if runs_on(x, y) {
+      return true
+    }
     (x.seg is Line(..) || (x.from == y.from && (x.order - y.order).abs() == 1)) &&
     joins(x.seg, y.seg)
   }
@@ -1089,7 +1115,9 @@ fn combine(
   if kept.is_empty() && whole.is_empty() {
     return []
   }
-  nested([..chained(kept, corners).map(rejoined), ..whole])
+  nested(
+    [..chained(kept, corners).map(run => rejoined(run, ea.length())), ..whole],
+  )
 }
 
 ///|

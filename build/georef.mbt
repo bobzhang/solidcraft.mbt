@@ -110,6 +110,9 @@ fn Run::found_faces(
   let mut exact = false
   let out = []
   let bands = []
+  let mut doubt = false
+  let mut off = false
+  let mut elsewhere = false
   for body in self.bodies {
     if on is Some(on) && on != body.name {
       continue
@@ -118,32 +121,69 @@ fn Run::found_faces(
       loose = true
       continue
     }
+    let by = self.seen_from(f, body)
+    let p = into_body(by, at)
     if name.contains(":blend(") {
-      let by = self.seen_from(f, body)
-      let p = into_body(by, at)
       if table.former_band(name, p) is Some(i) {
         let face = table.brep.faces[i]
         bands.push({ body, brep: table.brep, face, by, at: p, })
+        doubt = doubt || table.faces[i].name != name
+      }
+    } else if table.faces.any(n => table.makers.may_have_been(n, name)) {
+      // Up to version 21 another face was called so: the pick tells, else the name as it is now.
+      match table.changed_places(name, p) {
+        Some(i) => {
+          let face = table.brep.faces[i]
+          bands.push({ body, brep: table.brep, face, by, at: p, })
+          doubt = true
+          elsewhere = true
+        }
+        None => off = off || !table.on_named(name, p)
       }
     }
     for i, face in table.brep.faces {
       match table.level(i, name) {
         None => ()
         Some(level) if level.exactly() => {
-          if level is Exact &&
-            !table.faces.any(n => n.name != name && n.before() == name) {
+          if level is Exact && !table.faces.any(n => n.was(name)) {
             exact = true
           }
-          let by = self.seen_from(f, body)
-          out.push({ body, brep: table.brep, face, by, at: into_body(by, at), })
+          out.push({ body, brep: table.brep, face, by, at: p, })
         }
         Some(_) => loose = true
       }
     }
   }
-  if !exact && bands is [band] {
-    say_of_pick("face", name)
+  if (elsewhere || !exact) && bands is [band] {
+    if doubt {
+      say_of_pick("face", name)
+    }
     return [band]
+  }
+  if off && !out.is_empty() {
+    say_of_pick("face", name)
+  }
+  // The piece of the face that the pick is on, its pieces told apart otherwise than up to version 21.
+  if !exact && (loose || out.is_empty()) {
+    let under = []
+    for body in self.bodies {
+      if on is Some(on) && on != body.name {
+        continue
+      }
+      guard EdgeTable::of(body.shape, makers=self.makers()) is Some(table) else {
+        continue
+      }
+      let by = self.seen_from(f, body)
+      let p = into_body(by, at)
+      if table.piece_under(name, p) is Some(i) {
+        let face = table.brep.faces[i]
+        under.push({ body, brep: table.brep, face, by, at: p, })
+      }
+    }
+    if under is [_] {
+      say_of_pick("face", name)
+      return under
+    }
   }
   // The body named may be another piece than SolidCraft names so.
   let other = on is Some(on) &&

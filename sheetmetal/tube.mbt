@@ -410,6 +410,15 @@ fn Skins::rolled_panel(
     Taper(c) => self.wound_chart(f, p => c.params(p))
     _ => raise Broken("a face that is no roll")
   }
+  // SolidCraft drops such a hole from the sheet it makes.
+  for l in at(self.body.faces, f).loops {
+    if l is Edges(edges=[u]) &&
+      chart.holes.any(h => {
+        along.any(x => x.edge == u.edge && x.segs.length() == h.segs.length())
+      }) {
+      raise NotCovered("a rolled panel with a round hole in it")
+    }
+  }
   let (lo, hi) = box_of_segs(chart.outer.segs)
   let angle = hi.y - lo.y
   guard angle > 0.0 && angle <= TAU + 1.0e-6 else {
@@ -580,6 +589,34 @@ fn RolledPanel::seams(
 }
 
 ///|
+/// Refuses a cone that closes along a seam and is more than a plain ring, or is converted leaning
+/// every way: SolidCraft doesn't find the seam on its outline there.
+fn Skins::refuse_cone_seam(
+  self : Skins,
+  roll : RolledPanel,
+  name : String,
+  recognizing : Bool,
+) -> Unit raise SheetError {
+  guard roll.panel.wound is Some({ form: Cone(_), .. }) else { return }
+  let twice = (e : Int32) => roll.laid.filter(u => u.0 == e).length() == 2
+  guard roll.laid.iter().find_first(u => twice(u.0)) is Some((e, _)) else {
+    return
+  }
+  let way = roll.place.z
+  let leans = way.x.abs() > 1.0e-9 &&
+    way.y.abs() > 1.0e-9 &&
+    way.z.abs() > 1.0e-9
+  let ring = roll.panel.region.holes.is_empty() &&
+    roll.laid.length() == 4 &&
+    roll.laid.all(u => twice(u.0) || u.1.all(s => s is Arc(..)))
+  if !ring || (leans && !recognizing) {
+    raise Refused(
+      "the edge at \{spot(at(self.rims, e).point(0.5))} on `\{name}` can't be cut open: a rip's edge is not on its panel's outline. To convert the body, pick it as a bend, or skip one of the faces beside it",
+    )
+  }
+}
+
+///|
 /// The sheet of the one rolled face `f`, cut open along its own seam where it closes.
 fn Skins::tube(
   self : Skins,
@@ -587,8 +624,10 @@ fn Skins::tube(
   f : Int32,
   name_of : (Int32) -> String raise SheetError,
   feature : String,
+  recognizing~ : Bool,
 ) -> Sheet raise SheetError {
   let roll = self.rolled_panel(rule, f, 0, name_of, feature)
+  self.refuse_cone_seam(roll, name_of(f), recognizing)
   {
     rule,
     place: roll.place,

@@ -259,12 +259,51 @@ fn Reader::check_openings(self : Reader, f : Int32) -> Unit raise SheetError {
 }
 
 ///|
+/// Whether these faces are a round pocket, stud or hole alone, its floor or top with it, or one with
+/// another round wall running into it.
+fn Skins::round_part(
+  self : Skins,
+  faces : Array[Int32],
+) -> Bool raise SheetError {
+  let near = self.tol * 10.0
+  let mut wall : Barrel? = None
+  let mut first = -1
+  let mut stepped = false
+  let mut alone = true
+  for f in faces {
+    guard at(self.skins, f) is Round(o) else { continue }
+    guard wall is Some(c) else {
+      wall = Some(o)
+      first = f
+      continue
+    }
+    let same = o.axis.cross(c.axis).len() <= 1.0e-6 &&
+      (o.origin - c.origin).cross(c.axis).len() <= near &&
+      (o.radius - c.radius).abs() <= near
+    alone = alone && same
+    stepped = stepped || (!same && at(self.beside, f).any(x => x.1 == first))
+  }
+  guard wall is Some(c) else { return false }
+  for f in faces {
+    alone = alone &&
+      (match at(self.skins, f) {
+        Round(_) => true
+        Plain(p) => p.place.z.cross(c.axis).len() <= 1.0e-6
+        _ => false
+      })
+  }
+  alone || stepped
+}
+
+///|
 /// Every face of the body is one of the sheet's: on the side `front`, behind it, or a rim between
-/// the two, or of what is sunk into either. Another, as of a boss on the other side, isn't covered.
+/// the two, or of what is sunk into either. Another, as of a boss, isn't covered on a flat wall. On
+/// a roll's edge it is passed over, as in SolidCraft: what is left in the sheet of each is returned.
 fn Reader::check_whole(
   self : Reader,
   front : Array[Bool],
-) -> Unit raise SheetError {
+) -> Array[String] raise SheetError {
+  let uneven : Array[Bool] = Array::make(self.skins.skins.length(), false)
   let s = self.skins
   let n = s.skins.length()
   let near = s.tol * 10.0
@@ -309,11 +348,65 @@ fn Reader::check_whole(
         })
     }
     if !level {
+      put(uneven, g, true)
+    }
+  }
+  let out = []
+  let seen : Array[Bool] = Array::make(n, false)
+  for g in 0..<n {
+    guard at(uneven, g) && !at(seen, g) else { continue }
+    // The floor or the top, and the walls round it.
+    let part = [g]
+    put(seen, g, true)
+    let mut open = false
+    let mut beside = false
+    let mut rolled = false
+    let on : Set[Int32] = Set([])
+    let mut i = 0
+    while i < part.length() {
+      for x in at(s.beside, at(part, i)) {
+        let h = x.1
+        if at(front, h) || at(back, h) {
+          beside = true
+          on.insert(h)
+          rolled = rolled || at(s.skins, h) is (Round(_) | Taper(_))
+          open = open || at(front, h)
+        } else if !at(seen, h) {
+          put(seen, h, true)
+          part.push(h)
+        }
+      }
+      i += 1
+    }
+    if beside && !rolled {
       raise NotCovered(
         "recognising sheet metal with a part that is no even sheet at \{spot(s.point_of(g))}",
       )
     }
+    // Its rim one closed edge within a roll: SolidCraft fails to outline what is left of that, but
+    // where the sheet goes on behind it on a cone; and it can't sew what two that meet leave.
+    if on.to_array() is [f, .. more] &&
+      more
+      .iter()
+      .all(h => {
+        (at(self.behind, f) is Some((_, o)) && o == h) ||
+        (at(self.behind, h) is Some((_, o)) && o == f)
+      }) &&
+      (at(s.skins, f) is Round(_) || open) &&
+      s.round_part(part) {
+      raise Refused(
+        "the part at \{spot(s.point_of(g))} is no even sheet, and SolidCraft can't read a round one within a roll either. Make it after this step",
+      )
+    }
+    out.push(
+      if open {
+        "the part at \{spot(s.point_of(g))} is no even sheet: the sheet is cut away there all through, as in SolidCraft. To keep what is made there, make it after this step"
+      } else {
+        "the part at \{spot(s.point_of(g))} is no even sheet: the sheet goes on there without it, as in SolidCraft. To keep it, make it after this step"
+      },
+    )
   }
+  out
 }
 
 ///|
@@ -984,6 +1077,7 @@ pub fn from_faces(
     }
   }
 
+  let uneven = []
   // One rolled face alone.
   if taken.filter(x => x).length() == 1 &&
     taken.search_by(x => x) is Some(f) &&
@@ -993,10 +1087,11 @@ pub fn from_faces(
       if openings.any(o => !o.is_empty()) {
         raise NotCovered("recognising sheet metal rolled with a recess in it")
       }
-      read.check_whole(side)
+      uneven.append(read.check_whole(side))
     }
-    let sheet = s.tube(rule, f, name_of, feature)
+    let sheet = s.tube(rule, f, name_of, feature, recognizing~)
     let notes = []
+    notes.append(uneven)
     if own is Some(own) && (own - t).abs() > tol {
       notes.push(
         "the body is \{decimals(own, 3)} mm thick: the sheet is the rule's \{decimals(t, 3)} mm",
@@ -1220,11 +1315,7 @@ pub fn from_faces(
     roles.push((e, x, y, if bent.contains(e) { Bend } else { Cut }))
   }
   if taken.mapi((f, on) => on && is_roll(f)).contains(true) {
-    if recognizing {
-      raise NotCovered(
-        "recognising sheet metal with a rolled face that ends in the open",
-      )
-    }
+
   }
   for p in bends {
     let mut between = false
@@ -1319,7 +1410,7 @@ pub fn from_faces(
     for f in order {
       read.check_openings(f)
     }
-    read.check_whole(side)
+    uneven.append(read.check_whole(side))
   }
   let index = (f : Int32) => {
     match order.search(f) {
@@ -1658,6 +1749,16 @@ pub fn from_faces(
     mids.push(rim.point(0.5))
   }
   for r in rolls {
+    // the original can't sew the parts of a cone parted along a line
+    if r.1.panel.wound is Some({ form: Cone(_), .. }) &&
+      rolls.any(q => {
+        q.0 != r.0 &&
+        q.1.panel.wound is Some({ form: Cone(_), .. }) &&
+        q.1.laid.any(u => r.1.laid.any(v => v.0 == u.0))
+      }) {
+      raise NotCovered("a cone in several faces side by side")
+    }
+    s.refuse_cone_seam(r.1, name_of(r.0), recognizing)
     for j in r.1.seams(index(r.0), rule.gap) {
       let place = at(places, j.a.panel)
       joints.push(j)
@@ -1904,6 +2005,7 @@ pub fn from_faces(
   sheet.name_reliefs(feature, order.map(name_of))
 
   let notes = []
+  notes.append(uneven)
   if own is Some(own) && (own - t).abs() > tol {
     notes.push(
       "the body is \{decimals(own, 3)} mm thick: the sheet is the rule's \{decimals(t, 3)} mm",

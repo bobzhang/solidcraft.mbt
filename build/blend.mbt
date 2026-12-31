@@ -1153,6 +1153,7 @@ fn Run::blended(
         allow_nearest~,
         tangent_chain=chain,
         keep_edges~,
+        exact_walls=self.exact_walls(f, target.name),
       )
     }
   } catch {
@@ -1203,12 +1204,23 @@ fn Run::blended(
   }
   let points = points_in(f.fields.get("edges")).unwrap_or([])
   let saved = f.names("edge_names")
+  // Where these can't be told, as beside earlier rounds, the bands go by the edges they took up.
+  let picked = @dress.blended_edges(
+    brep,
+    picks,
+    face_names~,
+    allow_nearest~,
+    tangent_chain=chain,
+  ) catch {
+    _ => []
+  }
   let names = dressed_names(
     target.shape,
     brep,
     made,
     self.document.format >= 29,
     f.id,
+    picked~,
     unfound=c => {
       let mut k = 0
       for i, p in points {

@@ -305,17 +305,7 @@ fn split_cells(
       if k >= cells.length() - loose {
         out.map(s => Stretch::of([s]))
       } else {
-        match runs_of(out) {
-          // one that starts and ends in a corner is two as well
-          [{ segs, .. }] if segs.length() > 1 => {
-            let half = segs.length() / 2
-            [
-              Stretch::of(segs[:half].to_owned()),
-              Stretch::of(segs[half:].to_owned()),
-            ]
-          }
-          runs => runs
-        }
+        runs_of(out)
       }
     }),
   })

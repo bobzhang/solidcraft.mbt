@@ -247,6 +247,7 @@ pub fn Model::bodies(self : Model) -> Array[Shown] {
         brep: shape.brep,
         faces: shape.faces,
         sheet: body.is_surface(),
+        metal: body.shape.metal is Some(_),
         holes: match body.shape.metal {
           Some({ holes: Some(h), .. }) => Some(h.at(stands))
           _ => None

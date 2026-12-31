@@ -928,6 +928,15 @@ fn Seats::round_end(
     match patch.wall() {
       Some(wall) => {
         let by_name = match end {
+          // Up to version 21 another face may have had this name: the pick tells.
+          Some(name) if patch.table.faces.any(face => face.was(name)) => {
+            let near = wall.end_near(pick, patch.table.size)
+            guard ((pick - wall.at).dot(wall.axis) - near.0).abs() <=
+              on_reach(patch.table.size) else {
+              raise NotCovered("finding the face `\{elided(name)}` again")
+            }
+            Some(near)
+          }
           Some(name) => patch.end_by_name(wall, name)
           None => None
         }

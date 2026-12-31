@@ -494,5 +494,5 @@ pub fn Design::restore(self : Design, kept : Design) -> Unit raise DesignError {
     self.format != kept.format {
     raise Invalid("this is a copy of another design")
   }
-  self.become(kept.copy())
+  self.become(kept.copy(), tell=false)
 }

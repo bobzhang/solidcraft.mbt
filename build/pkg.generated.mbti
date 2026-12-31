@@ -261,6 +261,7 @@ pub fn Model::frame_member_of(Self, String) -> (UInt64, String)?
 pub fn Model::frame_names(Self, UInt64) -> Map[String, String]
 pub fn Model::free_body_names(Self, Array[String]) -> Array[String]
 pub fn Model::group_rigidly(Self, Array[UInt64]) -> @joints.Grouped raise @joints.JointError
+pub fn Model::has_pressed(Self, UInt64) -> Bool
 pub fn Model::hole_starts(Self, UInt64) -> (Array[(@values.Vec3, String)], @values.Vec3)?
 pub fn Model::inputs(Self, Int32) -> Array[(String, String)]
 pub fn Model::joint_limits(Self, @limits.Ask) -> @limits.Limits raise @joints.JointError
@@ -287,6 +288,7 @@ pub fn Model::part_image(Self, UInt64, @json.Json, UInt64, opposite? : Bool, alo
 pub fn Model::parts_known(Self) -> Bool
 pub fn Model::plane_at(Self, @json.Json, component? : UInt64) -> Result[(@values.Plane, Bool), String]
 pub fn Model::plane_of_face(Self, Shown, Int32, frame? : UInt64, path? : Array[UInt64]) -> @json.Json raise @joints.JointError
+pub fn Model::press_in_hardware(Self, String) -> Result[Array[PressedIn], String]
 pub fn Model::profile_section(Self, @json.Json) -> (@frame.Section, @frame.Profile, String) raise ProfileError
 pub fn Model::reach_point(Self, @joints.Target, carry? : @joints.Carry) -> @joints.Reached raise @joints.JointError
 pub fn Model::round_size(Self, UInt64, @values.Vec3) -> @joints.Size raise @joints.JointError
@@ -325,7 +327,11 @@ pub fn NamedEdges::find(Self, String) -> NamedEdge
 pub fn NamedEdges::find_face(Self, String) -> NamedEdge
 pub fn NamedEdges::is_circle(Self, Int32) -> Bool
 pub fn NamedEdges::is_line(Self, Int32) -> Bool
+pub fn NamedEdges::is_sheet(Self) -> Bool
+pub fn NamedEdges::maybe_until_21(Self, String) -> Array[Int32]
 pub fn NamedEdges::name(Self, Int32) -> String
+pub fn NamedEdges::named_until_21(Self, String) -> Array[String]
+pub fn NamedEdges::number_until_21(Self, String) -> Bool
 pub fn NamedEdges::points(Self, Int32, Int32) -> Array[@values.Vec3]
 pub fn NamedEdges::round(Self, Int32) -> EdgeRound?
 pub fn NamedEdges::size(Self) -> Double
@@ -407,6 +413,18 @@ pub struct PlateStart {
 pub fn PlateStart::plate(Self, Double) -> (String, String, String, String)?
 pub fn PlateStart::sections(Self, Double) -> Array[Array[Array[@values.Vec2]]]
 
+pub(all) struct PressedIn {
+  feature : UInt64
+  copy : Int32
+  kind : String
+  thread : String
+  length : Double?
+  part : String
+  at : @values.Vec2
+  radius : Double
+  edges : (@values.Vec3, @values.Vec3)?
+}
+
 pub struct Prism {
   plane : @values.Plane
   region : @values.Region2
@@ -433,6 +451,7 @@ pub struct Shown {
   brep : @brep.Brep?
   faces : Array[FaceName]
   sheet : Bool
+  metal : Bool
   holes : Holes?
   visible : Bool
   color : (Int32, Int32, Int32)?

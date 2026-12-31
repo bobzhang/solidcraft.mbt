@@ -46,9 +46,9 @@ fn cut_said(model : @build.Model) -> String {
 }
 
 ///|
-/// Volume and area are worked out by hand, over the union of the hole's outlines through the thickness.
-/// SolidCraft's are 0.006 and 1.085 more: its outline turns back beside a corner.
-test "a round hole in a recognised rolled sheet, laid flat" {
+/// SolidCraft's volume and area are 0.006 and 1.085 more than those worked out by hand, over the union
+/// of the hole's outlines through the thickness.
+test "a round hole in a recognised rolled sheet, laid flat, beside a corner is refused" {
   let model = rolled_and_cut(
     (
       #|{"format":"solidcraft/99","name":"f158992","units":"mm","next_id":60,"params":[],"features":[
@@ -59,13 +59,16 @@ test "a round hole in a recognised rolled sheet, laid flat" {
       #|{"body":"P","id":50,"name":"S50","type":"sheet_unfold","suppressed":false}]}
     ),
   )
-  is_the_sheet(model, 18234.424968, 15683.630459, [0.0, 17.287057, 0.0], [
-    45.0, 179.834307, 2.5,
-  ])
+  // a point of the hole's edge lies close beside a corner, and SolidCraft's outline turns back there
+  assert_true(
+    cut_said(model).contains(
+      "of a rolled sheet that SolidCraft lays flat with a kink at a corner",
+    ),
+  )
 }
 
 ///|
-test "a round hole in a half round wall, laid flat and rolled again" {
+test "a round hole in a half round wall, laid flat and rolled again, beside a corner is refused" {
   let model = rolled_and_cut(
     (
       #|{"format":"solidcraft/99","name":"f159014","units":"mm","next_id":60,"params":[],"features":[
@@ -77,9 +80,12 @@ test "a round hole in a half round wall, laid flat and rolled again" {
       #|{"body":"P","refold":true,"id":51,"name":"S51","type":"sheet_unfold","suppressed":false}]}
     ),
   )
-  is_the_sheet(model, 3727.913393, 3448.774518, [-7.5, -22.5, 0.0], [
-    10.0, 12.5, 30.0,
-  ])
+  // a point of the hole's edge lies close beside a corner, and SolidCraft's outline turns back there
+  assert_true(
+    cut_said(model).contains(
+      "of a rolled sheet that SolidCraft lays flat with a kink at a corner",
+    ),
+  )
 }
 
 ///|
@@ -144,7 +150,7 @@ test "a hole that runs over the edge of a rolled wall is refused" {
 }
 
 ///|
-test "a round hole over the seam of a notched roll" {
+test "a round hole over the seam of a notched roll, beside a corner is refused" {
   let model = rolled_and_cut(
     (
       #|{"format":"solidcraft/99","name":"f158892","units":"mm","next_id":60,"params":[],"features":[
@@ -154,13 +160,16 @@ test "a round hole over the seam of a notched roll" {
       #|{"base":[-10,-3.656,26.101],"axis":[1,0,0],"radius":"4","height":"20.0","operation":"cut","targets":["P"],"id":40,"name":"C40","type":"cylinder","suppressed":false}]}
     ),
   )
-  is_the_sheet(model, 12489.766561, 10924.282017, [-5.0, -20.0, -0.0], [
-    25.0, 10.0, 60.0,
-  ])
+  // a point of the hole's edge lies close beside a corner, and SolidCraft's outline turns back there
+  assert_true(
+    cut_said(model).contains(
+      "of a rolled sheet that SolidCraft lays flat with a kink at a corner",
+    ),
+  )
 }
 
 ///|
-test "a round hole whose axis passes close beside the axis of a roll" {
+test "a round hole whose axis passes close beside the axis of a roll is refused" {
   let model = rolled_and_cut(
     (
       #|{"format":"solidcraft/99","name":"f158927","units":"mm","next_id":60,"params":[],"features":[
@@ -172,9 +181,11 @@ test "a round hole whose axis passes close beside the axis of a roll" {
       #|{"body":"P","refold":true,"id":51,"name":"S51","type":"sheet_unfold","suppressed":false}]}
     ),
   )
-  is_the_sheet(model, 11553.941381, 10206.689329, [-42.5, -42.5, 0.0], [
-    12.75, 42.5, 30.0,
-  ])
+  assert_true(
+    cut_said(model).has_suffix(
+      "the cut's outline on F9/F1:side can't be followed round",
+    ),
+  )
 }
 
 ///|

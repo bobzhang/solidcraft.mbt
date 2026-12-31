@@ -83,6 +83,8 @@ pub struct Shown {
   faces : Array[FaceName]
   /// It is a surface: it has an area and no volume.
   sheet : Bool
+  /// It is sheet metal.
+  metal : Bool
   /// What the perforations of a sheet metal body take from its measure: its record lacks them.
   holes : Holes?
   visible : Bool
@@ -509,6 +511,7 @@ fn Run::evaluate(self : Run, upto? : Int32) -> Array[FeatureResult] {
         self.order_pieces(f, after)
         self.keep_file_looks(after)
         self.follow_sheets(f, after)
+        self.follow_press_ins(f, after)
         self.follow_sides(f)
         self.follow_threads(f, after)
         self.note_level_names(after)

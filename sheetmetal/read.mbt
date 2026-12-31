@@ -908,7 +908,7 @@ fn Sheet::cut_flat(
     let segs = []
     for i, s in edges_in_order(g) {
       if at(names, k).get(i) is Some(n) && n != "" {
-        segs.push((carried_seg(back, s), n))
+        segs.push((carried_seg(back, s), n, None))
       }
     }
     sheet.holes.push({ panel, segs, folded: true, })

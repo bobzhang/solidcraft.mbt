@@ -208,7 +208,9 @@ pub fn drawings_in(
     items.length() <= MAX_DRAWINGS,
     "a design holds at most \{MAX_DRAWINGS} drawings",
   )
-  let drawings = items.map(item => Drawing::read(item, files?))
+  let drawings = items.map(item => {
+    Drawing::read(with_old_names_marked(item), files?)
+  })
   let seen : Set[UInt64] = Set([])
   for drawing in drawings {
     require(
@@ -1593,9 +1595,10 @@ pub fn Drawing::room(self : Drawing, sheet : Sheet) -> Room raise DrawingError {
 }
 
 ///|
-/// The drawing as a design stores it.
+/// The drawing as a design stores it, with its id first: what it is on has been told
+/// (`with_old_names_marked`).
 pub fn Drawing::to_json(self : Drawing) -> Json {
-  let out : Map[String, Json] = Map([])
+  let out : Map[String, Json] = Map([("id", id_json(self.id))])
   let record = self.record.copy()
   put_aside(record)
   for key in record_fields {

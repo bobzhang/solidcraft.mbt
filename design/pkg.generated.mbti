@@ -43,6 +43,8 @@ pub fn settled(@sketch.Sketch) -> (@sketch.Sketch, String?)
 
 pub fn sha256(BytesView) -> String
 
+pub fn tell_walls_by((Design) -> ToldWalls?) -> Unit
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub(all) suberror DesignError {
@@ -176,7 +178,7 @@ pub fn Design::set_body_look(Self, String, (Int32, Int32, Int32)?, opacity? : Do
 pub fn Design::set_cable_routes(Self, Array[@json.Json]) -> Unit raise DesignError
 pub fn Design::set_canvases(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
 pub fn Design::set_comment(Self, String, String) -> Unit raise DesignError
-pub fn Design::set_drawings(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
+pub fn Design::set_drawings(Self, Array[@json.Json], files? : Array[(String, Bytes)], checked? : Bool) -> Unit raise DesignError
 pub fn Design::set_favorite(Self, String, Bool) -> Unit raise DesignError
 pub fn Design::set_parameter(Self, String, String, unit? : String, comment? : String) -> Followed raise DesignError
 pub fn Design::set_point_clouds(Self, Array[@json.Json], files? : Array[(String, Bytes)]) -> Unit raise DesignError
@@ -334,6 +336,12 @@ pub(all) enum Source {
   Dimension
   Driven
   Input
+}
+
+pub(all) struct ToldWalls {
+  drawings : Array[@json.Json]
+  files : Array[(String, Bytes)]
+  incomplete : Bool
 }
 
 // Type aliases

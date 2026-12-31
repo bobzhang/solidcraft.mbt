@@ -62,6 +62,9 @@ priv struct Flat {
   /// The bend ends a panel overhangs with nothing of it past the bend's band to hold the overhang,
   /// so that it is trimmed: the joint, the side (0 its first panel, 1 its second) and the end.
   overhangs : Array[(Int32, Int32, Int32)]
+  /// The bend ends that a panel runs on past with no relief between, the relief having no width:
+  /// the joint, the panel, and where along the joint.
+  unrelieved : Array[(Int32, Int32, Double)]
 }
 
 ///|
@@ -131,6 +134,7 @@ fn Sheet::flat(self : Sheet) -> Flat raise SheetError {
     ripped,
     reliefs: [],
     overhangs: [],
+    unrelieved: [],
   }
   for j, joint in self.joints {
     if joint.kind is Bent(bend) {
@@ -530,7 +534,8 @@ fn Sheet::add_zone(
         continue
       }
       guard w > 0.0 else {
-        raise NotCovered("a bend end with no relief beside more of its panel")
+        out.unrelieved.push((j, panel, u))
+        continue
       }
       let (s0, s1) = if out_dir < 0.0 { (u - w, u) } else { (u, u + w) }
       let past = beyond + sign * (across - setback + w)

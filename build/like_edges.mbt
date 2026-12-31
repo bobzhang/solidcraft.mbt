@@ -22,6 +22,29 @@ fn say_of_pick(what : String, name : String) -> Unit {
 }
 
 ///|
+/// Says that a name of one piece of a face, or of an edge of one (`now`: the faces found by it),
+/// found the whole one: the design has changed, or SolidCraft divides the face.
+fn say_of_whole(what : String, name : String, now : Array[FaceName]) -> Unit {
+  if !name.contains("#[") {
+    return
+  }
+  let pieces = ways_to_split(name)
+    .fold(init=[name], (all : Array[String], way) => [..all, way.0, way.1])
+    .filter(part => part.contains("#[") && !part.contains("|"))
+  let whole = (face : FaceName) => {
+    let names = [face.name, ..face.synonyms, ..face.aliases]
+    !names.any(n => n.contains("#")) &&
+    pieces.any(part => names.any(n => n == strip_piece(part)))
+  }
+  if now.any(whole) {
+    let note = "\{what} `\{elided(name)}` was picked on one part of a wall that is in one piece here, and all of it is taken; check it"
+    if !said_of_picks.val.contains(note) {
+      said_of_picks.val.push(note)
+    }
+  }
+}
+
+///|
 /// What `make` gives, with what the lookups in it say, which is left out of the step's.
 fn[T] overhearing(
   make : () -> T raise Failure,
@@ -120,7 +143,13 @@ fn FaceName::before(self : FaceName) -> String {
             return former + rest[n:].to_owned()
           }
         }
-      _ => return former
+      Some(_) => return former
+      // a band had its number alone, any other face its piece's name as now
+      None if former.contains(":blend(") => return former
+      None => {
+        let stem = strip_piece(self.name)
+        return former + self.name[stem.length():].to_owned()
+      }
     }
   }
   self.name
@@ -225,6 +254,56 @@ fn picked_instead(
     return None
   }
   Some(like.filter(x => x.1 <= 2.0 * near + slack).map(x => x.0))
+}
+
+///|
+/// Whether the face was called `name` up to version 21 and isn't now, or is a part of the one that
+/// `name` is a piece of.
+fn FaceName::was(self : FaceName, name : String) -> Bool {
+  let former = self.before()
+  former != self.name &&
+  (former == name || strip_piece(former) == strip_piece(name)) &&
+  strip_piece(self.name) != strip_piece(name)
+}
+
+///|
+/// The face that was called `name` up to version 21 and isn't now, where the pick `p` is on it and
+/// not on the one of that name.
+fn EdgeTable::changed_places(
+  self : EdgeTable,
+  name : String,
+  p : @values.Vec3,
+) -> Int32? raise Failure {
+  let far = face_distances(self.brep, p)
+  let mut named = @double.infinity
+  let was = []
+  for i, face in self.faces {
+    let d = far.get(i).unwrap_or(@double.infinity)
+    if face.name == name {
+      named = fmin(named, d)
+    } else if self.makers.may_have_been(face, name) {
+      was.push((i, d))
+    }
+  }
+  match picked_instead(named, was, on_reach(self.size), self.size) {
+    Some([one]) => Some(one)
+    _ => None
+  }
+}
+
+///|
+/// Whether `p` is on a face that has the name now.
+fn EdgeTable::on_named(
+  self : EdgeTable,
+  name : String,
+  p : @values.Vec3,
+) -> Bool raise Failure {
+  let far = face_distances(self.brep, p)
+  self.faces
+  .mapi((i, face) => (i, face))
+  .any(x => {
+    x.1.name == name && far.get(x.0) is Some(d) && d <= on_reach(self.size)
+  })
 }
 
 ///|

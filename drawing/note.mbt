@@ -42,6 +42,8 @@ priv struct Note {
   cap : Double?
   wrap : Double?
   align : TextAlign?
+  /// The hole whose press-in hardware it tells; its content is what it told last.
+  hardware : HardwareRef?
 }
 
 ///|
@@ -188,9 +190,8 @@ fn Note::read(json : Json) -> Note raise DrawingError {
     Some(json) => Some(read_align(Some(json)))
     None => None
   }
-  if given(f, "hardware") is Some(_) {
-    raise NotYet("a note that reads a press-in hardware hole")
-  }
+  let hardware = given(f, "hardware").map(HardwareRef::read)
+  require(hardware is None || on is View(_), "a hardware callout is on a view")
   {
     on,
     ends,
@@ -200,6 +201,7 @@ fn Note::read(json : Json) -> Note raise DrawingError {
     cap,
     wrap,
     align,
+    hardware,
   }
 }
 
@@ -399,7 +401,7 @@ fn Note::off_paper(self : Note, box : Aabb2, size : Vec2) -> String? {
     Some(Right) => "ending at"
   }
   Some(
-    "its text runs off the paper: it spans \{fixed(box.min.x, 1)} to \{fixed(box.max.x, 1)} mm across and \{fixed(box.min.y, 1)} to \{fixed(box.max.y, 1)} mm up a \{fixed(size.x, 0)} x \{fixed(size.y, 0)} mm sheet, \{stands} its place",
+    "its text runs off the paper: it spans \{fixed(box.min.x, 1)} to \{fixed(box.max.x, 1)} mm across and \{fixed(box.min.y, 1)} to \{fixed(box.max.y, 1)} mm up a \{fixed(size.x, 0)} x \{fixed(size.y, 0)} mm sheet, \{stands} its place (move it with drawing.note.edit)",
   )
 }
 
@@ -450,7 +452,8 @@ fn Drawing::sheet_ends(
 
 ///|
 /// The note on its view or sheet: its items from there, why a leader is left out, and which of its
-/// ends aren't found, by their places in `note.ends`, and why.
+/// ends aren't found, by their places in `note.ends`, and why: a hole whose hardware it tells counts
+/// as the end before its branches.
 fn Drawing::note_items(
   self : Drawing,
   note : Note,
@@ -463,9 +466,25 @@ fn Drawing::note_items(
   let lost = []
   let group = match on {
     Some((view, bodies)) => {
-      if !note.ends.is_empty() {
+      let told = note.hardware.map(hole => {
+        Ok(bodies.hardware_now(hole)) catch {
+          Invalid(why) => Err(why)
+          e => raise e
+        }
+      })
+      let own_ends = note.ends.length() - note.branches
+      if told is Some(Err(why)) {
+        lost.push((own_ends - 1, why))
+      }
+      if !note.ends.is_empty() || told is Some(_) {
         let frame = bodies.view_frame(view, vec2(0.0, 0.0))
+        if told is Some(Ok(now)) && view.flat_hole(now) is Some(p) {
+          tips.push(frame.map.apply(p))
+        }
         for i, end in note.ends {
+          if i < own_ends && told is Some(Err(_)) {
+            continue
+          }
           let p = bodies.settled(() => bodies.note_end(end), near_points) catch {
             // What it pointed at is gone: the text stays.
             Invalid(why) => {

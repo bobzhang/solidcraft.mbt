@@ -62,6 +62,10 @@ fn Bodies::faces_of(
   if self.chosen.get(key) is Some(i) {
     return (part, brep, [i])
   }
+  if self.until_21 && named.number_until_21(face.name) {
+    self.doubtful[key] = Array::makei(brep.faces.length(), i => i)
+    return (part, brep, [0])
+  }
   match named.find_face(face.name) {
     One(i, ..) => {
       let alike = named.faces_alike(face.name)

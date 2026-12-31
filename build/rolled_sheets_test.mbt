@@ -362,3 +362,17 @@ test "a tube cut at a slant, slit where its rim's first piece is shorter than th
   assert_true((m.max.z - 42.52943150058628).abs() <= 1.0e-4)
   @debug.assert_eq((brep.faces.length(), brep.edges.length()), (8, 18))
 }
+
+///|
+test "a cut in rolls that go on into each other is refused beside a corner" {
+  let text =
+    #|{"format":"solidcraft/99","name":"f159027","units":"mm","next_id":60,"params":[],"sheet":{"active":"M","rules":[{"name":"M","thickness":"2 mm","bend_radius":"2 mm","k_factor":"0.33","gap":"Thickness","relief_width":"Thickness","relief_depth":"Thickness * 0.5","corner_relief":"Thickness * 2.0","corner_relief_shape":"notch","hem_gap":"0.01 mm"}]},"features":[{"plane":{"type":"origin","name":"YZ"},"sketch":{"constraints":[],"points":[{"id":"p0","pos":[0.0,0.0],"fixed":false},{"id":"p1","pos":[1.3397459621556127,4.999999999999998],"fixed":false},{"id":"c0","pos":[10.0,-6.123233995736766e-16],"fixed":false},{"id":"p3","pos":[9.999999999999998,10.0],"fixed":false},{"id":"c1","pos":[10.0,-8.881784197001252e-16],"fixed":false},{"id":"p5","pos":[15.0,8.660254037844387],"fixed":false},{"id":"c2","pos":[10.0,0.0],"fixed":false}],"curves":[{"id":"r0","construction":false,"type":"arc","c":2,"a":1,"b":0},{"id":"r1","construction":false,"type":"arc","c":4,"a":3,"b":1},{"id":"r2","construction":false,"type":"arc","c":6,"a":5,"b":3}]},"id":1,"name":"S1","type":"sketch","suppressed":false},{"sketch":1,"curves":["r0","r1","r2"],"distance":"35","body_names":["P"],"id":2,"name":"S2","type":"sheet_contour","suppressed":false,"reverse":true},{"base":[-10.596,-5,1.798],"axis":[0,1,0],"radius":"1.5","height":"25.0","operation":"cut","targets":["P"],"id":40,"name":"C40","type":"cylinder","suppressed":false}]}
+  let model = @build.Model::open(@utf8.encode(text))
+  @debug.assert_eq(model.features().map(f => f.reason()), [
+    None,
+    None,
+    Some(
+      "Not rebuilt: a cut in the sheet metal `P` (a cut on F2/r0 of a rolled sheet that SolidCraft lays flat with a kink at a corner) can't be rebuilt yet.",
+    ),
+  ])
+}

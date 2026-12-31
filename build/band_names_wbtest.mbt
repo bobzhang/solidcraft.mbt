@@ -351,3 +351,47 @@ test "a sketch and a colour on a band stay on it, by its name now and that of ve
   }
   assert_true(other >= 3)
 }
+
+///|
+fn colour_goes_to(
+  got : (Array[Int32], Bool),
+  want : (Array[Int32], Bool),
+) -> Unit raise {
+  assert_eq(got.0, want.0)
+  assert_eq(got.1, want.1)
+}
+
+///|
+test "a colour saved with a band's name stays on it where the names have changed places since" {
+  let model = Model::open(
+    @utf8.encode(
+      (
+        #|{"format":"solidcraft/99","name":"r007-revolved-thicken","units":"mm","next_id":5,"params":[],"features":[{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,0,1]}},"sketch":{"constraints":[],"counters":{"p":3,"c":99,"l":99,"a":99},"curves":[{"type":"line","a":1,"b":2,"id":"c1","construction":false}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[14.94,0.0]},{"fixed":false,"id":"p2","pos":[11.95,15.71]}]},"id":1,"suppressed":false,"name":"S1"},{"type":"surface_revolve","sketch":1,"curves":["c1"],"whole_curves":true,"faced":true,"stays_surface":true,"axis":{"type":"sketch_axis","axis":"y"},"angle":"200","body_names":["Sheet"],"id":2,"suppressed":false,"name":"S2"},{"type":"reverse_normal","body":"Sheet","id":3,"suppressed":false,"name":"S3"},{"type":"thicken","bodies":["Sheet"],"thickness":"1.5","operation":"new_body","body_names":["Slab"],"id":4,"suppressed":false,"name":"S4"}]}
+      ),
+    ),
+  )
+  let shape = body_named(model, "Slab").shape
+  guard shape.brep is Some(brep) else { fail("no body") }
+  let document = model.run.document
+  let mut swapped = 0
+  for i, face in shape.faces {
+    let point = Some(@faces.point_inside(brep, i))
+    let ask = (name : String, point : @values.Vec3?, strict : Bool) => {
+      let paint : Paint = { name: None, color: (1, 2, 3), opacity: 1.0, }
+      document.painted(shape, { name: Some(name), point, strict, paint, })
+    }
+    colour_goes_to(ask(face.name, point, false), ([i], true))
+    if face.before() != face.name {
+      swapped += 1
+      // saved with the name it had: the point is on it, not on the one that has the name now
+      colour_goes_to(ask(face.before(), point, false), ([i], false))
+      guard shape.faces.search_by(f => f.name == face.before()) is Some(k) else {
+        fail("no face has the name")
+      }
+      // without a point, or by the name alone, on that one, and in doubt
+      colour_goes_to(ask(face.before(), None, false), ([k], false))
+      colour_goes_to(ask(face.before(), point, true), ([k], false))
+    }
+  }
+  assert_true(swapped > 0)
+}

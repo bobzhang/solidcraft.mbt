@@ -314,6 +314,9 @@ fn Steps::stands(
   record : Json,
 ) -> (FindingKind, String) {
   guard why is Invalid(text) else { return (NotCovered, why.message()) }
+  if text == NO_HARDWARE || text.has_prefix("the feature has no hardware hole ") {
+    return (Lost, text)
+  }
   if text.contains("in several pieces now") || text.contains("meet twice") {
     return (Ambiguous, "its reference finds more than one thing: \{text}")
   }

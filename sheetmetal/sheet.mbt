@@ -152,10 +152,11 @@ priv struct Wound {
 
 ///|
 /// What a cut left in a panel or across the flat: its edges in panel `panel`'s chart, with the
-/// names of the walls along them.
+/// names of the walls along them, and what each was drawn with, along which pieces of a wall are
+/// numbered.
 priv struct Hole {
   panel : Int32
-  segs : Array[(@values.Seg2, String)]
+  segs : Array[(@values.Seg2, String, @values.Seg2?)]
   /// It was made in the folded sheet: its walls keep their names on a bend.
   folded : Bool
 }

@@ -30,6 +30,8 @@ priv struct Part {
   holes : Double??
   /// Whether the model has only the name of it, as its step can't be done yet.
   missing : Bool
+  /// The press-in hardware in it, one for each mounting hole.
+  pressed : () -> Array[HardwareCount] raise BomError
 }
 
 ///|
@@ -213,6 +215,7 @@ pub fn Tree::of(model : @build.Model) -> Tree raise BomError {
           volume,
           holes: holes.get(body.name),
           missing: body.not_final.any(why => why.has_prefix("It is not there")),
+          pressed: () => pressed_into(model, body),
         },
       ),
     )

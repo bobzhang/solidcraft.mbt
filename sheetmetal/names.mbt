@@ -296,8 +296,10 @@ fn Sheet::names(
   flat : Flat,
   pieces : Array[(Piece, @values.Region2)],
   roles : Array[(Piece, FaceRole)],
-) -> (Array[String?], Array[(Part, String)]) raise SheetError {
+) -> (Array[String?], Array[Int32?], Array[(Part, String)]) raise SheetError {
   let small = self.rule.thickness * 1.0e-3
+  let starts : Map[Int32, Double] = Map([])
+  let mut face = 0
   let outlines : Array[Array[(@values.Vec2, @values.Vec2)]] = self.panels.map(_ => {
     []
   })
@@ -336,10 +338,14 @@ fn Sheet::names(
   }
   let hole = (s : @values.Seg2, on_bend : Bool) => {
     let run = [s.start(), s.point_at(0.5), s.end()]
-    let on = (i : Int32, segs : Array[(@values.Seg2, String)]) => {
+    let on = (i : Int32, segs : Array[(@values.Seg2, String, @values.Seg2?)]) => {
       let back = at(flat.places, i).inverse()
+      let run = run.map(p => back.point(p))
       for g in segs {
-        if run.all(p => on_edge(g.0, back.point(p), small)) {
+        if run.all(p => on_edge(g.0, p, small)) {
+          if g.2 is Some(line) {
+            starts[face] = starts_at(line, run, small)
+          }
           return Some(g.1)
         }
       }
@@ -355,7 +361,8 @@ fn Sheet::names(
       }
     }
     for i, p in self.panels {
-      if p.made is Drawn(curves) && on(i, curves) is Some(n) {
+      if p.made is Drawn(curves) &&
+        on(i, curves.map(c => (c.0, c.1, None))) is Some(n) {
         return Some(p.name.0 + n + p.name.1)
       }
     }
@@ -371,7 +378,8 @@ fn Sheet::names(
   }
   let of = (part : Part) => at_ends(part, (true, true))
   let names = []
-  for r in roles {
+  for k, r in roles {
+    face = k
     names.push(
       match r {
         (OfPanel(_), OnForm(k, role)) => of(OnBead(k, role))
@@ -433,7 +441,59 @@ fn Sheet::names(
       },
     )
   }
-  (names, known)
+  (names, ranks(names, starts), known)
+}
+
+///|
+/// Where along `line`, by its own parameter, the piece of it through the points of `run` starts,
+/// going the way it runs: a piece of a closed one may run over its start.
+fn starts_at(
+  line : @values.Seg2,
+  run : Array[@values.Vec2],
+  small : Double,
+) -> Double {
+  let closed = line.start().dist2(line.end()) <= small
+  let at = (p : @values.Vec2) => {
+    let t = fmax(0.0, fmin(1.0, line.closest_param(p)))
+    if closed && (t >= 1.0 || line.start().dist2(p) <= small) {
+      0.0
+    } else {
+      t
+    }
+  }
+  let (a, m, b) = (at(run[0]), at(run[1]), at(run[2]))
+  if !closed {
+    return fmin(a, b)
+  }
+  let round = (t : Double) => {
+    let d = t - a
+    if d < 0.0 {
+      d + 1.0
+    } else {
+      d
+    }
+  }
+  if round(m) <= round(b) {
+    a
+  } else {
+    b
+  }
+}
+
+///|
+/// The place of each face among those of its name, from 1, by where they start along what they
+/// were drawn with.
+fn ranks(names : Array[String?], starts : Map[Int32, Double]) -> Array[Int32?] {
+  names.mapi((i, name) => {
+    guard starts.get(i) is Some(own) else { return None }
+    let before : Array[Double] = []
+    for k, start in starts {
+      if names[k] == name && start < own && !before.contains(start) {
+        before.push(start)
+      }
+    }
+    Some(before.length() + 1)
+  })
 }
 
 ///|

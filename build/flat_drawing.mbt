@@ -85,7 +85,8 @@ fn Run::flat_drawing(
         is Some((rest, _)) else {
         raise NotCovered("a pocket that takes a whole sheet")
       }
-      if !bored.contains(i) {
+      // (a bore along a panel shows on no face of the flat)
+      if !bored.contains(i) && !(p.turn is Along) {
         taken += weight(left) - weight(rest)
       }
       left = rest
@@ -106,6 +107,11 @@ fn Run::flat_drawing(
           t
         },
       })
+    }
+    if metal.pockets.any(p => p.turn is Along) {
+      left_out.push(
+        "the holes drilled along a panel of `\{name}` into its rim, to be drilled after cutting",
+      )
     }
     if taken.abs() > 1.0e-6 {
       left_out.push(
@@ -324,6 +330,9 @@ fn Metal::opened_flat(
   let bored = []
   let whole = parsed(() => self.sheet.body(feature="F0")).body
   for i, p in self.pockets {
+    if p.turn is Along {
+      continue
+    }
     let tool = p.tool.brep
     let depths = tool.vertices.map(v => v.point.z)
     if cones.iter().any(o => o.0 == i) ||

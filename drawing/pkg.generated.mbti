@@ -282,6 +282,7 @@ pub fn Drawing::add_dimension_set(Self, UInt64, String, Array[Picked], NewDimens
 pub fn Drawing::add_feature_frame(Self, UInt64, GdtOn, @values.Vec2, FrameSpec, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_fill(Self, UInt64, FillOutline, FillLook, IdSource, model? : @build.Model) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_flat(Self, UInt64, String, FlatLie, Scale?, @values.Vec2?, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
+pub fn Drawing::add_hardware_callout(Self, UInt64, UInt64, copy? : Int32, @values.Vec2, corner? : Picked, Bodies, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_image(Self, UInt64, Bytes, @geom.Aabb2, IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::add_model_dimensions(Self, UInt64, @build.Model, Bodies, IdSource, lettering? : Lettering, sketch? : UInt64, feature? : UInt64, body? : String) -> (Self, ModelDimensions) raise DrawingError
 pub fn Drawing::add_overall(Self, UInt64, String, height~ : Bool, path? : Array[UInt64], NewDimension, Bodies, IdSource, lettering? : Lettering) -> (Self, UInt64) raise DrawingError
@@ -311,6 +312,7 @@ pub fn Drawing::change_sheet(Self, UInt64, SheetChanges) -> (Self, Array[String]
 pub fn Drawing::change_table(Self, UInt64, TableChanges) -> Self raise DrawingError
 pub fn Drawing::change_view(Self, UInt64, ViewChanges, Bodies) -> Self raise DrawingError
 pub fn Drawing::check_template(Self) -> Unit raise DrawingError
+pub fn Drawing::confirm(Self, ArrayView[UInt64], bodies? : Bodies) -> Self raise DrawingError
 pub fn Drawing::copy_view_to_sheet(Self, UInt64, UInt64, @values.Vec2?, Bool?, IdSource) -> (Self, Array[UInt64]) raise DrawingError
 pub fn Drawing::define_symbol(Self, String, Array[SymbolPiece], IdSource) -> (Self, UInt64) raise DrawingError
 pub fn Drawing::dimension_snaps(Self, UInt64, SheetPicture, Bodies, Lettering) -> DimensionSnaps? raise DrawingError
@@ -324,6 +326,7 @@ pub fn Drawing::fills(Self) -> Array[DrawnFill] raise DrawingError
 pub fn Drawing::from_template(Self, String, Array[UInt64], IdSource) -> Self raise DrawingError
 pub fn Drawing::gdt_choices(Self, Bool) -> Array[(String, String)]
 pub fn Drawing::gdt_findings(Self) -> Array[(UInt64, String)] raise DrawingError
+pub fn Drawing::hardware_holes(Self, UInt64, Bodies) -> Array[HardwareHole] raise DrawingError
 pub fn Drawing::import_patterns(Self, String, PatternUnits, IdSource, scale? : Double) -> (Self, Array[UInt64]) raise DrawingError
 pub fn Drawing::inspect(Self, UInt64, SheetPicture, @build.Model, () -> Result[Bodies, DrawingError], () -> Result[Subject, DrawingError]) -> @json.Json raise DrawingError
 pub fn Drawing::issue_revision(Self, UInt64) -> Self raise DrawingError
@@ -412,11 +415,13 @@ pub fn Drawing::style_of(Self, UInt64) -> VisualStyle raise DrawingError
 pub fn Drawing::symbol_places(Self) -> Array[SymbolPlace] raise DrawingError
 pub fn Drawing::symbols(Self) -> Array[OwnSymbol] raise DrawingError
 pub fn Drawing::table_columns(Self, UInt64) -> Array[TableColumn] raise DrawingError
+pub fn Drawing::to_confirm(Self, bodies? : Bodies) -> Array[ToConfirm]
 pub fn Drawing::to_file(Self) -> Bytes raise DrawingError
 pub fn Drawing::to_json(Self) -> @json.Json
 pub fn Drawing::usual_offsets(Self, Bodies, Lettering) -> Array[(UInt64, Double, Double)]
 pub fn Drawing::view(Self, UInt64) -> View?
 pub fn Drawing::view_centre(Self, UInt64) -> @values.Vec2 raise DrawingError
+pub fn Drawing::with_present_names(Self, Bodies) -> Self raise DrawingError
 
 pub struct DrawingCheck {
   findings : Array[Finding]
@@ -599,6 +604,31 @@ pub(all) struct Group {
   kind : ObjectKind
   items : Array[Item]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hardware {
+  kind : HardwareKind
+  thread : String
+  length : Double?
+  part : String
+  count : Int64
+}
+pub fn Hardware::text(Self, CalloutStyle) -> String raise DrawingError
+
+pub struct HardwareHole {
+  feature : UInt64
+  copy : Int32
+  text : String
+}
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) enum HardwareKind {
+  Nut
+  FlushNut
+  Stud
+  Standoff
+}
+pub fn HardwareKind::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Hit {
@@ -1290,6 +1320,16 @@ pub struct TitleBlock {
   outline_line : Double
   cell_line : Double
   cells : Array[Cell]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToConfirm {
+  id : UInt64
+  what : String
+  view : UInt64?
+  why : String
+  can_confirm : Bool
+  changed : (Double, Double?)?
 }
 
 pub struct View {

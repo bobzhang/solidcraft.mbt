@@ -99,6 +99,13 @@ pub fn Drawing::picture(
   guard self.sheet(id) is Some(sheet) else {
     raise Invalid("no sheet \{encode_id(id)}")
   }
+  let old = self.old_names()
+  if old > 0 && bodies() is Ok(built) {
+    let now = self.with_present_names(built)
+    if now.old_names() < old {
+      return now.picture(id, bodies, subject, lettering)
+    }
+  }
   let layout = self.layout(sheet)
   let missing = []
   let left_out = []
@@ -113,6 +120,17 @@ pub fn Drawing::picture(
     to_check.push(
       "the drawing is set to change only when it is updated: its views are drawn here from the model as it is now",
     )
+  }
+  let built = if self.any_naming(s => s is ToCheck) {
+    bodies().to_option()
+  } else {
+    None
+  }
+  for one in self.to_confirm(bodies?=built) {
+    if one.view is Some(view) &&
+      self.views.iter().any(v => v.id == view && v.sheet == id) {
+      to_check.push(one.why)
+    }
   }
   let gaps : Omitted = { missing, left_out, unshown: [], loose: [], }
   let groups : Array[(Int32, Group)] = []
@@ -394,13 +412,10 @@ pub fn Drawing::picture(
     }
     let (items, text, text_box, fields) = try {
       let note = read.unwrap_or_error()
-      let text = note.says(values)
+      let seen = on.map(on => (on.1, self.source_bodies(on.1, bodies)))
+      let text = self.note_says(note, values, seen.map(on => on.1))
       let (items, why, lost) = self.note_items(
-        note,
-        text,
-        on.map(on => (on.1, self.source_bodies(on.1, bodies))),
-        sheet,
-        lettering,
+        note, text, seen, sheet, lettering,
       )
       if why is Some(why) {
         left_out.push("a leader of a note (\{why})")

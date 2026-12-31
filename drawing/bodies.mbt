@@ -21,7 +21,11 @@ pub struct Bodies {
   /// While a dimension is read: its edges whose names tell them apart by a number alone, with all
   /// that are named so, and which are taken for now.
   priv doubtful : Map[String, Array[Int32]]
+  /// The first occurrence of each component: a reference without a path is to its body there.
+  priv firsts : Set[UInt64]
   priv chosen : Map[String, Int32]
+  /// The names are those of a version up to 21.2: one with a number may be of any edge or face there.
+  priv until_21 : Bool
   priv unit : String
   /// The features that round or chamfer edges.
   priv dressings : Array[UInt64]
@@ -128,12 +132,14 @@ pub fn Bodies::of(
     casters: Map([]),
     doubtful: Map([]),
     chosen: Map([]),
+    until_21: false,
     caps: [],
     cuts: Map([]),
     cut_parts: Map([]),
     stepped: false,
     meshes: Ref(None),
     dressings: dressings_of(root),
+    firsts: first_occurrences(root),
     unit: match root.get("units") {
       Some(String(unit)) => unit
       _ => "mm"
@@ -293,4 +299,23 @@ pub fn Bodies::frame(
   let model = self.measure(basis)
   require(!model.is_empty(), "the view's source has no bodies")
   ViewFrame::new(basis, scale, (model.min + model.max).scale(0.5), at)
+}
+
+///|
+/// The first occurrence of each component of the design.
+fn first_occurrences(root : Map[String, Json]) -> Set[UInt64] {
+  let out = Set([])
+  let seen : Set[UInt64] = Set([])
+  if root.get("occurrences") is Some(Array(occurrences)) {
+    for one in occurrences {
+      if one is Object({ "id": id, "component": component, .. }) {
+        let id = read_number_id(id) catch { _ => continue }
+        let component = read_number_id(component) catch { _ => continue }
+        if seen.insert_and_check(component) {
+          out.insert(id)
+        }
+      }
+    }
+  }
+  out
 }
