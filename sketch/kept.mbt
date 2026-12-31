@@ -2,7 +2,7 @@
 // model, its 3D curves and the formulas of its curves. Each is saved as it was
 // read. Ported from what `crates/sketch/src/link.rs`, `wire.rs`, `wire_solve.rs`
 // and `equation.rs` keep. Formulas are worked out in `equation.mbt`, and 3D curves solved in
-// `wire_solve.mbt`; following a link and laying out text are not ported.
+// `wire_solve.mbt`. Links are followed in `relink.mbt`; laying out text is not ported.
 
 ///|
 /// How the geometry of a link was brought in.

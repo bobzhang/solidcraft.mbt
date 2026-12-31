@@ -283,6 +283,62 @@ test "a hatch line along or touching the outline has no ink there" {
 }
 
 ///|
+/// `v` moved by `n` units in the last place, for `v` above 0.
+fn ulps(v : Double, n : Int32) -> Double {
+  (v.reinterpret_as_int64() + n.to_int64()).reinterpret_as_double()
+}
+
+///|
+test "lines through the corners of a square are told at every rounding" {
+  // Lines x + y = 2, 22 and 42: two touch the square at a corner, one is its diagonal.
+  let r = 2.0.sqrt()
+  for code = 0; code < 6561; code = code + 7 {
+    let at = (v : Double, place : Int32) => ulps(v, code / place % 3 - 1)
+    let square = ring([
+      (at(1.0, 1), at(1.0, 3)),
+      (at(21.0, 9), at(1.0, 27)),
+      (at(21.0, 81), at(21.0, 243)),
+      (at(1.0, 729), at(21.0, 2187)),
+    ])
+    let drawn = hatch_lines(
+      [square],
+      3.0 * (PI / 4.0),
+      vec2(1.0, 1.0),
+      10.0 * r,
+    )
+    let long = drawn.filter(s => s.start().dist(s.end()) >= 1.0e-13)
+    assert_true(drawn.length() - long.length() <= 2)
+    same_lines(long, [(21.0, 1.0, 1.0, 21.0)])
+  }
+}
+
+///|
+test "upright lines along a side and through corners are told" {
+  // As a drawing's fill has them: a quarter turn's cosine isn't quite nothing.
+  let plate = block(100.0, 100.0, 160.0, 140.0)
+  let lines = hatch_lines([plate], PI / 2.0, vec2(0.0, 0.0), 5.0)
+  let inner = lines.filter(s => {
+    s.start().x > 100.0 + 1.0e-9 && s.start().x < 160.0 - 1.0e-9
+  })
+  assert_eq(inner.length(), 11)
+  assert_true(lines.length() <= 13)
+  for s in lines {
+    assert_true(s.start().dist(s.end()) <= 40.0 + 1.0e-9)
+  }
+  let corner = ring([(200.0, 90.0), (240.0, 90.0), (240.0, 130.0)])
+  let lines = hatch_lines([corner], PI / 2.0, vec2(0.0, 0.0), 5.0)
+  let inner = lines.filter(s => {
+    s.start().x > 200.0 + 1.0e-9 && s.start().x < 240.0 - 1.0e-9
+  })
+  assert_eq(inner.length(), 7)
+  for s in inner {
+    assert_true(
+      (s.start().dist(s.end()) - (s.start().x - 200.0)).abs() < 1.0e-9,
+    )
+  }
+}
+
+///|
 test "outlines that cross themselves or each other aren't hatched" {
   let bad = (loops : Array[Array[Vec2]]) => {
     try hatch_lines(loops, 0.0, vec2(0.0, 0.0), 1.0) catch {

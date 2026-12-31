@@ -703,11 +703,25 @@ pub fn count_edges(
   allow_nearest~ : Bool = true,
   tangent_chain~ : Bool = false,
 ) -> Int32 raise DressError {
+  blended_edges(body, picks, face_names~, allow_nearest~, tangent_chain~).length()
+}
+
+///|
+/// The edges of `body` these picks are for a blend, those the chain runs on into after them. Every
+/// one of them with the same two faces is where a blend's face between those comes from, for its
+/// name (`blends` in the original's crates/smlib/src/history.rs).
+pub fn blended_edges(
+  body : @brep.Brep,
+  picks : EdgePicks,
+  face_names~ : Array[String] = [],
+  allow_nearest~ : Bool = true,
+  tangent_chain~ : Bool = false,
+) -> Array[Int32] raise DressError {
   let draft = Draft::hollow(body)
   let (edges, _) = resolve_edges(
     draft, picks, face_names, allow_nearest, tangent_chain,
   )
-  (if tangent_chain { chain_of(draft, edges) } else { edges }).length()
+  (if tangent_chain { chain_of(draft, edges) } else { edges }).map(c => c.1)
 }
 
 ///|
