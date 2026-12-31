@@ -37,6 +37,14 @@ export default page => {
     told = got.said; opening = true;
     page.openStep(got.step, from.name, base(from.name)); page.redraw();
   }
+  /** The STEP file of the solid, without opening it. */
+  async function step() {
+    const off = number(tolerance) * (page.state?.unitSize || 1), from = mesh;
+    if (!(off > 0)) { why = "How far the solid may be off is a number above 0."; return page.redraw(); }
+    const got = await work("Writing the STEP file", "mesh_step", +unit, off, repair, from.name);
+    if (!got || !on || mesh !== from) return;
+    told = got.said; page.save(got.step, `${base(from.name)}.step`); page.redraw();
+  }
   async function reduce() {
     const n = number(amount), from = mesh;
     if (!(n > 0) || (by === "percent" ? n >= 100 : !Number.isInteger(n))) { why = by === "percent" ? "The share that stays is a number between 0 and 100." : "The triangles that stay are a whole number."; return page.redraw(); }
@@ -50,26 +58,26 @@ export default page => {
   const typed = (id, text, value, change) => el("div", { className: "field" }, el("label", { htmlFor: "mesh-" + id, textContent: text }), el("input", { type: "text", id: "mesh-" + id, value, spellcheck: false, oninput: e => change(e.target.value) }));
   const me = {
     name: "mesh", given,
-    menu: { title: "Create", icon: "hole", items: () => [["import", "Convert Mesh", "A solid from the triangles of an STL file", () => open("solid")], ["import", "Reduce Mesh", "The same mesh with fewer triangles, as an STL file", () => open("fewer")]] },
+    menu: { title: "Create", icon: "hole", items: () => [["import", "Convert Mesh", "A solid from the triangles of an STL file", () => open("solid")], ["import", "Convert STL to STEP", "The solid as a file, without opening it", () => open("step")], ["import", "Reduce Mesh", "The same mesh with fewer triangles, as an STL file", () => open("fewer")]] },
     mode: () => `${want} ${!!mesh} ${!!busy}`,
     changed: opened => { if (!on) return; if (opened && opening) { opening = false; mesh = first = about = null; page.redraw(); } else if (opened) page.close(); },
     closed: () => { on = false; stop(); mesh = first = about = null; why = told = ""; opening = false; },
     render: () => {
-      const head = el("h3", { textContent: want === "solid" ? "Convert Mesh" : "Reduce Mesh" });
-      if (busy) return [head, p(`${busy}. A large mesh can take a minute or more.`, "", "mesh-busy"), el("div", { className: "end" }, page.button("Stop", () => { stop(); if (!about) mesh = null; page.redraw(); }))];
+      const head = el("h3", { textContent: { solid: "Convert Mesh", step: "Convert STL to STEP", fewer: "Reduce Mesh" }[want] });
+      if (busy) return [head, p(`${busy}. A large mesh can take a minute or more.`, "", "mesh-busy"), el("div", { className: "end" }, page.button("Close", () => page.close()), page.button("Stop", () => { stop(); if (!about) mesh = null; page.redraw(); }, true))];
       if (!mesh) return [head, ...(told ? [p(told, "", "mesh-told")] : [p(want === "solid" ? "The solid opens as a design of its own." : "The file itself stays as it is.")]), p(why, "bad", "mesh-why"), el("div", { className: "end" }, page.button("Close", () => page.close()), page.button("Choose an STL file…", choose, !told))];
       const size = about ? [0, 1, 2].map(i => page.length((about.high[i] - about.low[i]) * +unit)).join(" × ") : "";
       const foot = act => [p(why, "bad", "mesh-why"), el("div", { className: "acts" }, page.button("Another file…", choose)), el("div", { className: "end" }, page.button("Close", () => page.close()), act)];
       return [head, p(mesh.name, ""), ...(about ? [el("dl", { className: "facts" }, el("dt", { textContent: "Triangles" }), el("dd", { textContent: plain(about.triangles) }), el("dt", { textContent: "Size" }), el("dd", { textContent: size }))] : []),
         ...(told ? [p(told, "", "mesh-told")] : []),
         ...(first ? [el("div", { className: "acts" }, page.button("Save this file", () => page.save(mesh.bytes, mesh.name)), page.button("Take the first one again", () => { mesh = first.mesh; about = first.about; first = null; told = why = ""; page.redraw(); }))] : []),
-        choice("want", "Do", want, [["solid", "Make it a solid"], ["fewer", "Take triangles out"]], v => { want = v; }),
+        choice("want", "Do", want, [["solid", "Make it a solid"], ["step", "Write it as a STEP file"], ["fewer", "Take triangles out"]], v => { want = v; }),
         choice("unit", "The file is in", unit, UNITS, v => { unit = v; }),
-        ...(want === "solid" ? [
-          choice("method", "Its faces", method, [["standard", "Flat, or round where it is drawn straight"], ["reconstruct", "Found again: planes, cylinders, cones, balls, rings"]], v => { method = v; }),
+        ...(want !== "fewer" ? [
+          ...(want === "step" ? [] : [choice("method", "Its faces", method, [["standard", "Flat, or round where it is drawn straight"], ["reconstruct", "Found again: planes, cylinders, cones, balls, rings"]], v => { method = v; })]),
           typed("tolerance", `Off by no more than, in ${page.state?.units || "mm"}`, tolerance, v => { tolerance = v; }),
           el("div", { className: "field" }, el("label", { className: "tick", htmlFor: "mesh-repair" }, el("input", { type: "checkbox", id: "mesh-repair", checked: repair, onchange: e => { repair = e.target.checked; } }), "Repair mesh first")),
-          p("The solid opens as a design of its own."), ...foot(page.button("Make the solid", solid, true)),
+          p(want === "step" ? "Its faces are flat, or round where the mesh is drawn straight. The design that is open stays as it is." : "The solid opens as a design of its own."), ...foot(want === "step" ? page.button("Write the file", step, true) : page.button("Make the solid", solid, true)),
         ] : [
           choice("by", "Keep", by, [["percent", "A share of the triangles"], ["count", "A number of triangles"]], v => { by = v; amount = v === "percent" ? "50" : String(Math.max(1, Math.round((about?.triangles || 2) / 2))); }),
           typed("amount", by === "percent" ? "Per cent that stay" : "Triangles that stay", amount, v => { amount = v; }),

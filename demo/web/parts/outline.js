@@ -19,13 +19,14 @@ export default page => {
     }
     const bodies = shown();
     if (!bodies.length) throw new Error("No body is shown.");
-    const c = view === "now" && page.view?.cam;
+    const c = view === "now" && page.view?.cam.flat();
+    if (c === null) throw new Error("This port can't do that yet: an outline from a view that leans to one side.");
     if (kind === "compare") {
       const crop = how.crop.map(t => Number(String(t).trim().replace(",", ".")) / 100);
       if (!crop.every(x => Number.isFinite(x) && x >= 0 && x <= 1) || !(crop[2] > 0 && crop[3] > 0)) throw new Error("The part of the picture is given in per cent, from 0 to 100.");
-      return { bodies, rows: ROWS, fit: how.fit, whole: how.whole, ...(crop.join() === "0,0,1,1" ? {} : { crop }), ...(c ? { camera: { target: [...c.target], yaw: c.yaw, pitch: c.pitch, distance: c.distance, fov: c.fov || 0 } } : { view }) };
+      return { bodies, rows: ROWS, fit: how.fit, whole: how.whole, ...(crop.join() === "0,0,1,1" ? {} : { crop }), ...(c ? { camera: c } : { view }) };
     }
-    return { command: "silhouette", bodies, rows: ROWS, ...(c ? { camera: { target: [...c.target], yaw: c.yaw, pitch: c.pitch, distance: c.distance, fov: c.fov || 0 } } : { view }) };
+    return { command: "silhouette", bodies, rows: ROWS, ...(c ? { camera: c } : { view }) };
   }
   async function ask() {
     const mine = ++turn;

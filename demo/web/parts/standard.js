@@ -5,7 +5,7 @@ const ASIDE = ["size", "default_length", "default_size", "in_standard", "lengths
 
 export default page => {
   const { el } = page;
-  let on = false, lib = null, there = [], system = "metric", words = "", family = null, size = 0, length = null, grade = 0, cut = false, flip = false, name = "", picks = [], sized = false, hole = "", why = "", asks = 0, timer = 0, part = null, notes = null;
+  let on = false, lib = null, there = [], system = "metric", words = "", family = null, size = 0, length = null, grade = 0, cut = false, flip = false, name = "", picks = [], sized = false, hole = "", why = "", asks = 0, timer = 0, part = null, notes = null, auto = false, through = false, washer = "0", place = ["0", "0", "0"], way = "0,0,1", slope = ["0", "0", "1"], got = "";
   const p = (textContent, className = "dim", id = "") => el("p", { className, id, textContent });
   const usual = f => Math.max(0, f.sizes.findIndex(s => s.default_size));
   const label = s => String(s.size ?? s.d);
@@ -15,9 +15,16 @@ export default page => {
   const threaded = () => !!family.threads?.includes("modeled");
   function take(f, at = null) { family = f; size = at ?? usual(f); sized = at != null; length = usualLength(); grade = 0; cut = cut && threaded(); hole = ""; }
   const asked = thread => JSON.stringify(part ? { component: part.component, size: label(family.sizes[size]), ...(length != null ? { length } : {}), ...(threaded() ? { thread } : {}) } : {
-    family: family.family, size: label(family.sizes[size]), ...(length != null ? { length } : {}), ...(cut ? { thread } : {}), ...(family.materials?.length ? { grade: family.materials[grade] } : {}),
-    ...(flip ? { flip: true } : {}), ...(name.trim() ? { name: name.trim() } : {}), picks: picks.map(({ key, face, edge, point }) => ({ body: key, point, ...(edge != null ? { edge } : { face }) })),
+    family: family.family, size: label(family.sizes[size]), ...(chosen() ? { auto_length: true, ...(through ? { through_bolt: true } : {}), ...(number(washer) > 0 ? { washer_thickness_mm: number(washer) * unit() } : {}) } : length != null ? { length } : {}), ...(cut ? { thread } : {}), ...(family.materials?.length ? { grade: family.materials[grade] } : {}),
+    ...(flip ? { flip: true } : {}), ...(name.trim() ? { name: name.trim() } : {}), ...(picks.length ? {} : { point: place.map(v => number(v) * unit()), direction: (way === "other" ? slope.map(number) : way.split(",").map(Number)) }), picks: picks.map(({ key, face, edge, point }) => ({ body: key, point, ...(edge != null ? { edge } : { face }) })),
   });
+  const number = t => { const s = String(t).trim().replace(",", "."), n = Number(s); return s && Number.isFinite(n) ? n : NaN; }, unit = () => page.state.unitSize || 1;
+  /** What the library says of a length that it chose, in the words of this panel. */
+  const plainly = w => w.slice(13).replace("pick 1: ", picks.length > 1 ? "hole 1: " : "").replace(/^pick (\d+)/, "hole $1").replace(/: pass `through_bolt: true` to size the screw for a nut/, ". Tick “It goes through, into a nut” if one goes on its end").replaceAll("washer_thickness_mm", "the washer typed here");
+  /** Whether its length is to suit the holes: only a screw's or a bolt's can. */
+  const suits = () => !part && picks.length > 0 && !!lengths() && /screw|bolt/.test(family.family) && !/set_screw|grub/.test(family.family), chosen = () => auto && suits();
+  /** What is typed that can't be used. */
+  const wrong = () => chosen() && !(number(washer) >= 0) ? "The washer's thickness is a number, 0 without one." : part || picks.length ? "" : place.some(v => Number.isNaN(number(v))) ? "The place is three numbers." : way === "other" && (slope.some(v => Number.isNaN(number(v))) || slope.every(v => !number(v))) ? "The way it points is three numbers, not all 0." : "";
   const same = () => part && size === part.size && length === part.length && cut === part.cut;
   function look(now = false) {
     clearTimeout(timer);
@@ -25,14 +32,17 @@ export default page => {
     timer = setTimeout(async () => {
       const mine = ++asks;
       page.mark({ spots: picks.map((q, i) => ({ at: q.point, text: String(i + 1) })) });
-      if (same()) { why = ""; page.preview(); return tell(); }
+      got = "";
+      if (same() || wrong()) { why = wrong(); page.preview(); return tell(); }
       // A thread that is cut takes seconds, so it is shown when it is made.
       const no = await page.preview("standard_part_try", asked("cosmetic"));
       if (mine !== asks || !on) return;
-      why = no || ""; tell();
+      why = no || "";
+      if (!no && chosen()) { const made = await page.call("standard_part_tried"); if (mine !== asks || !on) return; got = [...(made?.length != null ? [`${long(made.length)} long`] : []), ...(made?.warnings || []).filter(w => w.startsWith("auto_length: ")).map(plainly)].map(t => t[0].toUpperCase() + t.slice(1) + ".").join(" "); }
+      tell();
     }, now ? 0 : 200);
   }
-  const tell = () => { const a = document.querySelector("#standard-why"); if (a) a.textContent = why; };
+  const tell = () => { const a = document.querySelector("#standard-why"); if (a) a.textContent = why; const b = document.querySelector("#standard-got"); if (b) b.textContent = got; };
   const again = () => { page.redraw(); look(); };
   async function open(what) {
     page.open(me); on = true; notes = null; why = "";
@@ -41,7 +51,7 @@ export default page => {
     leave(); if (what === "size") mode = "there"; page.redraw();
   }
   let mode = "all";
-  function leave() { family = part = null; picks = []; name = ""; flip = cut = sized = false; hole = why = ""; mode = "all"; asks++; clearTimeout(timer); page.preview(); page.mark({}); }
+  function leave() { auto = through = false; washer = "0"; place = ["0", "0", "0"]; way = "0,0,1"; slope = ["0", "0", "1"]; got = ""; family = part = null; picks = []; name = ""; flip = cut = sized = false; hole = why = ""; mode = "all"; asks++; clearTimeout(timer); page.preview(); page.mark({}); }
   async function read() { const got = await page.call("standard_parts"); there = got.error ? [] : got; }
   function change(row) {
     const f = lib.find(f => f.family === row.family), i = f ? f.sizes.findIndex(s => [label(s), "d" + label(s), "Ø" + label(s)].some(t => t.toLowerCase() === String(row.size).toLowerCase())) : -1;
@@ -50,13 +60,14 @@ export default page => {
   }
   async function done() {
     if (same()) return page.close();
+    if (wrong()) { why = wrong(); return tell(); }
     const text = asked(cut ? "modeled" : "cosmetic"), was = part, holes = picks.length;
     clearTimeout(timer); asks++;
     try {
       const got = await page.change(was ? "Changing the part" : "Putting the part in", "standard_part", text);
-      const told = [...(got.dropped || []).map(t => `Left out: ${t}`), ...(got.warnings || [])];
+      const told = [...(got.dropped || []).map(t => `Left out: ${t}`), ...(got.warnings || []).map(w => (w.startsWith("auto_length: ") ? "Its length: " + plainly(w) + "." : w))];
       if (told.length) { const head = was ? `${got.name} is changed.` : `${got.name} is there.`; await read(); leave(); notes = [head, ...told]; mode = "told"; return page.redraw(); }
-      page.close(); page.say(was ? `${got.name} is changed, everywhere it is used.` : holes ? `${got.name} is in ${got.places} ${got.places === 1 ? "hole" : "holes"}.` : `${got.name} is there, at the origin.`);
+      page.close(); page.say(was ? `${got.name} is changed, everywhere it is used.` : holes ? `${got.name} is in ${got.places} ${got.places === 1 ? "hole" : "holes"}.` : `${got.name} is there.`);
     } catch (e) { why = e.message; tell(); }
   }
   async function click(hit) {
@@ -76,6 +87,8 @@ export default page => {
   }
   const choice = (id, text, value, all, given) => { const x = el("select", { id: "standard-" + id, onchange: () => given(x.value) }, ...all.map(([v, t]) => el("option", { value: v, textContent: t }))); x.value = value; return el("div", { className: "field" }, el("label", { htmlFor: x.id, textContent: text }), x); };
   const tick = (id, text, checked, given) => el("div", { className: "field" }, el("label", { className: "tick", htmlFor: "standard-" + id }, el("input", { type: "checkbox", id: "standard-" + id, checked, onchange: e => given(e.target.checked) }), text));
+  const typed = (id, text, value, given) => el("div", { className: "field" }, el("label", { htmlFor: "standard-" + id, textContent: text }), el("input", { type: "text", id: "standard-" + id, value, spellcheck: false, oninput: e => given(e.target.value) }));
+  const three = (id, list) => el("div", { className: "acts" }, ...["x", "y", "z"].map((k, i) => el("input", { type: "text", id: id + k, value: list[i], ariaLabel: k.toUpperCase(), spellcheck: false, oninput: e => { list[i] = e.target.value; look(); } })));
   const row = (text, note, act) => el("li", {}, el("button", { className: "link", textContent: text, title: note, onclick: act }));
   /** The families that all the words typed are in: a word of a size opens the family at it. */
   function found() {
@@ -103,12 +116,13 @@ export default page => {
     const s = family.sizes[size], all = lengths();
     const facts = Object.entries(s).filter(([k]) => !ASIDE.includes(k)).flatMap(([k, v]) => [el("dt", { textContent: DIMENSIONS[k] || k.replaceAll("_", " ") }), el("dd", { textContent: typeof v === "number" ? page.length(v) : String(v) })]);
     return [el("h3", { textContent: part ? part.name : family.name }), ...(family.standard ? [p(family.standard)] : []),
-      ...(part ? [p("Every place of this part changes with it.")] : [p(picks.length ? `In ${picks.length} ${picks.length === 1 ? "hole" : "holes"}. Click one again to leave it out.` : "Click the wall or the rim of each hole it goes into. Without a hole it goes to the origin."), ...(hole ? [p(hole)] : [])]),
+      ...(part ? [p("Every place of this part changes with it.")] : [p(picks.length ? `In ${picks.length} ${picks.length === 1 ? "hole" : "holes"}. Click one again to leave it out.` : "Click the wall or the rim of each hole it goes into. Without a hole it goes to the place below."), ...(hole ? [p(hole)] : [])]),
       choice("size", "Size", String(size), family.sizes.map((s, i) => [String(i), label(s)]), v => { const own = length === usualLength(), had = length; size = +v; sized = true; length = !own && lengths()?.includes(had) ? had : usualLength(); again(); }),
       ...(s.in_standard === false ? [p("The standard itself doesn't have this size.")] : []),
-      ...(all ? [choice("length", "Length", String(length), all.map(l => [String(l), long(l)]), v => { length = +v; look(); })] : []),
+      ...(all ? [choice("length", "Length", chosen() ? "auto" : String(length), [...(suits() ? [["auto", "To suit the holes"]] : []), ...all.map(l => [String(l), long(l)])], v => { auto = v === "auto"; if (!auto) length = +v; again(); }), ...(chosen() ? [tick("through", "It goes through, into a nut", through, v => { through = v; look(); }), typed("washer", `Washer under its head, in ${page.state.units}`, washer, v => { washer = v; look(); }), p(got, "", "standard-got")] : [])] : []),
       ...(!part && family.materials?.length ? [choice("grade", "Material", String(grade), family.materials.map((m, i) => [String(i), m]), v => { grade = +v; look(); })] : []),
       ...(threaded() ? [tick("cut", "Cut its thread into the body, which is slow", cut, v => { cut = v; look(); })] : []),
+      ...(part || picks.length ? [] : [el("div", { className: "field" }, el("label", { htmlFor: "standard-x", textContent: `Place, in ${page.state.units}` }), three("standard-", place)), choice("way", "It points", way, [["0,0,1", "Up, along Z"], ["0,0,-1", "Down, against Z"], ["1,0,0", "Along X"], ["-1,0,0", "Against X"], ["0,1,0", "Along Y"], ["0,-1,0", "Against Y"], ["other", "Another way…"]], v => { way = v; again(); }), ...(way === "other" ? [three("standard-to-", slope)] : [])]),
       ...(part ? [] : [tick("flip", "The other way round", flip, v => { flip = v; look(); }), el("div", { className: "field" }, el("label", { htmlFor: "standard-name", textContent: "Name, or empty" }), el("input", { type: "text", id: "standard-name", value: name, spellcheck: false, oninput: e => { name = e.target.value; } }))]),
       el("dl", { className: "facts" }, ...facts), p(why, "bad", "standard-why"),
       el("div", { className: "end" }, page.button("Back", () => { const m = part ? "there" : "all"; leave(); mode = m; page.redraw(); }), page.button("OK", done, true))];

@@ -2,6 +2,8 @@
 // properties. The engine's side is demo/engine/keepsakes.mbt.
 const PROPERTIES = [["project", "Project"], ["part_number", "Part number"], ["revision", "Revision"], ["author", "Author"], ["organization", "Organization"], ["description", "Description"], ["material", "Material"], ["finish", "Finish"], ["license", "Licence"]];
 
+import { V, frame } from "../camera.js";
+
 export default page => {
   const { el, view } = page;
   const none = { views: [], home: null, notes: [], properties: {}, written: null };
@@ -56,13 +58,20 @@ export default page => {
 
   // ---- views
 
-  const camera = () => { const c = view.cam; return { target: [...c.target], yaw: c.yaw, pitch: c.pitch, distance: c.distance, fov: c.fov }; };
+  const camera = () => view.cam.kept();
   function look(v) {
-    const turned = v.up === "y" || v.frame;
-    why = turned ? "This view was kept with another axis upwards, which this port can't show yet." : "";
-    told = !turned && Math.abs(v.roll || 0) > 1e-9 ? "It was kept leaning to one side; here it stands upright." : "";
-    if (!turned) { const c = view.cam.copy(); Object.assign(c, { target: [...v.target], yaw: v.yaw, pitch: v.pitch, distance: v.distance, fov: v.fov || 0 }); view.moveTo(c); }
-    return !turned;
+    why = told = "";
+    view.moveTo(view.cam.copy().take(v));
+    return true;
+  }
+  /** The side that is looked at becomes the front, or the top, of the design; the other one stays where it can. */
+  function facing(which) {
+    const [, up, back] = view.cam.basis(), sizes = back.map(Math.abs).sort((a, b) => b - a), was = frame() || { front: [0, -1, 0], top: [0, 0, 1] };
+    if (sizes[0] - sizes[1] < Math.sin(Math.PI / 36)) { told = ""; why = "You look at it from between two sides: turn it to look straight at one."; return page.redraw(); }
+    const nearest = v => { const m = Math.max(...v.map(Math.abs)), k = v.findIndex(x => Math.abs(x) === m); return v.map((_, i) => (i === k ? Math.sign(v[i]) : 0)); };
+    const now = nearest(back), kept = which === "front" ? was.top : was.front;
+    const other = V.dot(kept, now) ? nearest(V.sub(up, V.mul(now, V.dot(up, now)))) : kept;
+    return change(`Making this the ${which}`, { do: "frame", frame: which === "front" ? { front: now, top: other } : { front: other, top: now } }, `This is the ${which} now.`).then(done => done && view.look(which));
   }
 
   // ---- the panel
@@ -81,6 +90,8 @@ export default page => {
       ...(kept.views.length ? [el("ul", { className: "list" }, ...kept.views.map(v => el("li", {}, el("button", { className: "link", textContent: v.name, title: "Look from there", onclick: () => { look(v); page.redraw(); } }),
         acts(b("Rename", () => { const to = name; if (!to || to === v.name) { why = `Type the new name of ${v.name} in the field above, then choose this again.`; return page.redraw(); } name = ""; change("Renaming the view", { do: "rename_view", name: v.name, to }, `${v.name} is ${to} now.`); }), b("Delete", () => change("Deleting the view", { do: "delete_view", name: v.name }, `${v.name} is no longer kept.`))))))]
         : [el("p", { className: "dim", textContent: "None yet." })]),
+      el("h4", { textContent: "Front and top" }), el("p", { className: "dim", textContent: page.state.frame ? "The design has a front and a top of its own. Its shapes stay where they are." : "The front looks along Y, and Z is up. The design can have a front and a top of its own; its shapes stay where they are." }),
+      acts(b("What I see is the front", () => facing("front")), b("What I see is the top", () => facing("top")), ...(page.state.frame ? [b("As it was at first", () => change("Forgetting the front", { do: "frame" }, "The front looks along Y again.").then(done => done && view.look("home")))] : []), b("Upright", () => { const c = view.cam.copy(); c.roll = 0; view.moveTo(c); }, "When a view leans to one side: up is up again", !view.cam.roll)),
       el("h4", { textContent: "Home" }), el("p", { className: "dim", textContent: kept.home ? "The design has a Home view of its own." : "Home shows all of the design from a corner." }),
       acts(b("This view is Home", () => change("Keeping the view", { do: "home", camera: camera() }, "Home goes here now.")), ...(kept.home ? [b("Home as it was at first", () => change("Forgetting the view", { do: "home" }, "Home shows all of the design again."))] : [])),
     ];

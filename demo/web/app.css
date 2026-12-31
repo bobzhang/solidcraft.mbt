@@ -127,3 +127,4 @@ li.keyrow{grid-template-columns:1fr auto;align-items:center;margin:0}li.keyrow b
 #bom-table th,#bom-table td{text-align:left;vertical-align:top;padding:4px 6px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #bom-table tbody tr{cursor:pointer}
 #bom-table tr.on{background:var(--tool)}
+#words{position:fixed;z-index:9;padding:4px;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);box-shadow:0 10px 30px rgb(0 0 0/.35)}#words li{display:flex;gap:10px;justify-content:space-between;padding:4px 8px;border:0;border-radius:5px;cursor:pointer}#words li b{font-weight:500}#words li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#words li.on,#words li:hover{background:var(--hover)}

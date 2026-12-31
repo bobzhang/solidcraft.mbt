@@ -2,7 +2,7 @@
 
 What this port has of the 1182 commands of SolidCraft at 07c0cabe. Written by `node demo/parity.mjs` from `demo/parity.json`; change that file, not this one.
 
-Of 1129 commands that make sense in a web page, 652 can be done in it and 95 partly; designs made with 2 more open and rebuild. 380 are not there.
+Of 1129 commands that make sense in a web page, 683 can be done in it and 100 partly; designs made with 3 more open and rebuild. 343 are not there.
 
 Not counted are 42 more that SolidCraft itself only plans.
 
@@ -15,24 +15,24 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 
 | Area | Commands | Page | Partly | Engine | No | Outside |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Sketch | 170 | 126 | 8 | 1 | 35 | 0 |
+| Sketch | 170 | 136 | 9 | 1 | 24 | 0 |
 | Solid modelling | 50 | 39 | 8 | 0 | 3 | 0 |
 | Surfaces | 33 | 23 | 0 | 1 | 9 | 0 |
 | Construction geometry | 25 | 21 | 3 | 0 | 1 | 0 |
 | Sheet metal | 22 | 14 | 4 | 0 | 4 | 0 |
 | Plastic parts | 7 | 3 | 1 | 0 | 3 | 0 |
-| Components | 40 | 28 | 3 | 0 | 9 | 0 |
+| Components | 40 | 31 | 3 | 0 | 6 | 0 |
 | Assembly joints | 21 | 21 | 0 | 0 | 0 | 0 |
 | Configurations | 10 | 10 | 0 | 0 | 0 | 0 |
 | Timeline | 27 | 24 | 0 | 0 | 3 | 0 |
 | Inspect | 44 | 44 | 0 | 0 | 0 | 0 |
-| Files | 37 | 10 | 9 | 0 | 10 | 8 |
+| Files | 37 | 11 | 8 | 0 | 10 | 8 |
 | Documents | 5 | 4 | 0 | 0 | 1 | 0 |
 | Edit | 5 | 5 | 0 | 0 | 0 | 0 |
-| appearance | 10 | 3 | 1 | 0 | 6 | 0 |
+| appearance | 10 | 6 | 1 | 0 | 3 | 0 |
 | assembly | 12 | 12 | 0 | 0 | 0 | 0 |
-| body | 9 | 3 | 1 | 0 | 5 | 0 |
-| browser | 19 | 9 | 5 | 0 | 5 | 0 |
+| body | 9 | 5 | 2 | 0 | 2 | 0 |
+| browser | 19 | 12 | 7 | 0 | 0 | 0 |
 | canvas | 8 | 6 | 0 | 0 | 2 | 0 |
 | contact | 7 | 7 | 0 | 0 | 0 | 0 |
 | diagnostics | 8 | 0 | 0 | 0 | 0 | 8 |
@@ -40,7 +40,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | drawing | 125 | 103 | 16 | 0 | 6 | 0 |
 | engine | 3 | 0 | 0 | 0 | 0 | 3 |
 | explode | 4 | 4 | 0 | 0 | 0 | 0 |
-| expr | 1 | 0 | 0 | 0 | 1 | 0 |
+| expr | 1 | 1 | 0 | 0 | 0 | 0 |
 | face | 1 | 1 | 0 | 0 | 0 | 0 |
 | form | 45 | 0 | 0 | 0 | 45 | 0 |
 | frame | 18 | 14 | 1 | 0 | 3 | 0 |
@@ -48,12 +48,12 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | library | 18 | 0 | 0 | 0 | 13 | 5 |
 | material | 8 | 4 | 2 | 0 | 2 | 0 |
 | mesh | 3 | 0 | 2 | 0 | 1 | 0 |
-| model | 7 | 1 | 0 | 0 | 6 | 0 |
+| model | 7 | 3 | 0 | 0 | 4 | 0 |
 | motion | 13 | 8 | 1 | 0 | 4 | 0 |
 | note | 4 | 4 | 0 | 0 | 0 | 0 |
-| occurrence | 9 | 7 | 1 | 0 | 1 | 0 |
+| occurrence | 9 | 8 | 1 | 0 | 0 | 0 |
 | panel | 25 | 3 | 2 | 0 | 20 | 0 |
-| parameters | 18 | 12 | 3 | 0 | 3 | 0 |
+| parameters | 18 | 14 | 4 | 0 | 0 | 0 |
 | parts | 6 | 4 | 2 | 0 | 0 | 0 |
 | plugin | 16 | 0 | 0 | 0 | 0 | 16 |
 | pointcloud | 6 | 0 | 0 | 0 | 6 | 0 |
@@ -63,11 +63,11 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | select | 12 | 5 | 3 | 0 | 4 | 0 |
 | selection | 2 | 0 | 1 | 0 | 1 | 0 |
 | settings | 7 | 0 | 0 | 0 | 7 | 0 |
-| shaft_spline | 1 | 0 | 0 | 0 | 1 | 0 |
+| shaft_spline | 1 | 0 | 0 | 1 | 0 | 0 |
 | storage | 5 | 0 | 0 | 0 | 0 | 5 |
 | tab | 31 | 11 | 3 | 0 | 9 | 8 |
 | ui | 6 | 2 | 0 | 0 | 4 | 0 |
-| view | 64 | 35 | 6 | 0 | 23 | 0 |
+| view | 64 | 38 | 7 | 0 | 19 | 0 |
 | weld | 16 | 6 | 2 | 0 | 8 | 0 |
 | window | 1 | 0 | 0 | 0 | 1 | 0 |
 | annotation | 19 | 0 | 0 | 0 | 19 | 0 |
@@ -78,7 +78,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | markup | 9 | 0 | 0 | 0 | 9 | 0 |
 | route | 7 | 0 | 0 | 0 | 7 | 0 |
 | named_selection | 6 | 6 | 0 | 0 | 0 | 0 |
-| **All** | 1182 | 652 | 95 | 2 | 380 | 53 |
+| **All** | 1182 | 683 | 100 | 3 | 343 | 53 |
 
 ## Sketch
 
@@ -95,6 +95,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Break Link | `sketch.break_link` | page |  |
 | Cancel Sketch | `sketch.cancel` | page |  |
 | Centerline | `sketch.centerline` | page |  |
+| Chain | `sketch.chain` | page |  |
 | Distance and Angle Chamfer | `sketch.chamfer.distance_angle` | page |  |
 | Equal Distance Chamfer | `sketch.chamfer.equal_distance` | page |  |
 | Two Distance Chamfer | `sketch.chamfer.two_distance` | page |  |
@@ -140,6 +141,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Delete Sketch Entities | `sketch.delete` | page |  |
 | Detach Sketch Point | `sketch.detach_point` | page |  |
 | Sketch Dimension (D) | `sketch.dimension` | page |  |
+| Move Dimension Text | `sketch.dimension_text` | page | Drag the size. |
 | Drag Sketch Geometry | `sketch.drag` | page |  |
 | End Sketch Drag | `sketch.drag_end` | page |  |
 | Edit Sketch | `sketch.edit` | page |  |
@@ -153,6 +155,8 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Fillet | `sketch.fillet` | page |  |
 | Finish Sketch | `sketch.finish` | page |  |
 | Finish with AutoConstrain | `sketch.finish_auto_constrain` | page | “Constrain all”, then Finish. |
+| Freeze Link | `sketch.freeze_link` | page |  |
+| Constraint Glyphs | `sketch.glyphs` | page |  |
 | Include 3D Geometry | `sketch.include_3d` | engine | Opens as it was saved; an outline is followed where it is lines, arcs and circles. |
 | Infinite Line | `sketch.infinite` | page |  |
 | Insert Airfoil | `sketch.insert_airfoil` | page |  |
@@ -162,6 +166,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Line (L) | `sketch.line` | page |  |
 | Midpoint Line | `sketch.line.midpoint` | page |  |
 | 3D Line | `sketch.line3d` | page |  |
+| Show/Hide Projection | `sketch.link_visibility` | page |  |
 | Loose Ends | `sketch.loose_ends` | page |  |
 | Tie Loose Ends | `sketch.loose_ends.tie` | page |  |
 | Merge Lines | `sketch.merge_lines` | page |  |
@@ -171,6 +176,7 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Drag Sketch Point | `sketch.move_point` | page |  |
 | Offset (O) | `sketch.offset` | page |  |
 | Break Offset Association | `sketch.offset.break` | page |  |
+| Sketch Palette Options | `sketch.options` | partly | The grid of the page has its own switch, and drawing off the plane is a tool of its own. |
 | Paste Sketch Entities | `sketch.paste` | page |  |
 | Circular Pattern | `sketch.pattern.circular` | page |  |
 | Rectangular Pattern | `sketch.pattern.rectangular` | page |  |
@@ -186,8 +192,10 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Rounded Rectangle | `sketch.rectangle.rounded` | page |  |
 | 3-Point Rectangle | `sketch.rectangle.three_point` | page |  |
 | 2-Point Rectangle (R) | `sketch.rectangle.two_point` | page |  |
+| Redefine Sketch Plane | `sketch.redefine` | page |  |
 | Remove Projection | `sketch.remove_link` | page |  |
 | Replace Sketch | `sketch.replace` | page |  |
+| Resume Link | `sketch.resume_link` | page |  |
 | Sketch Scale | `sketch.scale` | page |  |
 | Center Point Arc Slot | `sketch.slot.arc_center` | page |  |
 | Three Point Arc Slot | `sketch.slot.arc_three_point` | page |  |
@@ -214,13 +222,16 @@ Earlier versions of this list were too short: they followed SolidCraft's own doc
 | Toggle Driven Dimension | `sketch.toggle_driven` | page |  |
 | Transform (G) | `sketch.transform` | partly | As Move, Turn and Scale; stretching in one direction is missing. |
 | Trim (T) | `sketch.trim` | page |  |
+| Trim Along Path | `sketch.trim.path` | page |  |
+| Dimension Tolerance | `sketch.dimension_tolerance` | page |  |
+| Sketch Color | `sketch.set_color` | page |  |
 | Make Group | `sketch.group.make` | page |  |
 | Ungroup | `sketch.group.ungroup` | page |  |
 | Group Properties | `sketch.group.properties` | page |  |
 | Edit Group Contents | `sketch.group.open` | page |  |
 | Close Group | `sketch.group.close` | page |  |
 
-Not there: `sketch.auto_project`, `sketch.brush_3d`, `sketch.chain`, `sketch.constraint.on_plane`, `sketch.dimension_text`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.erase_ink`, `sketch.fit_curves_to_section`, `sketch.freeze_link`, `sketch.glyphs`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.link_visibility`, `sketch.move_ink`, `sketch.move_points`, `sketch.options`, `sketch.paste_ink`, `sketch.project_to_surface`, `sketch.redefine`, `sketch.references`, `sketch.repair_link`, `sketch.resume_link`, `sketch.scale_ink`, `sketch.spun_profile`, `sketch.trim.path`, `sketch.unlink_curve_group`, `sketch.update_references`, `sketch.dimension_tolerance`, `sketch.set_color`, `sketch.blend_curve3d`, `sketch.helix`, `sketch.constraint.pierce`.
+Not there: `sketch.auto_project`, `sketch.brush_3d`, `sketch.constraint.on_plane`, `sketch.draw.dimensioned`, `sketch.drawing_bounds`, `sketch.edit_ink`, `sketch.erase_ink`, `sketch.fit_curves_to_section`, `sketch.inspect`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.move_ink`, `sketch.move_points`, `sketch.paste_ink`, `sketch.project_to_surface`, `sketch.references`, `sketch.repair_link`, `sketch.scale_ink`, `sketch.spun_profile`, `sketch.unlink_curve_group`, `sketch.update_references`, `sketch.blend_curve3d`, `sketch.helix`, `sketch.constraint.pierce`.
 
 ## Solid modelling
 
@@ -389,6 +400,7 @@ Not there: `plastic.assign_rule`, `plastic.manage_rules`, `plastic.rules`.
 | Delete Component | `component.delete` | page |  |
 | Extract to File | `component.extract` | page |  |
 | Create Components from Bodies | `component.from_bodies` | page |  |
+| Hide Component History | `component.hide_history` | page |  |
 | Insert Design | `component.insert_design` | partly | Not a linked STEP file, nor one configuration of the design. |
 | List Links | `component.links` | page |  |
 | List Components | `component.list` | page |  |
@@ -404,13 +416,15 @@ Not there: `plastic.assign_rule`, `plastic.manage_rules`, `plastic.rules`.
 | Relink Source | `component.relink` | partly | In all its places at once; the bodies keep their names. |
 | Rename Component | `component.rename` | page |  |
 | Replace with Link | `component.replace_with_link` | page |  |
+| Show Component History | `component.show_history` | page |  |
 | Unlock Contents | `component.unlock` | page |  |
 | Update Links | `component.update_links` | page |  |
 | Component Color | `component.set_color` | page |  |
 | Mirror Components | `component.mirror` | page |  |
 | Change Link Mode | `component.link_mode` | page |  |
+| Save as Part File | `component.save_part` | page |  |
 
-Not there: `component.edit_in_place`, `component.finish_edit`, `component.hide_history`, `component.paste_from_design`, `component.revert_position`, `component.show_history`, `component.set_link_parameters`, `component.save_part`, `component.split_all`.
+Not there: `component.edit_in_place`, `component.finish_edit`, `component.paste_from_design`, `component.revert_position`, `component.set_link_parameters`, `component.split_all`.
 
 ## Assembly joints
 
@@ -555,7 +569,7 @@ Not there: `timeline.add`, `timeline.export_script`, `timeline.use_rebuilt`.
 | Save (Ctrl+S) | `file.save` | partly | Saves a copy to the downloads. |
 | Save As (Ctrl+Shift+S) | `file.save_as` | page |  |
 | Save As Mesh | `file.save_mesh` | page | STEP, STL, 3MF and OBJ. |
-| Convert STL to STEP | `file.stl_to_step` | partly | In two steps: Convert Mesh makes the solid in a design, and Export writes it as STEP. |
+| Convert STL to STEP | `file.stl_to_step` | page |  |
 
 Not there: `file.copy`, `file.gerber_files`, `file.import_cache_clear`, `file.insert_gerber`, `file.insert_mesh`, `file.move`, `file.verify`, `file.verify_export`, `file.package`, `file.save_all`.
 
@@ -588,10 +602,13 @@ Not there: `doc.info`.
 | --- | --- | --- | --- |
 | Appearance (A) | `appearance.assign` | partly | A colour and an opacity for a body or a face; no component's look, no shine. |
 | Copy Look (Ctrl+Alt+C) | `appearance.copy` | page |  |
+| List Appearances | `appearance.list` | page | Those given to bodies, faces and components. |
 | Paint Appearance (B) | `appearance.paint` | page |  |
 | Paste Look (Ctrl+Alt+V) | `appearance.paste` | page |  |
+| Pick Up Appearance (I) | `appearance.pick_up` | page | The look of a body, for others. |
+| Replace Appearance | `appearance.replace` | page | In the whole design. |
 
-Not there: `appearance.chain`, `appearance.favorite`, `appearance.library`, `appearance.list`, `appearance.pick_up`, `appearance.replace`.
+Not there: `appearance.chain`, `appearance.favorite`, `appearance.library`.
 
 ## assembly
 
@@ -615,11 +632,14 @@ Not there: `appearance.chain`, `appearance.favorite`, `appearance.library`, `app
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
 | Collision Shape | `body.collision` | page |  |
+| Edge Lines | `body.edge_lines` | page |  |
+| Print Face (Ctrl+B) | `body.print_face` | page | Kept in the design file. |
+| Check Print Faces | `body.print_faces` | partly | Each body tells its own. |
 | Rename Body | `body.rename` | page | One body at a time, with a name no other has. |
 | Repair Part | `body.repair` | partly | Closes flat holes; gaps are not sewn yet. |
 | Include in Mass | `body.mass` | page |  |
 
-Not there: `body.edge_lines`, `body.print_face`, `body.print_faces`, `body.remove_history`, `body.triangle_edges`.
+Not there: `body.remove_history`, `body.triangle_edges`.
 
 ## browser
 
@@ -632,15 +652,18 @@ Not there: `body.edge_lines`, `body.print_face`, `body.print_faces`, `body.remov
 | Isolate (Ctrl+I) | `browser.isolate` | page |  |
 | Move Browser Items | `browser.move` | partly | Bodies only. |
 | Opacity | `browser.opacity` | page |  |
+| Order Browser Items | `browser.order` | partly | Bodies and their groups; not components or sketches. |
 | Rename Group | `browser.rename_group` | partly | Bodies only. |
 | Move to Component | `browser.reparent` | partly | A component, its steps or its bodies, one kind at a time. |
+| Show/Hide Planes | `browser.toggle_planes` | partly | Together with the axes and sketches, or the planes one by one. |
+| Show/Hide Reference Geometry | `browser.toggle_reference` | page |  |
 | Ungroup | `browser.ungroup` | partly | Bodies only. |
 | Exit Isolation (Ctrl+Shift+I) | `browser.unisolate` | page |  |
 | Show/Hide | `browser.visibility` | page |  |
+| Show Hidden Body Under Cursor | `browser.show_hidden_at` | page |  |
 | Show All | `browser.show_all` | page |  |
 | Swap Shown and Hidden | `browser.swap_visibility` | page |  |
-
-Not there: `browser.order`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.show_hidden_at`, `browser.expand_visible`.
+| Expand All Visible | `browser.expand_visible` | page |  |
 
 ## canvas
 
@@ -826,7 +849,9 @@ Outside: `engine.commands`, `engine.describe`, `engine.script_types`. Describes 
 
 ## expr
 
-Not there: `expr.evaluate`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Evaluate Expression | `expr.evaluate` | page |  |
 
 ## face
 
@@ -896,9 +921,11 @@ Not there: `mesh.section_stack`.
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
+| List Body Features | `model.body_features` | page |  |
+| List Threads | `model.threads` | page |  |
 | Read Control Net | `model.control_net` | page |  |
 
-Not there: `model.body_features`, `model.edges`, `model.faces`, `model.mesh`, `model.threads`, `model.select`.
+Not there: `model.edges`, `model.faces`, `model.mesh`, `model.select`.
 
 ## motion
 
@@ -937,8 +964,7 @@ Not there: `motion.simulate`, `motion.trace.edit`, `motion.trace.keep`, `motion.
 | Move Occurrence | `occurrence.move` | page |  |
 | Occurrence Physical Properties | `occurrence.properties` | partly | Of a component at its first place, not of each place. |
 | Move to Component | `occurrence.reparent` | page |  |
-
-Not there: `occurrence.enable`.
+| Enable/Disable | `occurrence.enable` | page |  |
 
 ## panel
 
@@ -959,9 +985,11 @@ Not there: `panel.action`, `panel.dismiss`, `panel.float`, `panel.focus`, `panel
 | Add User Parameter | `parameters.add` | page |  |
 | Change Parameters | `parameters.change` | page |  |
 | Comment Parameter | `parameters.comment` | page |  |
+| Complete Expression | `parameters.complete` | page |  |
 | Delete Parameter | `parameters.delete` | page |  |
 | Export Parameters | `parameters.export` | page |  |
 | Favorite Parameter | `parameters.favorite` | page |  |
+| Parameter Graph | `parameters.graph` | partly | Told for one parameter at a time, by what uses it; not all of them as one graph. |
 | Import Parameters | `parameters.import` | page |  |
 | List Parameters | `parameters.list` | page |  |
 | Move Parameter | `parameters.move` | page |  |
@@ -971,15 +999,14 @@ Not there: `panel.action`, `panel.dismiss`, `panel.float`, `panel.focus`, `panel
 | Rename Parameter Group | `parameters.group.rename` | partly | Groups whose name is part of their parameters' names are shown, but can't be made or changed yet. |
 | Delete Parameter Group | `parameters.group.delete` | partly | Groups whose name is part of their parameters' names are shown, but can't be made or changed yet. |
 | Assign Parameter to Group | `parameters.group.assign` | page |  |
-
-Not there: `parameters.complete`, `parameters.graph`, `parameters.name_driven`.
+| Name Driven Dimension | `parameters.name_driven` | page |  |
 
 ## parts
 
 | Command | Id | Have |  |
 | --- | --- | --- | --- |
-| Insert Fastener | `parts.fastener` | partly | A spring washer can't be made yet, and a length can't be found from the parts it goes through. |
-| Insert Part | `parts.insert` | partly | A spring washer can't be made yet; a part goes into holes or to the origin, not to a place typed in. |
+| Insert Fastener | `parts.fastener` | partly | A spring washer can't be made yet. |
+| Insert Part | `parts.insert` | partly | A spring washer can't be made yet. |
 | Standard Parts | `parts.library` | page |  |
 | Change Part Size | `parts.resize` | page |  |
 | Resolve Fastener Seats | `parts.seats` | page |  |
@@ -1045,7 +1072,9 @@ Not there: `settings.profile.apply`, `settings.profile.delete`, `settings.profil
 
 ## shaft_spline
 
-Not there: `shaft_spline.insert`.
+| Command | Id | Have |  |
+| --- | --- | --- | --- |
+| Shaft Spline | `shaft_spline.insert` | engine |  |
 
 ## storage
 
@@ -1095,6 +1124,7 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Browser Tree | `view.browser` | page |  |
 | Delete Named View | `view.delete` | page |  |
 | Fit (End) | `view.fit` | page |  |
+| Set View Orientation | `view.frame` | page |  |
 | Front View (Ctrl+1) | `view.front` | page |  |
 | Graphics Preset | `view.graphics_preset` | partly | Two ways: with soft shading and all pixels, or without. |
 | Grid | `view.grid` | page |  |
@@ -1113,6 +1143,7 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Pan Mode | `view.pan_mode` | page | With the mouse, a pen or fingers, without a mode. |
 | Perspective view | `view.perspective` | page |  |
 | Pick by Ray | `view.pick` | partly | By a click, not by rays of numbers. |
+| Resize Plane | `view.plane_size` | page |  |
 | Rename Named View | `view.rename` | page |  |
 | Reset Home View | `view.reset_home` | page |  |
 | Right View (Ctrl+4) | `view.right` | page |  |
@@ -1127,9 +1158,11 @@ Not there: `ui.appBarCustomize`, `ui.appBarReset`, `ui.assistant`, `ui.dialog_ok
 | Visual Style | `view.visual_style` | partly | Shaded or not, with edges or without. |
 | Zoom Mode | `view.zoom_mode` | page | With the mouse, a pen or fingers, without a mode. |
 | History Timeline | `view.timeline` | page |  |
+| Level View | `view.level` | page |  |
 | Toggle Wireframe | `view.wireframe` | page |  |
+| Quick Measurement | `view.quick_measure` | partly | Of the body and the face chosen, in Details at the side; between two things it is the Measure tool. |
 
-Not there: `view.frame`, `view.history_layout`, `view.layout`, `view.next_tab`, `view.parts_library`, `view.plane_size`, `view.previous_tab`, `view.render_browser`, `view.render_dock`, `view.render_focus`, `view.render_frame`, `view.render_inspector`, `view.render_live`, `view.render_select`, `view.render_stage`, `view.ribbon_tabs_only`, `view.shots_strip`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all`, `view.level`, `view.quick_measure`, `view.review`.
+Not there: `view.history_layout`, `view.layout`, `view.next_tab`, `view.parts_library`, `view.previous_tab`, `view.render_browser`, `view.render_dock`, `view.render_focus`, `view.render_frame`, `view.render_inspector`, `view.render_live`, `view.render_select`, `view.render_stage`, `view.ribbon_tabs_only`, `view.shots_strip`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all`, `view.review`.
 
 ## weld
 

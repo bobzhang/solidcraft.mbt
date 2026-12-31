@@ -124,7 +124,8 @@ fn hole_picks(s : Session, asked : Map[String, Json]) -> Json raise Unfit {
 }
 
 ///|
-/// What was asked with its picks as the library takes them; without picks it goes to the origin.
+/// What was asked with its picks as the library takes them; without picks it goes to `point`, else
+/// to the origin, its axis along `direction`, else up.
 fn part_asked(s : Session, text : String) -> Map[String, Json] raise {
   guard @json.parse(text) is Object(asked) else {
     raise Unfit("Nothing was asked.")
@@ -135,8 +136,8 @@ fn part_asked(s : Session, text : String) -> Map[String, Json] raise {
   } else {
     out.remove("picks")
     if asked.contains("family") {
-      out["point"] = [0.0, 0.0, 0.0]
-      out["direction"] = [0.0, 0.0, 1.0]
+      out["point"] = asked.get("point").unwrap_or([0.0, 0.0, 0.0])
+      out["direction"] = asked.get("direction").unwrap_or([0.0, 0.0, 1.0])
     }
   }
   out
@@ -170,6 +171,10 @@ fn change_parts(s : Session, text : String) -> Json raise {
     "name": made.name,
     "places": made.occurrences.length().to_double(),
     "joints": made.joints.length().to_double(),
+    "length": match made.length {
+      Some(l) => Json::number(l)
+      None => Json::null()
+    },
     "dropped": [],
     "warnings": texts(made.warnings),
   }
@@ -193,7 +198,18 @@ pub fn standard_part(text : String) -> String {
 /// As `standard_part`, only for the page to show it: `untry` takes it back.
 #export_name("standard_part_try")
 pub fn standard_part_try(text : String) -> String {
-  tried(s => change_parts(s, text) |> ignore)
+  part_tried.val = Json::null()
+  tried(s => part_tried.val = change_parts(s, text))
+}
+
+///|
+let part_tried : Ref[Json] = Ref(Json::null())
+
+///|
+/// What the last `standard_part_try` would have answered, or null when it was refused.
+#export_name("standard_part_tried")
+pub fn standard_part_tried() -> String {
+  part_tried.val.stringify()
 }
 
 ///|

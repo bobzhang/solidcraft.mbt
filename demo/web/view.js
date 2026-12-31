@@ -2,12 +2,13 @@
 // the ambient occlusion with its blur, the projected ground shadow, the outlines and the grid
 // steps follow crates/viewport-gpu/shaders/viewport.wgsl, src/view/ground_shadow.rs and
 // crates/viewport/src/grid.rs of SolidCraft; the drawing code around them is this demo's own.
-import { Camera, V, VIEWS, between, matInv, matMul } from "./camera.js";
+import { Camera, V, VIEWS, between, frame, matInv, matMul, setFrame, sideOf } from "./camera.js";
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp usampler2D; precision highp sampler2D;
 `;
-// Four texels a body: colour and opacity (0: not shown), flags, where the colours of its faces
+// Four texels a body: colour and opacity (0: not shown), flags (picked, an open sheet, without its
+// edges; opacity 0: turned off, clicked through), where the colours of its faces
 // begin (opacity 0: none has its own), nothing. Then a texel a face; opacity 0: as the body.
 const BODY = `
 uniform sampler2D bodies;
@@ -28,7 +29,7 @@ bool gone(vec3 p){ for (int k = 0; k < cuts; k++) if (dot(cut[k].xyz, p) > cut[k
 const FACE_VS = HEAD + BODY + `
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uvec2 id;
 layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2; layout(location=6) in uint whose; layout(location=7) in float k;
-uniform mat4 vp; uniform int pass; // 0: opaque, 1: see-through
+uniform mat4 vp; uniform int pass; // 0: opaque, 1: see-through, 2: turned off, 3 and 4: as 0 and 1 without those
 out float bend; // the greatest curvature there, below 0 where it isn't known
 out vec3 wn; out vec3 wp; flat out uvec2 vid; flat out vec4 color; flat out vec4 flags;
 void main(){
@@ -36,8 +37,8 @@ void main(){
   bool own = id.x != 0xffffffffu; // else it is of no body, as a weld
   color = own ? faceColor(b, id.y) : vec4(1.0); flags = own ? bodyFlags(b) : vec4(0.0); vid = uvec2(b, id.y); bend = k;
   wn = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)); wp = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
-  bool glass = color.a < 0.996;
-  gl_Position = (color.a <= 0.0 || glass != (pass == 1)) ? vec4(2.0,2.0,2.0,1.0) : vp * vec4(wp,1.0);
+  bool glass = color.a < 0.996, off = own && flags.a < 0.5, wrong = pass == 2 ? !off : (glass != (pass == 1 || pass == 4) || (pass > 2 && off));
+  gl_Position = (color.a <= 0.0 || wrong) ? vec4(2.0,2.0,2.0,1.0) : vp * vec4(wp,1.0);
 }`;
 const PRE_FS = HEAD + CUT + `
 in vec3 wn; in vec3 wp; flat in uvec2 vid; flat in vec4 color; flat in vec4 flags;
@@ -155,6 +156,7 @@ out float across; out vec3 wp; flat out vec4 color;
 vec3 inWorld(vec3 p){ vec4 q = vec4(p, 1.0); return vec3(dot(turn[0], q), dot(turn[1], q), dot(turn[2], q)); }
 void main(){
   color = id == 0xffffffffu ? vec4(1.0) : bodyColor(id + whose); // that one is of no body
+  if (id != 0xffffffffu && bodyFlags(id + whose).b > 0.5) color.a = 0.0;
   vec4 A = at(a), B = at(b);
   if (color.a <= 0.0 || A.w <= 0.0 || B.w <= 0.0) { gl_Position = vec4(2.0,2.0,2.0,1.0); across = 0.0; wp = vec3(0.0); return; }
   vec2 d = (B.xy / B.w - A.xy / A.w) / px;
@@ -312,7 +314,7 @@ export class View {
     this.picked = [NONE, NONE];
     this.cuts = []; // {normal, at, stripes}: what is past any of the planes is left out
     this.shading = null; // what the surfaces are looked at for, see setShading
-    this.lines = []; this.tints = []; this.beads = []; // see draw
+    this.lines = []; this.tints = []; this.beads = []; this.still = []; // see draw
     this.pictures = []; // see setPictures
     this.onCamera = () => {};
     this.programs = {};
@@ -414,7 +416,7 @@ export class View {
     if (this.shading) this.shading.plate = null;
     this.dirty.scene = this.dirty.looks = this.dirty.shadow = true;
     if (this.marks?.length) this.mark(this.marks);
-    if (this.drawn || this.beads.length) this.draw(this.drawn || {});
+    if (this.drawn || this.beads.length || this.still.length) this.draw(this.drawn || {});
     this.redraw();
   }
   setLooks(looks) {
@@ -604,7 +606,7 @@ export class View {
       const a = i * 16;
       d[a] = l.color[0]; d[a + 1] = l.color[1]; d[a + 2] = l.color[2];
       d[a + 3] = l.shown ? Math.max(1, Math.round(l.opacity * 255)) : 0;
-      d[a + 4] = l.picked ? 255 : 0; d[a + 5] = l.sheet ? 255 : 0;
+      d[a + 4] = l.picked ? 255 : 0; d[a + 5] = l.sheet ? 255 : 0; d[a + 6] = l.edgeless ? 255 : 0; d[a + 7] = l.off ? 0 : 255;
       if (begin[i] == null) return;
       d.set([begin[i] & 255, (begin[i] >> 8) & 255, begin[i] >> 16, 255], a + 8);
       for (const [f, color, opacity] of l.faces) d.set([...color, Math.max(1, Math.round(opacity * 255))], (begin[i] + f) * 4);
@@ -613,6 +615,7 @@ export class View {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2048, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    this.offs = this.looks.some(l => l.shown && l.off);
     this.glass = this.looks.some(l => l.shown && (l.opacity < 0.996 || l.faces?.some(f => f[2] < 0.996)));
     this.box = this.bounds();
   }
@@ -788,7 +791,8 @@ export class View {
     let at = this.#use("pre", { bodies: this.bodyTex });
     gl.uniformMatrix4fv(at.vp, false, VP);
     this.#cut(at, cut);
-    for (const pass of this.glass ? [0, 1] : [0]) { gl.uniform1i(at.pass, pass); this.#drawFaces(); }
+    // What is turned off is there for a click only where nothing else is.
+    for (const pass of [...(this.offs ? [2, 3] : [0]), ...(this.glass ? [this.offs ? 4 : 1] : [])]) { gl.uniform1i(at.pass, pass); this.#drawFaces(); if (pass === 2) gl.clearBufferfv(gl.DEPTH, 0, [1]); }
 
     const ao = this.style.ao && this.style.faces && box && inv;
     if (ao) {
@@ -862,7 +866,7 @@ export class View {
       this.#grid(VP, theme, h / dpr);
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
-    if (this.style.shadow && this.style.faces && box && this.cam.pitch > 0) {
+    if (this.style.shadow && this.style.faces && box && this.cam.back()[2] > 0) {
       at = this.#use("shadow", { src: this.shadowTex[0] });
       gl.uniformMatrix4fv(at.vp, false, VP);
       gl.uniform4f(at.rect, ...this.shadowRect);
@@ -875,7 +879,11 @@ export class View {
     const lift = (diag * 1.5e-3 * 2) / (far - near) * (this.cam.fov > 0 ? (near * far) / Math.max(this.cam.distance, near) ** 2 : 1);
     this.#drawPictures(VP, lift / 2);
     if (this.style.edges) this.#lines(b.parts, VP, w, h, EDGE_WIDTH * dpr, [...rgb(this.style.faces ? theme.edge : this.theme === "dark" ? [200, 206, 216] : theme.edge), 1], cut);
-    for (const l of this.lines) this.#lines([l], VP, w, h, l.width * dpr, [...rgb(l.color), 1], l.over ? [] : cut, lift);
+    for (const l of this.lines) {
+      if (l.through) gl.disable(gl.DEPTH_TEST);
+      this.#lines([l], VP, w, h, l.width * dpr, [...rgb(l.color), 1], l.over ? [] : cut, lift);
+      if (l.through) gl.enable(gl.DEPTH_TEST);
+    }
     if (this.marked) {
       gl.disable(gl.DEPTH_TEST);
       this.#lines([{ lines: this.marked.vao, ne: this.marked.n }], VP, w, h, 3.2 * dpr, [...rgb([0, 127, 255]), 1]);
@@ -950,9 +958,9 @@ export class View {
     for (const l of this.lines) { gl.deleteVertexArray(l.lines); gl.deleteBuffer(l.b); }
     for (const l of this.tints) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.b); }
     this.lines = []; this.tints = [];
-    if ((this.drawn || this.beads.length) && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
+    if ((this.drawn || this.beads.length || this.still.length) && this.dirty.scene) { this.#upload(); this.dirty.scene = false; }
     const o = this.origin, own = this.base?.meshes || this.meshes;
-    for (const same of Map.groupBy(lines, l => [l.color, l.width, !!l.over].join()).values()) {
+    for (const same of Map.groupBy([...this.still, ...lines], l => [l.color, l.width, !!l.over, !!l.through].join()).values()) {
       const n = same.reduce((n, l) => n + Math.max(0, l.points.length - 1), 0), f = new Float32Array(n * 7), u = new Uint32Array(f.buffer);
       let at = 0;
       for (const { body = 0xffffffff, points: P } of same) for (let k = 1; k < P.length; k++, at += 7) {
@@ -960,8 +968,8 @@ export class View {
         u[at + 6] = body;
       }
       if (!n) continue;
-      const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false } = same[0];
-      this.lines.push({ lines: vao, b, ne: n, color, width, over });
+      const [vao, b] = this.#lineBuffer(f), { color = [0, 127, 255], width = 2, over = false, through = false } = same[0];
+      this.lines.push({ lines: vao, b, ne: n, color, width, over, through });
     }
     for (const { body = 0xffffffff, faces, places, color } of [...tints, ...this.beads]) {
       const m = own.get(body), corners = [];
@@ -990,6 +998,8 @@ export class View {
     this.redraw();
   }
   /** Welds, drawn until the next call whatever else `draw` shows: [{ places, color }], the corners of triangles. */
+  /** Lines drawn until the next call whatever else `draw` shows, as its `lines`. */
+  setStill(list) { this.still = list; this.draw(this.drawn || {}); }
   setBeads(list) { this.beads = list; this.draw(this.drawn || {}); }
   #drawTints(VP, back, cut) {
     if (!this.tints.length) return;
@@ -1223,9 +1233,7 @@ export class View {
   }
   /** Look straight along `normal` at `at`; upwards or downwards with the screen turned as it is. */
   square(normal, at) {
-    const c = (this.anim?.to || this.cam).copy(), n = V.unit(normal);
-    c.pitch = Math.asin(Math.min(1, Math.max(-1, n[2])));
-    if (Math.hypot(n[0], n[1]) > 1e-9) c.yaw = Math.atan2(-n[0], -n[1]);
+    const c = (this.anim?.to || this.cam).copy().aim(normal);
     if (at) c.target = [...at];
     this.moveTo(c);
   }
@@ -1235,4 +1243,4 @@ export class View {
     this.moveTo((name === "home" && this.framed(c, this.bounds())) || c);
   }
 }
-export { V, VIEWS };
+export { V, VIEWS, frame, setFrame, sideOf };

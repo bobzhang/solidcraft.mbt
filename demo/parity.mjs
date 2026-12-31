@@ -20,6 +20,8 @@ const kinds = new Set([...between(steps, '"sketch" => return', "the feature type
 const has = {
   tool: x => tools.has(x), sketch: x => drawing.has(x), constraint: x => constraints.has(x), kind: x => kinds.has(x),
   id: x => x.startsWith("t-") ? app.includes(`tool("${x.slice(2)}"`) : x.startsWith("n-") ? app.includes(`b("${x.slice(2)}"`) : page.includes(`id="${x}"`),
+  // `pen:TEXT`: words in web/sketch.js.
+  pen: x => sketch.includes(x),
   text: x => app.includes(x), call: x => app.includes(x), fn: x => app.includes(`function ${x}(`), camera: () => app.includes("cam."),
   // A command of the engine's own `inspect` that has no panel.
   ask: x => read("engine/inspecting.mbt").includes(`"${x}" =>`),

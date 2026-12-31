@@ -158,7 +158,7 @@ export default page => {
   };
   const small = (textContent, title, onclick, disabled = false) => el("button", { className: "second", textContent, title, onclick, disabled });
   const panel = {
-    name: "views", through: true,
+    name: "views", through: true, cameras: () => views.filter((_, i) => i !== active).map(v => v.cam),
     menu: { title: "View", icon: "eye", items: () => [["views", "Views beside each other…", "Two, three or four views of the design at once, each with its own camera", () => (view ? page.open(panel) : page.say("This needs the 3D view."))]] },
     icons: { views: '<path d="M4 5h16v14H4zM12 5v14M12 12h8"/>' },
     render: () => {

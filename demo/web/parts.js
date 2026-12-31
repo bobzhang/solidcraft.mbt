@@ -89,6 +89,11 @@ import seeing from "./parts/seeing.js";
 import edit_face from "./parts/edit_face.js";
 import explode from "./parts/explode.js";
 import welds from "./parts/welds.js";
+import replane from "./parts/replane.js";
+import looks from "./parts/looks.js";
+import sketches from "./parts/sketches.js";
+import unhide from "./parts/unhide.js";
+import words from "./parts/words.js";
 import mesh from "./parts/mesh.js";
 import standard from "./parts/standard.js";
 import files from "./parts/files.js";
@@ -118,4 +123,4 @@ import views from "./parts/views.js";
 import picture from "./parts/picture.js";
 import unsaved from "./parts/unsaved.js";
 
-export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, standard, welds, gears, studies, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, frames, mesh, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved];
+export const PARTS = [history, timeline, components, bom, folders, links, configs, moments, assemble, joints, standard, welds, replane, gears, studies, stands, edit_face, explode, drawings, inspect, stack, variants, outline, weights, materials, looks, sketches, unhide, frames, mesh, spatial, profiles, shading, views, shown, picture, seeing, sections, canvases, keeps, chosen, files, viewfile, robot, unsaved, words];

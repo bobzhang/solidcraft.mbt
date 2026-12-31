@@ -17,7 +17,7 @@
   "sketch.brush_3d": {"name": "3D Brush (W)", "have": "no"},
   "sketch.cancel": {"name": "Cancel Sketch", "have": "page", "by": "id:t-cancel"},
   "sketch.centerline": {"name": "Centerline", "have": "page", "by": "text:Centreline"},
-  "sketch.chain": {"name": "Chain", "have": "no"},
+  "sketch.chain": {"name": "Chain", "have": "page", "by": "pen:call: \"chain\""},
   "sketch.chamfer.distance_angle": {"name": "Distance and Angle Chamfer", "have": "page", "by": "sketch:chamfer"},
   "sketch.chamfer.equal_distance": {"name": "Equal Distance Chamfer", "have": "page", "by": "sketch:chamfer"},
   "sketch.chamfer.two_distance": {"name": "Two Distance Chamfer", "have": "page", "by": "sketch:chamfer"},
@@ -64,7 +64,7 @@
   "sketch.delete": {"name": "Delete Sketch Entities", "have": "page", "by": "id:t-k-del"},
   "sketch.detach_point": {"name": "Detach Sketch Point", "have": "page", "by": "text:Take it off this point"},
   "sketch.dimension": {"name": "Sketch Dimension (D)", "have": "page", "by": "sketch:dimension"},
-  "sketch.dimension_text": {"name": "Move Dimension Text", "have": "no"},
+  "sketch.dimension_text": {"name": "Move Dimension Text", "have": "page", "by": "text:Text back to its place", "why": "Drag the size."},
   "sketch.drag": {"name": "Drag Sketch Geometry", "have": "page", "by": "sketch:select"},
   "sketch.drag_end": {"name": "End Sketch Drag", "have": "page", "by": "sketch:select"},
   "sketch.draw.dimensioned": {"name": "Draw Dimensioned Sketch Geometry", "have": "no"},
@@ -83,8 +83,8 @@
   "sketch.finish": {"name": "Finish Sketch", "have": "page", "by": "id:t-finish"},
   "sketch.finish_auto_constrain": {"name": "Finish with AutoConstrain", "have": "page", "by": "sketch:select", "why": "“Constrain all”, then Finish."},
   "sketch.fit_curves_to_section": {"name": "Fit Curves to Mesh Section", "have": "no"},
-  "sketch.freeze_link": {"name": "Freeze Link", "have": "no"},
-  "sketch.glyphs": {"name": "Constraint Glyphs", "have": "no"},
+  "sketch.freeze_link": {"name": "Freeze Link", "have": "page", "by": "text:Freeze the link"},
+  "sketch.glyphs": {"name": "Constraint Glyphs", "have": "page", "by": "text:Signs of constraints"},
   "sketch.include_3d": {"name": "Include 3D Geometry", "have": "engine", "by": "kind:sketch", "why": "Opens as it was saved; an outline is followed where it is lines, arcs and circles."},
   "sketch.infinite": {"name": "Infinite Line", "have": "page", "by": "text:Endless"},
   "sketch.insert_airfoil": {"name": "Insert Airfoil", "have": "page", "by": "sketch:airfoil"},
@@ -97,7 +97,7 @@
   "sketch.line": {"name": "Line (L)", "have": "page", "by": "sketch:line"},
   "sketch.line.midpoint": {"name": "Midpoint Line", "have": "page", "by": "sketch:midline"},
   "sketch.line3d": {"name": "3D Line", "have": "page", "by": "part:spatial:Lines from point to point"},
-  "sketch.link_visibility": {"name": "Show/Hide Projection", "have": "no"},
+  "sketch.link_visibility": {"name": "Show/Hide Projection", "have": "page", "by": "text:Hide these lines"},
   "sketch.loose_ends": {"name": "Loose Ends", "have": "page", "by": "text:without being joined to it"},
   "sketch.loose_ends.tie": {"name": "Tie Loose Ends", "have": "page", "by": "text:Join them"},
   "sketch.merge_lines": {"name": "Merge Lines", "have": "page", "by": "text:Merge into one"},
@@ -109,7 +109,7 @@
   "sketch.move_points": {"name": "Move Sketch Points", "have": "no"},
   "sketch.offset": {"name": "Offset (O)", "have": "page", "by": "sketch:offset"},
   "sketch.offset.break": {"name": "Break Offset Association", "have": "page", "by": "text:do: \"offset_off\""},
-  "sketch.options": {"name": "Sketch Palette Options", "have": "no"},
+  "sketch.options": {"name": "Sketch Palette Options", "have": "partly", "by": "fn:paneSeen", "why": "The grid of the page has its own switch, and drawing off the plane is a tool of its own."},
   "sketch.paste": {"name": "Paste Sketch Entities", "have": "page", "by": "sketch:paste"},
   "sketch.paste_ink": {"name": "Paste Strokes", "have": "no"},
   "sketch.pattern.circular": {"name": "Circular Pattern", "have": "page", "by": "sketch:round"},
@@ -127,12 +127,12 @@
   "sketch.rectangle.rounded": {"name": "Rounded Rectangle", "have": "page", "by": "sketch:rectangle_rounded"},
   "sketch.rectangle.three_point": {"name": "3-Point Rectangle", "have": "page", "by": "sketch:rectangle_three"},
   "sketch.rectangle.two_point": {"name": "2-Point Rectangle (R)", "have": "page", "by": "sketch:rectangle"},
-  "sketch.redefine": {"name": "Redefine Sketch Plane", "have": "no"},
+  "sketch.redefine": {"name": "Redefine Sketch Plane", "have": "page", "by": "part:replane:Moving the sketch"},
   "sketch.references": {"name": "Sketch References", "have": "no"},
   "sketch.remove_link": {"name": "Remove Projection", "have": "page", "by": "text:Delete the whole outline"},
   "sketch.repair_link": {"name": "Repair Link", "have": "no"},
   "sketch.replace": {"name": "Replace Sketch", "have": "page", "by": "text:Another sketch…"},
-  "sketch.resume_link": {"name": "Resume Link", "have": "no"},
+  "sketch.resume_link": {"name": "Resume Link", "have": "page", "by": "text:Follow the body again"},
   "sketch.scale": {"name": "Sketch Scale", "have": "page", "by": "sketch:scale"},
   "sketch.scale_ink": {"name": "Scale Strokes", "have": "no"},
   "sketch.slot.arc_center": {"name": "Center Point Arc Slot", "have": "page", "by": "sketch:slot_arc_centre"},
@@ -161,11 +161,11 @@
   "sketch.toggle_driven": {"name": "Toggle Driven Dimension", "have": "page", "by": "text:Only measure"},
   "sketch.transform": {"name": "Transform (G)", "have": "partly", "by": "sketch:move", "why": "As Move, Turn and Scale; stretching in one direction is missing."},
   "sketch.trim": {"name": "Trim (T)", "have": "page", "by": "sketch:trim"},
-  "sketch.trim.path": {"name": "Trim Along Path", "have": "no"},
+  "sketch.trim.path": {"name": "Trim Along Path", "have": "page", "by": "pen:trim_path"},
   "sketch.unlink_curve_group": {"name": "Unlink Curve From Constraint Group", "have": "no"},
   "sketch.update_references": {"name": "Update References", "have": "no"},
-  "sketch.dimension_tolerance": {"name": "Dimension Tolerance", "have": "no"},
-  "sketch.set_color": {"name": "Sketch Color", "have": "no"},
+  "sketch.dimension_tolerance": {"name": "Dimension Tolerance", "have": "page", "by": "fn:paneTolerance"},
+  "sketch.set_color": {"name": "Sketch Color", "have": "page", "by": "part:sketches:Colouring the sketch"},
   "sketch.blend_curve3d": {"name": "3D Blend Curve", "have": "no"},
   "sketch.group.make": {"name": "Make Group", "have": "page", "by": "text:do: \"group\""},
   "sketch.group.ungroup": {"name": "Ungroup", "have": "page", "by": "text:do: \"ungroup\""},
@@ -336,7 +336,7 @@
   "component.extract": {"name": "Extract to File", "have": "page", "by": "part:components:Make it a file…"},
   "component.finish_edit": {"name": "Finish Edit", "have": "no"},
   "component.from_bodies": {"name": "Create Components from Bodies", "have": "page", "by": "part:components:Each into a new component"},
-  "component.hide_history": {"name": "Hide Component History", "have": "no"},
+  "component.hide_history": {"name": "Hide Component History", "have": "page", "by": "part:components:Leave its steps out"},
   "component.insert_design": {"name": "Insert Design", "have": "partly", "by": "part:links:insert_design", "why": "Not a linked STEP file, nor one configuration of the design."},
   "component.links": {"name": "List Links", "have": "page", "by": "part:links:Linked designs"},
   "component.list": {"name": "List Components", "have": "page", "by": "fn:renderTree"},
@@ -354,14 +354,14 @@
   "component.rename": {"name": "Rename Component", "have": "page", "by": "part:components:Renaming the component"},
   "component.replace_with_link": {"name": "Replace with Link", "have": "page", "by": "part:links:Replace them with the link"},
   "component.revert_position": {"name": "Revert Position", "have": "no"},
-  "component.show_history": {"name": "Show Component History", "have": "no"},
+  "component.show_history": {"name": "Show Component History", "have": "page", "by": "part:components:List its steps again"},
   "component.unlock": {"name": "Unlock Contents", "have": "page", "by": "part:components:Unlock what is in it"},
   "component.update_links": {"name": "Update Links", "have": "page", "by": "part:links:update_link"},
   "component.set_color": {"name": "Component Color", "have": "page", "by": "part:components:Colouring the component"},
   "component.mirror": {"name": "Mirror Components", "have": "page", "by": "part:components:Mirroring the parts"},
   "component.set_link_parameters": {"name": "Set Link Parameters", "have": "no"},
   "component.link_mode": {"name": "Change Link Mode", "have": "page", "by": "part:links:Keep its components"},
-  "component.save_part": {"name": "Save as Part File", "have": "no"},
+  "component.save_part": {"name": "Save as Part File", "have": "page", "by": "part:components:Make it a file…"},
   "component.split_all": {"name": "Split into Part Files", "have": "no"}
 },
 "Assembly joints": {
@@ -503,7 +503,7 @@
   "file.save_mesh": {"name": "Save As Mesh", "have": "page", "by": "id:t-export", "why": "STEP, STL, 3MF and OBJ."},
   "file.send_to_slicer": {"name": "Send to Slicer", "have": "outside", "why": "Starts or asks other programs on the computer."},
   "file.slicers": {"name": "Installed Slicers", "have": "outside", "why": "Starts or asks other programs on the computer."},
-  "file.stl_to_step": {"name": "Convert STL to STEP", "have": "partly", "by": "part:mesh:Convert Mesh", "why": "In two steps: Convert Mesh makes the solid in a design, and Export writes it as STEP."},
+  "file.stl_to_step": {"name": "Convert STL to STEP", "have": "page", "by": "part:mesh:Convert STL to STEP"},
   "file.trash": {"name": "Move Design File to Trash", "have": "outside", "why": "Starts or asks other programs on the computer."},
   "file.verify": {"name": "Verify Signature", "have": "no"},
   "file.verify_export": {"name": "Verify Export", "have": "no"},
@@ -533,11 +533,11 @@
   "appearance.copy": {"name": "Copy Look (Ctrl+Alt+C)", "have": "page", "by": "text:Copy look"},
   "appearance.favorite": {"name": "Favorite Look", "have": "no"},
   "appearance.library": {"name": "Appearance Library", "have": "no"},
-  "appearance.list": {"name": "List Appearances", "have": "no"},
+  "appearance.list": {"name": "List Appearances", "have": "page", "by": "part:looks:Colours in the design", "why": "Those given to bodies, faces and components."},
   "appearance.paint": {"name": "Paint Appearance (B)", "have": "page", "by": "text:Colour"},
   "appearance.paste": {"name": "Paste Look (Ctrl+Alt+V)", "have": "page", "by": "text:Paste look"},
-  "appearance.pick_up": {"name": "Pick Up Appearance (I)", "have": "no"},
-  "appearance.replace": {"name": "Replace Appearance", "have": "no"}
+  "appearance.pick_up": {"name": "Pick Up Appearance (I)", "have": "page", "by": "text:Copy look", "why": "The look of a body, for others."},
+  "appearance.replace": {"name": "Replace Appearance", "have": "page", "by": "part:looks:Changing the look", "why": "In the whole design."}
 },
 "assembly": {
   "assembly.bom": {"name": "Bill of Materials", "have": "page", "by": "part:bom:Bill of Materials"},
@@ -555,9 +555,9 @@
 },
 "body": {
   "body.collision": {"name": "Collision Shape", "have": "page", "by": "part:robot:Changing what touches"},
-  "body.edge_lines": {"name": "Edge Lines", "have": "no"},
-  "body.print_face": {"name": "Print Face (Ctrl+B)", "have": "no"},
-  "body.print_faces": {"name": "Check Print Faces", "have": "no"},
+  "body.edge_lines": {"name": "Edge Lines", "have": "page", "by": "text:Leave out its edge lines"},
+  "body.print_face": {"name": "Print Face (Ctrl+B)", "have": "page", "by": "text:Print it on this face", "why": "Kept in the design file."},
+  "body.print_faces": {"name": "Check Print Faces", "have": "partly", "by": "text:Forget its lost print face", "why": "Each body tells its own."},
   "body.remove_history": {"name": "Remove History", "have": "no"},
   "body.rename": {"name": "Rename Body", "have": "page", "by": "text:Name of this body", "why": "One body at a time, with a name no other has."},
   "body.repair": {"name": "Repair Part", "have": "partly", "by": "tool:repair", "why": "Closes flat holes; gaps are not sewn yet."},
@@ -572,18 +572,18 @@
   "browser.isolate": {"name": "Isolate (Ctrl+I)", "have": "page", "by": "text:Show alone"},
   "browser.move": {"name": "Move Browser Items", "have": "partly", "by": "part:folders:Moving the bodies", "why": "Bodies only."},
   "browser.opacity": {"name": "Opacity", "have": "page", "by": "text:Opacity"},
-  "browser.order": {"name": "Order Browser Items", "have": "no"},
+  "browser.order": {"name": "Order Browser Items", "have": "partly", "by": "part:folders:Changing the order", "why": "Bodies and their groups; not components or sketches."},
   "browser.rename_group": {"name": "Rename Group", "have": "partly", "by": "part:folders:Renaming the group", "why": "Bodies only."},
   "browser.reparent": {"name": "Move to Component", "have": "partly", "by": "part:components:Sits in", "why": "A component, its steps or its bodies, one kind at a time."},
-  "browser.toggle_planes": {"name": "Show/Hide Planes", "have": "no"},
-  "browser.toggle_reference": {"name": "Show/Hide Reference Geometry", "have": "no"},
+  "browser.toggle_planes": {"name": "Show/Hide Planes", "have": "partly", "by": "part:sketches:Planes, axes and sketches", "why": "Together with the axes and sketches, or the planes one by one."},
+  "browser.toggle_reference": {"name": "Show/Hide Reference Geometry", "have": "page", "by": "part:sketches:Planes, axes and sketches"},
   "browser.ungroup": {"name": "Ungroup", "have": "partly", "by": "part:folders:Taking the group apart", "why": "Bodies only."},
   "browser.unisolate": {"name": "Exit Isolation (Ctrl+Shift+I)", "have": "page", "by": "text:Show alone"},
   "browser.visibility": {"name": "Show/Hide", "have": "page", "by": "fn:renderTree"},
-  "browser.show_hidden_at": {"name": "Show Hidden Body Under Cursor", "have": "no"},
+  "browser.show_hidden_at": {"name": "Show Hidden Body Under Cursor", "have": "page", "by": "part:unhide:Show a hidden body"},
   "browser.show_all": {"name": "Show All", "have": "page", "by": "fn:showBodies"},
   "browser.swap_visibility": {"name": "Swap Shown and Hidden", "have": "page", "by": "fn:showBodies"},
-  "browser.expand_visible": {"name": "Expand All Visible", "have": "no"}
+  "browser.expand_visible": {"name": "Expand All Visible", "have": "page", "by": "text:Expand what is shown"}
 },
 "canvas": {
   "canvas.calibrate": {"name": "Calibrate Canvas", "have": "page", "by": "part:canvases:Size by two points"},
@@ -807,7 +807,7 @@
   "explode.show": {"name": "Show Exploded View", "have": "page", "by": "part:explode:Show"}
 },
 "expr": {
-  "expr.evaluate": {"name": "Evaluate Expression", "have": "no"}
+  "expr.evaluate": {"name": "Evaluate Expression", "have": "page", "by": "text:Work out"}
 },
 "face": {
   "face.delete": {"name": "Delete Face", "have": "page", "by": "tool:delete_face"}
@@ -923,11 +923,11 @@
   "mesh.section_stack": {"name": "Section Stack", "have": "no"}
 },
 "model": {
-  "model.body_features": {"name": "List Body Features", "have": "no"},
+  "model.body_features": {"name": "List Body Features", "have": "page", "by": "text:Made by"},
   "model.edges": {"name": "List Edges", "have": "no"},
   "model.faces": {"name": "List Faces", "have": "no"},
   "model.mesh": {"name": "Read Body Mesh", "have": "no"},
-  "model.threads": {"name": "List Threads", "have": "no"},
+  "model.threads": {"name": "List Threads", "have": "page", "by": "ask:threads"},
   "model.control_net": {"name": "Read Control Net", "have": "page", "by": "part:inspect:The points as CSV"},
   "model.select": {"name": "Find Faces or Edges", "have": "no"}
 },
@@ -961,7 +961,7 @@
   "occurrence.move": {"name": "Move Occurrence", "have": "page", "by": "part:components:Move and turn it"},
   "occurrence.properties": {"name": "Occurrence Physical Properties", "have": "partly", "by": "part:weights:part_properties", "why": "Of a component at its first place, not of each place."},
   "occurrence.reparent": {"name": "Move to Component", "have": "page", "by": "part:components:Sits in"},
-  "occurrence.enable": {"name": "Enable/Disable", "have": "no"}
+  "occurrence.enable": {"name": "Enable/Disable", "have": "page", "by": "text:Turn the part off"}
 },
 "panel": {
   "panel.action": {"name": "Run Panel Header Action", "have": "no"},
@@ -994,11 +994,11 @@
   "parameters.add": {"name": "Add User Parameter", "have": "page", "by": "fn:editParam"},
   "parameters.change": {"name": "Change Parameters", "have": "page", "by": "fn:setParam"},
   "parameters.comment": {"name": "Comment Parameter", "have": "page", "by": "fn:editParam"},
-  "parameters.complete": {"name": "Complete Expression", "have": "no"},
+  "parameters.complete": {"name": "Complete Expression", "have": "page", "by": "part:words:formula_words"},
   "parameters.delete": {"name": "Delete Parameter", "have": "page", "by": "fn:editParam"},
   "parameters.export": {"name": "Export Parameters", "have": "page", "by": "text:Export"},
   "parameters.favorite": {"name": "Favorite Parameter", "have": "page", "by": "fn:paneParams"},
-  "parameters.graph": {"name": "Parameter Graph", "have": "no"},
+  "parameters.graph": {"name": "Parameter Graph", "have": "partly", "by": "fn:showUsers", "why": "Told for one parameter at a time, by what uses it; not all of them as one graph."},
   "parameters.import": {"name": "Import Parameters", "have": "page", "by": "fn:importParams"},
   "parameters.list": {"name": "List Parameters", "have": "page", "by": "fn:setParam"},
   "parameters.move": {"name": "Move Parameter", "have": "page", "by": "call:Earlier in the list"},
@@ -1008,11 +1008,11 @@
   "parameters.group.rename": {"name": "Rename Parameter Group", "have": "partly", "by": "fn:editGroup", "why": "Groups whose name is part of their parameters' names are shown, but can't be made or changed yet."},
   "parameters.group.delete": {"name": "Delete Parameter Group", "have": "partly", "by": "fn:editGroup", "why": "Groups whose name is part of their parameters' names are shown, but can't be made or changed yet."},
   "parameters.group.assign": {"name": "Assign Parameter to Group", "have": "page", "by": "call:v-group"},
-  "parameters.name_driven": {"name": "Name Driven Dimension", "have": "no"}
+  "parameters.name_driven": {"name": "Name Driven Dimension", "have": "page", "by": "text:Name for use in formulas"}
 },
 "parts": {
-  "parts.fastener": {"name": "Insert Fastener", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet, and a length can't be found from the parts it goes through."},
-  "parts.insert": {"name": "Insert Part", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet; a part goes into holes or to the origin, not to a place typed in."},
+  "parts.fastener": {"name": "Insert Fastener", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet."},
+  "parts.insert": {"name": "Insert Part", "have": "partly", "by": "part:standard:Standard part", "why": "A spring washer can't be made yet."},
   "parts.library": {"name": "Standard Parts", "have": "page", "by": "part:standard:parts_library"},
   "parts.resize": {"name": "Change Part Size", "have": "page", "by": "part:standard:Change part size"},
   "parts.seats": {"name": "Resolve Fastener Seats", "have": "page", "by": "part:standard:Click the wall or the rim of each hole"},
@@ -1145,7 +1145,7 @@
   "settings.profile.save": {"name": "Save Settings Profile", "have": "no"}
 },
 "shaft_spline": {
-  "shaft_spline.insert": {"name": "Shaft Spline", "have": "no"}
+  "shaft_spline.insert": {"name": "Shaft Spline", "have": "engine", "by": "kind:shaft_spline"}
 },
 "storage": {
   "storage.delete_blob": {"name": "Delete Plugin File", "have": "outside", "why": "The plugins' own storage."},
@@ -1204,7 +1204,7 @@
   "view.browser": {"name": "Browser Tree", "have": "page", "by": "part:shown:The list of components and bodies"},
   "view.delete": {"name": "Delete Named View", "have": "page", "by": "part:keeps:delete_view"},
   "view.fit": {"name": "Fit (End)", "have": "page", "by": "id:n-fit"},
-  "view.frame": {"name": "Set View Orientation", "have": "no"},
+  "view.frame": {"name": "Set View Orientation", "have": "page", "by": "part:keeps:What I see is the front"},
   "view.front": {"name": "Front View (Ctrl+1)", "have": "page", "by": "id:axes"},
   "view.graphics_preset": {"name": "Graphics Preset", "have": "partly", "by": "part:shown:Plain drawing", "why": "Two ways: with soft shading and all pixels, or without."},
   "view.grid": {"name": "Grid", "have": "page", "by": "id:n-grid"},
@@ -1227,7 +1227,7 @@
   "view.parts_library": {"name": "Parts library", "have": "no"},
   "view.perspective": {"name": "Perspective view", "have": "page", "by": "id:n-persp"},
   "view.pick": {"name": "Pick by Ray", "have": "partly", "by": "text:view.pickEdge", "why": "By a click, not by rays of numbers."},
-  "view.plane_size": {"name": "Resize Plane", "have": "no"},
+  "view.plane_size": {"name": "Resize Plane", "have": "page", "by": "text:Drawn width and height"},
   "view.previous_tab": {"name": "Previous Tab (Ctrl+Shift+Tab)", "have": "no"},
   "view.rename": {"name": "Rename Named View", "have": "page", "by": "part:keeps:rename_view"},
   "view.render_browser": {"name": "Render Browser", "have": "no"},
@@ -1256,9 +1256,9 @@
   "view.visual_style": {"name": "Visual Style", "have": "partly", "by": "id:n-wire", "why": "Shaded or not, with edges or without."},
   "view.zoom_mode": {"name": "Zoom Mode", "have": "page", "by": "camera:", "why": "With the mouse, a pen or fingers, without a mode."},
   "view.timeline": {"name": "History Timeline", "have": "page", "by": "part:shown:The steps of the design"},
-  "view.level": {"name": "Level View", "have": "no"},
+  "view.level": {"name": "Level View", "have": "page", "by": "part:keeps:Upright"},
   "view.wireframe": {"name": "Toggle Wireframe", "have": "page", "by": "text:\"Wireframe\""},
-  "view.quick_measure": {"name": "Quick Measurement", "have": "no"},
+  "view.quick_measure": {"name": "Quick Measurement", "have": "partly", "by": "fn:paneAbout", "why": "Of the body and the face chosen, in Details at the side; between two things it is the Measure tool."},
   "view.review": {"name": "Review", "have": "no"}
 },
 "weld": {

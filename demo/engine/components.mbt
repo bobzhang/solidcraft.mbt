@@ -509,3 +509,17 @@ pub fn components() -> String {
     _ => "{}"
   }
 }
+
+///|
+/// The components whose steps the design leaves out of the History bar.
+fn components_unlisted(root : Map[String, Json]) -> Set[UInt64] {
+  let out = Set([])
+  if root.get("components") is Some(Array(components)) {
+    for c in components {
+      if c is { "id": Number(id, ..), "history_hidden": True, .. } {
+        out.insert(id.to_uint64())
+      }
+    }
+  }
+  out
+}

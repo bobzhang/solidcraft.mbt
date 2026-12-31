@@ -42,6 +42,8 @@ import {
   "bobzhang/solidcraft/configs",
   "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/meshio",
+  "bobzhang/solidcraft/meshstep",
+  "bobzhang/solidcraft/trimesh",
   "bobzhang/solidcraft/motion",
   "moonbitlang/core/encoding/utf8",
   "bobzhang/solidcraft/values",
