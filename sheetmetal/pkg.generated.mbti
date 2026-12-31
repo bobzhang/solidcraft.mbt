@@ -23,6 +23,8 @@ pub const MAX_BEADS : Int32 = 200
 
 pub const MAX_PATH_LINES : Int32 = 64
 
+pub const NO_FLOOR : String = "ends inside the sheet's thickness where it runs along the sheet, but goes right through there, as in SolidCraft; for a groove with a floor, cut it before the bend. SolidCraft refuses some such cuts, and may not unfold the sheet when one is centred exactly where a bend starts"
+
 pub const OUTSIDE_BEND_OPEN : String = "are left open: closed, the flanges would overlap in the flat pattern"
 
 pub const TAB_OFF_SHEET : String = "draw the tab on a flat face of a sheet metal body (either side), or in a plane level with one"
@@ -144,6 +146,7 @@ pub(all) struct FlatDrawing {
   regions : Array[@values.Region2]
   bends : Array[BendLine]
   bend_count : Int32
+  rolls : Array[(@values.Vec2, @values.Vec2)]
   holes : Array[FlatHoles]
   beads : Array[FlatBead]
   slits : Array[(@values.Vec2, @values.Vec2)]
@@ -287,6 +290,7 @@ pub fn Sheet::bead(Self, @values.Plane, Array[(String, @values.Vec3, @values.Vec
 pub fn Sheet::bend_axes(Self) -> Array[BendAxis] raise SheetError
 pub fn Sheet::bend_between(Self, (Array[String], Array[String])) -> Int32?
 pub fn Sheet::body(Self, feature~ : String) -> Made raise SheetError
+pub fn Sheet::chart(Self, Int32) -> @geom.Rigid3 raise SheetError
 pub fn Sheet::charts(Self) -> Array[@geom.Rigid3] raise SheetError
 pub fn Sheet::corner_join(Self, Int32, Int32, Join, Double?, feature~ : String) -> Made raise SheetError
 pub fn Sheet::cut(Self, Array[Prism], @brep.Brep, feature~ : String, slack? : Double) -> Made raise SheetError

@@ -1,6 +1,5 @@
-// Ported from the SurfaceSweep arm of `crates/doc/src/eval_surface.rs`: one closed outline
-// swept to a surface, the walls of the solid sweep without its ends. Open chains of curves,
-// and several, are swept_chains.mbt's.
+// Ported from the SurfaceSweep arm of `crates/doc/src/eval_surface.rs`: its curves,
+// path and options; the walls are swept_chains.mbt's.
 
 ///|
 let surface_sweep_fields : Array[String] = [
@@ -53,50 +52,13 @@ fn Run::surface_sweep_step(self : Run, f : Feature) -> Unit raise Failure {
     raise NotCovered("a surface swept along a 3D curve by an older design")
   }
   let control = self.sweep_control(f, route, start)
-  guard control is Some(control) &&
-    chains is [chain] &&
-    @loft.chain_closes(chain) &&
-    !sides_in_pieces(ss, { outer: { segs: chain, }, holes: [], }) else {
-    self.sweep_chains(f, ss, chains, route, control)
-    return
-  }
-  if control.orientation is Parallel && route.has_corner() {
-    raise NotCovered("a surface sweep kept parallel round a corner")
-  }
-  let region : @values.Region2 = { outer: { segs: chain, }, holes: [], }
-  let key = [
-    "sheet_swept",
-    f.id.to_string(),
-    ss.revision.to_string(),
-    plane_key(ss.plane),
-    picks_key(f),
-    route.key(),
-    control_key(Some(control)),
-  ].join("|")
-  guard self.keep(key, () => {
-      let made = try {
-        let solid = @loft.sweep_controlled(
-          ss.plane,
-          region,
-          route.spans(),
-          control,
-        )
-        @loft.uncapped(solid)
-      } catch {
-        e => raise loft_failure(e, "a surface sweep:")
-      }
-      Tools([
-        {
-          brep: made.brep,
-          roles: swept_roles(ss, region, made.origins),
-          prism: None,
-        },
-      ])
-    })
-    is Tools(tools) else {
-    return
-  }
-  self.add_sheets(f, key, tools)
+  self.sweep_chains(f, ss, chains, route, control)
+}
+
+///|
+/// Whether the curves keep the direction they are drawn in and do nothing else on their way.
+fn only_moves(control : @loft.SweepControl) -> Bool {
+  control is { orientation: Parallel, twist: 0.0, scale: 1.0, rails: [], .. }
 }
 
 ///|

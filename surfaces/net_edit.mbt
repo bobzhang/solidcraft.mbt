@@ -1219,8 +1219,14 @@ pub fn rebuild_faces(
   for o in outer {
     let (edge, p, use_, n) = o
     let (curve, interval) = moved(edge, p, use_)
-    guard !on_turned_net(body, edge, n) &&
-      follow_edge(body, curve, interval, n) is Some(trim) else {
+    if on_turned_net(body, edge, n) {
+      // Of 129 such designs SolidCraft 0.70.0 refuses 116, for one reason or another, and builds 13.
+      edit_stop(
+        "flat_sector",
+        "edge \{edge} would move along face \{n}, a flat face turned part of the way round; SolidCraft refuses most such rebuilds, so this one isn't made",
+      )
+    }
+    guard follow_edge(body, curve, interval, n) is Some(trim) else {
       edit_stop(
         "held_edge",
         "edge \{edge} leaves face \{n}, which is not edited, and the new net cannot hold it where it is",

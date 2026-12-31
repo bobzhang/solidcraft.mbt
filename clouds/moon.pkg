@@ -1,0 +1,23 @@
+import {
+  "bobzhang/solidcraft/build",
+  "bobzhang/solidcraft/design",
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/inspect",
+  "bobzhang/solidcraft/joints",
+  "bobzhang/solidcraft/meshio",
+  "bobzhang/solidcraft/scan",
+  "bobzhang/solidcraft/timeline",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/xml",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/float",
+  "moonbitlang/core/int64",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "test"

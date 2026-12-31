@@ -141,7 +141,8 @@ test "a round on a rebuilt sheet picked in SolidCraft" {
     519.276684102,
     @values.vec3(12.007706296701736, -1.5420675649622397, 5.000000000000001),
   )
-  assert_eq(numbers_said(notes), true)
+  // the sheet's faces have SolidCraft's numbers, so nothing is in doubt
+  assert_eq(numbers_said(notes), false)
 }
 
 ///|
@@ -158,7 +159,8 @@ test "a round on a faired sheet picked in SolidCraft" {
     912.780553651,
     @values.vec3(21.160984982439356, 0.593721711546065, 5.0000000000000036),
   )
-  assert_eq(numbers_said(notes), true)
+  // the sheet's faces have SolidCraft's numbers, so nothing is in doubt
+  assert_eq(numbers_said(notes), false)
 }
 
 ///|
@@ -247,21 +249,28 @@ test "a name without a pick on it says so where its number was another one" {
     1599.08413204,
     @values.vec3(-1.2523150158160508, -7.102231381634422, 7.4093140789450125),
   )
-  assert_eq(numbers_said(notes), true)
+  assert_eq(notes.filter(n => n.has_prefix(FITS_NOT)).length(), 1)
+  assert_eq(numbers_said(notes), false)
 }
 
 ///|
-test "a round that can't be made yet is refused, not made elsewhere" {
+/// The edge is 0.3 long and the faces beside it at most 3 wide: no round of 200 has room there, and SolidCraft
+/// refuses it too.
+test "a round that can't be made is refused, not made elsewhere" {
   let model = Model::open(
     @utf8.encode(
       (
-        #|{"format":"solidcraft/99","name":"x002-line-arc-spline-thick","units":"mm","next_id":5,"params":[],"features":[{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{"p":4,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"spline","degree":3,"pts":[1,2,3]}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[-6.0,-1.929]},{"fixed":false,"id":"p2","pos":[-2.0,1.34]},{"fixed":false,"id":"p3","pos":[2.0,0.209]}]},"id":1,"suppressed":false,"name":"S1"},{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,0,1]}},"sketch":{"constraints":[],"counters":{"p":5,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"line","a":1,"b":2},{"id":"c2","construction":false,"type":"arc","c":3,"a":2,"b":4}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[0.0,0.0]},{"fixed":false,"id":"p2","pos":[0.0,6.295]},{"fixed":false,"id":"p3","pos":[-25.453,6.295]},{"fixed":false,"id":"p4","pos":[-44.666411,22.989312]}]},"id":2,"suppressed":false,"name":"S2"},{"type":"surface_sweep","sketch":1,"curves":["c1"],"stays_surface":true,"whole_curves":true,"path_sketch":2,"path":["c1","c2"],"body_names":["A"],"id":3,"suppressed":false,"name":"S3"},{"type":"thicken","bodies":["A"],"thickness":"-0.3","operation":"new_body","body_names":["K"],"id":4,"suppressed":false,"name":"S4"},{"edges":[[-40.049595251278774,-1.8340647781536146,18.977813666392166]],"edge_names":["F4:blend(F3:face:0~1)|F4:blend(F3:face:0~2)"],"radius":"0.05","overflow":"keep_edges","turn":"auto","type":"fillet","id":6,"name":"Last","suppressed":false}]}
+        #|{"format":"solidcraft/99","name":"x002-line-arc-spline-thick","units":"mm","next_id":5,"params":[],"features":[{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,1,0]}},"sketch":{"constraints":[],"counters":{"p":4,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"spline","degree":3,"pts":[1,2,3]}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[-6.0,-1.929]},{"fixed":false,"id":"p2","pos":[-2.0,1.34]},{"fixed":false,"id":"p3","pos":[2.0,0.209]}]},"id":1,"suppressed":false,"name":"S1"},{"type":"sketch","plane":{"type":"custom","plane":{"origin":[0,0,0],"x_dir":[1,0,0],"y_dir":[0,0,1]}},"sketch":{"constraints":[],"counters":{"p":5,"c":99,"l":99,"a":99},"curves":[{"id":"c1","construction":false,"type":"line","a":1,"b":2},{"id":"c2","construction":false,"type":"arc","c":3,"a":2,"b":4}],"points":[{"fixed":true,"id":"origin","pos":[0.0,0.0]},{"fixed":false,"id":"p1","pos":[0.0,0.0]},{"fixed":false,"id":"p2","pos":[0.0,6.295]},{"fixed":false,"id":"p3","pos":[-25.453,6.295]},{"fixed":false,"id":"p4","pos":[-44.666411,22.989312]}]},"id":2,"suppressed":false,"name":"S2"},{"type":"surface_sweep","sketch":1,"curves":["c1"],"stays_surface":true,"whole_curves":true,"path_sketch":2,"path":["c1","c2"],"body_names":["A"],"id":3,"suppressed":false,"name":"S3"},{"type":"thicken","bodies":["A"],"thickness":"-0.3","operation":"new_body","body_names":["K"],"id":4,"suppressed":false,"name":"S4"},{"edges":[[-40.049595251278774,-1.8340647781536146,18.977813666392166]],"edge_names":["F4:blend(F3:face:0~1)|F4:blend(F3:face:0~2)"],"radius":"200","overflow":"keep_edges","turn":"auto","type":"fillet","id":6,"name":"Last","suppressed":false}]}
       ),
     ),
   )
-  guard model.features().last() is Some({ outcome: NotCovered(_), .. }) else {
+  guard model.features().last()
+    is Some({ outcome: Failed(_) | NotCovered(_), .. }) else {
     fail("made")
   }
+  let shape = body_named(model, "K").shape
+  assert_eq(shape.faces.length(), 10)
+  assert_eq(shape.faces.filter(f => f.name.has_prefix("F6:")).length(), 0)
 }
 
 ///|

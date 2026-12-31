@@ -118,7 +118,9 @@ fn sections(
       match coaxial(a, b, region, eps) {
         Some(found) => found
         None =>
-          if elbows(a, b, eps) is Some(found) {
+          if ball_in_ring(a, b) is Some(c) {
+            [c]
+          } else if elbows(a, b, eps) is Some(found) {
             found
           } else if a is Torus(_, ..) || b is Torus(_, ..) {
             searched(a, b, region, known, eps)
@@ -448,6 +450,26 @@ fn joint(a : Srf, b : Srf) -> (@values.Vec3, @values.Vec3)? {
     }
   }
   None
+}
+
+///|
+/// The circle along which a ball touches the tube of a ring it is as thick as and sits in the
+/// middle of. No point of the ball is farther from the ring's middle line than from the
+/// ball's centre, so it is in the tube, and on it where that centre is the nearest.
+fn ball_in_ring(a : Srf, b : Srf) -> Section? {
+  guard (a, b)
+    is ((Torus(p, big~, r~), Sphere(q, r=s))
+    | (Sphere(q, r=s), Torus(p, big~, r~))) else {
+    return None
+  }
+  let v = q.o - p.o
+  let h = v.dot(p.z)
+  let flat = along(v, -h, p.z)
+  guard (r - s).abs() <= 1.0e-7 && unit(flat) is Some(e) else { return None }
+  if @det.hypot(flat.len() - big, h) > 1.0e-7 {
+    return None
+  }
+  Some(whole(Conic({ o: q.o, x: e, y: p.z, a: r, b: r, }), true))
 }
 
 ///|
@@ -921,6 +943,7 @@ fn searched(
   let seeds = known.filter(p => region.holds(p, eps))
   let n = seeds.length()
   // (a cone's equation holds past its tip as well, where the cone is not)
+  still.append(found.forks)
   let past = (s : Srf, p : @values.Vec3) => {
     s is Cone(f, r0~, k~, ..) && r0 + k * f.in_frame(p).2 < -eps
   }

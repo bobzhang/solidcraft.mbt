@@ -215,8 +215,7 @@ fn Run::sweep_step(self : Run, f : Feature) -> Unit raise Failure {
               "a sweep of a side drawn in several pieces",
             )
           }
-          if control is Some(control) &&
-            cornered_tool(ss, region, route, control) is Some(tool) {
+          if cornered_tool(ss, region, route, control) is Some(tool) {
             return tool
           }
           let made = try {
@@ -250,6 +249,7 @@ fn Run::sweep_step(self : Run, f : Feature) -> Unit raise Failure {
     return
   }
   self.apply(f, key, tools, operation, targets)
+  self.number_apart(f, route, key)
 }
 
 ///|
