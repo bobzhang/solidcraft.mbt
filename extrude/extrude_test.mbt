@@ -433,3 +433,28 @@ test "hostile numbers and loops never stop the program" {
   try_it({ outer: { segs: [], }, holes: [], })
   assert_true(refused > 4000)
 }
+
+///|
+/// A side shorter than corners are told apart by shrinks to a point, and its wall to a line: no solid. At
+/// 9.3e-6 mm the app says "SMLib's result is not a closed solid"; from 1.07e-5 mm it builds the wall.
+test "a side too short to have a wall" {
+  let region = (s : Double) => {
+    let loop_ = @values.Loop2::polygon([
+      @values.vec2(0.0, 0.0),
+      @values.vec2(s, 0.0),
+      @values.vec2(12.0 + s, 20.784609690826528),
+      @values.vec2(-15.0, 25.0),
+      @values.vec2(-20.0, 3.0),
+    ])
+    ({ outer: loop_, holes: [], } : @values.Region2)
+  }
+  let made = s => {
+    let _ = @extrude.extrude_region(@values.plane_xy, region(s), 0.0, 12.0) catch {
+      _ => return false
+    }
+    true
+  }
+  assert_eq([1.24e-6, 9.3e-6, 1.07e-5, 1.0e-4].map(made), [
+    false, false, true, true,
+  ])
+}

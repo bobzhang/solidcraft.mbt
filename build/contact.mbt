@@ -505,8 +505,8 @@ fn reaches(a : NearBody, b : NearBody, reach : Double) -> Bool raise Failure {
   let close = (f : NearFace, g : NearFace) => {
     f.mesh.comes_to(g.mesh, 3.0 * slack + reach)
   }
-  for f in a.faces {
-    for g in b.faces {
+  for i, f in a.faces {
+    for j, g in b.faces {
       if f.box.grown(reach).apart(g.box) {
         continue
       }
@@ -536,8 +536,17 @@ fn reaches(a : NearBody, b : NearBody, reach : Double) -> Bool raise Failure {
           if s is Some(s) && (corners_reach(b, f, s) || edges_reach(b, g, f, s)) {
             return true
           }
-          if !unsure {
-            unsure = close(f, g) || close(g, f)
+          if close(f, g) || close(g, f) {
+            guard (a.brep.faces.get(i), b.brep.faces.get(j))
+              is (Some(x), Some(y)) else {
+              unsure = true
+              continue
+            }
+            match free_faces_reach((x, f), (y, g), slack, reach) {
+              Some(true) => return true
+              Some(false) => ()
+              None => unsure = true
+            }
           }
         }
       }

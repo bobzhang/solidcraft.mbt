@@ -505,6 +505,9 @@ pub fn Design::rename_body(
   to : NewBodyName,
 ) -> Unit raise DesignError {
   let name = checked_body_name(to.name)
+  // The drawings are changed as well.
+  self.settle()
+  self.become({ ..self, })
   let drawings = self.drawings()
   let root = self.root()
   let change : NameChange = { names: Map::from_array([(to.old, name)]), }
@@ -557,7 +560,7 @@ pub fn Design::rename_body(
   self.take_root(root)
   let now = drawings.map(d => change.in_json(d, is_body=false, is_face=false, 0))
   if now != drawings {
-    self.set_drawings(now)
+    self.set_drawings(now, checked=false)
   }
 }
 

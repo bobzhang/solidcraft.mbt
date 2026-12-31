@@ -124,7 +124,13 @@ fn Sheet::flange_on(
   ps.push(v2(p1, 0.0))
   let n = self.panels.length()
   let j = self.joints.length()
-  self.panels.push({ name, region: polygon(ps), made: ByBend, placed: false, })
+  self.panels.push({
+    name,
+    region: polygon(ps),
+    made: ByBend,
+    placed: false,
+    wound: None,
+  })
   self.joints.push({
     a: { panel: e.panel, origin, dir: d, },
     b: { panel: n, origin: v2(0.0, 0.0), dir: v2(1.0, 0.0), },
@@ -138,6 +144,7 @@ fn Sheet::flange_on(
       far: (0.0, len),
       relief: (Bare, Bare),
       k_factor: None,
+      roll: None,
       keeps: [],
     }),
   })
@@ -712,6 +719,7 @@ pub fn Sheet::flange(
   allowance? : Double,
   feature~ : String,
 ) -> Made raise SheetError {
+  self.refuse_wound()
   guard !self.unfolded else {
     raise Refused("refold the sheet before adding flanges")
   }

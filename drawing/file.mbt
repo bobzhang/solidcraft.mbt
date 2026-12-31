@@ -111,7 +111,7 @@ fn read_text(
     format.has_prefix(FORMAT_PREFIX) else {
     raise Invalid(A_DESIGN)
   }
-  Drawing::read(json, files~)
+  Drawing::read(with_old_names_marked(json), files~)
 }
 
 ///|

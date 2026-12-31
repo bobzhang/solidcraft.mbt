@@ -125,7 +125,19 @@ pub fn transform_face(
     None,
     far + turn,
     ledges=true,
-  )
+  ) catch {
+    Unsupported(_) as e if angle == 0.0 =>
+      match model.hole_moved(body, faces, translate) {
+        Some(made) => made.whole()
+        None => raise e
+      }
+    Unsupported(_) as e if faces is [i] =>
+      match model.tilted(body, i, m) {
+        Some(made) => made.whole()
+        None => raise e
+      }
+    e => raise e
+  }
 }
 
 ///|

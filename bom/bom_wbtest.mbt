@@ -97,6 +97,7 @@ fn Doc::boxed(self : Doc, component : UInt64, off~ : Bool = false) -> Unit {
           name: "Body\{self.next}",
           maker: component,
           volume: () => Some(1000.0),
+          pressed: () => [],
           holes: None,
           missing: false,
         },
