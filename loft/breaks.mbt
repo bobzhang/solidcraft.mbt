@@ -154,15 +154,24 @@ fn Skin::creases(self : Skin, angle : Double) -> Array[Double] raise LoftError {
 
 ///|
 /// The skin cut where its faces are: at its creases along the sections, and at those of
-/// `corners` where lines turn at all.
+/// `corners` where lines turn at all, and at all `seams`.
 fn Skin::pieces(
   self : Skin,
   corners : Array[Double],
+  seams~ : Array[Double] = [],
 ) -> Array[Skin] raise LoftError {
   let cuts = self.creases(CONTINUITY_ANGLE)
   if !corners.is_empty() {
     for v in self.creases(skin_corner_angle) {
       if corners.contains(v) && !cuts.contains(v) {
+        cuts.push(v)
+      }
+    }
+    cuts.sort()
+  }
+  if !seams.is_empty() {
+    for v in seams {
+      if !cuts.contains(v) {
         cuts.push(v)
       }
     }

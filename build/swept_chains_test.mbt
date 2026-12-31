@@ -322,7 +322,6 @@ test "a spline is one wall, and along a spline each curve has its own" {
 
 ///|
 test "several chains make one surface" {
-  // the original splits the circle in the mitre once more than needed: 25 edges, 19 corners
   sweep_gives(
     [
       "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"k2\",\"type\":\"line\",\"a\":2,\"b\":3},{\"id\":\"k3\",\"type\":\"line\",\"a\":4,\"b\":5},{\"id\":\"k4\",\"type\":\"circle\",\"c\":6,\"r\":2.0}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[6,0]},{\"id\":\"p3\",\"pos\":[6,8]},{\"id\":\"p4\",\"pos\":[-3,0]},{\"id\":\"p5\",\"pos\":[-3,6]},{\"id\":\"p6\",\"pos\":[-10,0]}]}}",
@@ -330,7 +329,7 @@ test "several chains make one surface" {
       "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"k1\",\"k2\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\",\"k2\",\"k3\",\"k4\"]}",
     ],
     1034.61941887,
-    (8, 24, 18),
+    (8, 25, 19),
     "F3:side:k1#1 F3:side:k1#2 F3:side:k2#1 F3:side:k2#2 F3:side:k3#1 F3:side:k3#2 F3:side:k4#1 F3:side:k4#2",
   )
   sweep_gives(
@@ -366,6 +365,36 @@ test "several chains make one surface" {
 }
 
 ///|
+/// The profile lies wholly past the first corner's mitre, in the plane the path sets out in: neither wall is
+/// cut, and they don't meet.
+test "a profile far from the start of a path with a corner" {
+  sweep_gives(
+    [
+      "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,10]}]}}",
+      "{\"id\":2,\"name\":\"Sk2\",\"plane\":{\"name\":\"XZ\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"k2\",\"type\":\"line\",\"a\":2,\"b\":3}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[15,12]},{\"id\":\"p2\",\"pos\":[0,12]},{\"id\":\"p3\",\"pos\":[0,0]}]}}",
+      "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"k1\",\"k2\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\"]}",
+    ],
+    538.437060183,
+    (2, 8, 8),
+    "",
+  )
+}
+
+///|
+test "a short line between two corners in space" {
+  sweep_gives(
+    [
+      "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"k2\",\"type\":\"line\",\"a\":2,\"b\":3}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[6,0]},{\"id\":\"p3\",\"pos\":[6,8]}]}}",
+      "{\"id\":2,\"name\":\"W2\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"suppressed\":false,\"sketch\":{\"constraints\":[],\"counters\":{\"w\":3},\"curves\":[],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]}],\"view\":{\"three_d\":true},\"wires\":[{\"id\":\"w1\",\"space\":\"component\",\"pts\":[[0,0,0],[0,0,12]],\"fit\":[[0,0,0],[0,0,12]]},{\"id\":\"w2\",\"space\":\"component\",\"pts\":[[0,0,12],[10,0,12]],\"fit\":[[0,0,12],[10,0,12]]},{\"id\":\"w3\",\"space\":\"component\",\"pts\":[[10,0,12],[10,14,12]],\"fit\":[[10,0,12],[10,14,12]]}],\"wires_joined\":true}}",
+      "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"w1\",\"w2\",\"w3\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\",\"k2\"]}",
+    ],
+    316.0,
+    (6, 18, 13),
+    "",
+  )
+}
+
+///|
 test "what isn't built as SolidCraft builds it is not built" {
   assert_true(
     reason(
@@ -396,35 +425,27 @@ test "what isn't built as SolidCraft builds it is not built" {
       @build.Model::open(
         design([
           "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,10]}]}}",
-          "{\"id\":2,\"name\":\"Sk2\",\"plane\":{\"name\":\"XZ\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"k2\",\"type\":\"line\",\"a\":2,\"b\":3}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[15,12]},{\"id\":\"p2\",\"pos\":[0,12]},{\"id\":\"p3\",\"pos\":[0,0]}]}}",
-          "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"k1\",\"k2\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\"]}",
+          "{\"id\":2,\"name\":\"Sk2\",\"plane\":{\"name\":\"XZ\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"k2\",\"type\":\"line\",\"a\":2,\"b\":3}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,12]},{\"id\":\"p3\",\"pos\":[15,12]}]}}",
+          "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"k1\",\"k2\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\"],\"twist\":\"40 deg\"}",
         ]),
       ),
       2,
-    ).contains("a line of the path too short for the mitres at its ends"),
+    ).contains(
+      "a twist, an end scale, guide rails or an orientation direction along a path with corners",
+    ),
   )
-  assert_true(
-    reason(
-      @build.Model::open(
-        design([
-          "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,10]}]}}",
-          "{\"id\":2,\"name\":\"Sk2\",\"plane\":{\"name\":\"XZ\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,12]}]}}",
-          "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"k1\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\"],\"twist\":\"40 deg\"}",
-        ]),
-      ),
-      2,
-    ).contains("with a twist"),
-  )
-  assert_true(
-    reason(
-      @build.Model::open(
-        design([
-          "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2},{\"id\":\"k2\",\"type\":\"line\",\"a\":2,\"b\":3}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[6,0]},{\"id\":\"p3\",\"pos\":[6,8]}]}}",
-          "{\"id\":2,\"name\":\"W2\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"suppressed\":false,\"sketch\":{\"constraints\":[],\"counters\":{\"w\":3},\"curves\":[],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]}],\"view\":{\"three_d\":true},\"wires\":[{\"id\":\"w1\",\"space\":\"component\",\"pts\":[[0,0,0],[0,0,12]],\"fit\":[[0,0,0],[0,0,12]]},{\"id\":\"w2\",\"space\":\"component\",\"pts\":[[0,0,12],[10,0,12]],\"fit\":[[0,0,12],[10,0,12]]},{\"id\":\"w3\",\"space\":\"component\",\"pts\":[[10,0,12],[10,14,12]],\"fit\":[[10,0,12],[10,14,12]]}],\"wires_joined\":true}}",
-          "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"w1\",\"w2\",\"w3\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\",\"k2\"]}",
-        ]),
-      ),
-      2,
-    ).contains("too short for the mitres"),
+}
+
+///|
+test "a line twisted along a line" {
+  sweep_gives(
+    [
+      "{\"id\":1,\"name\":\"Sk1\",\"plane\":{\"name\":\"XY\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,10]}]}}",
+      "{\"id\":2,\"name\":\"Sk2\",\"plane\":{\"name\":\"XZ\",\"type\":\"origin\"},\"type\":\"sketch\",\"sketch\":{\"constraints\":[],\"curves\":[{\"id\":\"k1\",\"type\":\"line\",\"a\":1,\"b\":2}],\"points\":[{\"id\":\"origin\",\"fixed\":true,\"pos\":[0,0]},{\"id\":\"p1\",\"pos\":[0,0]},{\"id\":\"p2\",\"pos\":[0,12]}]}}",
+      "{\"id\":3,\"name\":\"surface_sweep3\",\"type\":\"surface_sweep\",\"sketch\":1,\"path_sketch\":2,\"path\":[\"k1\"],\"whole_curves\":true,\"stays_surface\":true,\"body_names\":[\"Skin\"],\"curves\":[\"k1\"],\"twist\":\"40 deg\"}",
+    ],
+    126.461404053,
+    (1, 4, 4),
+    "",
   )
 }

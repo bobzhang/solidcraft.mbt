@@ -681,3 +681,36 @@ test "a line swept aslant follows a moved corner" {
     assert_true((@tess.measure(brep).area - area).abs() <= 1.0e-6 * area)
   }
 }
+
+///|
+/// SolidCraft 0.70.0 saves the face's name in `face_names`: the edit follows it when the point is
+/// no longer on the face, and is refused when no face has the name.
+test "a face saved with its name is found by it" {
+  let block = trim_model([BLOCK])
+  let step = edit_of(block, 2, "Box", p3(5.0, 5.0, 10.0), freeform=true, _ => {
+    Some(p3(0.0, 0.0, 2.0))
+  })
+  let edit = (name : String, up : Double) => {
+    guard @json.parse(step) is Object(fields) else { fail("the step") }
+    fields["face_names"] = [name]
+    fields["face"] = [5.0, 5.0, up]
+    Json::object(fields).stringify()
+  }
+  let name = "F1:+z"
+  assert_true(body_face_names(block, "Box").contains(name))
+  let height = (step : String) => {
+    let model = trim_model([BLOCK, step])
+    all_made(model)
+    guard body_named(model, "Box").shape.brep is Some(brep) else {
+      fail("no body")
+    }
+    @tess.measure(brep).max.z
+  }
+  assert_true((height(edit(name, 10.0)) - 12.0).abs() < 1.0e-9)
+  assert_true((height(edit(name, 40.0)) - 12.0).abs() < 1.0e-9)
+  assert_true((height(edit("", 10.0)) - 12.0).abs() < 1.0e-9)
+  assert_eq(
+    why_refused([BLOCK, edit("F1:side:c97", 10.0)]),
+    "Edit2: the reference `F1:side:c97` no longer exists as it was picked; reselect it",
+  )
+}
