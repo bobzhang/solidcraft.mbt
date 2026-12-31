@@ -459,16 +459,17 @@ fn boolean_brep(
   tool : @brep.Brep,
   kind : BooleanKind,
 ) -> (@brep.Brep, Array[Array[(Int32, Int32)]])? raise Failure {
-  boolean_said(target, tool, kind).map(made => (made.0, made.1))
+  let (made, origins, _) = boolean_said(target, tool, kind)
+  made.map(made => (made, origins))
 }
 
 ///|
-/// `boolean_brep`, with what the result warns of, or empty.
+/// `boolean_brep`, with what the result warns of, or empty: that may tell why nothing is left.
 fn boolean_said(
   target : @brep.Brep,
   tool : @brep.Brep,
   kind : BooleanKind,
-) -> (@brep.Brep, Array[Array[(Int32, Int32)]], String)? raise Failure {
+) -> (@brep.Brep?, Array[Array[(Int32, Int32)]], String) raise Failure {
   let (op, doing) = match kind {
     Join => (@boolean.Op::Union, "joining")
     Cut => (@boolean.Op::Difference, "cutting")
@@ -479,9 +480,7 @@ fn boolean_said(
     BadOperand(why) | NotCovered(why) | Ambiguous(why) | Failed(why) =>
       raise Failure::NotCovered("\{doing} bodies like these (\{why})")
   }
-  made.body.map(body => {
-    (body, made.origins.map(o => o.faces), made.note.unwrap_or(""))
-  })
+  (made.body, made.origins.map(o => o.faces), made.note.unwrap_or(""))
 }
 
 ///|

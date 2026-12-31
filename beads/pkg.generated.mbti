@@ -1,0 +1,137 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/beads"
+
+import {
+  "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/values",
+  "bobzhang/solidcraft/weld",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const TOUCH : Double = 0.05
+
+pub fn build(@weld.Settings, Array[Part]) -> Built raise Refusal
+
+pub fn size_up_to(@weld.Settings, Array[Part], String, @weld.Pick) -> Double raise Refusal
+
+pub fn spot_ties(@weld.Settings) -> Array[Tie]
+
+pub fn weld_tie(@weld.Settings, Array[Part]) -> Tie? raise Refusal
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Refusal {
+  Refused(String)
+  TooLarge(key~ : String, asked~ : Double, fits~ : Double)
+  NotCovered(String)
+}
+pub fn Refusal::message(Self) -> String
+
+// Types and methods
+pub struct Built {
+  beads : Array[@brep.Brep]
+  notices : Array[Notice]
+}
+pub fn Built::copy(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Face {
+  Flat
+  Convex(Double)
+  Concave(Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Notice {
+  SizeReduced(Double)
+  PicksSkipped(Int32)
+  CornersLeft(Int32)
+  CornersFound(Int32)
+  LargerThanParts(legs~ : Double, thinner~ : Double)
+  ConcavityPastStandard(joint~ : Int32, throat~ : Double, size~ : Double, source~ : String)
+  StopsAtPartEnd(joint~ : Int32, length~ : Double, edge_length~ : Double)
+  StopsAtGap(joint~ : Int32, stretches~ : Int32, length~ : Double)
+  AngleOutside(joint~ : Int32, degrees~ : Double, band~ : (Double, Double), source~ : String, tee~ : Bool)
+  ConvexityPastStandard(joint~ : Int32, height~ : Double, limit~ : Double, source~ : String)
+  ThroatUnderMinimum(joint~ : Int32, throat~ : Double, minimum~ : Double, source~ : String)
+  LegUnderMinimum(joint~ : Int32, leg~ : Double, minimum~ : Double, thickness~ : Double, source~ : String)
+  LegPastEdge(joint~ : Int32, leg~ : Double, limit~ : Double, thickness~ : Double, source~ : String)
+  FaceHeightReduced(asked~ : Double, height~ : Double)
+  JointsTooNarrow(count~ : Int32, fits~ : Double?)
+  HoleUnderToe(joint~ : Int32, part~ : String)
+  OtherSideNotBuilt(String)
+  AroundNotBuilt(String)
+  AroundEndsFlush
+  JointsLost(count~ : Int32, why~ : String)
+  BehindMore(joint~ : Int32, through~ : Double, thick~ : Double)
+  Gap(least~ : Double, most~ : Double, band~ : Double, source~ : String, asked~ : Double, legs~ : Double)
+  Overlap(Double)
+  CutAway(cut~ : Double, kept~ : Double)
+  LegCapped(part~ : String, rising~ : Bool, asked~ : Double, legs~ : Double)
+  PathLength(Double)
+  Corner(at~ : @values.Vec3, corners~ : String, swaps~ : Bool)
+  PassesByThemselves(passes~ : UInt32, limit~ : Double, table~ : String)
+  PassLayout(Array[UInt32])
+  PassesNotShown
+  Groove(String, warning~ : Bool)
+  Curved(String)
+  FitUp(part~ : String, what~ : String)
+  StackDiffers(spot~ : Int32, sheets~ : Array[String], first_spot~ : Int32, first~ : Array[String])
+  SpotRow(rule~ : String, value~ : Double, passes~ : Double)
+  SpotJoinsNothing(Int32)
+  RootBead(Double?)
+}
+pub fn Notice::said(Self) -> String?
+pub fn Notice::text(Self) -> String?
+pub fn Notice::told(Self) -> Told?
+
+pub struct Part {
+  name : String
+  brep : @brep.Brep
+  // private fields
+}
+pub fn Part::edge_at(Self, @values.Vec3) -> Int32? raise Refusal
+pub fn Part::edge_middle(Self, Int32) -> @values.Vec3 raise Refusal
+pub fn Part::edges(Self) -> Array[(Array[Int32], Array[@values.Vec3])] raise Refusal
+pub fn Part::face_at(Self, @values.Vec3) -> Int32? raise Refusal
+pub fn Part::faces_touched(Self, @values.Vec3) -> Array[Int32] raise Refusal
+pub fn Part::inward(Self, Int32, @values.Vec3) -> @values.Vec3 raise Refusal
+pub fn Part::middle(Self, Int32) -> @values.Vec3 raise Refusal
+pub fn Part::new(String, @brep.Brep) -> Self
+pub fn Part::on_edge(Self, Int32, @values.Vec3) -> Bool raise Refusal
+pub fn Part::on_face(Self, Int32, @values.Vec3) -> Bool raise Refusal
+pub fn Part::under_spot(Self, @values.Vec3, @values.Vec3) -> (Int32, @values.Vec3, Double)? raise Refusal
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Size {
+  Legs(Double, Double)
+  Throat(Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolAt {
+  arrow : @values.Vec3
+  elbow : @values.Vec3?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tie {
+  run : (@values.Vec3, @values.Vec3)
+  side : @values.Vec3
+  prepared : @values.Vec3?
+}
+pub fn Tie::at(Self, Double) -> @values.Vec3
+pub fn Tie::frame(Self) -> (@values.Vec3, @values.Vec3, @values.Vec3)
+pub fn Tie::new((@values.Vec3, @values.Vec3), @values.Vec3) -> Self?
+pub fn Tie::resolve(Self, @weld.Placement) -> SymbolAt
+
+pub(all) struct Told {
+  code : String
+  values : Array[(String, Double)]
+  words : Array[(String, String)]
+}
+
+// Type aliases
+
+// Traits

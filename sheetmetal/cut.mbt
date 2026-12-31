@@ -140,6 +140,7 @@ fn Sheet::holders(self : Sheet, i : Int32) -> Array[@values.Vec2] {
   for j in self.joints {
     let (a, b) = match j.kind {
       Bent(b) => ((b.near.0 + b.near.1) / 2.0, (b.far.0 + b.far.1) / 2.0)
+      RunsOn(l, _) => (l / 2.0, l / 2.0)
       Ripped(_) => (0.0, 0.0)
     }
     if j.a.panel == i {
@@ -404,6 +405,9 @@ fn Sheet::take_prism(
     }
     let places = self.places()
     for i, place in places {
+      if at(self.panels, i).wound is Some(_) {
+        continue
+      }
       guard onto(place) is Some((f, through)) else { continue }
       let (region, seg) = carry(r, f)
       if common(at(sheet.panels, i).region, region).is_empty() {
@@ -442,6 +446,7 @@ pub fn Sheet::unfold(
         q.z >= -near &&
         q.z <= self.rule.thickness + near &&
         at(self.panels, i).placed &&
+        at(self.panels, i).wound is None &&
         at(self.panels, i).region.holds(v2(q.x, q.y)) {
         found = Some(i)
       }
@@ -464,7 +469,47 @@ pub fn Sheet::unfold(
   if flat.has_nearly_equal_pieces() {
     notes.push(ALIKE_PIECES)
   }
+  if at(self.panels, laid).wound is Some({ other: Some(other), form, .. }) &&
+    flat_place is Some(place) {
+    let far = decimals(other.abs(), 1)
+    let same = "SolidCraft may lay the same shape a full turn of the roll away"
+    notes.push(
+      match form {
+        Drum(_, _) =>
+          "\{same}, \{far} mm toward \{toward(place.vector(v3(0.0, other, 0.0)))}"
+        Cone(_) => {
+          let up = toward(place.z)
+          let way = if other > 0.0 { "counterclockwise" } else { "clockwise" }
+          let opposite = if other > 0.0 {
+            "clockwise"
+          } else {
+            "counterclockwise"
+          }
+          let (way, up) = if up is ['-', .. rest] {
+            (opposite, "+" + rest.to_owned())
+          } else {
+            (way, up)
+          }
+          "\{same}, turned \{far}° \{way} about the cone's apex, seen from \{up}"
+        }
+      },
+    )
+  }
   flat.built(feature, notes)
+}
+
+///|
+/// The axis a direction runs along most closely, with its sign.
+fn toward(v : @values.Vec3) -> String {
+  let (x, y, z) = (v.x.abs(), v.y.abs(), v.z.abs())
+  let (along, name) = if x >= y && x >= z {
+    (v.x, "X")
+  } else if y >= z {
+    (v.y, "Y")
+  } else {
+    (v.z, "Z")
+  }
+  (if along < 0.0 { "-" } else { "+" }) + name
 }
 
 ///|
@@ -494,10 +539,9 @@ fn Sheet::nearly_as_large(self : Sheet) -> Bool raise SheetError {
 fn Sheet::has_nearly_equal_pieces(self : Sheet) -> Bool raise SheetError {
   let piece = self.pieces_of()
   let most : Map[Int32, Double] = Map([])
-  for i, p in self.panels {
-    let first = at(piece, i)
-    if first != at(piece, self.laid) {
-      most[first] = fmax(most.get(first).unwrap_or(0.0), p.region.area())
+  for first in piece {
+    if first != at(piece, self.laid) && !most.contains(first) {
+      most[first] = self.largest_of(piece, first)
     }
   }
   let areas = most.values().to_array()
