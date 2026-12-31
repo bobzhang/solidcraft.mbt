@@ -408,7 +408,9 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   SolidCraft ends the edge there; here the edge runs on. The steps are a ruled surface along the edge, a plane at a point
   along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
   partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
-  weren't affected in the designs we tried, and three designs with straight edges weren't either.
+  are affected in designs from SolidCraft where they are set not to follow the smooth edges that run on (`tangent_chain`
+  is false; this page has no such setting): 22 of 160 such designs were blended all the way round the rim, where
+  SolidCraft blends only a part.
 - **A step along a straight edge can take only part of it, without a word.** This happens where a sweep, or a loft through
   three sections, was joined with another body and a straight edge runs on from one to the other. A ruled surface and a
   sweep along such an edge came out too short in all the designs tried, for example 3.0 mm² instead of 4.5. Lofts through
