@@ -1,0 +1,105 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/gerber"
+
+import {
+  "bobzhang/solidcraft/dxf",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn file_endings() -> Array[String]
+
+pub fn is_kicad(String) -> Bool
+
+pub fn read_drills(String) -> Drills raise Refused
+
+pub fn read_files(Array[(String, Bytes)], String) -> BoardFiles raise Refused
+
+pub fn read_outline(String) -> Outline raise Refused
+
+pub fn read_zip(BytesView, String) -> BoardFiles raise Refused
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  Refused(String)
+}
+pub fn Refused::message(Self) -> String
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ArcSlot {
+  mut c : @values.Vec2
+  mut a : @values.Vec2
+  mut b : @values.Vec2
+  diameter : Double
+  plated : Bool?
+}
+pub fn ArcSlot::outline(Self) -> Array[@dxf.Geom]
+
+pub struct BoardFile {
+  name : String
+  mut role : Role
+  text : String
+}
+
+pub struct BoardFiles {
+  name : String
+  files : Array[BoardFile]
+  mut thickness : Double?
+  mut finish : String?
+  said : Array[String]
+}
+pub fn BoardFiles::known_finish(Self) -> String?
+pub fn BoardFiles::with_role(Self, Role) -> BoardFile?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Drills {
+  hits : Array[Hit]
+  slots : Array[Slot]
+  arcs : Array[ArcSlot]
+  said : Array[String]
+  mut guessed_decimals : Int32?
+}
+pub fn Drills::geometry(Self) -> Array[@dxf.Geom]
+pub fn Drills::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hit {
+  mut at : @values.Vec2
+  diameter : Double
+  plated : Bool?
+  via : Bool?
+}
+
+pub struct Outline {
+  geometry : Array[@dxf.Geom]
+  said : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  Outline
+  Drill
+  TopCopper
+  BottomCopper
+  TopMask
+  BottomMask
+  TopSilk
+  BottomSilk
+  Other
+}
+pub fn Role::key(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Slot {
+  mut a : @values.Vec2
+  mut b : @values.Vec2
+  diameter : Double
+  plated : Bool?
+}
+
+// Type aliases
+
+// Traits

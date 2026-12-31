@@ -1318,7 +1318,10 @@ pub fn Sketch::own_driven_problem(
 ///|
 /// Where the sketch's points were in `stored`, the same sketch before, by id; a point it
 /// does not have is where it is now. `None` when none moved.
-fn Sketch::positions_in(self : Sketch, stored : Sketch) -> Array[@values.Vec2]? {
+pub fn Sketch::positions_in(
+  self : Sketch,
+  stored : Sketch,
+) -> Array[@values.Vec2]? {
   let places = Map([])
   for p in stored.points {
     places[p.id] = p.pos

@@ -1,0 +1,11 @@
+import {
+  "bobzhang/solidcraft/det",
+  "bobzhang/solidcraft/jsontext",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+} for "wbtest"

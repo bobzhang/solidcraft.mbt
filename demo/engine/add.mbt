@@ -103,6 +103,7 @@ fn tried(
   change : (Session) -> Unit raise,
   to? : Int32,
   solve~ : Bool = true,
+  shapes~ : Bool = true,
 ) -> String {
   untry()
   guard session.val is Some(s) else { return "No design is open." }
@@ -112,6 +113,9 @@ fn tried(
   let unsettled = s.unsettled
   try {
     change(s)
+    if shapes {
+      may_assemble(before, s.model.design) |> ignore
+    }
     // Up to a step in the middle of the history the parts stay where they are.
     if solve && to is None {
       settle_joints(s)
@@ -400,6 +404,11 @@ fn new_feature(
         fields["join_profile_curves"] = true
       }
       inputs = 1 + more
+    }
+    "shaft_spline" => {
+      let counted = spline_fields(s, given, fields)
+      inputs = counted.0
+      bodies = counted.1
     }
     "rib" => {
       let along = sketch_in(s, typed(given, "path_sketch"))

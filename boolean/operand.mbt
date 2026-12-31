@@ -165,21 +165,29 @@ fn flat_point(x : Double, y : Double, w : Double) -> @geom.HPoint {
 }
 
 ///|
-/// A parameter-space curve's point.
-fn curve2_at(c : @brep.Curve2, t : Double) -> @values.Vec2 {
+/// A parameter-space curve, flat in space.
+fn flat_curve(c : @brep.Curve2) -> SplineCrv? {
   let (knots, ctrl, rational) = match c {
     Spline(knots~, points~) =>
       (knots, points.map(p => flat_point(p.x, p.y, 1.0)), false)
     RationalSpline(knots~, homogeneous~) =>
       (knots, homogeneous.map(p => flat_point(p.x, p.y, p.z)), true)
   }
-  match SplineCrv::read(knots, ctrl, rational) {
-    Some(s) => {
-      let p = s.at(t).0
-      { x: p.x, y: p.y, }
-    }
-    None => @values.vec2_zero
-  }
+  SplineCrv::read(knots, ctrl, rational)
+}
+
+///|
+/// A parameter-space curve's point, by the curve `flat_curve` gives.
+fn flat_at(c : SplineCrv?, t : Double) -> @values.Vec2 {
+  guard c is Some(s) else { return @values.vec2_zero }
+  let p = s.spot(t)
+  { x: p.x, y: p.y, }
+}
+
+///|
+/// A parameter-space curve's point.
+fn curve2_at(c : @brep.Curve2, t : Double) -> @values.Vec2 {
+  flat_at(flat_curve(c), t)
 }
 
 ///|
@@ -270,6 +278,46 @@ fn Work::vertex(self : Work, p : @values.Vec3, slack~ : Double = 0.0) -> Int32 {
 }
 
 ///|
+/// Two corners of a record, a real distance apart, that came to one vertex though no short edge
+/// between them gives way for it: a thin body would lose its thickness there.
+fn melts(b : @brep.Brep, verts : Array[Int32]) -> @values.Vec3? {
+  let first : Map[Int32, Int32] = Map([])
+  for i, v in verts {
+    guard first.get(v) is Some(j) else {
+      first[v] = i
+      continue
+    }
+    if b.vertices[i].point.dist(b.vertices[j].point) > 1.0e-7 &&
+      !b.edges
+      .iter()
+      .any(e => {
+        let (x, y) = e.vertices
+        x != y &&
+        (x == i || y == i) &&
+        verts.get(x) == Some(v) &&
+        verts.get(y) == Some(v)
+      }) {
+      return Some(b.vertices[i].point)
+    }
+  }
+  None
+}
+
+///|
+/// One body, to look at: at its own tolerance, or finer where that can't tell its corners apart.
+fn look_at(b : @brep.Brep) -> Work raise BooleanError {
+  let read = (eps : Double) => {
+    let work = Work::new(eps, b.faces.length())
+    work.read(b, 0)
+    work
+  }
+  read(dmax(b.tolerance, 2.0e-5)) catch {
+    Ambiguous(_) as e => read(FINE) catch { _ => raise e }
+    e => raise e
+  }
+}
+
+///|
 /// Reads one operand into the state.
 fn Work::read(
   self : Work,
@@ -309,6 +357,11 @@ fn Work::read(
     }
   }
   let verts = b.vertices.map(v => self.vertex(v.point))
+  if self.eps > FINE && melts(b, verts) is Some(p) {
+    raise Ambiguous(
+      "two corners of one body near \{show_point(p)} are closer than the tolerance",
+    )
+  }
   let first_edge = self.edges.length()
   let first_face = self.faces.length()
   let body = Box::new()
@@ -363,7 +416,8 @@ fn Work::read(
             let e = self.edges[id]
             box.join(e.box)
             let mid = 0.5 * (e.t0 + e.t1)
-            let uv = curve2_at(u.pcurve, e.record(mid))
+            let flat = flat_curve(u.pcurve)
+            let uv = flat_at(flat, e.record(mid))
             let angle = map.angle_at(uv)
             if !(srf is Other(_)) {
               let p = e.crv.at(mid)
@@ -388,7 +442,7 @@ fn Work::read(
                   if !(srf.dist(p).abs() <= slack) {
                     raise BadOperand("edge \{u.edge} lies off face \{i}")
                   }
-                  let uv = curve2_at(u.pcurve, e.record(t))
+                  let uv = flat_at(flat, e.record(t))
                   if map.point(srf, uv) is Some(q) &&
                     !(q.dist(p) <= slack + 1.0e-2) {
                     raise BadOperand(
