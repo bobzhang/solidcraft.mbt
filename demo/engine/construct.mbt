@@ -392,6 +392,10 @@ fn construction_input(kind : String, given : Map[String, Json]) -> String {
 ///|
 /// The design's construction planes, axes and points, as the page draws them.
 fn constructions(s : Session) -> Json {
+  let sizes = match s.model.setting("plane_extents") {
+    Some(Object(sizes)) => sizes
+    _ => Map([])
+  }
   Json::array(
     s.model
     .constructions()
@@ -406,6 +410,9 @@ fn constructions(s : Session) -> Json {
           out["at"] = point(plane.origin)
           out["x"] = point(plane.x)
           out["y"] = point(plane.y)
+          if sizes.get(c.0.to_string()) is Some(extent) {
+            out["extent"] = extent
+          }
         }
         Axis(at, along) => {
           out["kind"] = "axis"
