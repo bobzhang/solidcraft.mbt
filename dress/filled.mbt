@@ -53,28 +53,46 @@ fn Draft::hollowed_filled(
   opened : Array[Int32],
   into : Double,
 ) -> Dressed? raise DressError {
-  let holes = self.turned_holes()
-  let pockets = holes.map(h => {
-    let lids = [h.lids.0]
-    if h.lids.1 is Some(l) {
-      lids.push(l)
-    }
-    (h.faces, lids)
-  })
+  // holes that cut into each other go in groups
+  let groups = self.crossed_groups() catch { _ => [] }
+  let grouped = (i : Int32) => groups.iter().any(g => g.0.contains(i))
+  let holes = self
+    .turned_holes()
+    .filter(h => !h.faces.iter().any(i => grouped(i)))
+  let pockets = [
+    ..holes.map(h => {
+      let lids = [h.lids.0]
+      if h.lids.1 is Some(l) {
+        lids.push(l)
+      }
+      (h.faces, lids)
+    }),
+    ..groups.map(g => (g.0, g.1)),
+  ]
   for p in self.sunk_pockets() {
-    let inside = p.0.filter(i => holes.iter().any(h => h.faces.contains(i)))
+    let inside = p.0.filter(i => {
+      grouped(i) || holes.iter().any(h => h.faces.contains(i))
+    })
     if inside.length() == p.0.length() {
       continue
     }
     guard inside.is_empty() else { return None }
     pockets.push(
-      (p.0, p.1.filter(i => holes.iter().all(h => !h.faces.contains(i)))),
+      (
+        p.0,
+        p.1.filter(i => {
+          !grouped(i) && holes.iter().all(h => !h.faces.contains(i))
+        }),
+      ),
     )
   }
   // an opened face down in a recess stays where it is, with the recess round it
   let kept = pockets.filter(p => p.0.iter().any(i => opened.contains(i)))
   guard kept.length() < pockets.length() &&
     kept.iter().all(p => holes.iter().all(h => h.faces != p.0)) else {
+    return None
+  }
+  guard kept.iter().all(p => groups.iter().all(g => g.0 != p.0)) else {
     return None
   }
   let pockets = pockets.filter(p => kept.iter().all(k => k.0 != p.0))
@@ -90,8 +108,30 @@ fn Draft::hollowed_filled(
   let plugs = []
   for pocket in pockets {
     let (faces, lids) = pocket
-    if holes.iter().find_first(h => h.faces == faces) is Some(hole) {
+    let group = if holes.iter().find_first(h => h.faces == faces) is Some(hole) {
+      [hole]
+    } else if groups.iter().find_first(g => g.0 == faces) is Some(group) {
+      group.2
+    } else {
+      []
+    }
+    if group is [hole, .. others] {
       let (plug, plug_from, _) = hole.solid(0.0, 0.0)
+      let mut plug = plug
+      let mut plug_from = plug_from
+      for other in others {
+        let (more, more_from, _) = other.solid(0.0, 0.0)
+        let (next, origins) = combined(plug, more, Union)
+        let old = plug_from
+        plug_from = origins.map(o => {
+          match o {
+            [(0, i), ..] => at(old, i)
+            [(_, i), ..] => at(more_from, i)
+            [] => raise Broken("faces of no origin")
+          }
+        })
+        plug = next
+      }
       let (next, origins) = combined(full, plug, Union)
       let old = from
       from = origins.map(o => {
@@ -195,7 +235,7 @@ fn Draft::hollowed_filled(
     }
   })
   let outlines : Array[(TurnedHole, Array[(Double, Double)])] = []
-  for hole in holes {
+  for hole in [..holes, ..groups.iter().flat_map(g => g.2.iter())] {
     let (plug, plug_from, outline) = hole.solid(into, up)
     outlines.push((hole, outline))
     let (next, origins) = combined(tool, plug, Difference)
@@ -255,7 +295,14 @@ fn Draft::hollowed_filled(
     e => raise Broken(e.to_string())
   }
   walls_meet(made, faces, outlines, opened, into)
-  Some({ body: made, faces, warning: "", })
+  let warning = if groups
+    .iter()
+    .any(g => self.meet_anew(g.0, made, faces) catch { _ => true }) {
+    WALLS_JOINED_NOTE
+  } else {
+    ""
+  }
+  Some({ body: made, faces, warning, })
 }
 
 ///|

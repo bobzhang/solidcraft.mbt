@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/capface"
+
+import {
+  "bobzhang/solidcraft/geom",
+  "bobzhang/solidcraft/nurbs",
+  "bobzhang/solidcraft/values",
+}
+
+// Values
+pub fn quad_cap(Array[Array[Piece]], plane~ : (@nurbs.NurbsSurface) -> ((@values.Vec3) -> (Double, Double))?) -> @nurbs.NurbsSurface raise CapError
+
+// Errors
+pub suberror CapError {
+  CapError(String)
+}
+
+// Types and methods
+pub(all) struct Piece {
+  range : (Double, Double)
+  degree : Int32
+  knots : Array[Double]
+  points : Array[@geom.HPoint]
+}
+pub fn Piece::reversed(Self) -> Self
+
+// Type aliases
+
+// Traits

@@ -103,6 +103,8 @@ priv struct TableCell {
   replaced : String?
   /// Whether a word is wider than its column.
   too_wide : Bool
+  /// Whether its lines are higher than its row.
+  too_high : Bool
 }
 
 ///|
@@ -645,7 +647,7 @@ fn Table::layout(
         max: cell.max - vec2(right, above),
       }
       let (texts, too_wide) = wrapped[r][i]
-      let (at, _) = place_lines(
+      let (at, too_high) = place_lines(
         value_box(inside, None),
         texts.length(),
         self.cap,
@@ -665,6 +667,7 @@ fn Table::layout(
           shown[r - 1].1[i].1
         },
         too_wide,
+        too_high,
       })
     }
     placed[r] = Some({

@@ -256,6 +256,7 @@ fn Run::outline_now(
     Some("body" | "face" | "edge") => ()
     Some("sketch_curve" | "sketch_point") =>
       return self.drawn_now(solved, link, source, id)
+    Some("vertex") => return self.corner_now(solved, link, source, id)
     _ => return AsSaved
   }
   if solved.sketch.wires.any(w => w.link == Some(id)) {

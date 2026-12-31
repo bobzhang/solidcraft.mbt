@@ -1,0 +1,49 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/drags"
+
+import {
+  "bobzhang/solidcraft/sketch",
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn drag(@sketch.Sketch, Grab, @values.Vec2, @values.Vec2, others? : Array[Grab], live? : Bool, report? : @sketch.SolveReport) -> (Dragged, @sketch.SolveReport?) raise Refused
+
+pub fn move_points(@sketch.Sketch, Array[(Which, @values.Vec2)], tolerance? : Double, report? : @sketch.SolveReport) -> (Array[MovedPoint], @sketch.SolveReport?) raise Refused
+
+// Errors
+pub(all) suberror Refused {
+  Refused(String)
+}
+
+// Types and methods
+pub struct Dragged {
+  reached : Double
+  moving : Array[(Int32, @values.Vec2)]
+  retry : Bool
+  // private fields
+}
+pub fn Dragged::at(Self, @sketch.Sketch, @values.Vec2, @values.Vec2) -> @values.Vec2
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Grab {
+  Point(Int32)
+  Curve(Int32)
+}
+
+pub struct MovedPoint {
+  point : String
+  to : @values.Vec2
+  at : @values.Vec2
+  reached : Bool
+}
+
+pub(all) enum Which {
+  Index(Int32)
+  Near(@values.Vec2)
+}
+
+// Type aliases
+
+// Traits

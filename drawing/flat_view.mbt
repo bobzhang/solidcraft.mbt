@@ -453,9 +453,15 @@ pub(all) enum FlatLie {
 }
 
 ///|
-/// The further turn, in degrees, that lays the line from `a` to `b` level or upright: of the two
-/// ways the one nearer to how it lies.
-fn turn_to_lay(a : Vec2, b : Vec2, upright : Bool) -> Double raise DrawingError {
+/// The rotation, in degrees, that lays the line from `a` to `b` level or upright: of the two ways
+/// the one nearer to how it lies in a view turned by `quarter` and by `rotation` besides.
+fn turn_to_lay(
+  a : Vec2,
+  b : Vec2,
+  upright : Bool,
+  quarter : Double,
+  rotation : Double,
+) -> Double raise DrawingError {
   let delta = b - a
   require(finite(delta.x) && finite(delta.y), "the alignment is not finite")
   require(
@@ -464,17 +470,21 @@ fn turn_to_lay(a : Vec2, b : Vec2, upright : Bool) -> Double raise DrawingError 
   )
   let target = if upright { 90.0 } else { 0.0 }
   let angle = @det.atan2(delta.y, delta.x) * (180.0 / PI)
-  let by = rem_euclid(target - angle + 90.0, 180.0) - 90.0
-  kept_turn(rem_euclid(by, 360.0))
+  let turned = rem_euclid(rotation, 360.0)
+  let current = rem_euclid(quarter, 360.0) + turned
+  let by = rem_euclid(target - angle - current + 90.0, 180.0) - 90.0
+  kept_turn(rem_euclid(turned + by, 360.0))
 }
 
 ///|
 fn FlatLie::rotation(
   self : FlatLie,
   flat : @build.FlatDrawing,
+  quarter~ : Double = 0.0,
+  rotation~ : Double = 0.0,
 ) -> Double raise DrawingError {
   match self {
-    Turned(_) => 0.0
+    Turned(_) => rotation
     LongestEdge => {
       let mut best = None
       for region in flat.sheet.regions {
@@ -489,14 +499,14 @@ fn FlatLie::rotation(
       guard best is Some((a, b, _)) else {
         raise Invalid("the flat has no straight outer edge")
       }
-      turn_to_lay(a, b, false)
+      turn_to_lay(a, b, false, quarter, rotation)
     }
     Bend(number, upright~) => {
       guard flat.sheet.bends.iter().find_first(b => b.number == number)
         is Some(bend) else {
         raise Invalid("the flat has no current bend numbered \{number}")
       }
-      turn_to_lay(bend.start, bend.end, upright)
+      turn_to_lay(bend.start, bend.end, upright, quarter, rotation)
     }
   }
 }
