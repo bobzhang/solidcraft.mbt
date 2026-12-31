@@ -1,5 +1,6 @@
 import {
   "bobzhang/solidcraft/brep",
+  "bobzhang/solidcraft/capface",
   "bobzhang/solidcraft/det",
   "bobzhang/solidcraft/forms",
   "bobzhang/solidcraft/geom",
@@ -13,5 +14,6 @@ import {
 }
 
 import {
+  "bobzhang/solidcraft/brep",
   "moonbitlang/core/cmp",
 } for "test"

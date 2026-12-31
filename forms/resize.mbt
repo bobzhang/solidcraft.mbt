@@ -12,6 +12,11 @@ pub fn Form::set_parameters(
   measure : (Definition) -> (@values.Vec3, @values.Vec3) raise FormError,
 ) -> Unit raise FormError {
   let definition = self.definition
+  if definition.hierarchy is Some(_) {
+    deny(
+      "primitive parameter changes on hierarchical Forms are not supported yet",
+    )
+  }
   let before = definition.parameters
   let built = parameters.build()
   let sculpted = before.build() != definition.cage

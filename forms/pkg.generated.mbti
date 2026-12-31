@@ -6,10 +6,13 @@ import {
   "bobzhang/solidcraft/mesh",
   "bobzhang/solidcraft/nurbs",
   "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
+pub const MAX_DEPTH : Int32 = 4
+
 pub const MAX_FACES : Int32 = 30000
 
 pub const MAX_LEVELS : Int32 = 4
@@ -88,6 +91,17 @@ pub(all) enum CircularKeep {
 }
 
 #derive(Eq)
+pub(all) struct Collapse {
+  endpoints : (Int32, Int32)
+  face : Int32
+  root : Int32
+  neighbor : Int32
+  point : Int32
+  boundary : Array[Int32]
+  parameters : Array[(Double, Double)]
+}
+
+#derive(Eq)
 pub(all) struct Definition {
   placement : Placement
   cage : Cage
@@ -96,13 +110,22 @@ pub(all) struct Definition {
   frozen : Array[Int32]
   result : FormResult?
   imported : (String, String)?
+  hierarchy : Hierarchy?
 }
-pub fn Definition::is_closed(Self) -> Bool
+pub fn Definition::faces(Self) -> Array[Array[Int32]] raise FormError
+pub fn Definition::is_closed(Self) -> Bool raise FormError
 pub fn Definition::of(Parameters) -> Self raise FormError
 pub fn Definition::of_json(@json.Json) -> Self raise FormError
 pub fn Definition::opened(Self) -> (Self, String?)
+pub fn Definition::rim_pieces(Self, Fit, QuadCap, trimmed~ : Bool) -> Array[Array[RimPiece]] raise FormError
 pub fn Definition::to_json(Self) -> @json.Json
 pub fn Definition::validate(Self) -> Unit raise FormError
+
+#derive(Eq)
+pub(all) struct Detail {
+  vertex : Int32
+  delta : @values.Vec3
+}
 
 #derive(Eq)
 pub(all) struct EdgeCrease {
@@ -140,11 +163,16 @@ pub fn Form::begin_tool(Self) -> Unit raise FormError
 pub fn Form::cancel_tool(Self) -> Unit raise FormError
 pub fn Form::definition(Self) -> Definition
 pub fn Form::drag_extrusion(Self, Array[Int32], Array[(Int32, Int32)], @values.Vec3, checkpoint? : Bool) -> Unit raise FormError
+pub fn Form::edit_fitted(Self, (Self) -> Unit raise FormError, (Definition) -> Unit raise FormError) -> Unit raise FormError
 pub fn Form::extruded_edges(Self) -> Array[(Int32, Int32)]
+pub fn Form::faces(Self) -> Array[Array[Int32]]
 pub fn Form::freeze(Self, Picked?, Bool) -> Unit raise FormError
 pub fn Form::has_preview(Self) -> Bool
 pub fn Form::history(Self) -> (Int32, Int32)
-pub fn Form::insert_loop(Self, (Int32, Int32), Double) -> Array[(Int32, Int32)] raise FormError
+pub fn Form::insert_loop(Self, (Int32, Int32), Double, tolerance? : Double) -> Array[(Int32, Int32)] raise FormError
+pub fn Form::insert_loop_across(Self, Int32, Int32, tolerance? : Double) -> Array[(Int32, Int32)] raise FormError
+pub fn Form::insert_points(Self, Array[((Int32, Int32), Double)], tolerance? : Double) -> Unit raise FormError
+pub fn Form::is_control(Self, Int32) -> Bool
 pub fn Form::levels(Self) -> Int32
 pub fn Form::make_circular(Self, @values.Vec3, @values.Vec3, Int32, CircularKeep, tolerance? : Double) -> SymmetryReport raise FormError
 pub fn Form::make_symmetric(Self, @values.Vec3, @values.Vec3, MirrorKeep, tolerance? : Double) -> SymmetryReport raise FormError
@@ -154,6 +182,7 @@ pub fn Form::parts(Self) -> Array[Part]
 pub fn Form::points(Self) -> Array[@values.Vec3]
 pub fn Form::preview_tool(Self, (Self) -> Unit raise FormError) -> Unit raise FormError
 pub fn Form::project(Self, Array[Int32], Projection, surface? : Bool, direction? : @values.Vec3, origin? : @values.Vec3) -> Unit raise FormError
+pub fn Form::refine(Self, Array[Int32], (Int32, Int32)) -> Unit raise FormError
 pub fn Form::replace(Self, Self) -> Unit
 pub fn Form::revision(Self) -> Int32
 pub fn Form::set_levels(Self, Int32) -> Unit raise FormError
@@ -169,8 +198,8 @@ pub fn Form::surface_points(Self) -> Array[@values.Vec3]
 pub fn Form::symmetry_axis(Self) -> (@values.Vec3, @values.Vec3, Int32)?
 pub fn Form::symmetry_plane(Self) -> (@values.Vec3, @values.Vec3)?
 pub fn Form::transform(Self, @geom.Matrix, checkpoint? : Bool) -> Unit raise FormError
-pub fn Form::unweld_parts(Self, Array[(Int32, Int32)], separate? : Bool, name? : String) -> Int32? raise FormError
-pub fn Form::use_tool(Self, Tool, Picked) -> Unit raise FormError
+pub fn Form::unweld_parts(Self, Array[(Int32, Int32)], separate? : Bool, name? : String, fitted? : (Definition, (Definition, Definition)) -> Unit raise FormError) -> Int32? raise FormError
+pub fn Form::use_tool(Self, Tool, Picked, fitted? : (Definition) -> Unit raise FormError) -> Unit raise FormError
 pub fn Form::weld_form(Self, Definition, (Int32, Int32), (Int32, Int32)) -> Unit raise FormError
 pub fn Form::weld_part(Self, Int32, (Int32, Int32), (Int32, Int32)) -> Unit raise FormError
 pub fn Form::with_images(Self, Array[Int32]) -> Array[Int32] raise FormError
@@ -179,6 +208,96 @@ pub fn Form::with_images(Self, Array[Int32]) -> Array[Int32] raise FormError
 pub(all) enum FormResult {
   Solid
   Surface
+}
+
+#derive(Eq)
+pub(all) struct Hierarchy {
+  base : Cage
+  depth : Int32
+  leaves : Array[Leaf]
+  details : Array[Array[Detail]]
+  controls : Array[(Int32, Int32)]
+  sharpness : Array[LevelSharpness]
+  dissolved_edges : Array[(Int32, Int32)]
+  extrusions : Array[LevelExtrusion]
+  quad_caps : Array[QuadCap]
+  retired_quad_caps : Array[Int32]
+  detached_leaves : Array[Int32]
+  collapse : Collapse?
+  trim_wall : TrimWall?
+}
+pub fn Hierarchy::add_deltas(Self, Array[Int32], Array[@values.Vec3]) -> Self raise FormError
+pub fn Hierarchy::basis(Self, Int32) -> Cage raise FormError
+pub fn Hierarchy::cad_regions(Self) -> Array[Region] raise FormError
+pub fn Hierarchy::collapse_side(Self, Int32, Int32) -> Self raise FormError
+pub fn Hierarchy::control(Self, Int32) -> Int32?
+pub fn Hierarchy::delete_faces(Self, Array[Int32]) -> Self raise FormError
+pub fn Hierarchy::dissolve_edges(Self, Array[(Int32, Int32)]) -> Self raise FormError
+pub fn Hierarchy::erase_and_cap(Self, Array[Int32]) -> Self raise FormError
+pub fn Hierarchy::evaluate(Self) -> Cage raise FormError
+pub fn Hierarchy::evaluate_at(Self, Int32) -> Cage raise FormError
+pub fn Hierarchy::extend_edges(Self, Array[(Int32, Int32)], @values.Vec3) -> (Self, Array[(Int32, Int32)]) raise FormError
+pub fn Hierarchy::extrude_edges(Self, Array[(Int32, Int32)], @values.Vec3, symmetry? : Symmetry) -> (Self, Array[(Int32, Int32)]) raise FormError
+pub fn Hierarchy::extrude_faces(Self, Array[Int32], @values.Vec3, symmetry? : Symmetry) -> Self raise FormError
+pub fn Hierarchy::fit(Self, Cage, Double, stars? : StarFit) -> Fit raise FormError
+pub fn Hierarchy::fit_root_patches(Self, Double) -> Fit raise FormError
+pub fn Hierarchy::has_collapse(Self) -> Bool
+pub fn Hierarchy::has_quad_cap(Self) -> Bool
+pub fn Hierarchy::has_quad_cap_history(Self) -> Bool
+pub fn Hierarchy::has_trim_wall(Self) -> Bool
+pub fn Hierarchy::is_quad_cap_face(Self, Int32) -> Bool
+pub fn Hierarchy::leaf_corners(Self) -> Array[Array[Int32]] raise FormError
+pub fn Hierarchy::logical(Self, Cage) -> Cage raise FormError
+pub fn Hierarchy::materialize(Self) -> Edited raise FormError
+pub fn Hierarchy::move_trim_rim(Self, @values.Vec3) -> Self raise FormError
+pub fn Hierarchy::new(Cage) -> Self raise FormError
+pub fn Hierarchy::of_json(@json.Json) -> Self raise FormError
+pub fn Hierarchy::quad_cap_rim(Self, Array[(Int32, Int32)], Array[Int32]) -> (Array[RimSide], Bool) raise FormError
+pub fn Hierarchy::reserve_quad_cap(Self, Array[(Int32, Int32)], Array[Int32]) -> Self raise FormError
+pub fn Hierarchy::restore_deleted_holes(Self, Array[(Int32, Int32)], Array[Int32], Bool) -> Self? raise FormError
+pub fn Hierarchy::split_at(Self, Array[LeafCut]) -> Self raise FormError
+pub fn Hierarchy::split_seam(Self, Array[(Int32, Int32)]) -> (Self, Self, Array[(RimSide, RimSide)]) raise FormError
+pub fn Hierarchy::subdivide(Self, Array[Int32], (Int32, Int32)) -> Self raise FormError
+pub fn Hierarchy::supports_hole_restoration(Self) -> Bool
+pub fn Hierarchy::surface(Self, Cage, Int32) -> (SurfacePreview, Cage) raise FormError
+pub fn Hierarchy::to_json(Self) -> @json.Json
+pub fn Hierarchy::trim_sides(Self, Array[(Int32, Int32)]) -> Array[TrimSide] raise FormError
+pub fn Hierarchy::validated_quad_caps(Self) -> Array[(QuadCap, Bool)] raise FormError
+pub fn Hierarchy::validated_trim_wall(Self) -> TrimWall? raise FormError
+pub fn Hierarchy::with_evaluator(Self, Cage) -> Self raise FormError
+
+#derive(Eq)
+pub(all) struct Leaf {
+  root : Int32
+  domain : (Int32, Int32, Int32, Int32)
+  active : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LeafCut {
+  parent : Int32
+  axis : Int32
+  coordinate : Int32
+}
+
+#derive(Eq)
+pub(all) struct LevelExtrusion {
+  level : Int32
+  first_vertex : Int32
+  cells : Array[Array[Int32]]
+  edges : Array[(Int32, Int32)]
+  delta : @values.Vec3
+  face_offsets : Array[@values.Vec3]
+  edge_offsets : Array[@values.Vec3]
+  details : Array[Detail]
+  sharpness : LevelSharpness?
+}
+
+#derive(Eq)
+pub(all) struct LevelSharpness {
+  level : Int32
+  edges : Array[EdgeCrease]
+  vertices : Array[VertexCrease]
 }
 
 pub(all) struct MadeSymmetric {
@@ -246,6 +365,31 @@ pub fn Placement::vector(Self, @values.Vec3) -> @values.Vec3
 pub(all) enum Projection {
   Line
   Plane
+}
+
+#derive(Eq)
+pub(all) struct QuadCap {
+  face : Int32
+  sides : Array[RimSide]
+}
+
+#derive(@debug.Debug)
+pub(all) struct Region {
+  root : Int32
+  owner : Int32
+  wires : Array[Array[(Double, Double)]]
+}
+
+pub struct RimPiece {
+  patch : Int32
+  range : (Double, Double)
+  uv : ((Double, Double), (Double, Double))
+}
+
+#derive(Eq)
+pub(all) struct RimSide {
+  edge : (Int32, Int32)
+  owner : Int32
 }
 
 #derive(Eq)
@@ -320,13 +464,31 @@ pub(all) enum Tool {
   DeleteFaces
   DeleteEdges
   FillHole(FillMode)
+  NewCap
   EraseAndFill
   Bridge
   Weld
   Unweld
   Thicken(Double, Bool)
   Crease(Double)
+  Subdivide
+  Dissolve
 }
+
+#derive(Eq)
+pub(all) struct TrimSide {
+  edge : (Int32, Int32)
+  owner : Int32
+  root : Int32
+  uv : ((Double, Double), (Double, Double))
+}
+
+#derive(Eq)
+pub(all) struct TrimWall {
+  side : TrimSide
+  delta : @values.Vec3
+}
+pub fn TrimWall::patch(Self, @nurbs.NurbsSurface) -> @nurbs.NurbsSurface raise FormError
 
 #derive(Eq)
 pub(all) struct VertexCrease {

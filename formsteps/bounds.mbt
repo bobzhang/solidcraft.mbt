@@ -47,8 +47,8 @@ fn farthest(
     }
     let (p, q) = patch.degree()
     let (u, v) = patch.knots()
-    let u = breaks(u)
-    let v = breaks(v)
+    let u = breaks(u, patch.domain().0)
+    let v = breaks(v, patch.domain().1)
     for i in 1..<u.length() {
       for j in 1..<v.length() {
         if net_reach(patch, (u[i - 1], u[i]), (v[j - 1], v[j]), reach) <=

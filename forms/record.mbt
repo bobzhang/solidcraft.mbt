@@ -11,7 +11,7 @@ let known_fields : Array[(String, Bool)] = [
   ("frozen", true),
   ("result", true),
   ("imported", true),
-  ("hierarchy", false),
+  ("hierarchy", true),
   ("pipe", false),
   ("profile", false),
   ("matching", false),
@@ -49,35 +49,7 @@ pub fn Definition::to_json(self : Definition) -> Json {
       ]),
     )
   }
-  let cage = Map([
-    ("points", Json::array(self.cage.points.map(point_json))),
-    ("faces", Json::array(self.cage.faces.map(indices_json))),
-  ])
-  if !self.cage.edge_creases.is_empty() {
-    cage["edge_creases"] = Json::array(
-      self.cage.edge_creases.map(c => {
-        Json::object(
-          Map([
-            ("edge", indices_json([c.a, c.b])),
-            ("sharpness", Json::number(c.sharpness)),
-          ]),
-        )
-      }),
-    )
-  }
-  if !self.cage.vertex_creases.is_empty() {
-    cage["vertex_creases"] = Json::array(
-      self.cage.vertex_creases.map(c => {
-        Json::object(
-          Map([
-            ("vertex", whole_json(c.vertex)),
-            ("sharpness", Json::number(c.sharpness)),
-          ]),
-        )
-      }),
-    )
-  }
-  out["cage"] = Json::object(cage)
+  out["cage"] = self.cage.to_json()
   let p = self.parameters
   out["parameters"] = Json::object(
     Map([
@@ -113,6 +85,9 @@ pub fn Definition::to_json(self : Definition) -> Json {
   }
   if !self.frozen.is_empty() {
     out["frozen"] = indices_json(self.frozen)
+  }
+  if self.hierarchy is Some(h) {
+    out["hierarchy"] = h.to_json()
   }
   match self.result {
     Some(Solid) => out["result"] = Json::string("solid")
@@ -197,50 +172,12 @@ pub fn Definition::of_json(json : Json) -> Definition raise FormError {
   for field in known_fields {
     if !field.1 && o.get(field.0) is Some(value) && !(value is Null) {
       let what = match field.0 {
-        "hierarchy" => "local refinement"
         "pipe" => "a pipe"
         "profile" => "a face that it replaces"
         _ => "a matched opening"
       }
       deny("a Form with \{what} isn't built here yet")
     }
-  }
-  let cage = match o.get("cage") {
-    Some(Object(c)) => c
-    _ => unreadable("cage")
-  }
-  let points = list(cage.get("points"), "points", MAX_POINTS).map(p => {
-    vector_of(p, "point")
-  })
-  let faces = list(cage.get("faces"), "faces", MAX_FACES).map(f => {
-    list(Some(f), "corners", 32).map(v => whole(v, "corner"))
-  })
-  let edge_creases = match cage.get("edge_creases") {
-    None => []
-    Some(l) =>
-      list(Some(l), "creases", MAX_EVAL_FACES).map(c => {
-        guard c is Object(c) && c.get("edge") is Some([a, b]) else {
-          unreadable("crease")
-        }
-        {
-          a: whole(a, "crease"),
-          b: whole(b, "crease"),
-          sharpness: real(c.get("sharpness"), "crease"),
-        }
-      })
-  }
-  let vertex_creases = match cage.get("vertex_creases") {
-    None => []
-    Some(l) =>
-      list(Some(l), "creases", MAX_POINTS).map(c => {
-        guard c is Object(c) && c.get("vertex") is Some(v) else {
-          unreadable("crease")
-        }
-        {
-          vertex: whole(v, "crease"),
-          sharpness: real(c.get("sharpness"), "crease"),
-        }
-      })
   }
   let p = fields(o.get("parameters"), "parameters", [
     "kind", "dimensions", "segments", "radii", "path",
@@ -307,7 +244,7 @@ pub fn Definition::of_json(json : Json) -> Definition raise FormError {
   }
   {
     placement,
-    cage: { points, faces, edge_creases, vertex_creases, },
+    cage: Cage::of_json(o.get("cage")),
     parameters,
     symmetry: match o.get("symmetry") {
       None | Some(Null) => None
@@ -323,6 +260,10 @@ pub fn Definition::of_json(json : Json) -> Definition raise FormError {
         ids.dedup()
         ids
       }
+    },
+    hierarchy: match o.get("hierarchy") {
+      None | Some(Null) => None
+      Some(json) => Some(Hierarchy::of_json(json))
     },
     result: match o.get("result") {
       None | Some(Null) => None

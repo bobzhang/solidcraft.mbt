@@ -38,6 +38,8 @@ pub(all) struct Definition {
   result : FormResult?
   /// The file and the object in it that it was read from.
   imported : (String, String)?
+  /// What `cage` is refined from in places, or extruded from with symmetry on.
+  hierarchy : Hierarchy?
 }
 
 ///|
@@ -50,6 +52,7 @@ pub fn Definition::of(parameters : Parameters) -> Definition raise FormError {
     frozen: [],
     result: None,
     imported: None,
+    hierarchy: None,
   }
 }
 
@@ -91,12 +94,72 @@ pub fn Definition::validate(self : Definition) -> Unit raise FormError {
   if self.symmetry is Some(symmetry) {
     symmetry.validate_record(self.cage)
   }
+  if self.hierarchy is Some(hierarchy) {
+    if hierarchy.has_trim_wall() && self.symmetry is Some(_) {
+      deny("trim walls require a Form without Match or symmetry")
+    }
+    if hierarchy.has_collapse() && self.symmetry is Some(_) {
+      deny("a retained Collapse requires an independent Form without symmetry")
+    }
+    if hierarchy.has_quad_cap() && self.symmetry is Some(_) {
+      deny("a derived quad cap requires an independent Form without symmetry")
+    }
+    let made = hierarchy.evaluate()
+    let cage = self.cage
+    let mut same = made.faces == cage.faces &&
+      made.points.length() == cage.points.length() &&
+      made.edge_creases == cage.edge_creases &&
+      made.vertex_creases == cage.vertex_creases
+    if same {
+      for i, p in made.points {
+        if !(p.dist(cage.points[i]) <= 1.0e-8) {
+          same = false
+        }
+      }
+    }
+    if !same {
+      deny("saved Form evaluator disagrees with its hierarchy")
+    }
+  }
 }
 
 ///|
-/// Whether every edge of the cage is shared by two faces.
-pub fn Definition::is_closed(self : Definition) -> Bool {
-  edge_uses(self.cage.faces).values().all(at => at.length() == 2)
+/// Its faces as they can be picked, by the points of the cage. One without points is no longer there.
+pub fn Definition::faces(
+  self : Definition,
+) -> Array[Array[Int32]] raise FormError {
+  match self.hierarchy {
+    Some(hierarchy) => hierarchy.layout().faces
+    None => self.cage.faces
+  }
+}
+
+///|
+/// Whether every edge is shared by two faces.
+pub fn Definition::is_closed(self : Definition) -> Bool raise FormError {
+  edge_uses(self.faces()).values().all(at => at.length() == 2)
+}
+
+///|
+/// The surface, and the cage with the faces that can be picked.
+fn Definition::shown(
+  self : Definition,
+  levels : Int32,
+) -> (SurfacePreview, Cage) raise FormError {
+  match self.hierarchy {
+    Some(hierarchy) => hierarchy.surface(self.cage, levels)
+    None => (self.cage.surface(levels), self.cage)
+  }
+}
+
+///|
+/// Whether an edit can move the point.
+fn editable(hierarchy : Hierarchy?, id : Int32) -> Bool {
+  match hierarchy {
+    Some(hierarchy) =>
+      hierarchy.control(id) is Some(_) && !hierarchy.is_retired(id)
+    None => true
+  }
 }
 
 ///|
@@ -136,17 +199,29 @@ priv struct Snapshot {
 }
 
 ///|
-/// How points on the surface answer to their controls.
+/// How points answer to their controls. Those of a refined Form are followed by the frozen points
+/// that they would carry along.
 priv struct Response {
   vertices : Array[Int32]
+  /// How many of them were asked for.
+  asked : Int32
   levels : Int32
+  /// Whether for points on the surface or for those of the cage.
+  surface : Bool
   matrix : Array[Array[Double]]
+}
+
+///|
+/// What an extrusion starts from.
+priv enum DragSource {
+  Plain(Cage)
+  Refined(Hierarchy, Symmetry?)
 }
 
 ///|
 /// An extrusion that is being dragged.
 priv struct Drag {
-  source : Cage
+  source : DragSource
   faces : Array[Int32]
   edges : Array[(Int32, Int32)]
   /// The edges at its front.
@@ -161,6 +236,8 @@ struct Form {
   mut levels : Int32
   /// Not placed.
   mut surface : SurfacePreview
+  /// The cage with the faces that can be picked.
+  mut logical : Cage
   mut parts : Array[Part]
   mut next_part : Int32
   undo : Array[Snapshot]
@@ -178,10 +255,17 @@ pub fn Form::new(
   levels~ : Int32 = 2,
 ) -> Form raise FormError {
   definition.validate()
+  for id in definition.frozen {
+    if !editable(definition.hierarchy, id) {
+      deny("frozen Form point \{id} is not a control point of the refined Form")
+    }
+  }
+  let (surface, logical) = definition.shown(levels)
   {
     definition,
     levels,
-    surface: definition.cage.surface(levels),
+    surface,
+    logical,
     parts: [],
     next_part: 1,
     undo: [],
@@ -225,7 +309,24 @@ pub fn Form::history(self : Form) -> (Int32, Int32) {
 /// The points of the cage where they are shown.
 pub fn Form::points(self : Form) -> Array[@values.Vec3] {
   let placement = self.definition.placement
-  self.definition.cage.points.map(p => placement.point(p))
+  self.logical.points.map(p => placement.point(p))
+}
+
+///|
+/// Its faces as they can be picked, by its points. One without points is no longer there.
+pub fn Form::faces(self : Form) -> Array[Array[Int32]] {
+  self.logical.faces.map(f => f.copy())
+}
+
+///|
+/// Whether a point can be picked and moved.
+pub fn Form::is_control(self : Form, id : Int32) -> Bool {
+  id >= 0 &&
+  id < self.logical.points.length() &&
+  (
+    id >= self.definition.cage.points.length() ||
+    editable(self.definition.hierarchy, id)
+  )
 }
 
 ///|
@@ -354,7 +455,7 @@ pub fn Form::step_history(self : Form, redo : Bool) -> Unit raise FormError {
   guard from.last() is Some(snap) else {
     deny("no Forms history in that direction")
   }
-  let surface = snap.definition.cage.surface(snap.levels)
+  let (surface, logical) = snap.definition.shown(snap.levels)
   let current = self.snapshot()
   from.pop() |> ignore
   to.push(current)
@@ -363,6 +464,7 @@ pub fn Form::step_history(self : Form, redo : Bool) -> Unit raise FormError {
   self.parts = snap.parts
   self.next_part = snap.next_part
   self.surface = surface
+  self.logical = logical
   self.response = None
   self.revision += 1
 }
@@ -377,6 +479,7 @@ fn Form::restore(self : Form, from : Form) -> Unit {
   self.definition = from.definition
   self.levels = from.levels
   self.surface = from.surface
+  self.logical = from.logical
   self.parts = from.parts
   self.next_part = from.next_part
   self.undo.clear()
@@ -443,7 +546,7 @@ pub fn Form::set_levels(self : Form, levels : Int32) -> Unit raise FormError {
   if levels == self.levels {
     return
   }
-  let surface = self.definition.cage.surface(levels)
+  let (surface, _) = self.definition.shown(levels)
   self.checkpoint()
   self.levels = levels
   self.surface = surface
@@ -507,23 +610,46 @@ fn landed(kept : Array[Int32]?, id : Int32, count : Int32) -> Int32 {
 
 ///|
 /// The frozen points when `cage` takes the place of the Form's; refused if one of them goes or
-/// moves.
+/// moves. Where the numbers stay, a Form that is refined further is compared at the coarser of both
+/// levels, where its points stay put.
 fn Form::kept_frozen(
   self : Form,
   cage : Cage,
   symmetry : Symmetry?,
   kept : Array[Int32]?,
+  hierarchy? : Hierarchy,
 ) -> Array[Int32] raise FormError {
+  if self.definition.frozen.is_empty() {
+    return []
+  }
+  let old = self.definition.hierarchy
+  let depth = (h : Hierarchy?) => {
+    match h {
+      Some(h) => h.depth
+      None => 0
+    }
+  }
+  let (from, to) = (depth(old), depth(hierarchy))
+  let before = match old {
+    Some(h) if to < from && kept is None => h.evaluate_at(to)
+    _ => self.definition.cage
+  }
+  let after = match hierarchy {
+    Some(h) if from < to && kept is None => h.evaluate_at(from)
+    _ => cage
+  }
   let removed = []
   let moved = []
   let out = []
   for id in self.definition.frozen {
     let n = landed(kept, id, cage.points.length())
-    if n < 0 {
+    if n < 0 || !editable(hierarchy, n) {
       removed.push(id)
     } else {
       out.push(n)
-      if !(self.definition.cage.points[id].dist(cage.points[n]) <= FROZEN_MOVED) {
+      if id >= before.points.length() ||
+        n >= after.points.length() ||
+        !(before.points[id].dist(after.points[n]) <= FROZEN_MOVED) {
         moved.push(id)
       }
     }
@@ -541,13 +667,14 @@ fn Form::adopt(
 ) -> Unit raise FormError {
   let levels = definition.cage.preview_level(self.levels)
   definition.validate()
-  let surface = definition.cage.surface(levels)
+  let (surface, logical) = definition.shown(levels)
   if checkpoint {
     self.checkpoint()
   }
   self.definition = definition
   self.levels = levels
   self.surface = surface
+  self.logical = logical
   self.drag = None
   self.changed()
 }
@@ -555,6 +682,19 @@ fn Form::adopt(
 ///|
 /// Take a new cage as one step. `kept` says where the points went when the edit renumbers them.
 fn Form::replace_cage(
+  self : Form,
+  cage : Cage,
+  kept : Array[Int32]?,
+) -> Unit raise FormError {
+  if self.definition.hierarchy is Some(_) {
+    deny("this base topology tool cannot rewrite hierarchical leaves")
+  }
+  self.adopt_base(cage, kept)
+}
+
+///|
+/// Take a new cage that isn't refined in places.
+fn Form::adopt_base(
   self : Form,
   cage : Cage,
   kept : Array[Int32]?,
@@ -575,35 +715,55 @@ fn Form::install(
 ) -> Unit raise FormError {
   if symmetry is Some(s) {
     s.validate_reflection(cage)
-    same_layout(cage, s)
+    same_layout(cage.faces, None, s)
   }
   let levels = cage.preview_level(self.levels)
   let surface = cage.surface(levels)
-  if cage == self.definition.cage && symmetry == self.definition.symmetry {
+  if cage == self.definition.cage &&
+    symmetry == self.definition.symmetry &&
+    self.definition.hierarchy is None {
     return
   }
   let frozen = self.kept_frozen(cage, symmetry, kept)
   self.checkpoint()
-  self.definition = { ..self.definition, cage, symmetry, frozen, }
+  self.definition = {
+    ..self.definition,
+    cage,
+    symmetry,
+    frozen,
+    hierarchy: None,
+  }
   self.levels = levels
   self.surface = surface
+  self.logical = cage
   self.changed()
 }
 
 ///|
-/// Refuse a symmetry that some face has no image under.
-fn same_layout(cage : Cage, symmetry : Symmetry) -> Unit raise FormError {
+/// Refuse a symmetry that some face has no image under, or some point an image at another level.
+fn same_layout(
+  outlines : Array[Array[Int32]],
+  hierarchy : Hierarchy?,
+  symmetry : Symmetry,
+) -> Unit raise FormError {
   let faces : Map[Array[Int32], Unit] = Map([])
-  for f in cage.faces {
+  for f in outlines {
     faces[sorted_corners(f)] = ()
   }
-  for f in cage.faces {
+  for f in outlines {
     let image = []
     for v in f {
       image.push(symmetry.image(v))
     }
     if !faces.contains(sorted_corners(image)) {
       deny("the local face layout must have the symmetry too")
+    }
+  }
+  if hierarchy is Some(h) {
+    for c in h.controls {
+      if h.control(symmetry.image(c.0)) != Some(c.1) {
+        deny("symmetric controls must share their hierarchical level")
+      }
     }
   }
 }
@@ -614,6 +774,7 @@ pub fn Form::replace(self : Form, next : Form) -> Unit {
   self.checkpoint()
   self.definition = next.definition
   self.surface = next.surface
+  self.logical = next.logical
   self.levels = next.levels
   self.changed()
 }
@@ -621,11 +782,20 @@ pub fn Form::replace(self : Form, next : Form) -> Unit {
 ///|
 /// Mirror every edit about one of the Form's own planes, across X, Y or Z, or no longer.
 pub fn Form::set_symmetry(self : Form, axis : Int32?) -> Unit raise FormError {
-  let cage = self.definition.cage
+  let { cage, hierarchy, .. } = self.definition
+  if axis is Some(_) && hierarchy is Some(h) && h.has_quad_cap() {
+    deny("symmetry on a Form with a derived cap is not supported yet")
+  }
+  if axis is Some(_) && hierarchy is Some(h) && h.has_trim_wall() {
+    deny("remove the derived trim wall before enabling symmetry")
+  }
+  if axis is Some(_) && hierarchy is Some(h) && h.has_collapse() {
+    deny("symmetry requires an untrimmed Form before Collapse")
+  }
   let symmetry = match axis {
     Some(axis) => {
       let s = Symmetry::new(cage, axis)
-      same_layout(cage, s)
+      same_layout(self.logical.faces, self.definition.hierarchy, s)
       s.validate_reflection(cage)
       Some(s)
     }
@@ -643,7 +813,14 @@ pub fn Form::set_symmetry(self : Form, axis : Int32?) -> Unit raise FormError {
 }
 
 ///|
-fn check_tolerance(tool : String, tolerance : Double) -> Unit raise FormError {
+fn Form::check_symmetry_tool(
+  self : Form,
+  tool : String,
+  tolerance : Double,
+) -> Unit raise FormError {
+  if self.definition.hierarchy is Some(_) {
+    deny("\{tool} works on an unrefined Form; use it before refining")
+  }
   if !(tolerance >= 0.0 && tolerance <= 10.0) {
     deny("\{tool} tolerance must be 0..10 mm")
   }
@@ -658,7 +835,7 @@ pub fn Form::make_symmetric(
   keep : MirrorKeep,
   tolerance~ : Double = 0.01,
 ) -> SymmetryReport raise FormError {
-  check_tolerance("Make Symmetric", tolerance)
+  self.check_symmetry_tool("Make Symmetric", tolerance)
   let placement = self.definition.placement
   guard @geom.MirrorPlane::through(
       placement.local_point(origin),
@@ -682,7 +859,7 @@ pub fn Form::make_circular(
   keep : CircularKeep,
   tolerance~ : Double = 0.01,
 ) -> SymmetryReport raise FormError {
-  check_tolerance("Make Circular", tolerance)
+  self.check_symmetry_tool("Make Circular", tolerance)
   let placement = self.definition.placement
   guard @geom.CircularAxis::new(
       placement.local_point(origin),
@@ -706,7 +883,7 @@ pub fn Form::with_images(
   faces : Array[Int32],
 ) -> Array[Int32] raise FormError {
   match self.definition.symmetry {
-    Some(s) => s.mirror_face_selection(self.definition.cage.faces, faces)
+    Some(s) => s.mirror_face_selection(self.logical.faces, faces)
     None => faces
   }
 }
@@ -735,12 +912,13 @@ pub fn Form::freeze(
   picked : Picked?,
   freeze : Bool,
 ) -> Unit raise FormError {
-  let cage = self.definition.cage
-  let points = cage.points.length()
+  let { symmetry, hierarchy, .. } = self.definition
+  let shown = self.logical.faces
+  let points = self.logical.points.length()
   let chosen : Array[Int32] = []
   match picked {
     None =>
-      for f in cage.faces {
+      for f in shown {
         chosen.append(f)
       }
     Some({ vertices, edges, faces, }) => {
@@ -753,7 +931,7 @@ pub fn Form::freeze(
       if edges.length() > points * 4 {
         deny("more edges than the Form has")
       }
-      if faces.length() > cage.faces.length() {
+      if faces.length() > shown.length() {
         deny("more faces than the Form has")
       }
       chosen.append(vertices)
@@ -761,19 +939,18 @@ pub fn Form::freeze(
         chosen.append([e.0, e.1])
       }
       for id in chosen {
-        if id < 0 || id >= points {
+        if id < 0 || id >= points || !editable(hierarchy, id) {
           deny("point \{id} is not an editable point of this Form")
         }
       }
       for id in faces {
-        if id < 0 || id >= cage.faces.length() {
+        if id < 0 || id >= shown.length() || shown[id].is_empty() {
           deny("face \{id} is not a face of this Form")
         }
-        chosen.append(cage.faces[id])
+        chosen.append(shown[id])
       }
     }
   }
-  let symmetry = self.definition.symmetry
   let chosen = closure(chosen, symmetry)
   let before = self.definition.frozen
   let frozen = if freeze {
@@ -846,7 +1023,14 @@ fn Form::stretch(
     placement.local_vector(linear.apply_point(before.vector(v)))
   }
   let old = self.definition.cage
-  let cage = { ..old, points: old.points.map(inside), }
+  let hierarchy = match self.definition.hierarchy {
+    Some(h) => Some(h.stretched(inside))
+    None => None
+  }
+  let cage = match hierarchy {
+    Some(h) => h.evaluate()
+    None => { ..old, points: old.points.map(inside), }
+  }
   let symmetry = match self.definition.symmetry {
     None => None
     Some(s) => {
@@ -878,7 +1062,10 @@ fn Form::stretch(
   if !old.points.all(p => bounded(matrix.apply_point(before.point(p)))) {
     deny("scaled Form controls must remain within 100000 mm")
   }
-  self.adopt({ ..self.definition, placement, cage, symmetry, }, checkpoint)
+  self.adopt(
+    { ..self.definition, placement, cage, symmetry, hierarchy, },
+    checkpoint,
+  )
 }
 
 ///|
@@ -911,7 +1098,9 @@ pub fn Form::set_surface_points(
     return
   }
   let (ids, positions) = self.movable(ids, positions)
-  if self.definition.symmetry is Some(symmetry) {
+  if self.definition.hierarchy is Some(hierarchy) {
+    self.set_refined(hierarchy, ids, positions, checkpoint, true)
+  } else if self.definition.symmetry is Some(symmetry) {
     let targets : Map[Int32, @values.Vec3] = Map([])
     for i, id in ids {
       if targets.contains(id) {
@@ -963,7 +1152,7 @@ fn Form::as_a_whole(
   checkpoint : Bool,
   source : Array[@values.Vec3],
 ) -> Bool raise FormError {
-  let cage = self.definition.cage
+  let cage = self.logical
   if ids.is_empty() || ids.length() != positions.length() {
     return false
   }
@@ -1001,6 +1190,10 @@ fn Form::set_local(
   positions : Array[@values.Vec3],
   checkpoint : Bool,
 ) -> Unit raise FormError {
+  if self.definition.hierarchy is Some(hierarchy) {
+    self.set_refined(hierarchy, ids, positions, checkpoint, false)
+    return
+  }
   let old = self.definition.cage
   if ids.is_empty() ||
     ids.length() != positions.length() ||
@@ -1037,6 +1230,7 @@ fn Form::set_local(
   }
   self.definition = { ..self.definition, cage, }
   self.surface = surface
+  self.logical = cage
   // How the surface answers to the points doesn't depend on where they are.
   let response = self.response
   self.changed()
@@ -1097,7 +1291,13 @@ fn Form::solve_surface(
           matrix[row][column] = limit[vertex].x
         }
       }
-      { vertices: ids.copy(), levels: self.levels, matrix, }
+      {
+        vertices: ids.copy(),
+        asked: n,
+        levels: self.levels,
+        surface: true,
+        matrix,
+      }
     }
   }
   self.response = Some(response)
@@ -1311,11 +1511,11 @@ pub fn Form::smooth(
   strength~ : Double = 0.5,
   iterations~ : Int32 = 1,
 ) -> Unit raise FormError {
-  let { cage, symmetry, .. } = self.definition
+  let { cage, symmetry, hierarchy, .. } = self.definition
   let source = if surface { self.surface_points() } else { self.points() }
   let moving : Map[Int32, Double] = Map([])
   if picked.is_empty() {
-    for f in cage.faces {
+    for f in self.logical.faces {
       for v in f {
         moving[v] = 1.0
       }
@@ -1326,7 +1526,7 @@ pub fn Form::smooth(
     if !(weight >= 0.0 && weight <= 1.0) {
       deny("give one weight from 0 to 1 per point")
     }
-    if id < 0 || id >= cage.points.length() || moving.contains(id) {
+    if !self.is_control(id) || moving.contains(id) {
       deny("point \{id} is not a point of this Form, or is listed twice")
     }
     moving[id] = weight
@@ -1346,15 +1546,14 @@ pub fn Form::smooth(
       moving[partner] = shared
     }
   }
-  let ids = moving.keys().to_array()
+  // The rim of a wall on a side of a hole follows its foot.
+  let ids = moving.keys().filter(id => id < cage.points.length()).to_array()
   ids.sort()
-  let moved = cage.smooth(
-    source,
-    ids.map(id => (id, moving[id])),
-    mode,
-    strength,
-    iterations,
-  )
+  let moving = ids.map(id => (id, moving[id]))
+  let moved = match hierarchy {
+    Some(h) => h.smooth(cage, source, moving, mode, strength, iterations)
+    None => cage.smooth(source, moving, mode, strength, iterations)
+  }
   if moved.is_empty() {
     deny(
       "nothing moves: the points are already in place or are held; the corners of a rim, sharp points, crease ends and the rim of a Form Surface always stay",
@@ -1362,11 +1561,22 @@ pub fn Form::smooth(
   }
   let ids = moved.map(m => m.0)
   let to = moved.map(m => m.1)
-  if surface {
-    self.set_surface_points(ids, to) catch {
-      FormError(why) => deny("\{why}; \{ids.length()} points would move")
+  // These are solved for, which has a limit.
+  let solved = surface || hierarchy is Some(_)
+  try {
+    if surface {
+      self.set_surface_points(ids, to)
+    } else {
+      self.set_points(ids, to)
     }
-  } else {
-    self.set_points(ids, to)
+  } catch {
+    FormError(why) =>
+      deny(
+        if solved {
+          "\{why}; \{ids.length()} points would move"
+        } else {
+          why
+        },
+      )
   }
 }

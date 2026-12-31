@@ -14,6 +14,8 @@ pub struct Conversion {
   roots : Array[Int32]
   /// It is closed, and wasn't asked to be a surface.
   solid : Bool
+  /// Its faces are parts of the patches of the base cage of a Form that is refined in places.
+  trimmed_roots : Bool
 }
 
 ///|
@@ -37,17 +39,84 @@ pub fn convert(
   stars~ : @forms.StarFit = Independent,
 ) -> Conversion raise @forms.FormError {
   definition.validate()
-  let fit = definition.cage.fit_patches(tolerance, stars~)
-  let placed = !definition.placement.is_identity()
-  let patches = if placed {
-    fit.patches.map(patch => moved(patch, p => definition.placement.point(p)))
-  } else {
-    fit.patches
+  let caps = match definition.hierarchy {
+    Some(hierarchy) => hierarchy.validated_quad_caps()
+    None => []
+  }
+  let placed = patch => {
+    if definition.placement.is_identity() {
+      patch
+    } else {
+      moved(patch, p => definition.placement.point(p))
+    }
+  }
+  let trimmed = match definition.hierarchy {
+    Some(hierarchy) => root_sheets(hierarchy, tolerance, placed)
+    None => None
   }
   let closed = definition.is_closed()
-  let (made, roots) = match joined(patches, fit.corners) {
-    Some((body, order)) => (body, order.map(i => fit.patch_roots[i]))
-    None => sewn(patches, fit.corners, fit.patch_roots)
+  let collapse = match definition.hierarchy {
+    Some(hierarchy) => hierarchy.collapse
+    None => None
+  }
+  if trimmed is None && collapse is Some(_) {
+    no("refined Collapse requires fitted original leaf charts")
+  }
+  let wall = match definition.hierarchy {
+    Some(hierarchy) => hierarchy.validated_trim_wall()
+    None => None
+  }
+  if trimmed is None && wall is Some(_) {
+    no("a trim wall requires fitted original leaf charts")
+  }
+  let (fit, made, roots) = match trimmed {
+    Some((fit, sheets, owners)) => {
+      if wall is Some(wall) && definition.hierarchy is Some(hierarchy) {
+        let patch = placed(wall.patch(fit.patches[wall.side.root]))
+        for sheet in patch_sheets(patch) {
+          sheets.push(sheet)
+          owners.push([hierarchy.leaves.length()])
+        }
+      }
+      for patch in cap_patches(definition, fit, caps, trimmed=true) {
+        for sheet in patch_sheets(placed(patch.0)) {
+          sheets.push(sheet)
+          owners.push([patch.1])
+        }
+      }
+      let (body, roots) = match collapse {
+        Some(site) =>
+          collapsed(placed(fit.patches[site.root]), site, sheets, owners)
+        None => stitched(sheets, owners)
+      }
+      (fit, body, roots)
+    }
+    None => {
+      let fit = match definition.hierarchy {
+        Some(hierarchy) => hierarchy.fit(definition.cage, tolerance, stars~)
+        None => definition.cage.fit_patches(tolerance, stars~)
+      }
+      let patches = fit.patches.map(placed)
+      let owners = fit.patch_roots.copy()
+      let over = cap_patches(definition, fit, caps, trimmed=false)
+      for patch in over {
+        patches.push(placed(patch.0))
+        owners.push(patch.1)
+      }
+      let whole = if over.is_empty() {
+        joined(patches, fit.corners)
+      } else {
+        None
+      }
+      let (body, roots) = match whole {
+        Some((body, order)) => (body, order.map(i => owners[i]))
+        None => sewn(patches, fit.corners, owners)
+      }
+      (fit, body, roots)
+    }
+  }
+  if !caps.is_empty() {
+    check_caps(made, roots, caps, closed)
   }
   if closed && made.regions.length() < 2 {
     no("Forms CAD patches did not sew into a closed solid")
@@ -61,15 +130,18 @@ pub fn convert(
     },
     sampled_deviation: fit.sampled_deviation,
     subdivision_level: fit.subdivision_level,
-    root_surfaces: fit.patches.length(),
+    root_surfaces: fit.patches.length() +
+    caps.length() +
+    (if wall is Some(_) { 1 } else { 0 }),
     roots,
     solid,
+    trimmed_roots: trimmed is Some(_),
   }
 }
 
 ///|
 /// The patches sewn where their sides run together, and the owner of each face. Those that are one
-/// face each are joined by their corners first.
+/// face each and have corners are joined by those first.
 fn sewn(
   patches : Array[@nurbs.NurbsSurface],
   corners : Array[Array[Int32]],
@@ -81,7 +153,7 @@ fn sewn(
   let parted = []
   for i, patch in patches {
     let sheets = patch_sheets(patch)
-    if sheets.length() == 1 && corners.length() == patches.length() {
+    if sheets.length() == 1 && i < corners.length() {
       whole.push(i)
     } else {
       parted.push((sheets, owners[i]))
@@ -105,7 +177,17 @@ fn sewn(
       owner.push([part.1])
     }
   }
-  let made = @surfaces.stitch(bodies, SEAM) catch {
+  stitched(bodies, owner)
+}
+
+///|
+/// The sheets sewn into one body, and the owner of each of its faces: `owner` has those of the
+/// faces of each sheet.
+fn stitched(
+  sheets : Array[@brep.Brep],
+  owner : Array[Array[Int32]],
+) -> (@brep.Brep, Array[Int32]) raise @forms.FormError {
+  let made = @surfaces.stitch(sheets, SEAM) catch {
     e => no("Forms CAD patches did not sew: \{e}")
   }
   let roots = []

@@ -23,11 +23,17 @@ pub fn crossing(@brep.Brep, near? : Array[(@values.Vec3, @values.Vec3)]) -> (Int
 
 pub fn crossing_note(@brep.Brep) -> String?
 
+pub fn edit(@forms.Form, tolerance? : Double, (@forms.Form) -> Unit raise @forms.FormError) -> Unit raise @forms.FormError
+
 pub fn finish(@forms.Form, tolerance? : Double) -> Array[Finished] raise @forms.FormError
 
 pub fn resize(@forms.Form, @forms.Parameters, tolerance? : Double) -> Unit raise @forms.FormError
 
 pub fn step_fields(@forms.Definition, tolerance? : String, operation? : String, targets? : Array[String]) -> Map[String, @json.Json]
+
+pub fn unweld_parts(@forms.Form, Array[(Int32, Int32)], separate? : Bool, name? : String, tolerance? : Double) -> Int32? raise @forms.FormError
+
+pub fn use_tool(@forms.Form, @forms.Tool, @forms.Picked, tolerance? : Double) -> Unit raise @forms.FormError
 
 // Errors
 
@@ -39,6 +45,7 @@ pub struct Conversion {
   root_surfaces : Int32
   roots : Array[Int32]
   solid : Bool
+  trimmed_roots : Bool
 }
 
 pub struct Finished {

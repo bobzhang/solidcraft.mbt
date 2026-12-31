@@ -24,7 +24,7 @@ priv struct Side {
 }
 
 ///|
-/// A body with one open face.
+/// A body with one open face with one boundary.
 fn one_face(
   surface : @brep.Surface,
   domain : ((Double, Double), (Double, Double)),
@@ -32,42 +32,49 @@ fn one_face(
   tolerance : Double,
   sides : Array[Side],
 ) -> @brep.Brep {
+  face_of(surface, domain, corners, tolerance, [sides])
+}
+
+///|
+/// A body with one open face.
+fn face_of(
+  surface : @brep.Surface,
+  domain : ((Double, Double), (Double, Double)),
+  corners : Array[@values.Vec3],
+  tolerance : Double,
+  boundaries : Array[Array[Side]],
+) -> @brep.Brep {
+  let edges : Array[@brep.Edge] = []
+  let loops = boundaries.mapi((loop_, sides) => {
+    (
+      Edges(
+        edges=sides.mapi((position, s) => {
+          let edge = edges.length()
+          edges.push({
+            curve: s.curve,
+            nurbs: None,
+            interval: s.interval,
+            vertices: s.ends,
+            tolerance,
+            uses: [{ face: 0, loop_, position, upper: !s.forward, }],
+          })
+          let (a, b) = s.interval
+          (
+            {
+              edge,
+              forward: s.forward,
+              pcurve: Spline(knots=[a, a, b, b], points=[s.trim.0, s.trim.1]),
+            } : @brep.OrientedEdge)
+        }),
+      ) : @brep.Loop)
+  })
   {
     version: @brep.VERSION,
     tolerance,
     regions: [{ shells: [0], void_: false, }],
     shells: [Faces(faces=[{ face: 0, forward: true, }], wires=[])],
-    faces: [
-      {
-        surface,
-        nurbs: None,
-        domain,
-        loops: [
-          Edges(
-            edges=sides.mapi((i, s) => {
-              let (a, b) = s.interval
-              (
-                {
-                  edge: i,
-                  forward: s.forward,
-                  pcurve: Spline(knots=[a, a, b, b], points=[s.trim.0, s.trim.1]),
-                } : @brep.OrientedEdge)
-            }),
-          ),
-        ],
-      },
-    ],
-    edges: sides.mapi((i, s) => {
-      (
-        {
-          curve: s.curve,
-          nurbs: None,
-          interval: s.interval,
-          vertices: s.ends,
-          tolerance,
-          uses: [{ face: 0, loop_: 0, position: i, upper: !s.forward, }],
-        } : @brep.Edge)
-    }),
+    faces: [{ surface, nurbs: None, domain, loops, }],
+    edges,
     vertices: corners.map(point => ({ point, tolerance, } : @brep.Vertex)),
   }
 }
@@ -503,9 +510,10 @@ fn[T] no(why : String) -> T raise @forms.FormError {
 }
 
 ///|
-/// The knots of an axis, each once.
-fn breaks(knots : ArrayView[Double]) -> Array[Double] {
-  let out = knots.to_owned()
+/// The ends of a range and the knots between them, each once.
+fn breaks(knots : ArrayView[Double], range : (Double, Double)) -> Array[Double] {
+  let (low, high) = range
+  let out = [low, ..knots.filter(k => k > low && k < high), high]
   out.dedup()
   out
 }
@@ -522,9 +530,19 @@ fn patch_sheets(
   if singular_corner(patch) is None {
     return [whole]
   }
+  charted(patch, patch.domain())
+}
+
+///|
+/// The sheets of a rectangle of a patch that has both its sides in one line at a corner: the
+/// patch's spans one by one, with a chart of its own where a corner is such a one.
+fn charted(
+  patch : @nurbs.NurbsSurface,
+  domain : ((Double, Double), (Double, Double)),
+) -> Array[@brep.Brep] raise @forms.FormError {
   let (u, v) = patch.knots()
-  let u = breaks(u)
-  let v = breaks(v)
+  let u = breaks(u, domain.0)
+  let v = breaks(v, domain.1)
   if (u.length() - 1) * (v.length() - 1) > 256 {
     no("cannot rechart the subdivision surface: too many spans")
   }

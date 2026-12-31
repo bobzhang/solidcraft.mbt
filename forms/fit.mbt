@@ -109,12 +109,8 @@ fn Cage::patch_grids(
   let n = 1 << level
   let width = n + 1
   let roots = self.faces.length()
-  if too_many_samples(roots, width) {
-    refuse("patch sample budget exceeded")
-  }
-  let mut cage = self
   // Where the corners of each refined face are on the grid of its quad, four numbers a face.
-  let mut places = Array::makei(4 * roots, i => {
+  let places = Array::makei(4 * roots, i => {
     match i % 4 {
       0 => 0
       1 => n * width
@@ -122,8 +118,28 @@ fn Cage::patch_grids(
       _ => n
     }
   })
-  let mut owner = Array::makei(roots, i => i)
-  for _ in 0..<level {
+  sample_grids(self, Array::makei(roots, i => i), places, level, width, roots)
+}
+
+///|
+/// The surface points on a grid of `width` lines each way for each of `roots` charts. Of each face
+/// of the cage `owner` has the chart, and `places` where its corners are on that chart's grid, four
+/// numbers a face; the cage is refined `steps` times until it has a face for every cell.
+fn sample_grids(
+  cage : Cage,
+  owner : Array[Int32],
+  places : Array[Int32],
+  steps : Int32,
+  width : Int32,
+  roots : Int32,
+) -> Array[Array[@values.Vec3]] raise FormError {
+  if too_many_samples(roots, width) {
+    refuse("patch sample budget exceeded")
+  }
+  let mut cage = cage
+  let mut places = places
+  let mut owner = owner
+  for _ in 0..<steps {
     let next = Array::make(4 * places.length(), 0)
     let below = Array::make(4 * owner.length(), 0)
     for f, root in owner {

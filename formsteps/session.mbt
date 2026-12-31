@@ -27,6 +27,51 @@ pub fn resize(
 }
 
 ///|
+/// Make any edit. A Form with a new face over an opening or with a collapsed side only keeps it when its
+/// body can still be made within `tolerance`.
+pub fn edit(
+  form : @forms.Form,
+  tolerance~ : Double = EDIT_TOLERANCE,
+  change : (@forms.Form) -> Unit raise @forms.FormError,
+) -> Unit raise @forms.FormError {
+  form.edit_fitted(change, definition => ignore(convert(definition, tolerance)))
+}
+
+///|
+/// Take a Form apart as `Form::unweld_parts` does; a refined one when its body comes apart along
+/// the edges, within `tolerance`.
+pub fn unweld_parts(
+  form : @forms.Form,
+  edges : Array[(Int32, Int32)],
+  separate~ : Bool = true,
+  name~ : String = "Unwelded Form",
+  tolerance~ : Double = EDIT_TOLERANCE,
+) -> Int32? raise @forms.FormError {
+  form.unweld_parts(edges, separate~, name~, fitted=(whole, halves) => {
+    check_halves(whole, halves, tolerance)
+  })
+}
+
+///|
+/// Use a tool of the Form as `Form::use_tool` does, and as `edit`. An opening of a refined Form is
+/// filled and a side of it collapsed only when its body can be made within `tolerance`.
+pub fn use_tool(
+  form : @forms.Form,
+  tool : @forms.Tool,
+  picked : @forms.Picked,
+  tolerance~ : Double = EDIT_TOLERANCE,
+) -> Unit raise @forms.FormError {
+  if !(tolerance >= 1.0e-6 && tolerance <= 1.0) {
+    no("Form CAD tolerance must be between 0.000001 and 1 mm")
+  }
+  edit(form, tolerance~, form => {
+    form.use_tool(tool, picked, fitted=definition => {
+      ignore(convert(definition, tolerance))
+    })
+  })
+}
+
+///|
 /// A Form as Finish leaves it.
 pub struct Finished {
   /// The name of one that Unweld or Weld made beside the first.

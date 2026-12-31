@@ -12,11 +12,13 @@ pub(all) enum Tool {
   /// The edges picked, those at picked points and those between them, and the points.
   DeleteEdges
   FillHole(FillMode)
+  /// Close an opening with four sides of a refined Form with a new face.
+  NewCap
   /// Delete the faces and fill what they leave.
   EraseAndFill
   /// Join two openings.
   Bridge
-  /// Put points together in their middle.
+  /// Put points together in their middle. On a refined Form: the two ends of a free side.
   Weld
   /// Cut the faces off along their rim.
   Unweld
@@ -24,22 +26,42 @@ pub(all) enum Tool {
   Thicken(Double, Bool)
   /// How sharp the edges and points are, 0 to 10.
   Crease(Double)
+  /// Divide the faces into two by two.
+  Subdivide
+  /// Take edges away from between two faces each without a change of shape.
+  Dissolve
 }
 
 ///|
-/// What an edit needs that can't be built yet.
-const NEEDS_REFINING : String = "extruding a Form with symmetry isn't built here yet; turn symmetry off first"
-
-///|
-/// Use a tool on what was picked, as one step. With symmetry on it is used on the images too.
+/// Use a tool on what was picked, as one step. With symmetry on it is used on the images too. A filled
+/// opening and a collapsed side of a refined Form are only kept when `fitted` can make its body.
 pub fn Form::use_tool(
   self : Form,
   tool : Tool,
   picked : Picked,
+  fitted? : (Definition) -> Unit raise FormError,
 ) -> Unit raise FormError {
-  let { cage, symmetry, .. } = self.definition
+  let { cage, symmetry, hierarchy, .. } = self.definition
   let { vertices, edges, faces, } = picked
+  if hierarchy is Some(h) &&
+    h.has_collapse() &&
+    tool
+    is (Bridge
+    | Thicken(_)
+    | Unweld
+    | EraseAndFill
+    | FillHole(_)
+    | NewCap
+    | ExtrudeFaces(_)
+    | ExtrudeEdges(_)) {
+    deny("this topology tool requires an untrimmed Form before Collapse")
+  }
   let edges = if tool is DeleteEdges {
+    if hierarchy is Some(_) {
+      deny(
+        "Delete Edges requires a base cage without local refinement or dissolved seams",
+      )
+    }
     if !faces.is_empty() {
       deny(
         "Delete Edges takes edges and points; delete faces with Delete Faces",
@@ -50,11 +72,76 @@ pub fn Form::use_tool(
   } else {
     edges
   }
+  match (tool, hierarchy) {
+    (Weld, Some(h)) => {
+      guard vertices is [a, b] else {
+        deny("select exactly two endpoints of one free side")
+      }
+      if !edges.is_empty() || !faces.is_empty() {
+        deny("select only the two Collapse endpoints")
+      }
+      if !self.parts.is_empty() {
+        deny("finish the staged Form bodies before Collapse")
+      }
+      if symmetry is Some(_) {
+        deny("refined Collapse requires an independent Form without symmetry")
+      }
+      self.adopt_fitted(h.collapse_side(a, b), fitted)
+      return
+    }
+    (DeleteFaces, Some(h)) if faces.any(id => h.is_quad_cap_face(id)) => {
+      if faces.length() != 1 || !edges.is_empty() || !vertices.is_empty() {
+        deny("select only the quad cap face to delete it")
+      }
+      self.adopt_fitted(h.delete_faces(faces), fitted)
+      return
+    }
+    (EraseAndFill, Some(h)) => {
+      if !edges.is_empty() || !vertices.is_empty() {
+        deny(
+          "select only faces of one four-sided interior region to erase and fill",
+        )
+      }
+      if symmetry is Some(_) {
+        deny(
+          "refined Erase and Fill requires an independent Form without symmetry",
+        )
+      }
+      self.adopt_fitted(h.erase_and_cap(faces), fitted)
+      return
+    }
+    (NewCap, None) => deny("New cap requires a refined Form")
+    (NewCap, Some(h)) => {
+      if symmetry is Some(_) {
+        deny("New cap requires a Form without Match or symmetry")
+      }
+      if !faces.is_empty() || !all_distinct(edges, vertices) {
+        deny(
+          "pick distinct edges or points on one four-sided opening for New cap",
+        )
+      }
+      self.adopt_fitted(h.reserve_quad_cap(edges, vertices), fitted)
+      return
+    }
+    _ => ()
+  }
+  if hierarchy is Some(_) || symmetry is Some(_) {
+    match tool {
+      ExtrudeFaces(by) => {
+        self.extrude(faces, [], by)
+        return
+      }
+      ExtrudeEdges(by) => {
+        self.extrude([], edges, by)
+        return
+      }
+      _ => ()
+    }
+  }
   let picked = match symmetry {
     None => { vertices, edges, faces, }
     Some(s) => {
       match tool {
-        ExtrudeFaces(_) | ExtrudeEdges(_) => deny(NEEDS_REFINING)
         Bridge | Weld | Unweld =>
           deny(
             "disable symmetry before changing topology; mirrored topology edits are not implemented yet",
@@ -65,11 +152,34 @@ pub fn Form::use_tool(
     }
   }
   let { vertices, edges, faces, } = picked
-  match tool {
-    ExtrudeFaces(by) => self.extrude(faces, [], by)
-    ExtrudeEdges(by) => self.extrude([], edges, by)
-    Bridge => self.replace_cage(self.bridged(edges, vertices), None)
-    Crease(sharpness) =>
+  match (tool, hierarchy) {
+    (ExtrudeFaces(by), _) => self.extrude(faces, [], by)
+    (ExtrudeEdges(by), _) => self.extrude([], edges, by)
+    (Bridge, _) => {
+      let (bridged, kept) = self.bridged(edges, vertices)
+      self.adopt_base(bridged, kept)
+    }
+    (Subdivide, _) => self.refine(faces, (2, 2))
+    (Dissolve, _) =>
+      self.adopt_hierarchy(self.hierarchy().dissolve_edges(edges), true)
+    (DeleteFaces, Some(h)) => self.adopt_hierarchy(h.delete_faces(faces), true)
+    (FillHole(mode), Some(h)) => {
+      let single = match mode {
+        Automatic => false
+        Single => true
+        _ => deny("refined Fill Hole supports Automatic, Single and New cap")
+      }
+      match h.restore_deleted_holes(edges, vertices, single) {
+        Some(restored) => self.adopt_fitted(restored, fitted)
+        None =>
+          deny(
+            "this is an original free boundary. Choose New cap for one four-sided opening",
+          )
+      }
+    }
+    (Crease(sharpness), Some(h)) =>
+      self.crease_refined(h, edges, vertices, sharpness)
+    (Crease(sharpness), None) =>
       self.replace_cage(cage.with_creases(edges, vertices, sharpness), None)
     _ => {
       let edited = match tool {
@@ -95,6 +205,45 @@ pub fn Form::use_tool(
       self.replace_cage(edited.cage, Some(edited.kept))
     }
   }
+}
+
+///|
+/// Take a refined cage with an opening filled or opened again, or with a side collapsed, once its body
+/// could be made.
+fn Form::adopt_fitted(
+  self : Form,
+  hierarchy : Hierarchy,
+  fitted : ((Definition) -> Unit raise FormError)?,
+) -> Unit raise FormError {
+  let cage = hierarchy.evaluate()
+  ignore(self.kept_frozen(cage, self.definition.symmetry, None, hierarchy~))
+  guard fitted is Some(fitted) else {
+    deny("the body of a refined Form must be tried before this is done")
+  }
+  fitted({ ..self.definition, cage, hierarchy: Some(hierarchy), })
+  self.adopt_hierarchy(hierarchy, true)
+}
+
+///|
+fn all_distinct(edges : Array[(Int32, Int32)], vertices : Array[Int32]) -> Bool {
+  if edges.length() > MAX_PICKS || vertices.length() > MAX_PICKS {
+    return false
+  }
+  let seen : Map[Int64, Unit] = Map([])
+  for e in edges {
+    if e.0 == e.1 || seen.contains(key(e.0, e.1)) {
+      return false
+    }
+    seen[key(e.0, e.1)] = ()
+  }
+  let points : Map[Int32, Unit] = Map([])
+  for v in vertices {
+    if points.contains(v) {
+      return false
+    }
+    points[v] = ()
+  }
+  true
 }
 
 ///|
@@ -128,20 +277,30 @@ fn with_copies(
 }
 
 ///|
-/// The cage with the two openings joined that the edges or points are on.
+/// The cage with the two openings joined that the edges or points are on, and where its points went
+/// when they have other numbers.
 fn Form::bridged(
   self : Form,
   edges : Array[(Int32, Int32)],
   vertices : Array[Int32],
-) -> Cage raise FormError {
-  let cage = self.definition.cage
+) -> (Cage, Array[Int32]?) raise FormError {
+  let (cage, kept) = match self.definition.hierarchy {
+    Some(h) => {
+      if h.has_quad_cap_history() {
+        deny("Bridge would replace the reserved or retired quad cap face slots")
+      }
+      let { cage, kept, } = h.materialize()
+      (cage, Some(kept))
+    }
+    None => (self.definition.cage, None)
+  }
   let seeds = if edges.is_empty() {
     if vertices.length() != 2 {
       deny("select one edge on each of two free boundaries")
     }
     vertices
   } else {
-    let uses = edge_uses(cage.faces)
+    let uses = edge_uses(self.logical.faces)
     if !edges.all(e => uses.get(key(e.0, e.1)) is Some([_])) {
       deny("bridge requires free logical boundary edges")
     }
@@ -149,8 +308,9 @@ fn Form::bridged(
   }
   let loops = cage.boundary_loops()
   let selected : Map[Int32, Unit] = Map([])
-  for v in seeds {
-    if v < 0 || v >= cage.points.length() {
+  for seed in seeds {
+    let v = landed(kept, seed, cage.points.length())
+    if v < 0 {
       deny("selected boundary did not survive materialization")
     }
     match loops.search_by(l => l.contains(v)) {
@@ -163,7 +323,8 @@ fn Form::bridged(
   guard ids is [first, second] else {
     deny("select exactly two distinct boundary loops")
   }
-  cage.bridge(loops[first][0], loops[second][0])
+  let unequal = self.definition.hierarchy is Some(_)
+  (cage.bridge(loops[first][0], loops[second][0], unequal~), kept)
 }
 
 ///|
@@ -188,12 +349,15 @@ pub fn Form::drag_extrusion(
   by : @values.Vec3,
   checkpoint~ : Bool = true,
 ) -> Unit raise FormError {
-  let { placement, symmetry, .. } = self.definition
-  if symmetry is Some(_) {
-    deny(NEEDS_REFINING)
+  let { placement, symmetry, hierarchy, .. } = self.definition
+  if hierarchy is Some(h) && h.has_quad_cap() {
+    deny("extrusion on a Form with a derived cap is not supported yet")
   }
   let source = if checkpoint {
-    self.definition.cage
+    match (hierarchy, symmetry) {
+      (None, None) => Plain(self.definition.cage)
+      _ => Refined(self.hierarchy(), symmetry)
+    }
   } else {
     guard self.drag is Some(drag) else {
       deny("start an extrusion gesture first")
@@ -206,6 +370,42 @@ pub fn Form::drag_extrusion(
     drag.source
   }
   let by = placement.local_vector(by)
+  let front = match source {
+    Plain(source) => self.extrude_plain(source, faces, edges, by, checkpoint)
+    Refined(source, symmetry) => {
+      let (edited, front) = match (faces.is_empty(), edges.is_empty()) {
+        (false, true) => (source.extrude_faces(faces, by, symmetry?), [])
+        (true, false) =>
+          if symmetry is None {
+            source.extend_edges(edges, by)
+          } else {
+            source.extrude_edges(edges, by, symmetry?)
+          }
+        _ => deny("select faces or boundary edges to extrude")
+      }
+      self.adopt_hierarchy(edited, checkpoint)
+      front
+    }
+  }
+  self.drag = Some({
+    source,
+    faces: faces.copy(),
+    edges: edges.copy(),
+    front,
+    revision: self.revision,
+  })
+}
+
+///|
+/// Extrude faces or free edges of a cage that isn't refined. Gives the edges at the front.
+fn Form::extrude_plain(
+  self : Form,
+  source : Cage,
+  faces : Array[Int32],
+  edges : Array[(Int32, Int32)],
+  by : @values.Vec3,
+  checkpoint : Bool,
+) -> Array[(Int32, Int32)] raise FormError {
   let edited = match (faces.is_empty(), edges.is_empty()) {
     (false, true) => source.extrude_faces(faces, by)
     (true, false) => source.extrude_edges(edges, by)
@@ -239,14 +439,9 @@ pub fn Form::drag_extrusion(
   }
   self.definition = { ..self.definition, cage, frozen, }
   self.surface = surface
+  self.logical = cage
   self.changed()
-  self.drag = Some({
-    source,
-    faces: faces.copy(),
-    edges: edges.copy(),
-    front,
-    revision: self.revision,
-  })
+  front
 }
 
 ///|
@@ -259,33 +454,85 @@ pub fn Form::extruded_edges(self : Form) -> Array[(Int32, Int32)] {
 }
 
 ///|
-/// Cut a ring of edges across the faces beside `edge`, at `fraction` of it from its lower point.
-/// Gives the new edges.
-pub fn Form::insert_loop(
+/// Make an edit. A Form with a new face over an opening or with a collapsed side only keeps it when
+/// `fitted` can make its body.
+pub fn Form::edit_fitted(
   self : Form,
-  edge : (Int32, Int32),
-  fraction : Double,
-) -> Array[(Int32, Int32)] raise FormError {
-  let { cage, symmetry, .. } = self.definition
-  let (cut, seams) = match symmetry {
-    Some(s) => cage.insert_mirrored_edge_ring(edge, fraction, s)
-    None => cage.insert_edge_ring(edge, fraction)
+  edit : (Form) -> Unit raise FormError,
+  fitted : (Definition) -> Unit raise FormError,
+) -> Unit raise FormError {
+  guard self.definition.hierarchy is Some(h) &&
+    (h.has_quad_cap() || h.has_collapse()) else {
+    edit(self)
+    return
   }
-  self.replace_cage(cut, None)
-  seams.map(s => ends(key(s.0, s.1)))
+  let next = self.copy()
+  edit(next)
+  if next.revision != self.revision {
+    fitted(next.definition)
+    self.restore(next)
+    self.revision = next.revision
+  }
+}
+
+///|
+/// The two Forms that edges take a refined one apart into, each with all of its numbers.
+fn Form::split_refined(
+  self : Form,
+  hierarchy : Hierarchy,
+  edges : Array[(Int32, Int32)],
+) -> (Definition, Definition) raise FormError {
+  if self.definition.symmetry is Some(_) {
+    deny("refined Unweld requires an independent Form without symmetry")
+  }
+  let (a, b, _) = hierarchy.split_seam(edges)
+  let cages = (a.evaluate(), b.evaluate())
+  let kept = (h : Hierarchy) => {
+    self.definition.cage.points.mapi((id, _) => {
+      if editable(Some(h), id) {
+        id
+      } else {
+        -1
+      }
+    })
+  }
+  let (first, second) = self.split_frozen(
+    (cages.0, kept(a)),
+    (cages.1, kept(b)),
+  )
+  (
+    { ..self.definition, cage: cages.0, hierarchy: Some(a), frozen: first, },
+    { ..self.definition, cage: cages.1, hierarchy: Some(b), frozen: second, },
+  )
 }
 
 ///|
 /// Take the Form apart along edges that split it in two. The other half becomes a Form beside it,
-/// or, when they don't `separate`, both stay in one. Gives the id of the new Form.
+/// or, when they don't `separate`, both stay in one. Gives the id of the new Form. A refined Form is
+/// only taken apart when `fitted` finds that the two bodies are the parts of its own.
 pub fn Form::unweld_parts(
   self : Form,
   edges : Array[(Int32, Int32)],
   separate~ : Bool = true,
   name~ : String = "Unwelded Form",
+  fitted? : (Definition, (Definition, Definition)) -> Unit raise FormError,
 ) -> Int32? raise FormError {
   if self.parts.length() >= MAX_PARTS || !part_name(name) {
     deny("Unweld requires a bounded part count and name")
+  }
+  if self.definition.hierarchy is Some(hierarchy) {
+    if !separate || !self.parts.is_empty() {
+      deny(
+        "refined Unweld requires two separate Forms and no other staged objects",
+      )
+    }
+    let halves = self.split_refined(hierarchy, edges)
+    guard fitted is Some(fitted) else {
+      deny("the body of a refined Form must be tried before this is done")
+    }
+    fitted(self.definition, halves)
+    self.adopt(halves.0, true)
+    return Some(self.add_part(name, halves.1))
   }
   let (a, b) = self.definition.cage.split_seam(edges)
   if !separate {
@@ -312,10 +559,15 @@ pub fn Form::unweld_parts(
     frozen: second,
   }
   self.adopt({ ..other, cage: a.cage, frozen: first, }, true)
+  Some(self.add_part(name, other))
+}
+
+///|
+fn Form::add_part(self : Form, name : String, definition : Definition) -> Int32 {
   let id = self.next_part
-  self.parts = [..self.parts, { id, name, definition: other, }]
+  self.parts = [..self.parts, { id, name, definition, }]
   self.next_part += 1
-  Some(id)
+  id
 }
 
 ///|
@@ -364,6 +616,9 @@ pub fn Form::weld_form(
   first : (Int32, Int32),
   second : (Int32, Int32),
 ) -> Unit raise FormError {
+  if self.definition.hierarchy is Some(_) || other.hierarchy is Some(_) {
+    deny("Weld requires standalone base cages without local refinement")
+  }
   if !other.frozen.is_empty() {
     deny("the other Form has frozen points; unfreeze them there first")
   }
