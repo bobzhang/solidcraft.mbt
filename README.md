@@ -408,10 +408,15 @@ the rules of the format it was saved in; a step whose old meaning isn't covered 
   along the edge, and a sketch that takes the edge over: 28 of 36 such designs came out different where the rim lies
   partly under a block, and 14 of 24 on plain holes and bosses. Most say nothing. Check such steps. Rounds and chamfers
   weren't affected in the designs we tried, and three designs with straight edges weren't either.
-- **A chamfer round the rim of a ball-shaped or ring-shaped pocket can be wrong without a word** when it has an angle: it takes off
-  another amount. With two different distances they can be the wrong way round, when the picked point lies where two
-  pieces of the rim meet. One distance was right in all the designs we tried, but for one rare case: a pocket in the wall of a
-  sweep whose path is a straight line drawn as a spline. There chamfers beside lengthwise round cuts can be off too.
+- **A chamfer with two different distances, or with a distance and an angle, can be wrong without a word on some round rims.**
+  Chamfers with one distance were right in all the designs we tried, but for the rare case at the end.
+  - On the rim of a circle that was drawn and extruded, as a hole or a boss, at an upright wall, and on bodies revolved
+    about a level axis: the two sizes can be the wrong way round. This happened in 36 of 87 such designs. Holes made with the
+    Hole step, cylinders, and circles about an upright axis were right.
+  - On the rim of a ball-shaped or ring-shaped pocket: an angle takes off another amount, and two distances can be the wrong
+    way round when the picked point lies where two pieces of the rim meet.
+  - In the wall of a sweep whose path is a straight line drawn as a spline, chamfers beside balls and lengthwise round
+    cuts can be off, with one distance too.
 - **Edges and faces of a chamfer or round that a later cut parts in pieces.** Two things can go wrong when a step picks one:
   - In a design from SolidCraft, *Change what it is made on* can mark another piece than the one the step uses. OK then
     moves the step there, and nothing says so. Look at the marked edge before you press OK, or cancel.
