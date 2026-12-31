@@ -55,3 +55,77 @@ test "a turn slighter than was asked of the app is not covered" {
   }
   assert_true(made is None)
 }
+
+///|
+/// A slab over two arcs and the straight sides between them, 1e-5 off tangent, with a post on each
+/// arc's own cylinder. Its volume and area after the round are the original's app's (f481890).
+/// About some vertices the sliver between side and arc counts more than the check allows, so it
+/// mustn't matter which vertex the record has first.
+test "a round along a side a hair off tangent, whichever vertex comes first" {
+  let r = 13.799999999996377
+  let hair = 9.999999999619312e-6
+  let off = @det.atan2(hair, r)
+  let a = v2(-hair, r)
+  let b = v2(-hair, -r)
+  let c = v2(43.3 + hair, -r)
+  let d = v2(43.3 - hair, r)
+  let slab = @extrude.extrude_region(
+      flat_xy,
+      {
+        outer: {
+          segs: [
+            Arc(
+              center=v2(0.0, 0.0),
+              radius=13.8,
+              start=PI / 2.0 + off,
+              sweep=PI - 2.0 * off,
+            ),
+            Line(a=b, b=c),
+            Arc(
+              center=v2(43.3, 0.0),
+              radius=13.8,
+              start=@det.atan2(-r, hair),
+              sweep=PI,
+            ),
+            Line(a=d, b=a),
+          ],
+        },
+        holes: [],
+      },
+      0.0,
+      7.5,
+    ).brep
+  let mut body = slab
+  for post in [(0.0, 17.0), (43.3, 16.6)] {
+    let tool = @primitives.make_cylinder(
+        v3(post.0, 0.0, 0.0),
+        v3(0.0, 0.0, 1.0),
+        13.8,
+        post.1,
+      ).brep
+    guard @boolean.boolean(body, tool, Union).body is Some(made) else {
+      fail("no body")
+    }
+    body = made
+  }
+  let picks = EdgePicks::at([v3(21.65, -13.8, 7.5)])
+  for k in 0..<body.vertices.length() {
+    let to = (v : Int32) => if v == k { 0 } else if v == 0 { k } else { v }
+    let vertices = Array::makei(body.vertices.length(), i => {
+      body.vertices[to(i)]
+    })
+    let edges = body.edges.map(e => {
+      ..e,
+      vertices: (to(e.vertices.0), to(e.vertices.1)),
+    })
+    let made = fillet(
+      { ..body, vertices, edges, },
+      picks,
+      1.0,
+      tangent_chain=true,
+    )
+    let (v, _) = measure(made.body)
+    assert_true((v - 24569.999796).abs() < 1.0e-4)
+    assert_eq(made.faces.length(), 9)
+  }
+}

@@ -53,7 +53,7 @@ fn Net::remember(
   o : @values.Vec3,
   exact : Bool,
   make : () -> (Double, Double, @values.Vec3),
-) -> (Double, Double) {
+) -> (Double, Double, @values.Vec3) {
   let (at, sign) = if !exact && seg.ta > seg.tb {
     ({ ..seg, a: seg.b, b: seg.a, ta: seg.tb, tb: seg.ta, }, -1.0)
   } else {
@@ -72,7 +72,11 @@ fn Net::remember(
     m.seg.b == at.b &&
     m.third == third &&
     m.mid == mid {
-    return (sign * (m.flux + (m.o - o).dot(m.n)), sign * m.area)
+    return (
+      sign * (m.flux + (m.o - o).dot(m.n)),
+      sign * m.area,
+      m.n.scale(sign),
+    )
   }
   let (flux, area, n) = make()
   self.measured[key] = {
@@ -84,7 +88,7 @@ fn Net::remember(
     area: sign * area,
     n: n.scale(sign),
   }
-  (flux, area)
+  (flux, area, n)
 }
 
 ///|
@@ -936,6 +940,39 @@ fn Net::params(self : Net, th : @values.Vec2) -> (@values.Vec2, @values.Vec2) {
 }
 
 ///|
+/// The plane an open net lies in to within rounding, as the flat sides of a swept body do, its
+/// normal the net's own. (The net stays the record's, with its parameters.)
+fn Net::level(self : Net) -> Srf? {
+  if self.turn.x > 4.0 || self.turn.y > 4.0 {
+    return None
+  }
+  let middle = self.jet(
+    0.5 * (self.lo.x + self.hi.x),
+    0.5 * (self.lo.y + self.hi.y),
+  )
+  guard unit(middle.u.cross(middle.v)) is Some(n) && unit(middle.u) is Some(x) else {
+    return None
+  }
+  for row in self.rows {
+    for h in row {
+      if !((vec3_of(h) - middle.p).dot(n).abs() <= 1.0e-9) {
+        return None
+      }
+    }
+  }
+  // (nowhere folded back on itself)
+  for p in self.patches {
+    for i in 0..<25 {
+      let j = p.jet(0.25 * (i % 5).to_double(), 0.25 * (i / 5).to_double())
+      if !(j.u.cross(j.v).dot(n) > 0.0) {
+        return None
+      }
+    }
+  }
+  Some(Plane(o=middle.p, x~, y=n.cross(x), n~))
+}
+
+///|
 /// The point at parameters within the net.
 fn Net::jet(self : Net, u : Double, v : Double) -> Jet {
   // a hair outside, by rounding, no patch would be found
@@ -1032,10 +1069,16 @@ fn Net::grad(self : Net, p : @values.Vec3) -> @values.Vec3 {
 }
 
 ///|
+/// How far a point lies past the open ends of the net.
+fn Net::past(self : Net, p : @values.Vec3) -> Double {
+  let f = self.foot(p)
+  f.past.x.abs() * f.j.u.len() + f.past.y.abs() * f.j.v.len()
+}
+
+///|
 /// Whether a point lies past an open end of the net.
 fn Net::beyond(self : Net, p : @values.Vec3) -> Bool {
-  let f = self.foot(p)
-  f.past.x.abs() * f.j.u.len() + f.past.y.abs() * f.j.v.len() > 1.0e-3
+  self.past(p) > 1.0e-3
 }
 
 ///|
@@ -1319,26 +1362,56 @@ fn Net::plane_lines(
 }
 
 ///|
-/// Whether two nets are one within `eps` over the region, and whether their normals agree.
+/// The middle of a cell and points beside it. (A net and its mirror image cross right through
+/// the middles.)
+let cell_probes : Array[(Double, Double)] = [
+  (0.5, 0.5),
+  (0.2, 0.3),
+  (0.85, 0.25),
+  (0.3, 0.8),
+  (0.7, 0.65),
+]
+
+///|
+/// Whether two nets are one within `eps` over the region, as far as both reach, and whether
+/// their normals agree.
 fn Net::same(self : Net, o : Net, region : Box, eps : Double) -> Bool? {
   let mut seen = 0
   let mut side = 0.0
   for pair in [(self, o), (o, self)] {
     let (a, b) = pair
     for c in a.cells {
-      if region.holds(c.c, 0.0) {
-        let f = b.foot(c.c)
+      if !region.holds(c.c, c.r) {
+        continue
+      }
+      for at in cell_probes {
+        let j = a.patches[c.patch].jet(
+          c.s0 + at.0 * (c.s1 - c.s0),
+          c.t0 + at.1 * (c.t1 - c.t0),
+        )
+        if !region.holds(j.p, 0.0) {
+          continue
+        }
+        let f = b.foot(j.p)
         if !(f.far <= eps) {
+          if f.u <= b.lo.x || f.u >= b.hi.x || f.v <= b.lo.y || f.v >= b.hi.y {
+            // past an end of the other, which tells nothing
+            continue
+          }
+          return None
+        }
+        let k = f.n.dot(j.normal())
+        if k.abs() < 0.99 {
           return None
         }
         seen += 1
         if side == 0.0 {
-          side = f.n.dot(a.foot(c.c).n)
+          side = k
         }
       }
     }
   }
-  if seen < 2 || side == 0.0 {
+  if seen < 5 {
     None
   } else {
     Some(side > 0.0)

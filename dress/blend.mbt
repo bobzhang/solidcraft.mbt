@@ -739,7 +739,19 @@ fn blend_edges(
   for s in strips {
     slack += s.slack_across()
   }
-  built.checked(v => (v - expected).abs() <= slack, warning~)
+  // Walls a hair off tangent leave a sliver along the edge between them that the blend takes with
+  // it: about a point of that edge it has no volume, about the first vertex it can have more than
+  // the slack.
+  let as_due_at_the_edge = () => {
+    let bare = Draft::hollow(body)
+    let p = at(bare.edges, at(strips, 0).edge).middle()
+    let (old, _) = bare.measure(from=p)
+    let (new, _) = built.measure(from=p)
+    (new - old - (expected - before)).abs() <= slack
+  }
+  built.checked(warning~, v => {
+    (v - expected).abs() <= slack || (as_due_at_the_edge() catch { _ => false })
+  })
 }
 
 ///|

@@ -338,14 +338,18 @@ fn face_measure(
 /// The draft's volume and area. `coarse` takes fewer points on the walls of sweeps and coils:
 /// for a volume to about 1e-7, the area to no better. `facing`: refuse a face whose loops run
 /// against its sense, of a negative area, which the volume doesn't show.
+/// `from`: the point the volume is taken about, the first vertex without it; it matters where the
+/// faces meet to their edges' tolerance only.
 fn Draft::measure(
   self : Draft,
   coarse~ : Bool = false,
   facing~ : Bool = false,
+  from? : @values.Vec3,
 ) -> (Double, Double) raise DressError {
-  let about = match self.vertices.get(0) {
-    Some(v) => v.point
-    None => v3(0.0, 0.0, 0.0)
+  let about = match (from, self.vertices.get(0)) {
+    (Some(p), _) => p
+    (None, Some(v)) => v.point
+    (None, None) => v3(0.0, 0.0, 0.0)
   }
   let mut volume = 0.0
   let mut area = 0.0

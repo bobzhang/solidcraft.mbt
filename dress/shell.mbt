@@ -574,6 +574,10 @@ fn shell_by_any(
         return made
       }
       let made = draft.hollowed_filled(body, opened, into) catch { _ => None }
+      if made is Some(made) {
+        return made
+      }
+      let made = draft.hollowed_tube(opened, into) catch { _ => None }
       guard made is Some(made) else { raise why }
       made
     }
@@ -1117,7 +1121,18 @@ fn joined(
       for l in c.loops {
         let hole : Array[DUse] = []
         for q in l.rev() {
-          hole.push(place(q.edge + edge_shift, !q.forward))
+          // (a wall not flat has the hollow's outline drawn on it already)
+          hole.push(
+            if f.surface is (Spline(..) | RationalSpline(..)) {
+              {
+                edge: q.edge + edge_shift,
+                forward: !q.forward,
+                pcurve: q.pcurve,
+              }
+            } else {
+              place(q.edge + edge_shift, !q.forward)
+            },
+          )
         }
         // from the rim of the first wall
         let first = match order.get(0) {

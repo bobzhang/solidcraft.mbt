@@ -90,8 +90,9 @@ fn blend_rim(
     raise NotCovered("a rim that isn't square to its cylinder")
   }
   // the loops: the wall's is seam, rim, seam and the far end; the flat face's is the rim alone
-  // (the far end may be in several pieces, where the rest of the body meets the wall)
-  guard wall_face.loops is [ring] && ring.length() >= 4 else {
+  // (the far end may be in several pieces, where the rest of the body meets the wall, and the
+  // wall may have openings of its own)
+  guard wall_face.loops is [ring, .. openings] && ring.length() >= 4 else {
     raise NotCovered("a rim of a cylinder that isn't a whole one")
   }
   let round = ring.length()
@@ -295,8 +296,8 @@ fn blend_rim(
       },
     )
   }
-  if round > 4 {
-    check_loops_apart([wall_loop])
+  if round > 4 || openings.length() > 0 {
+    check_loops_apart([wall_loop, ..openings])
   }
   let flat_loops = flat_face.loops.copy()
   if whole {
@@ -390,7 +391,10 @@ fn blend_rim(
       }
     }
   }
-  draft.faces[wall] = { ..wall_face, loops: [rotated(wall_loop, rim_at)], }
+  draft.faces[wall] = {
+    ..wall_face,
+    loops: [rotated(wall_loop, rim_at), ..openings],
+  }
   draft.faces[flat] = { ..flat_face, loops: flat_loops, }
   draft.faces.push(blend)
   let count = draft.faces.length()

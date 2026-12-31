@@ -174,7 +174,7 @@ fn images_of(drawings : ArrayView[Json]) -> Set[String] {
 }
 
 ///|
-/// The files given that the drawings or the canvases name: `text` is the design's.
+/// The files given that the drawings, the canvases or the features name: `text` is the design's.
 fn Design::new_files(
   self : Design,
   text : String,
@@ -188,6 +188,9 @@ fn Design::new_files(
     for name in canvas_files(canvases_in(root)) {
       named.insert(name)
     }
+    for name in feature_files(root) {
+      named.insert(name)
+    }
   }
   for name in named {
     if self.files.get(name) is Some(bytes) {
@@ -198,8 +201,8 @@ fn Design::new_files(
 }
 
 ///|
-/// The files of the package that its own drawings had as images, or its canvases as pictures, and
-/// that nothing names now, in any field: `text` is the design's.
+/// The files of the package that its own drawings had as images, its canvases as pictures, or its
+/// features as what they hold, and that nothing names now, in any field: `text` is the design's.
 fn Design::dropped_files(
   self : Design,
   archive : @zip.Archive,
@@ -207,8 +210,11 @@ fn Design::dropped_files(
 ) -> Set[String] raise DesignError {
   let before = Set([])
   let old = text_part(archive, "document.json", MAX_DESIGN)
-  if old.contains("\"canvases\"") && parse(old) is Object(root) {
+  if old.contains("_blob\"") && parse(old) is Object(root) {
     for name in canvas_files(canvases_in(root)) {
+      before.insert(name)
+    }
+    for name in feature_files(root) {
       before.insert(name)
     }
   }
@@ -236,8 +242,8 @@ fn Design::dropped_files(
 }
 
 ///|
-/// A plain design's file: its text, or a package when its drawings or canvases have pictures whose
-/// files it was given, which a plain design can't hold.
+/// A plain design's file: its text, or a package when its drawings or canvases have pictures, or its
+/// features meshes, whose files it was given, which a plain design can't hold.
 fn Design::packed(
   self : Design,
   text : String,
@@ -250,7 +256,12 @@ fn Design::packed(
   let drawings = plain.inline_drawings()
   let canvases = plain.canvases()
   let drawn = images_of(drawings)
-  if drawn.is_empty() && canvas_files(canvases).is_empty() {
+  let held = match parse(text) {
+    Object(root) => feature_files(root)
+    _ => Set([])
+  }
+  held.retain(name => self.files.contains(name))
+  if drawn.is_empty() && canvas_files(canvases).is_empty() && held.is_empty() {
     return document
   }
   let files : Map[String, Bytes] = Map([])
@@ -267,7 +278,10 @@ fn Design::packed(
   edits.thin_object([], name => name == "drawings")
   let parts : Array[(String, Bytes)] = [
     ("container.json", b"{\"format\":\"solidcraft-container/1\"}"),
-    ("document.json", @utf8.encode(plain.with_edits(edits).text)),
+    (
+      "document.json",
+      @utf8.encode(plain.parted(plain.with_edits(edits).text, files)),
+    ),
   ]
   parts.append(entries_of(drawings))
   for name in drawn {
@@ -275,6 +289,11 @@ fn Design::packed(
       raise Invalid("a drawing's image has lost its file `\{name}`")
     }
     files[name] = bytes
+  }
+  for name in held {
+    if self.files.get(name) is Some(bytes) {
+      files[name] = bytes
+    }
   }
   for name in canvas_files(canvases) {
     guard self.files.get(name) is Some(bytes) else {

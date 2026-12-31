@@ -98,11 +98,13 @@ fn Draft::made_whole(
 
 ///|
 /// Makes the edge `a` go on over the edge `b`, which is then in no loop; false, and nothing
-/// changed, where it can't.
+/// changed, where it can't. With `about` two arcs of one circle that meet at that vertex, though
+/// each may be written from another start; they may be the whole of it.
 fn Draft::append_edge(
   self : Draft,
   a : Int32,
   b : Int32,
+  about? : Int32,
 ) -> Bool raise DressError {
   let e = at(self.edges, a)
   let f = at(self.edges, b)
@@ -116,6 +118,10 @@ fn Draft::append_edge(
   }
   // the vertex they share, one alone
   let v = match (e.ends, f.ends) {
+    ((p, q), (r, s)) if about is Some(v) => {
+      guard (p == v || q == v) && (r == v || s == v) else { return false }
+      v
+    }
     ((p, q), (r, s)) if (p == r && q == s) || (p == s && q == r) => return false
     ((_, q), (r, s)) if q == r || q == s => q
     ((p, _), (r, s)) if p == r || p == s => p
@@ -139,11 +145,18 @@ fn Draft::append_edge(
     return false
   }
   // one curve that runs over its own seam; two curves that only meet stay two, as beside a sliver
-  guard e.curve == f.curve else { return false }
+  guard e.curve == f.curve || (about is Some(_) && one_circle(e.curve, f.curve)) else {
+    return false
+  }
   let joined = (
     one : (Array[Double], Array[@geom.HPoint]),
     two : (Array[Double], Array[@geom.HPoint]),
   ) => {
+    let (one, two) = if about is Some(_) {
+      (as_high_as(one, two), as_high_as(two, one))
+    } else {
+      (one, two)
+    }
     appended(
       stretch(one.0, one.1, e.interval, back.0),
       stretch(two.0, two.1, f.interval, back.1),
@@ -191,9 +204,26 @@ fn Draft::append_edge(
   }
   let start = if back.0 { e.ends.1 } else { e.ends.0 }
   let end = if back.1 { f.ends.0 } else { f.ends.1 }
+  let joined : @brep.Curve = RationalSpline(knots~, homogeneous=net)
+  let mut curve = joined
+  let mut nurbs = None
+  if about is Some(_) && e.curve is Circle(frame~, radius~) {
+    let z = unit_of(frame.x_axis.cross(frame.y_axis))
+    let out = at(self.vertices, start).point - frame.origin
+    // (in the circle's own plane, which the vertex is in to its tolerance)
+    let x = unit_of(out - z.scale(out.dot(z)))
+    let ahead = curve_at(joined, at(knots, 0)).1
+    let across = z.cross(x)
+    let y = if across.dot(ahead) < 0.0 { -across } else { across }
+    curve = Circle(
+      frame={ origin: frame.origin, x_axis: x, y_axis: y, },
+      radius~,
+    )
+    nurbs = Some(joined)
+  }
   self.edges[a] = {
-    curve: RationalSpline(knots~, homogeneous=net),
-    nurbs: None,
+    curve,
+    nurbs,
     interval: (at(knots, 0), at(knots, knots.length() - 1)),
     ends: (start, end),
     tolerance: fmax(e.tolerance, f.tolerance),
@@ -202,4 +232,46 @@ fn Draft::append_edge(
     self.faces[c.0] = c.1
   }
   true
+}
+
+///|
+/// Whether two circles are one, by whatever start and way round.
+fn one_circle(a : @brep.Curve, b : @brep.Curve) -> Bool {
+  guard a is Circle(frame=f, radius=r) && b is Circle(frame=g, radius=s) else {
+    return false
+  }
+  let near = 1.0e-9 * (1.0 + r.abs())
+  let axis = f.x_axis.cross(f.y_axis)
+  (r - s).abs() < near &&
+  (f.origin - g.origin).len() < near &&
+  axis.cross(g.x_axis.cross(g.y_axis)).len() < 1.0e-9
+}
+
+///|
+/// A straight piece of degree one written in the degree of `other`, the same at every parameter;
+/// any other curve as it is.
+fn as_high_as(
+  line : (Array[Double], Array[@geom.HPoint]),
+  other : (Array[Double], Array[@geom.HPoint]),
+) -> (Array[Double], Array[@geom.HPoint]) {
+  let degree = other.0.length() - other.1.length() - 1
+  guard line is ([a, b, c, d], [p, q]) &&
+    a == b &&
+    c == d &&
+    p.w == q.w &&
+    degree > 1 else {
+    return line
+  }
+  let net = Array::makei(degree + 1, i => {
+    let t = i.to_double() / degree.to_double()
+    let on = (x : Double, y : Double) => x + (y - x) * t
+    let h : @geom.HPoint = {
+      x: on(p.x, q.x),
+      y: on(p.y, q.y),
+      z: on(p.z, q.z),
+      w: p.w,
+    }
+    h
+  })
+  (Array::makei(2 * (degree + 1), i => if i <= degree { a } else { c }), net)
 }

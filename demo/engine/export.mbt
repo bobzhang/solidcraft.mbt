@@ -2,10 +2,15 @@
 
 ///|
 /// Put a file with some bodies in the memory: `kind` is "stl", "3mf", "obj", or "step"
-/// and the time to write in the file, and `bodies` the JSON list of their indices. What
+/// and the time to write in the file; " laid" after a kind puts the bodies on their print faces.
+/// `bodies` is the JSON list of their indices. What
 /// went wrong, or ""; `exported` then has the length of the file.
 #export_name("export")
 pub fn export_file(kind : String, bodies : String) -> String {
+  let (kind, laid) = match kind.strip_suffix(" laid") {
+    Some(kind) => (kind.to_owned(), true)
+    None => (kind, false)
+  }
   exported_size.val = 0
   export_lacks.val = ""
   guard session.val is Some(s) else { return "No design is open." }
@@ -40,12 +45,20 @@ pub fn export_file(kind : String, bodies : String) -> String {
       let mesh = @tess.tessellate(brep, Export(Standard)) catch {
         e => raise Unfit("\{b.title} could not be meshed: \{e.message()}")
       }
+      let (positions, why) = if laid {
+        laid_down(s, b, mesh.positions)
+      } else {
+        (mesh.positions, None)
+      }
+      if why is Some(why) {
+        export_lacks.val = "\{export_lacks.val} \{why}".trim().to_owned()
+      }
       let corner = (i : Int32) => i.reinterpret_as_uint()
       meshes.push(
         (
           b,
           @mesh.Mesh::new(
-            positions=mesh.positions,
+            positions~,
             triangles=mesh.triangles.map(t => {
               (corner(t.0), corner(t.1), corner(t.2))
             }),

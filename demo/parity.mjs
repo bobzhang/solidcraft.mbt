@@ -20,6 +20,8 @@ const kinds = new Set([...between(steps, '"sketch" => return', "the feature type
 const has = {
   tool: x => tools.has(x), sketch: x => drawing.has(x), constraint: x => constraints.has(x), kind: x => kinds.has(x),
   id: x => x.startsWith("t-") ? app.includes(`tool("${x.slice(2)}"`) : x.startsWith("n-") ? app.includes(`b("${x.slice(2)}"`) : page.includes(`id="${x}"`),
+  // `pen:TEXT`: words in web/sketch.js.
+  pen: x => sketch.includes(x),
   text: x => app.includes(x), call: x => app.includes(x), fn: x => app.includes(`function ${x}(`), camera: () => app.includes("cam."),
   // A command of the engine's own `inspect` that has no panel.
   ask: x => read("engine/inspecting.mbt").includes(`"${x}" =>`),
@@ -36,7 +38,7 @@ for (const c of all) {
   if (c.have === "engine" && way === "kind" && what !== "sketch" && tools.has(what) && !all.some(o => o.by === "tool:" + what)) wrong.push(`${c.id}: the page has a tool for ${what} now`);
 }
 // What we have and no command speaks of.
-const told = new Set([...all.map(c => c.by), ...table.beyond.flatMap(x => ["tool:" + x, "kind:" + x])]);
+const told = new Set([...all.map(c => c.by), ...all.map(c => /^part:(\w+):/.exec(c.by || "")).filter(Boolean).map(m => "kind:" + m[1]), ...table.beyond.flatMap(x => ["tool:" + x, "kind:" + x])]);
 for (const t of tools) if (!told.has("tool:" + t)) wrong.push(`the page's tool ${t} is in no row, nor in "beyond"`);
 for (const k of kinds) if (!told.has("kind:" + k) && !told.has("tool:" + k) && !["import", "surface_network", "solid_sweep"].includes(k)) wrong.push(`the engine's feature ${k} is in no row, nor in "beyond"`);
 if (original) {
@@ -84,7 +86,7 @@ const sum = count(all), built = all.length - sum[5], inside = built - sum[4], ou
   "# Parity with SolidCraft", "",
   `What this port has of the ${built} commands of SolidCraft at ${table.commit}. Written by \`node demo/parity.mjs\` from \`demo/parity.json\`; change that file, not this one.`, "",
   `Of ${inside} commands that make sense in a web page, ${sum[0]} can be done in it and ${sum[1]} partly; designs made with ${sum[2]} more open and rebuild. ${sum[3]} are not there.`, "",
-  "\"Partly\" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted. Compared window by window so far: solids, surfaces, construction geometry, sheet metal, plastic parts and frames. The other rows, such as sketches, drawings, assemblies, files and views, have not been compared this way yet, so some that say \"page\" may still offer less than SolidCraft does.", "",
+  "\"Partly\" is also said where the page has the tool but SolidCraft's own window for the command offers more, such as a chamfer by two distances. What only a command's text can ask for in SolidCraft isn't counted. Compared window by window: solids, surfaces, construction geometry, sheet metal, plastic parts, frames, sketches and joints. The other rows, such as drawings, the rest of the assemblies, files and views, were gone through by what their commands take and what the page offers, not with every window beside it, so a few that say \"page\" may still offer less than SolidCraft does.", "",
   `Not counted are ${sum[5]} more that SolidCraft itself only plans.`, "",
   `Earlier versions of this list were too short: they followed SolidCraft's own docs/features.md, which is older than its source. ${table.listed_late} commands came in when the list was taken from the source.`, "",
   "- **Page**: a person can do it in the demo; known limits are named.", "- **Partly**: some of it; the reason is given.", "- **Engine**: a design that uses it opens and rebuilds; the page has no tool for it.", "- **Outside**: makes no sense in a web page.", "",

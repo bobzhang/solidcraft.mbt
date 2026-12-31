@@ -75,6 +75,47 @@ pub fn fillet(
   style~ : FilletStyle = Constant,
   rounds~ : Array[Int32] = [],
 ) -> Dressed raise DressError {
+  let blend = (b, face_names, rounds) => {
+    fillet_as_it_is(
+      b,
+      picks,
+      radius,
+      face_names~,
+      allow_nearest~,
+      tangent_chain~,
+      keep_edges~,
+      style~,
+      rounds~,
+    )
+  }
+  blend(body, face_names, rounds) catch {
+    NotCovered(_) as e =>
+      blend_whole_rims(
+        body,
+        picks,
+        face_names,
+        allow_nearest,
+        tangent_chain,
+        e,
+        (b, names, now) => blend(b, names, rounds.filter_map(now)),
+      )
+    e => raise e
+  }
+}
+
+///|
+/// `fillet` of the edges in the pieces that the record has.
+fn fillet_as_it_is(
+  body : @brep.Brep,
+  picks : EdgePicks,
+  radius : Double,
+  face_names~ : Array[String] = [],
+  allow_nearest~ : Bool = true,
+  tangent_chain~ : Bool = false,
+  keep_edges~ : Bool = false,
+  style~ : FilletStyle = Constant,
+  rounds~ : Array[Int32] = [],
+) -> Dressed raise DressError {
   match style {
     Constant =>
       blend_size(
@@ -195,7 +236,19 @@ pub fn fillet(
       blend_rolling(body, edges, radius, warning, tangent_chain) catch {
         _ => apart() catch { _ => raise e }
       }
-    NotCovered(_) as e => apart() catch { _ => raise e }
+    NotCovered(_) as e =>
+      apart() catch {
+        _ if e.is_at_corners() => {
+          let halves = blend_by_halves(body, cuts, warning, 3, (b, c) => {
+            blend_all(b, c, "", keep_edges, chained=tangent_chain)
+          }) catch {
+            _ => raise e
+          }
+          guard halves is Some(made) else { raise e }
+          made
+        }
+        _ => raise e
+      }
     e => raise e
   }
   walls_parted(made, ends, radius) catch {
@@ -396,7 +449,16 @@ fn blend_group(
     e if e.is_too_large() || e.is_a_corner() || e.is_hidden() || e is Refused(_) =>
       // beside another blend the original rolls past, whatever is asked
       blend_swallowing(body, cuts, warning, keep_edges) catch {
-        _ => blend_swallowing(body, cuts, warning, keep_edges, past=true)
+        _ =>
+          blend_swallowing(body, cuts, warning, keep_edges, past=true) catch {
+            why =>
+              chamfer_between_valleys(body, cuts, warning) catch {
+                _ =>
+                  chamfer_on_a_profile(body, cuts, warning) catch {
+                    _ => raise why
+                  }
+              }
+          }
       }
     e => raise e
   }
@@ -406,6 +468,56 @@ fn blend_group(
 /// The blends by the kind of their edges, or, where straight and curved ones or two curved ones
 /// meet round a flat face, all that go round it together.
 fn blend_these(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  keep_edges : Bool,
+  styled~ : Bool = false,
+  curvature~ : Bool = false,
+) -> Dressed raise DressError {
+  blend_as_recorded(body, cuts, warning, keep_edges, styled~, curvature~) catch {
+    // (the wedge of a chain of chamfers isn't read at a flat wall that is recorded as a free one)
+    NotCovered(_) as e if !styled &&
+      (cuts.length() == 1 || cuts.iter().all(c => c.2 is Round(_))) => {
+      guard with_walls_flat(body, cuts) is Some(body) else { raise e }
+      // (beside a free wall the original measures a chamfer on the straight section: the same only
+      // where the other face is straight across the edge too)
+      guard !chamfers_a_bend(body, cuts) else { raise e }
+      blend_as_recorded(body, cuts, warning, keep_edges, curvature~) catch {
+        _ => raise e
+      }
+    }
+    e => raise e
+  }
+}
+
+///|
+/// Whether a chamfer of `cuts` is beside a face that may bend across the edge.
+fn chamfers_a_bend(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+) -> Bool raise DressError {
+  let draft = Draft::of(body)
+  for c in cuts {
+    guard c.2 is Flat(_, _) else { continue }
+    let (a, b) = draft.edge_faces(c.1)
+    for f in [a, b] {
+      match at(draft.faces, f).surface {
+        Sphere(..) | Torus(..) => return true
+        Cylinder(..) =>
+          if at(draft.edges, c.1).curve is Line(..) {
+            return true
+          }
+        _ => ()
+      }
+    }
+  }
+  false
+}
+
+///|
+/// The same with every face as it is recorded.
+fn blend_as_recorded(
   body : @brep.Brep,
   cuts : Array[(Int32, Int32, Cut)],
   warning : String,
@@ -471,12 +583,44 @@ fn blend_by_kind(
   curvature~ : Bool = false,
 ) -> Dressed raise DressError {
   let body = with_lines_drawn(body, cuts)
+  if !styled && !curvature {
+    let draft = Draft::hollow(body)
+    let sectors : Array[Int32] = []
+    for c in cuts {
+      if draft.is_sector(c, cuts) {
+        sectors.push(c.1)
+      }
+    }
+    if !sectors.is_empty() {
+      // where that is no way, as any others
+      return blend_each_kind(body, cuts, warning, keep_edges, sectors) catch {
+        _ => blend_each_kind(body, cuts, warning, keep_edges, [])
+      }
+    }
+  }
+  blend_each_kind(body, cuts, warning, keep_edges, [], styled~, curvature~)
+}
+
+///|
+/// `sectors`: the edges of `cuts` that are arcs of partly turned bodies, blended by sector.mbt.
+fn blend_each_kind(
+  body : @brep.Brep,
+  cuts : Array[(Int32, Int32, Cut)],
+  warning : String,
+  keep_edges : Bool,
+  sectors : Array[Int32],
+  styled~ : Bool = false,
+  curvature~ : Bool = false,
+) -> Dressed raise DressError {
   let draft = Draft::hollow(body)
   let straight : Array[(Int32, Int32, Cut)] = []
   let rims : Array[(Int32, Int32, Cut)] = []
   let curved : Array[(Int32, Int32, Cut)] = []
   for c in cuts {
-    if is_rim(draft, c.1) || is_ring(draft, c.1) {
+    if sectors.contains(c.1) ||
+      is_rim(draft, c.1) ||
+      is_ring(draft, c.1) ||
+      (!styled && is_meridian(draft, c.1)) {
       rims.push(c)
     } else if is_canal(draft, c.1) {
       curved.push(c)
@@ -524,7 +668,10 @@ fn blend_by_kind(
       e if e.is_a_corner() && !styled =>
         blend_apart(body, straight, warning, keep_edges) catch {
           Refused(why) => raise Refused(why)
-          _ => raise e
+          _ =>
+            blend_runs(done, draft, cuts, draft.lone_runs(straight)) catch {
+              _ => raise e
+            }
         }
       e => {
         guard !styled else { raise e }
@@ -539,7 +686,8 @@ fn blend_by_kind(
     let now = Draft::hollow(done.body)
     let mut found : Int32? = None
     for i, e in now.edges {
-      if e.curve is Circle(..) && e.distance(middle) < 1.0e-9 {
+      if (e.curve is Circle(..) || sectors.contains(c.1)) &&
+        e.distance(middle) < 1.0e-9 {
         found = Some(i)
       }
     }
@@ -547,8 +695,12 @@ fn blend_by_kind(
       raise NotCovered("a rim another blend of the same feature changes")
     }
     let next = try {
-      if is_rim(now, edge) {
+      if sectors.contains(c.1) {
+        blend_sector(done.body, c.0, edge, c.2)
+      } else if is_rim(now, edge) {
         blend_rim(done.body, c.0, edge, c.2, curvature~)
+      } else if !is_ring(now, edge) {
+        blend_meridian(done.body, c.0, edge, c.2)
       } else {
         guard !curvature else {
           raise NotCovered("a smooth round along a curved edge")
@@ -556,7 +708,7 @@ fn blend_by_kind(
         blend_ring(done.body, c.0, edge, c.2)
       }
     } catch {
-      e if e.is_too_large() && !styled => {
+      e if e.is_too_large() && !styled && is_ring(now, edge) => {
         // over the face beside it: none that has another of the step's edges
         let taken : Array[Int32] = []
         for i, from in done.faces {
@@ -632,7 +784,25 @@ fn blend_runs(
           a == f || a == g || b == f || b == g
         })
       })
-    let next = blend_run(done.body, here, beside~)
+    // a chamfer all round a ball's or a torus' circle is one band, across the wall's seam too
+    let round = here
+      .iter()
+      .all(c => {
+        guard c.2 is Flat(_, _) else { return false }
+        let (a, b) = now.edge_faces(c.1) catch { _ => return false }
+        [a, b]
+        .iter()
+        .any(f => {
+          now.faces.get(f) is Some({ surface: Sphere(..) | Torus(..), .. })
+        })
+      })
+    let next = if round {
+      blend_rim_past(done.body, here, "") catch {
+        _ => blend_run(done.body, here, beside~)
+      }
+    } else {
+      blend_run(done.body, here, beside~)
+    }
     let faces : Array[FaceFrom] = []
     for f in next.faces {
       faces.push(
@@ -680,7 +850,11 @@ pub(all) enum ChamferSide {
 ///|
 /// The body with the picked edges cut flat. `distance` is taken along the face that faces up
 /// most (down most with `flip`); where both do alike, along the one the edge runs back on, the
-/// other with `flip`.
+/// other with `flip`. `exact_walls`: that no step mirrored or scaled the body or read it from a
+/// file. SolidCraft finds a mirrored round wall anew, with its axis off in the last digits, and by
+/// those it chooses between two upright faces; without this such a chamfer is refused.
+/// `whole_rims`: that no step laid a cut or a join flush with a rim of the body, so that the
+/// original has each in the pieces it has here (`kept_beside_another`).
 pub fn chamfer(
   body : @brep.Brep,
   picks : EdgePicks,
@@ -691,6 +865,54 @@ pub fn chamfer(
   allow_nearest~ : Bool = true,
   tangent_chain~ : Bool = false,
   keep_edges~ : Bool = false,
+  exact_walls~ : Bool = false,
+  whole_rims~ : Bool = false,
+) -> Dressed raise DressError {
+  let blend = (b, face_names) => {
+    chamfer_as_it_is(
+      b,
+      picks,
+      distance,
+      side~,
+      flip~,
+      face_names~,
+      allow_nearest~,
+      tangent_chain~,
+      keep_edges~,
+      exact_walls~,
+      whole_rims~,
+    )
+  }
+  blend(body, face_names) catch {
+    // (which size goes to which side is told by the pieces, `sides_are_clear`)
+    NotCovered(_) as e if side is Equal =>
+      blend_whole_rims(
+        body,
+        picks,
+        face_names,
+        allow_nearest,
+        tangent_chain,
+        e,
+        (b, names, _) => blend(b, names),
+      )
+    e => raise e
+  }
+}
+
+///|
+/// `chamfer` of the edges in the pieces that the record has.
+fn chamfer_as_it_is(
+  body : @brep.Brep,
+  picks : EdgePicks,
+  distance : Double,
+  side~ : ChamferSide = Equal,
+  flip~ : Bool = false,
+  face_names~ : Array[String] = [],
+  allow_nearest~ : Bool = true,
+  tangent_chain~ : Bool = false,
+  keep_edges~ : Bool = false,
+  exact_walls~ : Bool = false,
+  whole_rims~ : Bool = false,
 ) -> Dressed raise DressError {
   blend_size(distance, "chamfer size", "chamfer size must be positive")
   match side {
@@ -732,13 +954,32 @@ pub fn chamfer(
                 at(draft.faces, along).surface is Plane(..) &&
                 at(draft.faces, against).surface is Plane(..)
               ) ||
-              at(draft.edges, edge).curve is Circle(..) else {
+              at(draft.edges, edge).curve is (Circle(..) | Line(..)) ||
+              draft.sector_caps(edge) is Some(_) else {
               raise NotCovered("a chamfer by its angle beside a curved face")
             }
-            guard !draft.beside_a_ball(edge) else {
+            // round a circle the original bounds the faces' angle from above, by up to 0.0037 in its
+            // cosine in the designs asked: next to the limit it refuses
+            guard at(draft.edges, edge).curve is Line(..) ||
+              @det.cos(angle) > na.dot(nb) + 5.0e-3 else {
               raise NotCovered(
-                "a chamfer by its angle beside a ball or a torus",
+                "a chamfer angle that never reaches the other face",
               )
+            }
+            let first = if at(firsts, i) == against { against } else { along }
+            if draft.other_distance(edge, first, distance, angle) is Some(far) {
+              cuts.push(
+                (
+                  pick,
+                  edge,
+                  if first == against {
+                    Flat(far, distance)
+                  } else {
+                    Flat(distance, far)
+                  },
+                ),
+              )
+              continue
             }
             // the triangle of the corner, `distance` and `angle` against it
             let corner = PI - @det.atan2(na.cross(nb).len(), na.dot(nb))
@@ -747,6 +988,23 @@ pub fn chamfer(
               raise NotCovered(
                 "a chamfer angle that never reaches the other face",
               )
+            }
+            let first = at(firsts, i)
+            let other = if first == against { along } else { against }
+            if draft.second_beside_a_ball(edge, first, other, distance, angle)
+              is Some(d) {
+              cuts.push(
+                (
+                  pick,
+                  edge,
+                  if first == against {
+                    Flat(d, distance)
+                  } else {
+                    Flat(distance, d)
+                  },
+                ),
+              )
+              continue
             }
             distance * @det.sin(angle) / @det.sin(last)
           }
@@ -767,7 +1025,7 @@ pub fn chamfer(
     .iter()
     .any(c => c.2 is Flat(a, b) && (a - b).abs() > 1.0e-12 * a)
   if uneven {
-    draft.sides_are_clear(picks, picked, flip, tangent_chain)
+    draft.sides_are_clear(picks, picked, flip, tangent_chain, exact_walls)
   }
   for c in cuts {
     if c.2 is Flat(a, b) {
@@ -788,18 +1046,35 @@ pub fn chamfer(
       }) catch {
         _ => raise e
       }
+    e if e.is_at_corners() && side is Equal => {
+      let halves = blend_by_halves(body, cuts, warning, 3, (b, c) => {
+        blend_all(b, c, "", keep_edges)
+      }) catch {
+        _ => raise e
+      }
+      guard halves is Some(made) else { raise e }
+      made
+    }
     e => raise e
   }
+  let said = if made.warning == "" { [] } else { [made.warning] }
   let slanted = draft.on_a_slanted_cone(cuts) catch { _ => false }
-  if slanted {
-    let warning = if made.warning == "" {
-      SLANTED_CONE_NOTE
-    } else {
-      made.warning + "; " + SLANTED_CONE_NOTE
-    }
-    return { ..made, warning, }
+  let held = draft.held_on_a_free_wall(cuts) catch { _ => false }
+  let doubted = !whole_rims &&
+    (draft.kept_beside_another(cuts) catch { _ => false })
+  // which of two bodies the original makes there doesn't show in the record
+  if doubted {
+    raise NotCovered(RIM_IN_DOUBT)
   }
-  made
+  let thin = draft.thin_on_a_cone(cuts) catch { _ => false }
+  if thin {
+    said.push(THIN_ON_A_CONE_NOTE)
+  } else if slanted {
+    said.push(SLANTED_CONE_NOTE)
+  } else if held {
+    said.push(FREE_WALL_NOTE)
+  }
+  { ..made, warning: said.join("; "), }
 }
 
 ///|
