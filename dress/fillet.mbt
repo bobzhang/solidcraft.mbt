@@ -710,6 +710,7 @@ pub fn chamfer(
   let (edges, warning) = resolve_edges(
     draft, picks, face_names, allow_nearest, tangent_chain,
   )
+  let picked = edges
   let edges = if tangent_chain { chain_of(draft, edges) } else { edges }
   let cuts : Array[(Int32, Int32, Cut)] = []
   let firsts = if side is Equal {
@@ -734,6 +735,11 @@ pub fn chamfer(
               at(draft.edges, edge).curve is Circle(..) else {
               raise NotCovered("a chamfer by its angle beside a curved face")
             }
+            guard !draft.beside_a_ball(edge) else {
+              raise NotCovered(
+                "a chamfer by its angle beside a ball or a torus",
+              )
+            }
             // the triangle of the corner, `distance` and `angle` against it
             let corner = PI - @det.atan2(na.cross(nb).len(), na.dot(nb))
             let last = PI - corner - angle
@@ -755,6 +761,19 @@ pub fn chamfer(
       }
     }
     cuts.push((pick, edge, cut))
+  }
+  // (two sizes that are one, or an angle that comes to the same, need no side)
+  let uneven = cuts
+    .iter()
+    .any(c => c.2 is Flat(a, b) && (a - b).abs() > 1.0e-12 * a)
+  if uneven {
+    draft.sides_are_clear(picks, picked, flip, tangent_chain)
+  }
+  for c in cuts {
+    if c.2 is Flat(a, b) {
+      let (along, against) = draft.edge_faces(c.1)
+      draft.line_runs_clear(c.1, along, against, a, b)
+    }
   }
   let made = blend_all(body, cuts, warning, keep_edges) catch {
     // whole rims, each clear of the others
