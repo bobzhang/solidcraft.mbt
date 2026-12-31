@@ -38,6 +38,8 @@ priv enum Named {
   /// By an edge some way off another part's face.
   Beside
   Faces
+  /// By an edge with no corner beside it.
+  Lone
 }
 
 ///|
@@ -87,13 +89,17 @@ fn picked(
 
 ///|
 /// The part and face a point naming a joint lies on.
-fn face_at(parts : Array[Part], p : Vec3) -> On? raise Refusal {
+fn face_at(
+  parts : Array[Part],
+  p : Vec3,
+  tight~ : Bool = false,
+) -> On? raise Refusal {
   let mut best : (Double, On)? = None
   for i, part in parts {
     if part.beyond(p, 0.1) {
       continue
     }
-    guard part.face_within(p, 0.05) is Some(face) &&
+    guard part.face_within(p, 0.05, tight~) is Some(face) &&
       part.on(face, p, 0.1) is Some((q, normal)) else {
       continue
     }
@@ -106,8 +112,13 @@ fn face_at(parts : Array[Part], p : Vec3) -> On? raise Refusal {
 }
 
 ///|
-fn on_both(pair : (Vec3, Vec3), parts : Array[Part]) -> (On, On)? raise Refusal {
-  guard face_at(parts, pair.0) is Some(a) && face_at(parts, pair.1) is Some(b) else {
+fn on_both(
+  pair : (Vec3, Vec3),
+  parts : Array[Part],
+  tight~ : Bool = false,
+) -> (On, On)? raise Refusal {
+  guard face_at(parts, pair.0, tight~) is Some(a) &&
+    face_at(parts, pair.1, tight~) is Some(b) else {
     return None
   }
   Some((a, b))
@@ -216,8 +227,30 @@ fn middle_of(points : Array[Vec3]) -> Vec3 {
 }
 
 ///|
-/// Whether two picked faces make an inside corner: of one part, they share an edge that is one; of
-/// two, an edge of one lies on the other.
+/// Whether two picked faces of one part share an edge that is an inside corner halfway along it.
+fn meet_halfway(
+  a : Picked,
+  b : Picked,
+  parts : Array[Part],
+) -> Bool raise Refusal {
+  if a.part != b.part || a.index == b.index {
+    return false
+  }
+  for e in parts[a.part].edges() {
+    if e.0.contains(a.index) &&
+      e.0.contains(b.index) &&
+      !e.1.is_empty() &&
+      corner_at_edge(middle_of(e.1), parts) is Some(_) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Whether two picked faces make an inside corner: of one part, they share an edge that is one,
+/// asked where the original asks, which on a straight edge is its end, where other edges are as
+/// near; of two, an edge of one lies on the other.
 fn faces_meet(
   a : Picked,
   b : Picked,
@@ -231,7 +264,7 @@ fn faces_meet(
       if e.0.contains(a.index) &&
         e.0.contains(b.index) &&
         !e.1.is_empty() &&
-        corner_at_edge(middle_of(e.1), parts) is Some(_) {
+        corner_at_edge(e.1[e.1.length() / 2], parts) is Some(_) {
         return true
       }
     }
@@ -268,14 +301,63 @@ fn faces_meet(
 }
 
 ///|
-/// The joints a fillet's picks name, each once, and how many picks name none.
+/// How many corners halfway along an edge between two of the picked faces get no bead.
+fn corners_left(
+  line : Array[Picked],
+  joints : Array[Joint],
+  parts : Array[Part],
+) -> Int32 raise Refusal {
+  let faces = line.filter(p => !p.edge && p.at is Some(_))
+  let seen = joints.filter_map(joint => on_both(joint.pair, parts).map(key_of))
+  let mut count = 0
+  for i, a in faces {
+    for j in (i + 1)..<faces.length() {
+      let b = faces[j]
+      let key = ordered((a.part, a.index), (b.part, b.index))
+      if !seen.contains(key) && meet_halfway(a, b, parts) {
+        seen.push(key)
+        count += 1
+      }
+    }
+  }
+  count
+}
+
+///|
+/// Whether an edge at `q` has its part standing in on both sides, as in a corner.
+fn inward_edge(q : Vec3, parts : Array[Part]) -> Bool raise Refusal {
+  for part in parts {
+    if part.beyond(q, TOUCH) {
+      continue
+    }
+    for e in part.edges() {
+      guard e.0 is [f, g] && on_chain(q, e.1) is Some((d, at)) && d <= TOUCH else {
+        continue
+      }
+      if !part.flat(f) || !part.flat(g) {
+        return true
+      }
+      let (nf, ng) = (part.normal(f, at), part.normal(g, at))
+      guard across(ng, nf) is Some(into) else { return true }
+      if part.distances(at + into.scale(STEP_OFF))[f] <= 0.1 * STEP_OFF {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// The joints a fillet's picks name, each once, how many picks name none, and how many joints
+/// are only found halfway along their edge.
 fn joints_of(
   line : Array[Picked],
   parts : Array[Part],
-) -> (Array[Joint], Int32) raise Refusal {
+) -> (Array[Joint], Int32, Int32) raise Refusal {
   let joints : Array[Joint] = []
   let seen : Array[((Int32, Int32), (Int32, Int32))] = []
   let mut dropped = 0
+  let mut halfway = 0
   let add = (joint : Joint) => {
     if on_both(joint.pair, parts) is Some(on) {
       let key = key_of(on)
@@ -300,34 +382,42 @@ fn joints_of(
         match edge_between(p, q, parts) {
           Some((pair, off)) =>
             add({ pair, named: if off > TOUCH { Beside } else { Faces }, })
-          None => uncovered("a fillet along this edge")
+          None => {
+            if inward_edge(q, parts) {
+              uncovered("a fillet along this edge")
+            }
+            joints.push({ pair: (q, q), named: Lone, })
+          }
         }
     }
   }
   let faces = line.filter(p => !p.edge && p.at is Some(_))
   let used = Array::make(faces.length(), false)
   let asked : Map[((Int32, Int32), (Int32, Int32)), Bool] = Map([])
-  for i in 0..<faces.length() {
+  for i, a in faces {
     for j in (i + 1)..<faces.length() {
-      let (a, b) = (faces[i], faces[j])
+      let b = faces[j]
       let key = ordered((a.part, a.index), (b.part, b.index))
-      let met = match asked.get(key) {
-        Some(met) => met
-        None => {
-          let met = faces_meet(a, b, parts)
-          if met && a.at is Some(p) && b.at is Some(q) {
-            add({ pair: (p, q), named: Faces, })
-          }
-          asked[key] = met
-          met
+      match asked.get(key) {
+        Some(meet) => {
+          used[i] = used[i] || meet
+          used[j] = used[j] || meet
         }
-      }
-      if met {
-        used[i] = true
-        used[j] = true
+        None => {
+          let meet = faces_meet(a, b, parts)
+          asked[key] = meet
+          if meet {
+            used[i] = true
+            used[j] = true
+            if a.at is Some(p) && b.at is Some(q) {
+              add({ pair: (p, q), named: Faces, })
+            }
+          }
+        }
       }
     }
   }
+  let one_part = faces.all(p => p.part == faces[0].part)
   let left = []
   for i, one in faces {
     if !used[i] {
@@ -343,6 +433,21 @@ fn joints_of(
         match face_beside(one.part, one.index, at, parts) {
           Some((_, other, _)) => add({ pair: (at, other), named: Faces, })
           None => {
+            let before = joints.length()
+            let mut meets = false
+            for other in faces {
+              // faces of two parts are picked for the corners between them
+              if one_part &&
+                other.at is Some(to) &&
+                meet_halfway(one, other, parts) {
+                meets = true
+                add({ pair: (at, to), named: Faces, })
+              }
+            }
+            if meets {
+              halfway += joints.length() - before
+              continue
+            }
             if !parts[one.part].flat(one.index) {
               uncovered("a weld on a curved face")
             }
@@ -351,7 +456,7 @@ fn joints_of(
         }
       }
   }
-  (joints, dropped)
+  (joints, dropped, halfway)
 }
 
 ///|
@@ -402,7 +507,7 @@ fn thicker_here(
   for k in 0..<16 {
     let t = from + (to - from) * (k.to_double() + 0.5) / 16.0
     let p = at + along.scale(t)
-    if body.nearest(wall.face, p, ZONE) is None {
+    if body.nearest(wall.face, p, STEP_OFF) is None {
       continue
     }
     if body

@@ -69,6 +69,9 @@ fn build_any(s : @weld.Settings, parts : Array[Part]) -> Making raise Refusal {
     )
     return made
   }
+  if s.weld_type == "butt" {
+    return build_butt(s, parts)
+  }
   if s.weld_type != "fillet" {
     uncovered(weld_called(s.weld_type))
   }
@@ -114,23 +117,32 @@ fn build_fillet(
   line : Array[Picked],
   parts : Array[Part],
 ) -> Making raise Refusal {
-  if s.all_around {
-    uncovered("a weld all around")
-  }
   let size = size_of(s)
   let passes = in_passes(s, size)
   if passes && s.blend_toes {
     uncovered("a fillet laid in passes")
   }
-  let made = if s.both_sides {
+  let made = if s.all_around {
+    all_around(s, line, parts)
+  } else if s.both_sides {
     let made = one_side(s, line, parts, false)
     add_other_side(made, () => one_side(s, line, parts, true), false)
     made
   } else {
     one_side(s, line, parts, s.side == "other")
   }
+  if !s.all_around {
+    let (joints, _, halfway) = joints_of(line, parts)
+    if halfway > 0 {
+      made.notices.push(CornersFound(halfway))
+    }
+    let left = corners_left(line, joints, parts)
+    if left > 0 {
+      made.notices.push(CornersLeft(left))
+    }
+  }
   // legs longer than the thinner part is thick
-  if !made.notices.any(n => n is SizeReduced(_)) {
+  if !made.notices.any(n => n is (SizeReduced(_) | LegCapped(..))) {
     let legs = size.largest()
     if joints_of(line, parts).0 is [first, ..] &&
       thinner_sheet(first, parts) is Some(thinner) &&
@@ -139,7 +151,18 @@ fn build_fillet(
     }
   }
   if passes {
-    uncovered("a fillet laid in passes")
+    let (joints, _, _) = joints_of(line, parts)
+    if s.both_sides || s.side == "other" {
+      for joint in joints.copy() {
+        if joint.named is Lone {
+          continue
+        }
+        if far_side(joint, parts) is Some(far) {
+          joints.push(far)
+        }
+      }
+    }
+    lay_passes(s, size, joints, parts, made)
   }
   made
 }
@@ -199,40 +222,13 @@ fn face_of(s : @weld.Settings) -> Face {
 }
 
 ///|
-/// The largest fillet laid in one pass by a process in a position; `None` where no table says.
-fn single_pass(process : String?, position : String?) -> Double? {
-  let named = match process {
-    Some(p) if !p.trim().is_empty() => p.trim().to_owned()
-    _ => "135"
-  }
-  let mut end = named.length()
-  for i in 0..<named.length() {
-    if named[i] == '+' || named[i] == '-' {
-      end = i
-      break
-    }
-  }
-  let group = named[:end].trim().to_owned()
-  let at = match position {
-    Some("PA") => 0
-    None | Some("PB" | "PC") => 1
-    Some("PF" | "PG" | "PH" | "PJ") => 2
-    _ => 3
-  }
-  match group {
-    "111" => Some([10.0, 8.0, 12.0, 8.0][at])
-    "121" | "122" | "123" | "124" | "125" | "12" if at < 2 => Some(8.0)
-    "131" | "135" | "132" | "133" | "136" | "138" =>
-      Some([12.0, 10.0, 12.0, 8.0][at])
-    _ => None
-  }
-}
-
-///|
 fn in_passes(s : @weld.Settings, size : Size) -> Bool {
   (s.passes_shown && !s.passes.is_empty()) ||
   s.pass_height is Some(_) ||
-  (single_pass(s.process, s.position) is Some(most) && size.largest() > most)
+  (
+    pass_limits(s.process, s.position, fillet=true) is Some(l) &&
+    size.largest() > l.fillet
+  )
 }
 
 ///|
@@ -242,6 +238,7 @@ fn one_side(
   line : Array[Picked],
   parts : Array[Part],
   far : Bool,
+  around? : Array[Joint],
 ) -> Making raise Refusal {
   if s.spans is Some(_) || s.extent is Some(_) {
     uncovered("a weld in lengths, or along a part of its joint")
@@ -258,7 +255,8 @@ fn one_side(
   if s.size.contains("s") {
     uncovered("a fillet with its penetration drawn")
   }
-  let (joints, dropped) = joints_of(line, parts)
+  let (picked, dropped, _) = joints_of(line, parts)
+  let joints = around.unwrap_or(picked)
   let mut skipped = dropped
   for group, picks in s.picks {
     if group != "line" && group != "start" {
@@ -281,6 +279,9 @@ fn one_side(
   let sides = if far {
     let behind = []
     for i, joint in joints {
+      if joint.named is Lone {
+        uncovered("the other side of an edge")
+      }
       match far_side(joint, parts) {
         Some(side) => {
           if thicker_here(joint, side, parts) is Some((through, thick)) {
@@ -292,7 +293,7 @@ fn one_side(
           if run_out is Some(_) {
             refuse(NO_BLENDED_TOES)
           }
-          if joint.named != Faces {
+          if joint.named is Corner {
             uncovered("the other side of an edge")
           }
           refuse(NO_FAR_CORNER)
@@ -303,13 +304,22 @@ fn one_side(
   } else {
     joints
   }
+  if around is Some(_) {
+    if run_out is Some(_) {
+      refuse(NO_BLENDED_TOES)
+    }
+    match general(s, sides, line, parts, size, face, skipped, false) {
+      Ok(made) => return made
+      Err(Some(refused)) => raise refused
+      Err(None) => uncovered("a weld all around this part")
+    }
+  }
   let largest = size.largest()
   // a leg longer than the thinner sheet is thick runs off the sheet's edge: made with its
   // thickness as the size
   let done : Array[(Part, Double, Joint)] = []
-  let mut cornerless = 0
-  let mut over = false
-  for i, joint in sides {
+  let mut without = 0
+  for joint in sides {
     let one = match straight_corner(joint, parts, size, face, run_out) {
       Some(c) => Some((c, 1.0))
       None =>
@@ -332,85 +342,74 @@ fn one_side(
     } else {
       one
     }
-    guard one is Some((c, k)) else {
-      if run_out is Some(_) {
-        refuse(NO_BLENDED_TOES)
+    match one {
+      Some((c, k)) =>
+        done.push((extruded(c.frame, c.region, c.from, c.to), k, joint))
+      None => {
+        if run_out is Some(_) {
+          refuse(NO_BLENDED_TOES)
+        }
+        without += 1
       }
-      if sides.length() == 1 {
-        too_large(joint, i + 1, parts, size)
-      } else if names_two_parts(joint, line, parts) && no_corner(joint, parts) {
-        cornerless += 1
-        continue
-      }
-      uncovered(
-        "a fillet here: a leg of this size runs off its face, or the faces don't meet in a straight corner",
-      )
     }
-    if overruns(joint, c, parts) {
-      over = true
-    }
-    done.push((extruded(c.frame, c.region, c.from, c.to), k, joint))
   }
   let beads = done.map(d => d.0)
-  if prisms_meet(beads) {
-    if run_out is Some(_) {
-      refuse(NO_BLENDED_TOES)
-    }
-    uncovered("beads that meet at a corner")
+  let meet = prisms_meet(beads)
+  if meet && run_out is Some(_) {
+    refuse(NO_BLENDED_TOES)
   }
-  if done.is_empty() {
-    uncovered("a fillet where the faces picked make no inside corner")
-  }
-  // joints with no corner are left out, and only that is told
-  if cornerless > 0 {
-    if over {
-      uncovered(
-        "a joint with no corner beside one that runs past the end of its part",
-      )
+  if meet || without > 0 {
+    // some can't be made one by one, or they meet at a corner: all as one bead, those made kept to
+    // fall back on
+    let made = general(
+      s,
+      sides,
+      line,
+      parts,
+      size,
+      face,
+      skipped,
+      (meet || !far) && !beads.is_empty(),
+    )
+    if made is Ok(made) {
+      return { beads: made.beads, notices: [..more, ..made.notices], }
     }
-    return { beads, notices: [PicksSkipped(cornerless), ..more], }
+    if meet {
+      let left = skipped + without
+      let notices = if left > 0 { [PicksSkipped(left), ..more] } else { more }
+      return { beads, notices, }
+    }
+    if !far && !beads.is_empty() {
+      return { beads, notices: [PicksSkipped(without), ..more], }
+    }
+    if made is Err(Some(refused)) {
+      raise refused
+    }
+    if sides is [joint] {
+      too_large(joint, 1, parts, size)
+    }
+    uncovered(
+      "a fillet here: a leg of this size runs off its face, or the faces don't meet in a straight corner",
+    )
   }
   let notices = more
-  let family = @weld.Family::of(s.symbol_standard, s.quality)
   for i, one in done {
-    let size = size.scaled(one.1)
     guard on_both(one.2.pair, parts) is Some((a, b)) else { continue }
-    if face is Concave(depth) {
-      let angle = PI -
-        @det.acos(dot(a.normal, b.normal).clamp(min=-1.0, max=1.0))
-      let band = @weld.tolerance(
-        family,
-        Fillet,
-        Concavity,
-        @weld.Sizes::new(0.0),
-        s.level(),
-      )
-      if band is Some(band) &&
-        throats(size, angle, depth) is Some((throat, whole)) {
-        let band = band.with_override(s.tolerances.get("concavity"))
-        if whole - throat > band.silent.max(ZONE) {
-          notices.push(
-            ConcavityPastStandard(
-              joint=i + 1,
-              throat~,
-              size=whole,
-              source=band.source,
-            ),
-          )
-        }
-      }
+    let angle = PI - @det.acos(dot(a.normal, b.normal).clamp(min=-1.0, max=1.0))
+    if concavity_told(s, angle, size.scaled(one.1), face, i + 1) is Some(n) {
+      notices.push(n)
     }
   }
+  let laid = []
   for i, one in done {
     guard on_both(one.2.pair, parts) is Some((a, b)) else { continue }
     if a.part != b.part &&
       straight_corner(one.2, parts, size.scaled(one.1), face, None, holes=true)
       is Some(c) {
-      for part in holes_under(c, a, b, parts) {
-        notices.push(HoleUnderToe(joint=i + 1, part=parts[part].name))
-      }
+      laid.push((i + 1, c, a, b))
     }
   }
+  notices.append(holes_told(laid, parts))
   let share = done.fold(init=1.0, (k, d) => k.min(d.1))
   if share < 1.0 {
     notices.push(SizeReduced(share))
@@ -422,43 +421,14 @@ fn one_side(
 }
 
 ///|
-/// Whether the points naming a joint lie on faces of two parts, by the first part with a face at
-/// each: those picked, then the others.
-fn names_two_parts(
-  joint : Joint,
-  line : Array[Picked],
-  parts : Array[Part],
-) -> Bool raise Refusal {
-  let order = []
-  for p in line {
-    if !order.contains(p.part) {
-      order.push(p.part)
-    }
-  }
-  for i in 0..<parts.length() {
-    if !order.contains(i) {
-      order.push(i)
-    }
-  }
-  let first = (p : Vec3) => {
-    for i in order {
-      if parts[i].face_within(p, ZONE) is Some(_) {
-        return Some(i)
-      }
-    }
-    None
-  }
-  first(joint.pair.0) is Some(a) && first(joint.pair.1) is Some(b) && a != b
-}
-
-///|
-/// The parts that have a hole under a toe of the bead.
+/// The parts that have a hole under a toe of the bead. `None` where a hole is found at one of the
+/// places along the joint where the original looks for its faces: it then tells of no hole.
 fn holes_under(
   c : Straight,
   a : On,
   b : On,
   parts : Array[Part],
-) -> Array[Int32] raise Refusal {
+) -> Array[Int32]? raise Refusal {
   let out = []
   for one in [(a, b), (b, a)] {
     let (on, other) = one
@@ -484,25 +454,80 @@ fn holes_under(
         leg = leg.max(dot(at, way))
       }
     }
-    let mut under = false
+    // the rims of its holes, along the joint and away from it; and how far the face reaches
+    let rims = []
     let outline = part.outline(on.face)
+    let mut least = c.to
+    let mut most = c.from
     for k, loop_ in loops {
-      guard loop_ is Edges(edges~) && k != outline else { continue }
+      guard loop_ is Edges(edges~) else { continue }
       for e in edges {
-        let points = part.edges()[e.edge].1
-        for i in 0..<(points.length() - 1) {
-          // where the piece runs over the strip under the leg
-          let place = (p : Vec3) => {
+        let rim = part
+          .rim(e.edge)
+          .map(p => {
             let v = p - c.frame.origin
             (dot(v, c.along), dot(v, way))
+          })
+        if k != outline {
+          rims.push(rim)
+        } else {
+          for t in crossed(rim, FACE_STEP) {
+            least = least.min(t)
+            most = most.max(t)
           }
-          if over_strip(
-              place(points[i]),
-              place(points[i + 1]),
-              c.from,
-              c.to,
-              leg,
-            ) {
+        }
+      }
+    }
+    // the pieces of the joint: the other face's own edges along it, else what lies between holes
+    let pieces = []
+    for e in parts[other.part].edges() {
+      if e.0.contains(other.face) && e.1 is [first, .., last] {
+        let (p, q) = (first - c.frame.origin, last - c.frame.origin)
+        let off = v => length(v - c.along.scale(dot(v, c.along)))
+        if off(p) <= ON_FACE && off(q) <= ON_FACE {
+          let (s, t) = (dot(p, c.along), dot(q, c.along))
+          let (s, t) = (s.min(t).max(least), s.max(t).min(most))
+          if s < t && s < c.to && t > c.from {
+            pieces.push((s, t))
+          }
+        }
+      }
+    }
+    if pieces.is_empty() {
+      let cuts = [c.from, c.to]
+      for rim in rims {
+        for t in crossed(rim, 0.0) {
+          if t > c.from && t < c.to {
+            cuts.push(t)
+          }
+        }
+      }
+      cuts.sort()
+      for k in 0..<(cuts.length() / 2) {
+        pieces.push((cuts[2 * k], cuts[2 * k + 1]))
+      }
+    }
+    let sides = []
+    for rim in rims {
+      sides.append(crossed(rim, FACE_STEP))
+    }
+    for piece in pieces {
+      for i in 0..<=10 {
+        let t = piece.0 + (piece.1 - piece.0) * i.to_double() / 10.0
+        let after = sides.filter(s => s > t + ON_FACE).length()
+        if after % 2 == 1 && !sides.iter().any(s => (s - t).abs() <= ON_FACE) {
+          return None
+        }
+      }
+    }
+    let margin = (0.125 * leg).min(FACE_STEP)
+    let mut under = false
+    for piece in pieces {
+      let (from, to) = (piece.0 + margin, piece.1 - margin)
+      for rim in rims {
+        for i in 0..<(rim.length() - 1) {
+          if from < to &&
+            over_strip(rim[i], rim[i + 1], (from, to), (margin, leg - margin)) {
             under = true
           }
         }
@@ -510,6 +535,44 @@ fn holes_under(
     }
     if under && !out.contains(on.part) {
       out.push(on.part)
+    }
+  }
+  Some(out)
+}
+
+///|
+/// How far from a joint the original looks for its faces.
+const FACE_STEP = 0.01
+
+///|
+/// Where a rim, along a joint and away from it, crosses the line `away` from the joint.
+fn crossed(rim : Array[(Double, Double)], away : Double) -> Array[Double] {
+  let out = []
+  for i in 0..<(rim.length() - 1) {
+    let (p, q) = (rim[i], rim[i + 1])
+    if (p.1 < away) != (q.1 < away) {
+      out.push(p.0 + (q.0 - p.0) * (away - p.1) / (q.1 - p.1))
+    }
+  }
+  out
+}
+
+///|
+/// The notices of the holes under the toes of beads: each joint's number, its bead and its faces.
+fn holes_told(
+  laid : Array[(Int32, Straight, On, On)],
+  parts : Array[Part],
+) -> Array[Notice] raise Refusal {
+  let out = []
+  let told = []
+  for one in laid {
+    let (joint, c, a, b) = one
+    guard holes_under(c, a, b, parts) is Some(under) else { return [] }
+    for part in under {
+      if !told.contains((joint, part)) {
+        told.push((joint, part))
+        out.push(HoleUnderToe(joint~, part=parts[part].name))
+      }
     }
   }
   out
@@ -521,14 +584,13 @@ fn holes_under(
 fn over_strip(
   p : (Double, Double),
   q : (Double, Double),
-  from : Double,
-  to : Double,
-  leg : Double,
+  along : (Double, Double),
+  away : (Double, Double),
 ) -> Bool {
   // cut to the strip along each way in turn
   let mut lo = 0.0
   let mut hi = 1.0
-  for one in [(p.0, q.0, from, to), (p.1, q.1, 0.0, leg)] {
+  for one in [(p.0, q.0, along.0, along.1), (p.1, q.1, away.0, away.1)] {
     let (a, b, least, most) = one
     let d = b - a
     if d.abs() < 1.0e-12 {

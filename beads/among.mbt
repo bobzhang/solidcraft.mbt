@@ -24,7 +24,7 @@ fn out_of_parts(
         next.push(piece)
         continue
       }
-      let common = combined(piece, part, Intersection)
+      let common = shared_by(piece, part)
       let whole = piece.volume()
       let shared = match common {
         Some(c) => c.volume()
@@ -36,9 +36,7 @@ fn out_of_parts(
         continue
       }
       if combined(piece, part, Difference) is Some(cut) {
-        for lump in made(() => @boolean.lumps(cut.brep)) {
-          next.push(Part::new("", lump.brep))
-        }
+        next.append(made_lumps(cut))
       }
     }
     pieces = next
@@ -71,8 +69,10 @@ fn crossings_joined(beads : Array[Part]) -> Array[Part] raise Refusal {
     let mut bead = first
     let mut k = 0
     while k < joined.length() {
-      if boxes_cross(bead, joined[k]) &&
-        combined(bead, joined[k], Intersection) is Some(common) &&
+      // passes of one bead share walls, never volume
+      if (bead.pass_of == 0 || bead.pass_of != joined[k].pass_of) &&
+        boxes_cross(bead, joined[k]) &&
+        shared_by(bead, joined[k]) is Some(common) &&
         common.volume() > 1.0e-3 * bead.volume().min(joined[k].volume()) &&
         combined(joined[k], bead, Union) is Some(one) {
         // the last takes its place

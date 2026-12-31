@@ -188,7 +188,7 @@ fn fillet_in_planes(
   if apart {
     // over a groove: the corner off one part, the two touching
     if ia.distance(r, 1.0e9).max(ib.distance(r, 1.0e9)) <= TOUCH ||
-      !touch(ia, ib) {
+      distance_between(ia, ib) > TOUCH {
       return None
     }
   }
@@ -263,24 +263,12 @@ fn fillet_in_planes(
 }
 
 ///|
-/// Whether two parts touch: a corner of one on the other, or the other way round.
-fn touch(a : Part, b : Part) -> Bool raise Refusal {
-  for turn in [(a, b), (b, a)] {
-    for v in turn.0.brep.vertices {
-      if turn.1.distance(v.point, TOUCH) <= TOUCH {
-        return true
-      }
-    }
-  }
-  // edges that cross with no corner on the other part
-  uncovered("a fillet over parts whose corners lie apart")
-}
-
-///|
 /// How thick the thinner of a joint's two parts is there, to 0.01.
 fn thinner_sheet(joint : Joint, parts : Array[Part]) -> Double? raise Refusal {
   let off = 0.05
-  guard on_both(joint.pair, parts) is Some((a, b)) else { return None }
+  guard on_both(joint.pair, parts, tight=true) is Some((a, b)) else {
+    return None
+  }
   let first = (part : Part, from : Vec3, way : Vec3) => {
     part
     .hits(from, way)
@@ -326,6 +314,10 @@ fn thinner_sheet(joint : Joint, parts : Array[Part]) -> Double? raise Refusal {
 }
 
 ///|
+/// How far off its line a face's edge counts as beside it, not in it.
+const STEP_OFF = 1.0e-3
+
+///|
 /// How far a flat face runs on from a corner's root along `way`, the least over the stretch from
 /// `from` to `to`; `None` where it doesn't run that way.
 fn width_beside(
@@ -336,12 +328,14 @@ fn width_beside(
   way : Vec3,
   from : Double,
   to : Double,
+  holes~ : Bool = true,
 ) -> Double? raise Refusal {
+  let outline = if holes { [] } else { part.outline_edges(face) }
   // it ends there only where it does all along
   let mut runs = false
   for k in 1..<16 {
     let at = from + (to - from) * k.to_double() / 16.0
-    if part.nearest(face, root + along.scale(at) + way.scale(0.02), ZONE)
+    if part.nearest(face, root + along.scale(at) + way.scale(0.02), STEP_OFF)
       is Some(_) {
       runs = true
       break
@@ -351,8 +345,8 @@ fn width_beside(
     return None
   }
   let mut least = @double.infinity
-  for e in part.edges() {
-    if !e.0.contains(face) {
+  for k, e in part.edges() {
+    if !e.0.contains(face) || (!holes && !outline.contains(k)) {
       continue
     }
     for i in 0..<(e.1.length() - 1) {
@@ -365,7 +359,7 @@ fn width_beside(
       }
       for t in [p.0.max(from), q.0.min(to)] {
         let d = p.1 + (q.1 - p.1) * (t - p.0) / (q.0 - p.0)
-        if d > ZONE {
+        if d > STEP_OFF {
           least = least.min(d)
         }
       }
@@ -376,14 +370,6 @@ fn width_beside(
   } else {
     None
   }
-}
-
-///|
-/// Whether one of a joint's faces ends at the corner, all along it: a wall flush with the end of
-/// the plate it stands on.
-fn no_corner(joint : Joint, parts : Array[Part]) -> Bool raise Refusal {
-  guard corner_widths(joint, parts) is Some((a, b)) else { return false }
-  a is None || b is None
 }
 
 ///|
@@ -429,26 +415,6 @@ fn corner_widths(
       width_beside(pb, b.face, root, along, tb, from, to),
     ),
   )
-}
-
-///|
-/// Whether the edge a joint runs along goes on past the end of the other part.
-fn overruns(
-  joint : Joint,
-  c : Straight,
-  parts : Array[Part],
-) -> Bool raise Refusal {
-  guard on_both(joint.pair, parts) is Some((a, b)) else { return false }
-  if a.part == b.part {
-    return false
-  }
-  let root = c.frame.origin
-  let own = [
-    span_in_corner(parts[a.part], a.face, root, c.along),
-    span_in_corner(parts[b.part], b.face, root, c.along),
-  ].filter_map(x => x)
-  // the shorter of two edges that lie along each other is the one it runs along
-  own.all(x => x.0 < c.from - TOUCH || x.1 > c.to + TOUCH)
 }
 
 ///|

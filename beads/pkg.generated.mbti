@@ -13,6 +13,8 @@ pub const TOUCH : Double = 0.05
 
 pub fn build(@weld.Settings, Array[Part]) -> Built raise Refusal
 
+pub fn size_up_to(@weld.Settings, Array[Part], String, @weld.Pick) -> Double raise Refusal
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror Refusal {
@@ -39,13 +41,36 @@ pub(all) enum Face {
 pub(all) enum Notice {
   SizeReduced(Double)
   PicksSkipped(Int32)
+  CornersLeft(Int32)
+  CornersFound(Int32)
   LargerThanParts(legs~ : Double, thinner~ : Double)
   ConcavityPastStandard(joint~ : Int32, throat~ : Double, size~ : Double, source~ : String)
+  StopsAtPartEnd(joint~ : Int32, length~ : Double, edge_length~ : Double)
+  StopsAtGap(joint~ : Int32, stretches~ : Int32, length~ : Double)
+  AngleOutside(joint~ : Int32, degrees~ : Double, band~ : (Double, Double), source~ : String, tee~ : Bool)
+  ConvexityPastStandard(joint~ : Int32, height~ : Double, limit~ : Double, source~ : String)
+  ThroatUnderMinimum(joint~ : Int32, throat~ : Double, minimum~ : Double, source~ : String)
+  LegUnderMinimum(joint~ : Int32, leg~ : Double, minimum~ : Double, thickness~ : Double, source~ : String)
+  LegPastEdge(joint~ : Int32, leg~ : Double, limit~ : Double, thickness~ : Double, source~ : String)
+  FaceHeightReduced(asked~ : Double, height~ : Double)
+  JointsTooNarrow(count~ : Int32, fits~ : Double?)
   HoleUnderToe(joint~ : Int32, part~ : String)
   OtherSideNotBuilt(String)
+  AroundNotBuilt(String)
+  AroundEndsFlush
   JointsLost(count~ : Int32, why~ : String)
   BehindMore(joint~ : Int32, through~ : Double, thick~ : Double)
+  Gap(least~ : Double, most~ : Double, band~ : Double, source~ : String, asked~ : Double, legs~ : Double)
+  Overlap(Double)
+  CutAway(cut~ : Double, kept~ : Double)
+  LegCapped(part~ : String, rising~ : Bool, asked~ : Double, legs~ : Double)
   PathLength(Double)
+  Corner(at~ : @values.Vec3, corners~ : String, swaps~ : Bool)
+  PassesByThemselves(passes~ : UInt32, limit~ : Double, table~ : String)
+  PassLayout(Array[UInt32])
+  PassesNotShown
+  Groove(String, warning~ : Bool)
+  RootBead(Double?)
 }
 pub fn Notice::said(Self) -> String?
 pub fn Notice::text(Self) -> String?
@@ -56,8 +81,10 @@ pub struct Part {
   brep : @brep.Brep
   // private fields
 }
+pub fn Part::edge_at(Self, @values.Vec3) -> Int32? raise Refusal
 pub fn Part::edge_middle(Self, Int32) -> @values.Vec3 raise Refusal
 pub fn Part::edges(Self) -> Array[(Array[Int32], Array[@values.Vec3])] raise Refusal
+pub fn Part::face_at(Self, @values.Vec3) -> Int32? raise Refusal
 pub fn Part::middle(Self, Int32) -> @values.Vec3 raise Refusal
 pub fn Part::new(String, @brep.Brep) -> Self
 pub fn Part::on_edge(Self, Int32, @values.Vec3) -> Bool raise Refusal

@@ -48,6 +48,7 @@ fn[T] made(f : () -> T raise) -> T raise Refusal {
     @boolean.BooleanError::BadOperand(why)
     | @boolean.BooleanError::Ambiguous(why)
     | @boolean.BooleanError::Failed(why) => uncovered("a weld here (\{why})")
+    @extrude.ExtrudeError::Failed(why) => uncovered("a weld here (\{why})")
     e => uncovered("a weld here (\{e})")
   }
 }

@@ -14,6 +14,8 @@ import {
 // Values
 pub fn asked_settings(@build.Model, Map[String, @json.Json]) -> (@weld.Settings, @weld.Symbol?) raise @timeline.Refused
 
+pub fn copy_weld(@build.Model, UInt64, onto? : Map[String, String], offset? : @values.Vec3, mirror? : (@values.Vec3, @values.Vec3)) -> Laid raise @timeline.Refused
+
 pub fn create_weld(@build.Model, Map[String, @json.Json]) -> Laid raise @timeline.Refused
 
 pub fn delete_symbols(@build.Model, Array[UInt64], restore? : Bool) -> Array[UInt64] raise @timeline.Refused
@@ -44,6 +46,8 @@ pub fn set_weld_sequence(@build.Model, Array[UInt64]) -> Array[(UInt64, String)]
 
 pub fn show_symbols(@build.Model, Array[UInt64], Bool) -> Array[UInt64] raise @timeline.Refused
 
+pub fn size_up_to(@build.Model, Map[String, @json.Json], String, @json.Json) -> Double raise @timeline.Refused
+
 pub fn suppress_welds(@build.Model, Array[UInt64], Bool) -> Array[UInt64] raise @timeline.Refused
 
 pub fn symbols_look(@build.Model) -> @weld.Look? raise @timeline.Refused
@@ -66,6 +70,11 @@ pub(all) struct Laid {
   number : UInt32
   notes : Array[String]
   beads : Array[@brep.Brep]
+}
+
+pub(all) enum Placing {
+  Offset(@values.Vec3)
+  Mirror(point~ : @values.Vec3, normal~ : @values.Vec3)
 }
 
 pub(all) struct Stand {

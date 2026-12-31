@@ -13,11 +13,24 @@ pub struct Part {
   priv mut nearness : @faces.Nearness?
   priv mut lines : Array[(Array[Int32], Array[Vec3])]?
   priv mut box : (Vec3, Vec3)?
+  /// The bead this is a pass of, counted from 1; 0 for no pass.
+  priv mut pass_of : Int32
+  /// The pieces it was glued from, lying apart.
+  priv mut made_of : Array[Part]
 }
 
 ///|
 pub fn Part::new(name : String, brep : @brep.Brep) -> Part {
-  { name, brep, caster: None, nearness: None, lines: None, box: None, }
+  {
+    name,
+    brep,
+    caster: None,
+    nearness: None,
+    lines: None,
+    box: None,
+    pass_of: 0,
+    made_of: [],
+  }
 }
 
 ///|
@@ -72,6 +85,25 @@ pub fn Part::edges(
 }
 
 ///|
+/// Points along an edge, close together on a curved one.
+fn Part::rim(self : Part, edge : Int32) -> Array[Vec3] raise Refusal {
+  let one = self.brep.edges[edge]
+  if one.curve is Line(..) {
+    return self.edges()[edge].1
+  }
+  let points = made(() => {
+    @tess.curve_points(one.parameters(), one.interval, {
+      chord: 1.0e-5,
+      angle: Some(0.02),
+    })
+  })
+  if one.vertices.0 == one.vertices.1 {
+    points[points.length() - 1] = points[0]
+  }
+  points
+}
+
+///|
 /// The box round the body.
 fn Part::bounds(self : Part) -> (Vec3, Vec3) raise Refusal {
   if self.box is Some(box) {
@@ -120,17 +152,55 @@ fn Part::face_within(
   self : Part,
   p : Vec3,
   reach : Double,
+  tight~ : Bool = false,
 ) -> Int32? raise Refusal {
   if self.beyond(p, reach) {
     return None
   }
   let mut best : (Int32, Double)? = None
   for i, d in self.distances(p) {
-    if d <= reach && (best is None || (best is Some(b) && d < b.1)) {
-      best = Some((i, d))
+    if d > reach {
+      continue
     }
+    if best is Some(b) {
+      let same = tight && (d - b.1).abs() <= SAME_DISTANCE
+      if (if same { !self.loose(b.0) || self.loose(i) } else { d >= b.1 }) {
+        continue
+      }
+    }
+    best = Some((i, d))
   }
   best.map(b => b.0)
+}
+
+///|
+/// Two faces nearer to equally far than this are equally far.
+const SAME_DISTANCE = 1.0e-12
+
+///|
+/// Whether a flat face's surface runs on past its outline, as an end of a swept body does. At an
+/// edge the original finds the other face, whose surface ends there.
+fn Part::loose(self : Part, face : Int32) -> Bool raise Refusal {
+  let f = self.brep.faces[face]
+  let (origin, x, y) = match f.surface {
+    Plane(origin~, u_axis~, v_axis~) => (origin, u_axis, v_axis)
+    PlaneThrough(origin~, u_point~, v_point~) =>
+      (origin, u_point - origin, v_point - origin)
+    _ => return false
+  }
+  if f.nurbs is Some(_) {
+    return false
+  }
+  let mut far = @double.neg_infinity
+  for e in self.edges() {
+    if e.0.contains(face) {
+      for p in e.1 {
+        far = far.max(dot(p - origin, x) / dot(x, x))
+      }
+    }
+  }
+  far < f.domain.0.1 - 1.0e-6 * (f.domain.0.1 - f.domain.0.0) &&
+  dot(x, y).abs() < 1.0e-9
 }
 
 ///|
@@ -146,37 +216,7 @@ fn Part::normal(self : Part, face : Int32, at : Vec3) -> Vec3 raise Refusal {
 }
 
 ///|
-/// The point of a flat face's surface nearest `p`. The surface ends where the face's parameters
-/// do: at a wall's edges, but some way out from a cap's.
-fn Part::on_flat(self : Part, face : Int32, p : Vec3) -> Vec3? raise Refusal {
-  let f = self.brep.faces[face]
-  if f.nurbs is None {
-    let on = match f.surface {
-      Plane(origin~, u_axis~, v_axis~) => Some((origin, u_axis, v_axis))
-      PlaneThrough(origin~, u_point~, v_point~) =>
-        Some((origin, u_point - origin, v_point - origin))
-      _ => None
-    }
-    if on is Some((origin, x, y)) && dot(x, y).abs() < 1.0e-9 {
-      let ((u0, u1), (v0, v1)) = f.domain
-      let at = (axis : Vec3, lo : Double, hi : Double) => {
-        (dot(p - origin, axis) / dot(axis, axis)).max(lo).min(hi)
-      }
-      return Some(origin + x.scale(at(x, u0, u1)) + y.scale(at(y, v0, v1)))
-    }
-  }
-  let n = self.normal(face, p)
-  self
-  .edges()
-  .iter()
-  .filter(e => e.0.contains(face) && e.1.length() > 0)
-  .head()
-  .map(e => p - n.scale(dot(p - e.1[0], n)))
-}
-
-///|
-/// The point of a face's surface nearest `p`, where that is within `reach` of both `p` and the
-/// face itself: for a flat face it may lie beyond its outline.
+/// The point of a face nearest `p`, where that is within `reach`.
 fn Part::nearest(
   self : Part,
   face : Int32,
@@ -191,12 +231,19 @@ fn Part::nearest(
     return None
   }
   if self.flat(face) {
-    guard self.on_flat(face, p) is Some(q) else { return None }
-    return if length(q - p) <= reach && self.distances(q)[face] <= reach {
-      Some(q)
-    } else {
-      None
+    let n = self.normal(face, p)
+    guard self
+      .edges()
+      .iter()
+      .find_first(e => e.0.contains(face) && !e.1.is_empty())
+      is Some(e) else {
+      return None
     }
+    let q = p - n.scale(dot(p - e.1[0], n))
+    if self.distances(q)[face] <= 1.0e-7 {
+      return Some(q)
+    }
+    return self.on_outline(face, p).map(near => near.1)
   }
   let caster = self.caster()
   let slack = 1.0e-7 * (1.0 + d)
@@ -213,6 +260,23 @@ fn Part::nearest(
     return Some(q)
   }
   // else on its outline
+  match self.on_outline(face, p) {
+    Some((far, q)) if far <= d + 1.0e-3 * (1.0 + d) => Some(q)
+    _ =>
+      match made(() => caster.on_face(face, p, 1.0e-6)) {
+        true => Some(p)
+        false => uncovered("a weld beside a curved face")
+      }
+  }
+}
+
+///|
+/// The point of a face's edges nearest `p`, and how far it is.
+fn Part::on_outline(
+  self : Part,
+  face : Int32,
+  p : Vec3,
+) -> (Double, Vec3)? raise Refusal {
   let mut best : (Double, Vec3)? = None
   for e in self.edges() {
     if e.0.contains(face) &&
@@ -221,14 +285,7 @@ fn Part::nearest(
       best = Some(near)
     }
   }
-  match best {
-    Some((far, q)) if far <= d + 1.0e-3 * (1.0 + d) => Some(q)
-    _ =>
-      match made(() => caster.on_face(face, p, 1.0e-6)) {
-        true => Some(p)
-        false => uncovered("a weld beside a curved face")
-      }
-  }
+  best
 }
 
 ///|
@@ -270,15 +327,47 @@ fn Part::hits(
 
 ///|
 fn Part::volume(self : Part) -> Double raise Refusal {
-  made(() => @boolean.measure(self.brep)).0
+  made(() => {
+    @boolean.measure(self.brep).0 catch {
+      NotCovered(_) => @tess.measure(self.brep).volume
+      e => raise e
+    }
+  })
 }
 
 ///|
 /// `a op b`; `None` where nothing is left.
 fn combined(a : Part, b : Part, op : @boolean.Op) -> Part? raise Refusal {
   made(() => @boolean.boolean(a.brep, b.brep, op)).body.map(brep => {
-    Part::new(a.name, brep)
+    let one = Part::new(a.name, brep)
+    // what is left of a pass is still one of its bead's
+    if !(op is Union) {
+      one.pass_of = a.pass_of
+    }
+    one
   })
+}
+
+///|
+/// What two bodies share. One glued from pieces that can't be intersected whole is tried piece by
+/// piece: none of them sharing anything is an answer too.
+fn shared_by(a : Part, b : Part) -> Part? raise Refusal {
+  combined(a, b, Intersection) catch {
+    NotCovered(_) as why => {
+      if a.made_of.is_empty() && b.made_of.is_empty() {
+        raise why
+      }
+      for p in (if a.made_of.is_empty() { [a] } else { a.made_of }) {
+        for q in (if b.made_of.is_empty() { [b] } else { b.made_of }) {
+          if boxes_meet(p, q) && combined(p, q, Intersection) is Some(_) {
+            raise why
+          }
+        }
+      }
+      None
+    }
+    e => raise e
+  }
 }
 
 ///|
@@ -405,4 +494,129 @@ fn Part::outline(self : Part, face : Int32) -> Int32 raise Refusal {
     }
   }
   best
+}
+
+///|
+/// Where a line in the plane of a flat face crosses the face's rim, from `root`, in order, and how
+/// steeply: the sine of the angle there.
+fn Part::crossings(
+  self : Part,
+  face : Int32,
+  root : Vec3,
+  along : Vec3,
+) -> Array[(Double, Double)] raise Refusal {
+  let n = self.normal(face, root)
+  let side = cross(n, along)
+  let out = []
+  for i, e in self.edges() {
+    if !e.0.contains(face) {
+      continue
+    }
+    let one = self.brep.edges[i]
+    if !(one.curve is Line(..)) {
+      self.curve_crossings(i, root, along, side, out)
+      continue
+    }
+    for i in 0..<(e.1.length() - 1) {
+      let (p, q) = (e.1[i] - root, e.1[i + 1] - root)
+      let (a, b) = (dot(p, side), dot(q, side))
+      if a.abs() > ON_FACE && b.abs() > ON_FACE && a * b > 0.0 {
+        continue
+      }
+      let (s, t) = (dot(p, along), dot(q, along))
+      if a != b {
+        out.push(
+          (
+            if s == t {
+              s
+            } else {
+              s + (t - s) * (a / (a - b))
+            },
+            (b - a).abs() / length(q - p),
+          ),
+        )
+      }
+    }
+  }
+  out.sort_by((a, b) => a.0.compare(b.0))
+  out
+}
+
+///|
+/// Into how many parts a curved edge is cut to look for its crossings with a line.
+const CURVE_CUTS = 128
+
+///|
+fn Part::curve_crossings(
+  self : Part,
+  edge : Int32,
+  root : Vec3,
+  along : Vec3,
+  side : Vec3,
+  out : Array[(Double, Double)],
+) -> Unit raise Refusal {
+  let one = self.brep.edges[edge]
+  let curve = one.parameters()
+  let (first, last) = one.interval
+  // the points along a stretch of the curve run from its start to its end
+  let at = (t : Double) => {
+    let (stretch, end) = if t < last {
+      ((t, last), false)
+    } else {
+      ((first, last), true)
+    }
+    let points = made(() => {
+      @tess.curve_points(curve, stretch, { chord: 1.0e3, angle: None, })
+    })
+    points[if end { points.length() - 1 } else { 0 }] - root
+  }
+  let place = (k : Int32) => {
+    first + (last - first) * k.to_double() / CURVE_CUTS.to_double()
+  }
+  let mut from = at(first)
+  for k in 0..<CURVE_CUTS {
+    let to = at(place(k + 1))
+    let below = dot(from, side) < 0.0
+    if below != (dot(to, side) < 0.0) {
+      let mut lo = place(k)
+      let mut hi = place(k + 1)
+      for _ in 0..<HALVINGS {
+        let mid = 0.5 * (lo + hi)
+        if (dot(at(mid), side) < 0.0) == below {
+          lo = mid
+        } else {
+          hi = mid
+        }
+      }
+      let chord = to - from
+      let step = (place(k + 1) - place(k)) * 1.0e-3
+      let beside = at((lo - step).max(first.min(last))) -
+        at((lo + step).min(first.max(last)))
+      let run = if length(beside) > 0.0 { beside } else { chord }
+      out.push(
+        (dot(at(0.5 * (lo + hi)), along), dot(run, side).abs() / length(run)),
+      )
+    }
+    from = to
+  }
+}
+
+///|
+/// The edge nearest `p`, within a touch.
+pub fn Part::edge_at(self : Part, p : Vec3) -> Int32? raise Refusal {
+  let mut best : (Int32, Double)? = None
+  for i, e in self.edges() {
+    if on_chain(p, e.1) is Some((d, _)) &&
+      d <= TOUCH &&
+      !(best is Some((_, least)) && least <= d) {
+      best = Some((i, d))
+    }
+  }
+  best.map(b => b.0)
+}
+
+///|
+/// The face nearest `p`, within a touch.
+pub fn Part::face_at(self : Part, p : Vec3) -> Int32? raise Refusal {
+  self.face_within(p, TOUCH, tight=true)
 }

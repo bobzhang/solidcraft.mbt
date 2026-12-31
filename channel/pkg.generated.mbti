@@ -1,0 +1,92 @@
+// Generated file, DON'T EDIT IT
+package "bobzhang/solidcraft/channel"
+
+import {
+  "bobzhang/solidcraft/values",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const ZONE : Double = 1.0e-5
+
+pub fn arc_clearance(@values.Vec2, @values.Vec2, Array[@values.Seg2], Double) -> (Double, Bool)
+
+pub fn cut_chain(Array[@values.Seg2], Double, @values.Vec2, @values.Vec2, Double) -> Array[@values.Seg2]?
+
+pub fn loop_crosses(Array[@values.Seg2], Array[Int32], Double) -> Bool
+
+pub fn near_miss(Double) -> Double
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror FillError {
+  Invalid(String)
+  Refused(FillFailure, Fit?)
+}
+
+// Types and methods
+pub(all) struct Channel {
+  left : Array[@values.Seg2]
+  right : Array[@values.Seg2]
+  depth_normal : @values.Vec2?
+}
+pub fn Channel::fill(Self, FillOptions) -> Filled raise FillError
+pub fn Channel::margin(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Contour {
+  Flat
+  Convex(Double)
+  ConvexBlended(height~ : Double, overlap~ : Double)
+  Concave(Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FillFailure {
+  ConcaveFaceCrossesWall(Side, Double)
+  ConcaveFaceTooDeep(Side, Double)
+  FaceTooShallow(Side, Double)
+  ConvexFaceTooHigh(Side, Double)
+  BlendedToesOffChord(Side)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FillNote {
+  DeeperThanChannel(asked~ : Double, channel~ : Double)
+  DeeperThanOpening(asked~ : Double, opening~ : Double)
+  BuiltFlat(side~ : Side, asked~ : Double)
+  SharpToes(side~ : Side, overlap~ : Double, asked~ : Double, height~ : Double)
+  BelowToes(side~ : Side, depth~ : Double, below~ : (Double, Double), ratio~ : Double)
+}
+
+pub(all) struct FillOptions {
+  face : Contour
+  second_face : Contour?
+  depth : Double?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Filled {
+  region : @values.Region2
+  channel_depth : Double
+  filled_depth : Double
+  through : Bool
+  notes : Array[FillNote]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Fit {
+  AtMost(Double)
+  AtLeast(Double)
+}
+pub fn Fit::size(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Side {
+  Face
+  Second
+}
+
+// Type aliases
+
+// Traits

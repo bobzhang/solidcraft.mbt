@@ -474,15 +474,10 @@ test "a fillet larger than its thinner part builds and says so" {
   }
   inspect(of(6.0).filter_map(n => n.text()).join("\n"), content="")
   assert_true(of(9.0).contains(LargerThanParts(legs=9.0, thinner=8.0)))
-  inspect(
-    of(12.0).filter_map(n => n.text()).join("\n") catch {
-      @beads.Refusal::NotCovered(why) => why
-      e => raise e
-    },
-    content=(
-      #|a fillet laid in passes
-    ),
-  )
+  // past the single pass size it is laid in passes, and still says so
+  let thick = of(12.0)
+  assert_true(thick.contains(LargerThanParts(legs=12.0, thinner=8.0)))
+  assert_true(thick.contains(PassLayout([1, 2])))
 }
 
 ///|
@@ -556,7 +551,7 @@ test "no fillet across an open window, nor at another face's foot" {
   inspect(
     refusal(fillet([("a", 2.0)], line), [("wall", wall), ("plate", plate)]),
     content=(
-      #|This port can't do that yet: a fillet here: a leg of this size runs off its face, or the faces don't meet in a straight corner
+      #|gap 4.00 mm is past ISO 5817:2023 Table 1 row 3.2 (617) (0.70): close it by 3.30 mm
     ),
   )
 }
@@ -705,4 +700,129 @@ test "a bead behind something that stands behind the wall says so" {
     ),
   )
   assert_eq(told(picked(10.0)).length(), 0)
+}
+
+///|
+fn texts(made : @beads.Built) -> Array[String] {
+  made.notices.filter_map(n => n.text())
+}
+
+///|
+/// The web's side and the base's top, picked at `y`.
+fn side_and_top(
+  web : @brep.Brep,
+  base : @brep.Brep,
+  y : Double,
+) -> @weld.Settings raise {
+  let line = [
+    face("web", web, [1.0, 0.0, 0.0], [45.0, y, 30.0]),
+    face("base", base, [0.0, 0.0, 1.0], [30.0, y, 10.0]),
+  ]
+  fillet([("z", 6.0)], line, edit=flat_by_leg)
+}
+
+///|
+test "one straight joint is laid as one prism, over a gap in it, too" {
+  // the app's answers at 07c0cabe: only its general builder tells of ends and gaps
+  let web = block([45.0, 0.0, 10.0], [55.0, 100.0, 60.0])
+  let base = block([0.0, 0.0, 0.0], [100.0, 100.0, 10.0])
+  let long = block([45.0, -20.0, 10.0], [55.0, 120.0, 60.0])
+  let slot = op(base, block([40.0, 30.0, -1.0], [60.0, 50.0, 11.0]), Difference)
+  let cope = op(web, block([44.0, 30.0, 9.0], [56.0, 50.0, 20.0]), Difference)
+  for pair in [(long, base), (web, slot), (cope, base)] {
+    let (web, base) = pair
+    let made = built(side_and_top(web, base, 10.0), [
+      ("web", web),
+      ("base", base),
+    ])
+    assert_true(near(volume(made.beads), 1800.0, 1.0e-6))
+    assert_eq(texts(made), [])
+  }
+}
+
+///|
+test "a hole across the joint is told only where the original finds its faces" {
+  // the app's answers at 07c0cabe; the joint is looked at each tenth of its 108 mm
+  let post = block([0.0, 89.0, 0.0], [108.0, 92.0, 46.0])
+  let plate = block([0.0, 0.0, -3.0], [113.0, 121.0, 0.0])
+  let holed = (lo : Array[Double], hi : Array[Double]) => {
+    let plate = op(plate, block(lo, hi), Difference)
+    let line = [
+      face("post", post, [0.0, 1.0, 0.0], [52.4, 89.0, 22.78]),
+      face("plate", plate, [0.0, 0.0, 1.0], [52.4, 70.6, 0.0]),
+    ]
+    let made = built(fillet([("z", 5.3)], line, edit=flat_by_leg), [
+      ("plate", plate),
+      ("post", post),
+    ])
+    assert_true(near(volume(made.beads), 1516.86, 1.0e-6))
+    told(made).any(n => n.code == "hole_under_toe")
+  }
+  assert_true(holed([35.0, 85.0, -20.0], [39.0, 90.0, 0.5]))
+  assert_false(holed([31.0, 85.0, -20.0], [37.0, 90.0, 0.5]))
+  assert_true(holed([31.0, 84.0, -20.0], [37.0, 88.0, 0.5]))
+}
+
+///|
+test "a wall picked beyond the plate is welded where the plate comes nearest" {
+  // the app's answers at 07c0cabe: a post over the notch of a plate
+  let plate = op(
+    block([0.0, 0.0, -20.0], [100.0, 100.0, 0.0]),
+    block([-1.0, 50.0, -21.0], [60.0, 101.0, 1.0]),
+    Difference,
+  )
+  let post = block([30.0, 20.0, 0.0], [36.0, 90.0, 30.0])
+  for y in [48.0, 52.0, 60.0, 70.0] {
+    let line = [face("post", post, [1.0, 0.0, 0.0], [30.0, y, 6.0])]
+    let made = built(
+      fillet([("z", 5.0)], line, edit=s => { ..s, face: "flat", }),
+      [("plate", plate), ("post", post)],
+    )
+    assert_true(near(volume(made.beads), 374.9999, 1.0e-4))
+    let (lo, hi) = box_of(made.beads[0])
+    assert_true(near(lo.y, 20.0, 1.0e-6) && near(hi.y, 49.99999, 1.0e-6))
+  }
+}
+
+///|
+test "a fillet that needs more room than its face has is made smaller" {
+  // the app's answer at 07c0cabe : legs of 6 beside the end of a thin post
+  let plate = block([0.0, 0.0, -10.0], [47.0, 97.0, 0.0])
+  let post = block([0.0, 0.0, 0.0], [52.0, 4.0, 47.0])
+  let line = [
+    edge("post", post, [26.3, 0.0, 0.0]),
+    edge("post", post, [26.3, 4.0, 0.0]),
+  ]
+  let made = built(
+    fillet([("z", 6.0), ("h", 0.79)], line, edit=s => {
+      ..s,
+      size_by_leg: true,
+    }),
+    [("plate", plate), ("post", post)],
+  )
+  assert_true(near(volume(made.beads), 319.3772357027695, 1.0e-6))
+  assert_true(texts(made).any(t => t.contains("drawn at 50 % of it")))
+  assert_true(texts(made).any(t => t.has_prefix("1 of the picks name no")))
+}
+
+///|
+test "a rib picked on both walls gets both beads though its foot ends at the plate's rim" {
+  // the app's volumes; which of the two it finds hangs on the order of the edges
+  let plate = op(
+    block([0.0, 0.0, -3.0], [70.0, 81.0, 0.0]),
+    block([19.0, 48.0, 0.0], [70.0, 58.0, 11.0]),
+    Union,
+  )
+  let top = [0.0, 0.0, 1.0]
+  let line = [
+    face("Plate", plate, [0.0, 1.0, 0.0], [42.7, 48.0, 5.14]),
+    face("Plate", plate, top, [42.7, 30.3, 0.0]),
+    face("Plate", plate, [0.0, 1.0, 0.0], [42.7, 58.0, 5.14]),
+    face("Plate", plate, top, [42.7, 62.8, 0.0]),
+  ]
+  let made = built(fillet([("z", 5.0), ("h", 0.29)], line), [("Plate", plate)])
+  assert_eq(made.beads.length(), 2)
+  for bead in made.beads {
+    assert_true(near(volume([bead]), 707.3144548682587, 1.0e-6))
+  }
 }

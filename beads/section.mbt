@@ -19,7 +19,7 @@ pub(all) enum Face {
 
 ///|
 /// Sections are drawn to this.
-const ZONE = 1.0e-3
+const ZONE = 1.0e-5
 
 ///|
 const PI = 3.141592653589793
@@ -49,6 +49,16 @@ fn Face::dip(self : Face) -> Double {
   match self {
     Concave(depth) => depth
     _ => 0.0
+  }
+}
+
+///|
+/// How far the face is from the chord from toe to toe, out or in.
+fn Face::rise(self : Face) -> Double {
+  match self {
+    Convex(height) => height
+    Concave(depth) => depth
+    Flat => 0.0
   }
 }
 
