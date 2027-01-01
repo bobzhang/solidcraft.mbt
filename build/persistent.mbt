@@ -72,6 +72,7 @@ fn in_old_form(name : String) -> Bool {
 ///|
 /// An edge's name as it is written now; as it is when it does not read.
 fn edge_written_now(name : String) -> String {
+  let name = without_converted_walls(name)
   if !in_old_form(name) {
     return name
   }
@@ -83,12 +84,51 @@ fn edge_written_now(name : String) -> String {
 ///|
 /// A face's name as it is written now (`written_now`).
 fn face_written_now(name : String) -> String {
+  let name = without_converted_walls(name)
   if !in_old_form(name) {
     return name
   }
   ReadFace::parse(name, 0).write() catch {
     _ => name
   }
+}
+
+///|
+/// `name` without the wall of a converted plate that version 21 wrote behind the faces of a flange
+/// on it (`F9:top:F4:side(F3:+x|F3:+z)`): SolidCraft writes no such name.
+fn without_converted_walls(name : String) -> String {
+  guard name.contains(":side(") else { return name }
+  let out = StringBuilder()
+  let mut from = 0
+  let mut i = 0
+  while i < name.length() {
+    if name[i] == ':' && name[i + 1:].has_prefix("F") {
+      let mut j = i + 2
+      while j < name.length() && name[j] is ('0'..<='9') {
+        j += 1
+      }
+      if j > i + 2 && name[j:].has_prefix(":side(") {
+        let mut depth = 1
+        j += 6
+        while j < name.length() && depth > 0 {
+          match name[j] {
+            '(' => depth += 1
+            ')' => depth -= 1
+            _ => ()
+          }
+          j += 1
+        }
+        guard depth == 0 else { return name }
+        out.write_string(name[from:i].to_owned())
+        from = j
+        i = j
+        continue
+      }
+    }
+    i += 1
+  }
+  out.write_string(name[from:].to_owned())
+  out.to_string()
 }
 
 ///|

@@ -756,8 +756,11 @@ fn Document::next_id(self : Document) -> UInt64 {
 ///|
 /// Makes a change of joints and writes it into the design, or leaves the design as it was. `act`
 /// gives what it did, the parts it placed, whether they need no other solve, and what it deleted.
+/// Without `shifts`, as for a drive, captured positions stay as they are; otherwise where the parts
+/// stood before them moves along, so that they end where the joints put them.
 pub fn[T] Model::change_joints(
   self : Model,
+  shifts~ : Bool = true,
   act : (@joints.Setting, @joints.Assembly, UInt64) -> (
     T,
     @joints.Placed,
@@ -765,7 +768,7 @@ pub fn[T] Model::change_joints(
     Array[UInt64],
   ) raise @joints.JointError,
 ) -> T raise @joints.JointError {
-  self.or_restored(() => self.changed_joints(act))
+  self.or_restored(() => self.changed_joints(shifts, act))
 }
 
 ///|
@@ -797,6 +800,7 @@ fn[T] Model::or_restored(
 /// The change itself; the design may be left halfway when it fails.
 fn[T] Model::changed_joints(
   self : Model,
+  shifts : Bool,
   act : (@joints.Setting, @joints.Assembly, UInt64) -> (
     T,
     @joints.Placed,
@@ -811,16 +815,23 @@ fn[T] Model::changed_joints(
   self.design.write_missing_occurrences() catch {
     e => raise words(e)
   }
+  let held = self.run.document.has_captures()
+  if held {
+    self.captures_apply()
+  }
+  let before = self.run.document.occurrences.copy()
   let setting = self.joint_setting()
+  let old = self.joints()
   let (out, placed, settled, deleted) = act(
     setting,
-    self.joints(),
+    old,
     self.run.document.next_id(),
   )
   let moved : Map[UInt64, @joints.Mat] = Map([])
   for t in placed.written.transforms {
     moved[t.0] = t.1
   }
+  let bases = if held && shifts { moved_bases(before, moved) } else { [] }
   let mut assembly = placed.written.assembly
   let copies = self.copies_components()
   // SolidCraft solves once more when the design has changed.
@@ -831,15 +842,47 @@ fn[T] Model::changed_joints(
     }
     assembly = again.written.assembly
   }
+  // One joint fewer of several that keep the places from being known: the parts stay for now.
+  let on = (a : @joints.Assembly) => {
+    Set::from_iter(a.joints.iter().filter(j => !j.suppressed).map(j => j.id))
+  }
+  let stays = held &&
+    self.run.wanders is Some(_) &&
+    on(assembly).length() < on(old).length() &&
+    on(assembly).is_subset(on(old)) &&
+    self.run.document.wanderer(
+      setting,
+      assembly,
+      setting.solve(assembly, count=false).fixed,
+    )
+    is Some(_)
+  if stays {
+    moved.clear()
+  }
   self.design.write_joints(
     assembly.to_json(),
     moved.to_array().map(t => (t.0, t.1.columns())),
     deleted~,
+    captured=held,
+    bases=if stays { [] } else { bases },
   ) catch {
     e => raise words(e)
   }
   self.update() catch {
     e => raise words(e)
+  }
+  if held && !stays {
+    self.stands_as_written(before, moved)
+  }
+  if !shifts {
+    for i, j in old.joints {
+      if !self.undriven.contains(j.id) &&
+        assembly.joints.get(i) is Some(now) &&
+        now.id == j.id &&
+        now.values != j.values {
+        self.undriven[j.id] = (j.values, j.exprs.values)
+      }
+    }
   }
   let mut jointed : Set[UInt64] = Set([])
   if !self.joints().joints.is_empty() {
@@ -853,6 +896,112 @@ fn[T] Model::changed_joints(
     }
   }
   out
+}
+
+///|
+/// Refuses a change of joints where a position is captured past the marker, or where the parts
+/// can't be placed by those captured.
+fn Model::captures_apply(self : Model) -> Unit raise @joints.JointError {
+  let document = self.run.document
+  let past = document.features[Int32::min(
+    self.marker,
+    document.features.length(),
+  ):].any(f => f.kind == "capture_position")
+  if past {
+    raise @joints.NotCovered(
+      "a change of joints where a position is captured later in the timeline",
+    )
+  }
+  // A change may end what keeps the places from being known; it is refused after if it doesn't.
+  if !self.parts_known() && self.run.wanders is None {
+    raise @joints.NotCovered(
+      "a change of joints in a design whose captured positions can't be worked out",
+    )
+  }
+}
+
+///|
+/// Where the parts that move stood before the captured moves, so that these put them where the
+/// joints do (`adjust_base_for_direct_move`).
+fn moved_bases(
+  before : Array[Occurrence],
+  moved : Map[UInt64, @joints.Mat],
+) -> Array[(UInt64, Array[Array[Double]])] {
+  before.filter_map(o => {
+    guard o.base is Some(base) && moved.get(o.id) is Some(to) else {
+      return None
+    }
+    let next : Placement = { columns: to.columns(), }
+    let shifted = match o.transform.inverse() {
+      Some(back) => base.times(back.times(next))
+      None => next
+    }
+    Some((o.id, (if shifted.is_placement() { shifted } else { next }).columns))
+  })
+}
+
+///|
+/// Refuses the change just written when a part is elsewhere than the joints put it, or would be when
+/// the design is opened again with no joint to say so.
+fn Model::stands_as_written(
+  self : Model,
+  before : Array[Occurrence],
+  moved : Map[UInt64, @joints.Mat],
+) -> Unit raise @joints.JointError {
+  if self.wanderer() is Some(name) {
+    raise @joints.NotCovered(
+      "joints between \{name} and a part inside it whose position is captured, with which SolidCraft moves \{name} again each time the design is opened: delete or suppress one of these joints first",
+    )
+  }
+  self.captures_apply()
+  let refused = (name : String) => {
+    @joints.JointError::NotCovered(
+      "a change of joints after which the captured positions put \{name} elsewhere: capture its position first",
+    )
+  }
+  let now = self.run.document.occurrences
+  for o in before {
+    let to : Placement = match moved.get(o.id) {
+      Some(to) => { columns: to.columns(), }
+      None => o.transform
+    }
+    guard now.iter().find_first(n => n.id == o.id) is Some(n) &&
+      !to.moved_to(n.transform) else {
+      raise refused(o.name)
+    }
+  }
+  guard self.reopened() is Some(at) else { return }
+  let away = now.filter(o => {
+    at.get(o.id) is Some(at) && o.transform.moved_to(at)
+  })
+  if away.is_empty() {
+    return
+  }
+  // The parts that hang on such a joint, with those joined to them.
+  let loose = self.uncaptured_joints()
+  let joints = self.joints().joints.filter(j => !j.suppressed)
+  let told = Set([])
+  for j in joints {
+    if loose.contains(j.id) {
+      told.insert(j.a.occurrence)
+      told.insert(j.b.occurrence)
+    }
+  }
+  let mut count = 0
+  while told.length() > count {
+    count = told.length()
+    for j in joints {
+      if told.contains(j.a.occurrence) || told.contains(j.b.occurrence) {
+        told.insert(j.a.occurrence)
+        told.insert(j.b.occurrence)
+      }
+    }
+  }
+  for o in away {
+    if !told.contains(o.id) {
+      raise refused(o.name)
+    }
+  }
 }
 
 ///|
@@ -925,7 +1074,7 @@ pub fn Model::drive_joint(
   id : UInt64,
   to : @joints.Drive,
 ) -> @joints.Moved raise @joints.JointError {
-  self.change_joints((setting, assembly, _) => {
+  self.change_joints(shifts=false, (setting, assembly, _) => {
     let run = setting.drive_to(assembly, id, to)
     (run, run.placed, true, [])
   })

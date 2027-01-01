@@ -22,6 +22,95 @@ pub fn thicken(
   thickness : Double,
   symmetric : Bool,
 ) -> Made raise SurfacesError {
+  let flat = body.faces.map(plane_of_net)
+  let others = body.faces
+    .mapi((i, f) => {
+      flat[i] is None && f.surface is (Spline(..) | RationalSpline(..))
+    })
+    .any(x => x)
+  if others || flat.all(f => f is None) {
+    return thicken_faces(body, thickness, symmetric)
+  }
+  // Flat faces held as nets: thickened as the planes they are, and nets again in the end.
+  let planes = body.faces.mapi((i, f) => flat[i].unwrap_or(f))
+  let made = thicken_faces({ ..body, faces: planes, }, thickness, symmetric)
+  let faces = made.body.faces.mapi((i, f) => {
+    match made.faces.get(i) {
+      Some({ origins: [Face(face=k, ..) | Offset(face=k, ..)], .. }) if flat.get(
+          k,
+        )
+        is Some(Some(_)) => net_of_plane(f)
+      _ => f
+    }
+  })
+  { ..made, body: { ..made.body, faces, }, }
+}
+
+///|
+/// A flat face held as a net of four points, as the walls of curves that only move are, with its plane over the
+/// same (u, v); `None` for any other.
+fn plane_of_net(f : @brep.Face) -> @brep.Face? {
+  guard f.nurbs is None &&
+    f.surface
+    is Spline(
+      u_knots=[a, b, c, d],
+      v_knots=[p, q, r, t],
+      points=[[o, y], [x, z]],
+    ) &&
+    a == b &&
+    c == d &&
+    a < c &&
+    p == q &&
+    r == t &&
+    p < r else {
+    return None
+  }
+  let (u, v) = (x - o, y - o)
+  guard (z - o - u - v).len() <= 1.0e-9 && u.cross(v).len() > 0.0 else {
+    return None
+  }
+  let (u_axis, v_axis) = (u.scale(1.0 / (c - a)), v.scale(1.0 / (r - p)))
+  Some({
+    ..f,
+    surface: Plane(
+      origin=o - u_axis.scale(a) - v_axis.scale(p),
+      u_axis~,
+      v_axis~,
+    ),
+  })
+}
+
+///|
+/// The other way round (`plane_of_net`).
+fn net_of_plane(f : @brep.Face) -> @brep.Face {
+  guard f.nurbs is None && f.surface is Plane(origin~, u_axis~, v_axis~) else {
+    return f
+  }
+  let (u, v) = f.domain
+  guard u.0 < u.1 && v.0 < v.1 else { return f }
+  let point = (s : Double, t : Double) => {
+    origin + u_axis.scale(s) + v_axis.scale(t)
+  }
+  {
+    ..f,
+    surface: Spline(
+      u_knots=[u.0, u.0, u.1, u.1],
+      v_knots=[v.0, v.0, v.1, v.1],
+      points=[
+        [point(u.0, v.0), point(u.0, v.1)],
+        [point(u.1, v.0), point(u.1, v.1)],
+      ],
+    ),
+  }
+}
+
+///|
+/// `thicken`, with flat faces on planes.
+fn thicken_faces(
+  body : @brep.Brep,
+  thickness : Double,
+  symmetric : Bool,
+) -> Made raise SurfacesError {
   let net = Net::new(body.tolerance)
   let numbers = net.add(body, i => Some(same_face(0, i, Modified)))
   let count = net.uses()

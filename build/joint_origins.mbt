@@ -257,12 +257,26 @@ fn Seats::wall(
   p : @joints.FacePick,
 ) -> Patch raise Failure {
   let found = []
+  let mut doubt = false
   for b in self.bodies(component) {
+    let table = self.finder.table(b)
+    // Up to version 21 another face may have had this name: the pick tells.
+    if table.changed_places(p.face, p.pick) is Some(i) {
+      return self.patch(b, i)
+    }
+    doubt = doubt ||
+      (
+        table.faces.any(face => face.was(p.face)) &&
+        !table.on_named(p.face, p.pick)
+      )
     for q in self.patches(b) {
       if q.table.level(q.faces[0], p.face) is Some(level) && level.exactly() {
         found.push(q)
       }
     }
+  }
+  if doubt {
+    raise NotCovered("finding the face `\{elided(p.face)}` again")
   }
   guard found is [first, .. rest] else {
     if self.finder.unsure(p.face) {
@@ -788,7 +802,9 @@ fn Seats::edge_index(
   let table = self.finder.table(body)
   guard name is Some(name) else { return table.edge_at(pick) }
   // A joint has no notes to say that it goes by the pick.
-  let (found, said) = overhearing(() => table.locate_named(name, pick))
+  let (found, said) = overhearing(() => {
+    table.of_former_band(name, pick, table.locate_named(name, pick))
+  })
   match found {
     One(_) if !said.is_empty() =>
       raise NotCovered("finding the edge `\{elided(name)}` again")

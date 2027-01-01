@@ -178,12 +178,13 @@ fn Work::add(self : Work, n : Int32) -> Unit {
 
 ///|
 /// How near two meshes come and where, when within `limit`: 0 where they cross, and where one
-/// lies inside the other.
+/// lies inside the other if both are `closed`.
 fn mesh_gap(
   a : PlacedMesh,
   b : PlacedMesh,
   limit : Double,
   work : Work,
+  closed~ : Bool = true,
 ) -> (Double, @values.Vec3, @values.Vec3)? {
   let mut best : (Double, @values.Vec3, @values.Vec3)? = None
   let mut bound = limit
@@ -228,7 +229,7 @@ fn mesh_gap(
       return best
     }
   }
-  if a.bounds.meets(b.bounds) {
+  if closed && a.bounds.meets(b.bounds) {
     work.add(a.triangles.length() + b.triangles.length())
     for pair in [(a, b), (b, a)] {
       if pair.0.triangles.get(0) is Some(t) && inside(t.a, pair.1.triangles) {

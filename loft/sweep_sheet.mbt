@@ -194,18 +194,37 @@ fn Leg::sheet(
   }
   if self.arc is None && !square {
     // leaning on the path: the profile moved along it as it is
-    if along.abs() < 1.0e-6 && (chain.length() > 1 || chain_closes(chain)) {
-      raise Unsupported("a profile whose plane the path runs in")
+    // the path runs in the profile's plane
+    let within = along.abs() < 1.0e-6
+    let way = (c : @values.Seg2) => {
+      let (a, b) = (seg_start(c), seg_end(c))
+      plane.x.scale(b.x - a.x) + plane.y.scale(b.y - a.y)
+    }
+    if within && (chain.length() > 1 || chain_closes(chain)) {
+      // lines that all cross the path the same way, so that no wall lies on another or has no width
+      let first = way(at(chain, 0)).cross(self.leaving)
+      for c in chain {
+        let d = way(c)
+        if !(c is Line(..) &&
+          d.cross(self.leaving).dot(first) > 1.0e-6 * d.len() * first.len()) {
+          raise Unsupported("a profile whose plane the path runs in")
+        }
+      }
     }
     let joins = chain.mapi((i, s) => i > 0 && one_curve(chain[i - 1], s))
     let end = {
       ..plane,
       origin: plane.origin + self.leaving.scale(self.length),
     }
-    let made = loft_sheet([
-      Planar(plane~, segs=chain, joins~),
-      Planar(plane=end, segs=chain, joins~),
-    ])
+    // a wall for each curve, moved as it is: no even speeds where two run on and no wall over both, as a loft has
+    let made = loft_sheet(
+      [
+        Planar(plane~, segs=chain, joins~),
+        Planar(plane=end, segs=chain, joins~),
+      ],
+      faced=!within,
+      by_curve=true,
+    )
     let segments = made.segments.map(s => {
       match s {
         [a, b] if a == b => a
@@ -217,10 +236,19 @@ fn Leg::sheet(
         "an aslant sweep whose walls don't follow the profile's sides",
       )
     }
-    return {
+    let walls : Walls = {
       brep: { ..made.brep, edges: with_lines(made.brep, chain, segments), },
       segments,
     }
+    // There no side is the plane's normal's: SolidCraft's walls face the way their curve runs crossed with
+    // the path (measured by what thickening them adds).
+    if within &&
+      at(segments, 0) is [k, ..] &&
+      chain.get(k) is Some(c) &&
+      wall_facing(walls.brep, 0).dot(way(c).cross(self.leaving)) < 0.0 {
+      return walls.turned_over()
+    }
+    return walls
   }
   let turned = (own_sides : Bool) => {
     try {
@@ -397,7 +425,7 @@ fn Route::turns_over(
     }
     let plane = self.planes[i]
     if g.arc is None {
-      straight = plane.normal().dot(g.leaving) < 0.0
+      straight = plane.normal().dot(g.leaving) < -1.0e-6
       if first is None {
         first = Some(straight)
       }
@@ -439,11 +467,14 @@ fn Route::turns_over(
 
 ///|
 /// The bodies sewn into one, each face with the segments it had.
-fn sewn_walls(parts : Array[Walls]) -> Walls raise LoftError {
+fn sewn_walls(
+  parts : Array[Walls],
+  within~ : Double = 1.0e-6,
+) -> Walls raise LoftError {
   if parts is [only] {
     return only
   }
-  let made = @surfaces.stitch(parts.map(p => p.brep), 1.0e-6) catch {
+  let made = @surfaces.stitch(parts.map(p => p.brep), within) catch {
     e => raise sheet_trouble(e)
   }
   let segments = []
@@ -481,92 +512,6 @@ fn sewn_along(parts : Array[Walls], route : Route) -> Walls raise LoftError {
 fn Leg::apart(self : Leg, plane : @values.Plane) -> Double {
   let n = plane.normal()
   (plane.origin - self.start).dot(n) / self.leaving.dot(n)
-}
-
-///|
-/// Refuses a profile so far ahead of its path or behind it that the original's stretches of wall,
-/// carried on past each corner by a share of the profile's reach, would not all get to its mitre.
-fn Route::refuse_apart(
-  self : Route,
-  plane : @values.Plane,
-  chains : Array[Array[@values.Seg2]],
-) -> Unit raise LoftError {
-  let head = at(self.legs, 0)
-  let off = (head.start - plane.origin).dot(plane.normal()).abs()
-  let apart = off > 1.0e-7
-  let leans = (i : Int32) => {
-    let (n, d) = (self.planes[i].normal(), at(self.legs, i).leaving)
-    n.cross(d).len() > 1.0e-6 * n.len() * d.len()
-  }
-  if !apart && !Array::makei(self.legs.length(), i => i).iter().any(leans) {
-    return
-  }
-  let points = []
-  for chain in chains {
-    points.append(hull_of({ outer: { segs: chain, }, holes: [], }))
-  }
-  let mut reach = 0.0
-  for q in points {
-    reach = fmax(reach, distance(plane.to_world(q), head.start))
-  }
-  let past = (a : @values.Vec3, b : @values.Vec3) => {
-    reach * (a.cross(b).len() / (1.0 + a.dot(b))) * 1.1 +
-    reach * 1.0e-3 +
-    1.0e-6
-  }
-  let mut held = !(apart && self.closed)
-  let mut short = false
-  for i in 1..<self.legs.length() {
-    if self.joints[i] is Some({ corner: true, .. }) && (apart || leans(i)) {
-      let (g, h) = (at(self.legs, i - 1), at(self.legs, i))
-      let over = past(g.arriving, h.leaving)
-      for q in points {
-        let p = self.planes[i - 1].to_world(q) + g.leaving.scale(g.length)
-        if g.arc is Some(_) ||
-          h.arc is Some(_) ||
-          ahead(self.joints[i], p, g.leaving) > over ||
-          ahead(self.joints[i], self.planes[i].to_world(q), h.leaving) < -over {
-          if leans(i) {
-            short = true
-          } else {
-            held = false
-          }
-        }
-      }
-    }
-  }
-  if short {
-    raise Unsupported("a profile leaning on a path with a corner")
-  }
-  if !held {
-    raise Unsupported("a profile drawn ahead of its path or behind it")
-  }
-}
-
-///|
-/// Refuses a line of the path too short for the mitres at its ends.
-fn refuse_short(
-  g : Leg,
-  plane : @values.Plane,
-  chain : Array[@values.Seg2],
-  before : Passing?,
-  after : Passing?,
-) -> Unit raise LoftError {
-  if g.arc is Some(_) {
-    return
-  }
-  let d = g.leaving
-  for q in hull_of({ outer: { segs: chain, }, holes: [], }) {
-    let p = plane.to_world(q)
-    let left = g.length +
-      ahead(after, p + d.scale(g.length), d) -
-      ahead(before, p, d)
-    if !(left > 2.0 * BODY_TOL) {
-      raise Unsupported(
-        "a line of the path too short for the mitres at its ends",
-      )
-    }
-  }
 }
 
 ///|
@@ -644,6 +589,7 @@ fn solid_walls(
   own : Array[Int32?],
   backwards : Bool,
   one_curve : (@values.Seg2, @values.Seg2) -> Bool,
+  named : (Int32) -> Bool,
 ) -> Walls raise LoftError {
   let on = runs_on([outline]).mapi((i, runs) => {
     let one = (outline.segs.get(i), outline.segs.get(i + 1))
@@ -669,7 +615,7 @@ fn solid_walls(
     match made.faces.get(i) {
       Some(Side(segment~, piece~)) if own.get(segment) is Some(Some(k)) => {
         let names = []
-        if piece == 0 {
+        if named(piece) {
           names.push(k)
           for i = segment; on.get(i).unwrap_or(false); i = i + 1 {
             if own.get(i + 1) is Some(Some(k)) {
@@ -711,12 +657,14 @@ fn solid_walls(
 }
 
 ///|
-/// The walls of a chain along a path with a spline.
+/// The walls of a chain along a path with a spline; those along the pieces of the path that `named` says are
+/// known by the segments they come from.
 fn spline_walls(
   plane : @values.Plane,
   chain : Array[@values.Seg2],
   path : Array[@dress.PathPiece],
   one_curve : (@values.Seg2, @values.Seg2) -> Bool,
+  named~ : (Int32) -> Bool = k => k == 0,
 ) -> Walls raise LoftError {
   let n = chain.length()
   if chain_closes(chain) {
@@ -728,6 +676,7 @@ fn spline_walls(
         Array::makei(n, k => Some(k)),
         false,
         one_curve,
+        named,
       )
     } else {
       solid_walls(
@@ -737,6 +686,7 @@ fn spline_walls(
         Array::makei(n, k => Some(n - 1 - k)),
         true,
         one_curve,
+        named,
       )
     }
   }
@@ -744,7 +694,7 @@ fn spline_walls(
     "an open chain without room beside it, along a spline path",
   )
   for one in beside(chain) {
-    return solid_walls(plane, one.0, path, one.1, one.2, one_curve) catch {
+    return solid_walls(plane, one.0, path, one.1, one.2, one_curve, named) catch {
       e => {
         why = e
         continue
@@ -787,8 +737,13 @@ pub fn sweep_sheet(
     if (start - plane.origin).dot(plane.normal()).abs() > 1.0e-7 {
       raise Unsupported("a profile drawn ahead of its path or behind it")
     }
+    let runs = smooth_runs_of(path)
     for chain in chains {
-      bodies.push(counted(spline_walls(plane, chain, path, one_curve), first))
+      let made = match runs {
+        Some(runs) => cornered_walls(plane, chain, runs, one_curve)
+        None => spline_walls(plane, chain, path, one_curve)
+      }
+      bodies.push(counted(made, first))
       first = first + chain.length()
     }
     return sewn_walls(bodies)
@@ -808,8 +763,15 @@ pub fn sweep_sheet(
     }
   }
   let legs = joined_legs(legs)
+  let start = at(legs, 0).start
   let route = route_of(plane, legs)
-  route.refuse_apart(plane, chains)
+  if route.closed &&
+    (at(route.legs, 0).start - at(route.planes, 0).origin)
+    .dot(at(route.planes, 0).normal())
+    .abs() >
+    1.0e-7 {
+    raise Unsupported("a profile drawn ahead of its path or behind it")
+  }
   for chain in chains {
     let round = route.legs is [{ arc: Some(_), .. }]
     // on past a corner at the start of a closed path too
@@ -819,24 +781,62 @@ pub fn sweep_sheet(
       lines
     }
     let over = !round && route.turns_over(chain, one_curve, lines)
+    let reach = reach_of(plane, chain, start)
+    let mut open = false
     let parts = []
+    let mut done = -1
+    // before which of the parts nothing is sewn: two walls run on past the corner there already
+    let apart = []
     for i, g in route.legs {
+      if i <= done {
+        continue
+      }
       let (before, after) = (route.joints[i], route.joints[i + 1])
       let here = route.planes[i]
-      refuse_short(g, here, chain, before, after)
-      let made = g.sheet(here, chain, one_curve, own_sides=round)
-      let made = if over { made.turned_over() } else { made }
-      let made = made.on_own_nets(here, chain, g)
-      let brep = match g.arc {
-        None => {
-          let part : Part = { brep: made.brep, origins: [], }
-          part.mitred(
-            { ..g, start: g.start + g.leaving.scale(g.apart(here)), },
-            before,
-            after,
-          ).brep
+      let finished = (made : Walls, here : @values.Plane, g : Leg) => {
+        let made = if over { made.turned_over() } else { made }
+        made.on_own_nets(here, chain, g)
+      }
+      if route.bent_stretch(i) is Some(last) {
+        open = true
+        done = last
+        let (made, from, to) = route.along_bends(
+          i, last, chain, one_curve, reach, finished,
+        )
+        if (from || to) && route.closed {
+          raise Unsupported("a closed path with a corner that cuts no wall")
         }
-        Some(_) => made.brep
+        if from && !parts.is_empty() {
+          apart.push(parts.length())
+        }
+        parts.push(counted(made, first))
+        if to {
+          apart.push(parts.length())
+        }
+        continue
+      }
+      let past = route.carried_on(i, reach)
+      let made = if route.wants_cutting(i, chain, past) {
+        open = true
+        g.past_corners(here, chain, one_curve, before, after, past, finished)
+      } else {
+        let made = finished(
+          g.sheet(here, chain, one_curve, own_sides=round),
+          here,
+          g,
+        )
+        let brep = match g.arc {
+          None => {
+            let part : Part = { brep: made.brep, origins: [], }
+            part.mitred(
+              { ..g, start: g.start + g.leaving.scale(g.apart(here)), },
+              before,
+              after,
+            ).brep
+          }
+          Some(_) => made.brep
+        }
+        { ..made, brep, }
       }
       // the original finds the walls' segments where a smooth stretch starts
       let starts = match before {
@@ -846,7 +846,7 @@ pub fn sweep_sheet(
       parts.push(
         counted(
           {
-            brep,
+            ..made,
             segments: if starts {
               made.segments
             } else {
@@ -858,7 +858,21 @@ pub fn sweep_sheet(
       )
     }
     first = first + chain.length()
-    let made = sewn_along(parts, route)
+    let made = if !apart.is_empty() {
+      let groups = []
+      let mut from = 0
+      for to in [..apart, parts.length()] {
+        if to > from {
+          groups.push(sewn_walls(parts[from:to].to_owned()))
+          from = to
+        }
+      }
+      beside_each_other(groups)
+    } else if open {
+      sewn_walls(parts)
+    } else {
+      sewn_along(parts, route)
+    }
     let brep = @surfaces.faced_by_nets(made.brep) catch {
       e => raise sheet_trouble(e)
     }

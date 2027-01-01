@@ -186,3 +186,113 @@ test "a file that another field of a drawing names stays" {
   third.set_drawings([other])
   assert_eq(@design.Design::open(third.save()).drawings(), [other])
 }
+
+///|
+/// The fields of the first drawing in the order they are written.
+fn written_order(design : @design.Design) -> Array[String] raise {
+  guard! @design.Design::open(design.save()).drawings() is [Object(fields), ..]
+  fields.keys().collect()
+}
+
+///|
+/// A design with a body, whose drawing version 21.2 wrote.
+fn with_old_drawing() -> @design.Design raise {
+  let one = first.stringify()
+  @design.Design::open(
+    @utf8.encode(
+      "{\"format\":\"solidcraft/99\",\"name\":\"Part\",\"units\":\"mm\",\"params\":[],\"features\":[{\"id\":3,\"name\":\"Box1\",\"suppressed\":false,\"body_names\":[\"Plate\"],\"requested_body_names\":[\"Plate\"],\"type\":\"box\",\"corner\":[0,0,0],\"length\":\"10\",\"width\":\"6\",\"height\":\"2\",\"operation\":\"new_body\"}],\"next_id\":4,\"drawings\":[\{one}]}",
+    ),
+  )
+}
+
+///|
+test "a drawing is marked as looked at only when it was" {
+  let design = with_old_drawing()
+  assert_eq(written_order(design), ["format", "id", "name"])
+  // Another name of a body goes into the drawings, without a look at the walls they are on.
+  design.rename_body({
+    old: "Plate",
+    name: "Panel",
+    maker: 3,
+    slot: Made(0),
+    own: InOrder(["Plate"]),
+    held: [],
+    from: 0,
+    along: Map([]),
+  })
+  assert_eq(written_order(design), ["format", "id", "name"])
+  design.set_drawings(design.drawings(), checked=false)
+  assert_eq(written_order(design), ["format", "id", "name"])
+  design.set_drawings(design.drawings())
+  assert_eq(written_order(design), ["id", "format", "name"])
+  // The mark stays when a body is renamed later.
+  design.set_drawings(design.drawings(), checked=false)
+  assert_eq(written_order(design), ["id", "format", "name"])
+}
+
+///|
+test "a drawing that can't be read doesn't keep a design from being saved" {
+  let broken = b"{\"format\": \"solidcraft-drawing/32\", \"id\": "
+  let packed = (drawing : Bytes) => {
+    @zip.write([
+      ("container.json", b"{\"format\":\"solidcraft-container/1\"}"[:]),
+      ("document.json", @utf8.encode(plain)[:]),
+      ("drawings/0000000000001.json", drawing[:]),
+      ("cache/model.json", b"{}"[:]),
+    ])
+  }
+  let saved = (drawing : Bytes) => {
+    let design = @design.Design::open(packed(drawing))
+    design.change_units("in") |> ignore
+    let archive = @zip.Archive::open(design.save())
+    guard! archive.entries
+      .iter()
+      .find_first(e => e.name.has_prefix("drawings/"))
+      is Some(entry)
+    archive.read(entry, 1 << 20)
+  }
+  assert_eq(saved(broken), broken)
+  // One that can be read is marked: the cache that told SolidCraft wrote it is gone.
+  assert_true(
+    @utf8.decode(saved(@utf8.encode(first.stringify()))).has_prefix(
+      "{\n  \"id\"",
+    ),
+  )
+}
+
+///|
+/// The fields of the drawing in the package that a plain file becomes with a canvas in it.
+fn order_in_package(plain_file : String) -> Array[String] raise {
+  let design = @design.Design::open(@utf8.encode(plain_file))
+  design.set_canvases([canvas_on(1, canvas_picture, "png")], files=[
+    (@design.canvas_file(canvas_picture, "png"), canvas_picture),
+  ])
+  let archive = @zip.Archive::open(design.save())
+  guard! archive.entries.iter().find_first(e => e.name.has_prefix("drawings/"))
+    is Some(entry)
+  guard! @json.parse(@utf8.decode(archive.read(entry, 1 << 20)))
+    is Object(fields)
+  fields.keys().collect()
+}
+
+///|
+test "who wrote a plain file's drawing is still known when it becomes a package" {
+  let file = (drawings : String) => {
+    "{\n  \"format\": \"solidcraft/70\",\n  \"name\": \"Part\",\n  \"features\": [],\n  \"drawings\": \{drawings}\n}"
+  }
+  let by_solidcraft =
+    #|[
+    #|    {
+    #|      "format": "solidcraft-drawing/32",
+    #|      "id": "0000000000001",
+    #|      "name": "One",
+    #|      "at": [210.0, 148.5]
+    #|    }
+    #|  ]
+  let by_this_page =
+    #|[{"format":"solidcraft-drawing/32","id":"0000000000001","name":"One","at":[210.0,148.5]}]
+  assert_eq(order_in_package(file(by_solidcraft)), [
+    "id", "format", "name", "at",
+  ])
+  assert_eq(order_in_package(file(by_this_page)), ["format", "id", "name", "at"])
+}

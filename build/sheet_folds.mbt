@@ -71,12 +71,46 @@ fn Run::sheet_under(
 }
 
 ///|
+const BORED : String = "a hole drilled along the panel"
+
+///|
+/// The outline of a bore's tool seen square to the panel it lies in.
+fn bore_sides(tool : @brep.Brep) -> Array[@values.Seg2] {
+  for face in tool.faces {
+    guard face.surface is Cylinder(frame~, radius~) else { continue }
+    let axis = frame.x_axis.cross(frame.y_axis)
+    let along = tool.vertices.map(v => (v.point - frame.origin).dot(axis))
+    let lo = along.iter().fold(init=@double.infinity, (m, s) => fmin(m, s))
+    let hi = along.iter().fold(init=@double.neg_infinity, (m, s) => fmax(m, s))
+    let at = (s : Double, side : Double) => {
+      @values.vec2(
+        frame.origin.x + axis.x * s - axis.y * side,
+        frame.origin.y + axis.y * s + axis.x * side,
+      )
+    }
+    let corners = [
+      at(lo, -radius),
+      at(hi, -radius),
+      at(hi, radius),
+      at(lo, radius),
+    ]
+    return Array::makei(4, i => {
+      @values.Seg2::Line(a=corners[i], b=corners[(i + 1) % 4])
+    })
+  }
+  []
+}
+
+///|
 /// How far each pocket of a sheet reaches in its panel's chart.
 fn Metal::footprints(
   self : Metal,
   body : @brep.Brep,
 ) -> Array[@sheetmetal.Footprint] raise Failure {
   self.pockets.map(p => {
+    if p.turn is Along {
+      return { panel: p.panel, edges: bore_sides(p.tool.brep), what: BORED, }
+    }
     let chart = self.chart(p.panel)
     let tool = p.tool.at(chart)
     guard chart.inverse() is Some(back) &&
@@ -393,12 +427,28 @@ fn Run::fold_sheet(
       }),
     },
     () => {
-      let (made, panels) = make(footprints)
+      let (made, panels) = make(footprints) catch {
+        Refused(why) if why.contains(BORED) =>
+          raise @sheetmetal.SheetError::NotCovered("a fold across \{BORED}")
+        e => raise e
+      }
       on = panels
       made
     },
   )
   let name = self.bodies[i].name
+  // SolidCraft's bore stays with the part it was in, and so misses the one that folds.
+  let made = match made.metal {
+    Some(now) if now.pockets
+      .iter()
+      .zip(metal.pockets.iter())
+      .any(p => p.0.turn is Along && p.0.panel != p.1.panel) => {
+      let said = "`\{name}`: \{BORED} goes with the side that folds; SolidCraft loses it there"
+      self.notes.push(said)
+      { ..made, metal: Some({ ..now, remark: Some(said), }), }
+    }
+    _ => made
+  }
   self.change(i, made)
   if made.said.contains(@sheetmetal.ALIKE_SIDES) {
     self.leave(

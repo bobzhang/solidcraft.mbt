@@ -1023,7 +1023,7 @@ test "flanges that don't lie clear in their hole are not covered" {
       "overlap in the flat",
     ),
   )
-  // with no relief its sides stay joined to the plate
+  // with no relief its sides would stay joined to the plate
   let r = { ..rule(2.0, 1.0, k=0.5), relief_width: 0.0, }
   let bare = @sheetmetal.base(
     r,
@@ -1036,7 +1036,7 @@ test "flanges that don't lie clear in their hole are not covered" {
   )
   assert_eq(
     refusal(() => bare.sheet.flange([bottom], height=20.0, feature="F3")),
-    "not supported yet: a bend end with no relief beside more of its panel",
+    "not supported yet: a flange in a hole that touches the sheet beside it when laid flat",
   )
 }
 

@@ -93,7 +93,14 @@ fn Bodies::part(
   match
     self.parts
     .iter()
-    .find_first(p => p.name == body && p.feature == feature && p.path == path) {
+    .find_first(p => {
+      p.name == body &&
+      p.feature == feature &&
+      (
+        p.path == path ||
+        (path.is_empty() && p.path.iter().all(id => self.firsts.contains(id)))
+      )
+    }) {
     Some(part) => part
     None =>
       raise Invalid(
@@ -127,6 +134,14 @@ fn Bodies::matching(
   let key = "\{part.name}\n\{name}"
   if self.chosen.get(key) is Some(i) {
     return { part, named, pieces: [i], whole: true, }
+  }
+  if self.until_21 && named.number_until_21(name) {
+    let maybe = named.maybe_until_21(name)
+    guard maybe is [first, ..] else {
+      raise Invalid("edge `\{name}` no longer exists")
+    }
+    self.doubtful[key] = maybe
+    return { part, named, pieces: [first], whole: true, }
   }
   match named.find(name) {
     One(i, ..) => {
@@ -557,6 +572,17 @@ fn Measured::same(self : Measured, other : Measured) -> Bool {
   }) &&
   reach(self.reach.0, other.reach.0) &&
   reach(self.reach.1, other.reach.1)
+}
+
+///|
+/// Whether two readings measure between the same places of a view, at whatever depth.
+fn Measured::same_on(self : Measured, other : Measured, basis : Plane) -> Bool {
+  self.points.length() == other.points.length() &&
+  Array::makei(self.points.length(), i => i).all(i => {
+    let p = self.points[i]
+    (to_local(basis, p) - to_local(basis, other.points[i])).len() <=
+    point_tolerance(p) * 10.0
+  })
 }
 
 ///|

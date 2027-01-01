@@ -73,17 +73,27 @@ fn dropped(
   y : @values.Vec3,
 ) -> @brep.Curve2 raise LoftError {
   let c = edge_curve(e)
+  // the edge's own stretch of its curve
+  let (knots, points) = if c.degree >= 0 &&
+    c.knots.get(c.degree) == Some(e.interval.0) &&
+    c.knots.get(c.points.length()) == Some(e.interval.1) {
+    (c.knots, c.points)
+  } else {
+    @nurbs.segment(c.degree, c.knots, c.points, e.interval.0, e.interval.1) catch {
+      e => raise Failed("an edge's stretch of its curve: \{e}")
+    }
+  }
   let (xx, yy) = (x.dot(x), y.dot(y))
   let foot = (h : @geom.HPoint) => {
     let p = v3(h.x / h.w, h.y / h.w, h.z / h.w) - origin
     v2(p.dot(x) / xx, p.dot(y) / yy)
   }
-  if c.points.iter().all(h => h.w == 1.0) {
-    Spline(knots=c.knots, points=c.points.map(foot))
+  if points.iter().all(h => h.w == 1.0) {
+    Spline(knots~, points=points.map(foot))
   } else {
     RationalSpline(
-      knots=c.knots,
-      homogeneous=c.points.map(h => {
+      knots~,
+      homogeneous=points.map(h => {
         let p = foot(h)
         v3(p.x * h.w, p.y * h.w, h.w)
       }),
@@ -314,12 +324,14 @@ fn as_net(f : @brep.Face) -> @brep.Face {
 
 ///|
 /// The walls with those that lie in one plane on both sides of a corner made one, as the
-/// original's union makes them: `folds` are the edges in the corners' mitres.
+/// original's union makes them: `folds` are the edges in the corners' mitres. An edge of `beside` goes where the
+/// walls on both sides of it have become one over a mitre.
 fn flattened(
   edges : Array[@brep.Edge],
   walls : Array[(@brep.Face, Bool, FaceOrigin)],
   folds : Array[Int32],
   own : Array[Bool],
+  beside~ : Array[Int32] = [],
 ) -> Array[(@brep.Face, Bool, FaceOrigin)] raise LoftError {
   let alone = (i : Int32) => {
     let w = walls[i]
@@ -369,6 +381,11 @@ fn flattened(
       up[x] = y
     }
   }
+  for e in beside {
+    if at(on, e) is [i, j] && root(i) == root(j) {
+      gone[e] = true
+    }
+  }
   let out = []
   for i, w in walls {
     if root(i) != i {
@@ -384,11 +401,20 @@ fn flattened(
       out.push(alone(i))
       continue
     }
-    // of the side of the profile any of them is known to be
-    let origin = match
-      group.iter().find_first(g => !(g.2 is Side(segments=[], ..))) {
-      Some(g) => g.2
-      None => w.2
+    // of the sides of the profile the one that stands for the most of them is known to be
+    let mut origin = w.2
+    let mut most = 0
+    for g in group {
+      if g.2 is Side(segments~, ..) {
+        let n = segments.fold(init=0, (n, s) => n + s.length())
+        if n > most {
+          most = n
+          origin = g.2
+        }
+      } else if most == 0 {
+        most = 1
+        origin = g.2
+      }
     }
     out.push((flat_face(edges, group, gone), w.1, origin))
   }

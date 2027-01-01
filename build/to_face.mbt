@@ -106,6 +106,13 @@ fn Run::end_face(
     let found = []
     for b, body in self.bodies {
       guard EdgeTable::of(body.shape) is Some(table) else { return None }
+      let p = into_body(back.times(self.world(body)), object.point)
+      if table.only_side(name, p) is Some(only) {
+        for i in only {
+          found.push((b, i))
+        }
+        continue
+      }
       for i in 0..<table.brep.faces.length() {
         if table.level(i, name) is Some(l) {
           if !l.exactly() {

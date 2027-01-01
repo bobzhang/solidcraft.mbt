@@ -380,6 +380,87 @@ fn surface_fields(
       fields["measured_spacing"] = true
       Some((0, 1))
     }
+    "edit_face" => {
+      // Without the name of the face, which the step doesn't take yet: it is found by its point.
+      let (body, at, _) = pick_on(s, given.get("face"), "the face to edit")
+      guard vec(Some(at)) is Some(point) else { raise Unfit("Pick the face.") }
+      let moves = []
+      for one in list_of(given.get("moves")) {
+        guard one is { "at": [Number(i, ..), Number(j, ..)], "by": by, .. } &&
+          vec(Some(by)) is Some(by) else {
+          raise Unfit("A point has no way to go.")
+        }
+        moves.push(((i.to_int(), j.to_int()), by))
+      }
+      if moves.is_empty() {
+        raise Unfit("Drag a point, or type how far it goes.")
+      }
+      let start = s.model.edit_face_start(
+        body.name,
+        point,
+        moves,
+        locks=locks_in(given),
+        freeform=given.get("freeform") is Some(True),
+      ) catch {
+        _ =>
+          raise Unfit(
+            "The points can't be moved like that: one of them is held, or none goes anywhere.",
+          )
+      }
+      for key, value in start {
+        fields[key] = value
+      }
+      Some((0, 0))
+    }
+    "surface_rebuild" | "surface_fair" => {
+      let faces = picks_on(s, given.get("on_faces"), "faces of a surface")
+      fields["body"] = Json::string(faces.body)
+      let count = (name : String, what : String, least : Int32, most : Int32) => {
+        let n = @string.parse_int(typed(given, name).trim()) catch { _ => -1 }
+        guard n >= least && n <= most else {
+          raise Unfit("\{what}: from \{least} to \{most}.")
+        }
+        Json::number(n.to_double())
+      }
+      if kind == "surface_rebuild" {
+        fields["faces"] = Json::array(faces.points)
+        fields["degree"] = {
+          "u": count("degree_u", "The degree", 1, 16),
+          "v": count("degree_v", "The degree", 1, 16),
+        }
+        fields["spans"] = {
+          "u": count("spans_u", "The spans", 1, 4095),
+          "v": count("spans_v", "The spans", 1, 4095),
+        }
+        if typed(given, "continuity") == "g0" {
+          fields["continuity"] = "g0"
+        }
+        fields["tolerance"] = Json::string(typed(given, "tolerance"))
+      } else {
+        if typed(given, "take") != "all" {
+          fields["faces"] = Json::array(faces.points)
+        }
+        let strength = @string.parse_double(typed(given, "strength").trim()) catch {
+          _ => 0.0
+        }
+        guard strength > 0.0 && strength <= 1.0 else {
+          raise Unfit("The strength is above 0 and at most 1.")
+        }
+        fields["strength"] = Json::number(strength)
+        fields["iterations"] = count("iterations", "The steps", 1, 1000)
+        fields["keep_edges"] = Json::boolean(typed(given, "edges") != "move")
+        fields["tolerance"] = Json::string(
+          match typed(given, "tolerance").trim() {
+            "" => thousandth_of(s, given.get("on_faces"))
+            text => text.to_owned()
+          },
+        )
+      }
+      if fields.contains("faces") && some_names(faces.names) is Some(names) {
+        fields["face_names"] = names
+      }
+      Some((1, 0))
+    }
     "unstitch" | "reverse_normal" => {
       let faces = picks_on(s, given.get("on_faces"), "faces of a surface")
       fields["body"] = Json::string(faces.body)
@@ -719,6 +800,52 @@ fn surface_form(
         }),
       )
     }
+    "surface_rebuild" | "surface_fair" => {
+      let body = text_of(fields.get("body"))
+      if list_of(fields.get("faces")) is [] {
+        put("take", "all")
+        values["on_faces"] = match some_face(s, body) {
+          Some(face) => Json::array([face])
+          None => []
+        }
+      } else {
+        put("take", "faces")
+        let names = list_of(fields.get("face_names"))
+        all("on_faces", fields.get("faces"), (at, i) => {
+          let name = names.get(i).map_or("", n => text_of(Some(n)))
+          face_again(s, body, Some(at), name)
+        })
+      }
+      given("tolerance")
+      let count = (name : String, of : Json?, otherwise : Double) => {
+        put(
+          name,
+          match of {
+            Some(Number(n, ..)) => "\{n}"
+            _ => "\{otherwise}"
+          },
+        )
+      }
+      if kind == "surface_rebuild" {
+        for what in ["degree", "spans"] {
+          let both = object_of(fields.get(what))
+          count("\{what}_u", both.get("u"), 3.0)
+          count("\{what}_v", both.get("v"), 3.0)
+        }
+        put("continuity", text_or(fields.get("continuity"), "keep"))
+      } else {
+        count("strength", fields.get("strength"), 1.0)
+        count("iterations", fields.get("iterations"), 1.0)
+        put(
+          "edges",
+          if fields.get("keep_edges") is Some(False) {
+            "move"
+          } else {
+            "keep"
+          },
+        )
+      }
+    }
     "unstitch" | "reverse_normal" => {
       let body = text_of(fields.get("body"))
       if list_of(fields.get("faces")) is [] {
@@ -758,4 +885,107 @@ fn some_face(s : Session, name : String) -> Json? {
     }
   }
   None
+}
+
+///|
+/// A thousandth of the size of the body picked, the diagonal of the box around it, as a length
+/// with six decimals of a millimetre.
+fn thousandth_of(s : Session, picked : Json?) -> String raise Unfit {
+  guard picked is Some(Array([one, ..])) else {
+    raise Unfit("Pick faces of a surface.")
+  }
+  let (shown, brep) = body_of(s, Some(one))
+  let (low, high) = match shown.bounds() {
+    Some(box) => box
+    // Freeform faces have no exact box: that of their triangles.
+    None => {
+      let found = @tess.measure(brep) catch {
+        _ => raise Unfit("Say how far the surface may move.")
+      }
+      (found.min, found.max)
+    }
+  }
+  let far = ((high - low).len() * 1000.0).round() / 1.0e6
+  let text = "\{far.max(1.0e-6)}"
+  if s.units() == "mm" {
+    text
+  } else {
+    "\{text} mm"
+  }
+}
+
+///|
+/// What stays along the sides of a face that is edited: `locks`, `{u_min, u_max, v_min, v_max}`,
+/// each "g0", "g1" or "g2", or free.
+fn locks_in(given : Map[String, Json]) -> @network.Locks {
+  let locks = object_of(given.get("locks"))
+  let rows = (side : String) => {
+    match text_of(locks.get(side)) {
+      "g0" => 1
+      "g1" => 2
+      "g2" => 3
+      _ => 0
+    }
+  }
+  {
+    u_min: rows("u_min"),
+    u_max: rows("u_max"),
+    v_min: rows("v_min"),
+    v_max: rows("v_max"),
+  }
+}
+
+///|
+/// The control points that Edit Face moves, of the face picked, `{face, freeform}`:
+/// `{degree, count, points, ties}`, `points[i][j]` in mm and `ties` the places that are one point,
+/// or `{error}`, with `freeform` true where the face can be edited once it is made freeform.
+#export_name("edit_face_net")
+pub fn edit_face_net(text : String) -> String {
+  let mut could = false
+  let answer : Json = try {
+    guard session.val is Some(s) && @json.parse(text) is Object(asked) else {
+      raise Unfit("No design is open.")
+    }
+    let (body, at, _) = pick_on(s, asked.get("face"), "the face to edit")
+    guard vec(Some(at)) is Some(point) else { raise Unfit("Pick the face.") }
+    let net = s.model.face_net(
+      body.name,
+      point,
+      freeform=asked.get("freeform") is Some(True),
+    ) catch {
+      _ => {
+        could = asked.get("freeform") != Some(true) &&
+          (try {
+            s.model.face_net(body.name, point, freeform=true) |> ignore
+            true
+          } catch {
+            _ => false
+          })
+        raise Unfit(
+          if could {
+            ""
+          } else {
+            "This face has no points to drag: it is trimmed, or it is a rounding."
+          },
+        )
+      }
+    }
+    {
+      "degree": [whole(net.degree.0), whole(net.degree.1)],
+      "count": [whole(net.points.length()), whole(net.points[0].length())],
+      "points": Json::array(
+        net.points.map(row => Json::array(row.map(point_json))),
+      ),
+      "ties": Json::array(
+        net.ties.map(g => Json::array(g.map(p => [whole(p.0), whole(p.1)]))),
+      ),
+    }
+  } catch {
+    e =>
+      Json::object({
+        "error": Json::string(reason(e)),
+        "freeform": Json::boolean(could),
+      })
+  }
+  answer.stringify()
 }

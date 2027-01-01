@@ -1164,7 +1164,7 @@ fn Cap::touch(self : Cap, s : Srf) -> (Node, Double)? raise BooleanError {
   if s is Cap(w) {
     thin = dmin(thin, 0.05 * w.least)
   }
-  Some(({ p, ways, }, dmin(thin, 0.05 / dmax(most, 1.0e-3))))
+  Some(({ p, ways, stub: None, }, dmin(thin, 0.05 / dmax(most, 1.0e-3))))
 }
 
 ///|
@@ -1183,6 +1183,19 @@ fn Cap::same(self : Cap, o : Cap, region : Box, eps : Double) -> Bool? {
         let k = f.n.dot(a.foot(c.c).n)
         if k.abs() < 0.99 {
           return None
+        }
+        // (a cap and its mirror image cross through the middles: the points beside them)
+        for at in cell_probes {
+          let p = a.skin.patches[c.patch].jet(
+              c.s0 + at.0 * (c.s1 - c.s0),
+              c.t0 + at.1 * (c.t1 - c.t0),
+            ).p
+          if region.holds(p, 0.0) {
+            let f = b.foot(p)
+            if !(f.far <= eps) && f.past <= 0.0 {
+              return None
+            }
+          }
         }
         seen += 1
         if side == 0.0 {

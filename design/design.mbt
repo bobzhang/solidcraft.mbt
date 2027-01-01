@@ -49,6 +49,11 @@ pub struct Design {
   /// Files for the package that were given with drawings, by name. Which of them go into it, the
   /// drawings say as it is saved.
   priv files : Map[String, Bytes]
+  /// Whether it has been told which walls its drawings are on (`tell_walls`).
+  priv mut walls_told : WallsTold
+  /// The text before the first change since the drawings came, as long as their walls aren't told. Every
+  /// design made of this one has it too.
+  priv mut unchanged : String?
 }
 
 ///|
@@ -116,6 +121,8 @@ pub fn Design::open(bytes : Bytes) -> Design raise DesignError {
     edited: false,
     table: None,
     drawn: None,
+    walls_told: NotAsked,
+    unchanged: None,
     files: Map([]),
   }
   let words = unit_words(fields, format)
@@ -353,6 +360,7 @@ pub fn Design::save(
   self : Design,
   saved_radii~ : Map[UInt64, Json] = Map([]),
 ) -> Bytes raise DesignError {
+  self.settle_for_walls()
   let changes = self.pending()
   if changes.is_empty() && !self.edited {
     return self.bytes
@@ -363,21 +371,39 @@ pub fn Design::save(
   } else {
     self.with_text(text).with_saved_radii(saved_radii).text
   }
+  // What a package keeps in files of its own.
+  let parts = Map([])
+  let text = if self.archive is Some(_) {
+    self.parted(text, parts)
+  } else {
+    text
+  }
   let document = @utf8.encode(text, bom=self.marked)
   if document.length() > MAX_DESIGN {
     raise Invalid("document too large")
   }
   match self.archive {
-    Some(archive) =>
+    Some(archive) => {
+      for name, bytes in self.new_files(text) {
+        parts[name] = bytes
+      }
       with_document(
         archive,
         document,
         self.drawing_parts(),
-        self.new_files(text),
+        parts,
         self.dropped_files(archive, text),
       )
+    }
     None => self.packed(text, document)
   }
+}
+
+///|
+/// The design's JSON as it is now. Its own words: what a package would keep in files of its own may
+/// be in it.
+pub fn Design::json_text(self : Design) -> String {
+  spliced(self.text, self.pending())
 }
 
 ///|
@@ -422,14 +448,26 @@ fn Design::with_text(self : Design, text : String) -> Design raise DesignError {
     sketches,
     text,
     edited: self.edited || text != self.text,
+    unchanged: if self.unchanged is None &&
+      text != self.text &&
+      self.walls_to_ask() {
+      Some(self.text)
+    } else {
+      self.unchanged
+    },
     table: None,
   }
 }
 
 ///|
 /// Take over what `next`, made of this design, is.
-fn Design::become(self : Design, next : Design) -> Unit {
+///
+/// `tell`: what the drawings are on is told first, by the design as it was.
+fn Design::become(self : Design, next : Design, tell~ : Bool = true) -> Unit {
   let next = next.numbered() catch { _ => next }
+  let next = if tell { next.with_walls_told() } else { next }
+  self.walls_told = next.walls_told
+  self.unchanged = next.unchanged
   self.text = next.text
   self.edited = next.edited
   self.table = next.table
@@ -440,6 +478,7 @@ fn Design::become(self : Design, next : Design) -> Unit {
     self.files[name] = bytes
   }
   // Whoever has the list of sketches sees their changes.
+  let sketches = next.sketches.copy()
   self.sketches.clear()
-  self.sketches.append(next.sketches)
+  self.sketches.append(sketches)
 }

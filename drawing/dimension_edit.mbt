@@ -19,7 +19,8 @@ pub struct Picked {
   priv what : PickedPart
   /// Where it is on the sheet: a corner's one point, or an edge's line.
   line : Array[Vec2]
-  /// `corner`, `centre`, `edge`, `circle`, `curve` or `outline`, and `bend` on a flat pattern view.
+  /// `corner`, `centre`, `edge`, `circle`, `curve` or `outline`, `bend` on a flat pattern view, and
+  /// `face` for one that `faces_for` lists.
   kind : String
 }
 
@@ -36,6 +37,8 @@ priv enum PickedPart {
   Curved(ModelEdge)
   /// The outline of a cylinder seen from the side.
   Side(OutlinePick)
+  /// A face chosen from a list.
+  ByFace(ModelEdge)
   /// A place of a body's flat pattern.
   OnFlat(String, FlatRef)
 }
@@ -445,6 +448,8 @@ fn measures_of(picks : Array[Picked], way : Way) -> Measures raise DrawingError 
     [(Straight(edge, _), _)] => Length(edge, way, as_model=false)
     [(Round(edge, wide~), _)] => Radial(edge, diameter=wide)
     [(Point(_), _)] => raise Invalid("pick what the distance goes to as well")
+    [(ByFace(_), _), ..] | [_, (ByFace(_), _), ..] =>
+      raise Invalid("a new dimension is of edges, outlines and corners")
     [(Side(one), _)] => one.measures(None, way)
     [(Side(one), _), (Side(other), _)] => one.measures(Some(other), way)
     [(Side(_), _), _] | [_, (Side(_), _)] =>
@@ -838,6 +843,7 @@ fn Drawing::add_measures(
   ids : IdSource,
   lettering? : Lettering,
   clear_ends~ : Bool = true,
+  overall~ : Bool = false,
 ) -> (Drawing, UInt64) raise DrawingError {
   require(
     how.decimals >= 0 && how.decimals <= 6,
@@ -872,6 +878,7 @@ fn Drawing::add_measures(
         bodies,
         lettering?,
         clear_ends~,
+        overall~,
       ),
     )
   }

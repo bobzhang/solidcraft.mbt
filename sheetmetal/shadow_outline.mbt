@@ -156,6 +156,20 @@ fn ShadowReader::assemble(
 }
 
 ///|
+/// Whether a point next to an end is so near it, beside the next one, that a curve through the
+/// points turns back there. How far depends on where the original has its points on the edge.
+fn turns_back(points : Array[@values.Vec2]) -> Bool {
+  let n = points.length()
+  let near = (a : Int32, b : Int32, c : Int32) => {
+    match (points.get(a), points.get(b), points.get(c)) {
+      (Some(a), Some(b), Some(c)) => a.dist2(b) < 0.3 * b.dist2(c)
+      _ => false
+    }
+  }
+  n > 3 && (near(0, 1, 2) || near(n - 1, n - 2, n - 3))
+}
+
+///|
 /// A chain of pieces as segments in the flat; None for an open one of no length.
 fn ShadowReader::path_of(
   self : ShadowReader,
@@ -179,6 +193,11 @@ fn ShadowReader::path_of(
       guard self.sheet.read(p) is Some((_, d)) else { raise self.broken() }
       d.at
     })
+    if self.sheet.rolled() && turns_back(points) {
+      raise NotCovered(
+        "a cut on \{self.name} of a rolled sheet that SolidCraft lays flat with a kink at a corner",
+      )
+    }
     if c.1 {
       points.rev_in_place()
     }

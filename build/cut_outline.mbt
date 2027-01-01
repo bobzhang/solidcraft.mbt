@@ -513,39 +513,63 @@ fn Run::follow_cut(
   guard !curves.is_empty() && curves.length() == pieces.length() else {
     return None
   }
-  let taken : Set[Int32] = Set([])
-  for k, curve in curves {
-    let mut best : (Double, Int32, Array[(Int32, @values.Vec2)])? = None
-    let mut next = @double.infinity
-    for j, piece in pieces {
-      let (name, piece) = piece
-      if names.length() == curves.length() && names[k] != name {
-        continue
-      }
-      guard piece.placed(curve, sketch) is Some(points) else { continue }
-      let mut far = 0.0
-      for entry in points {
-        guard sketch.points.get(entry.0) is Some(p) else { return None }
-        far = fmax(far, (p.pos - entry.1).len())
-      }
-      match best {
-        Some((d, _, _)) if d <= far => next = fmin(next, far)
-        _ => {
-          if best is Some((d, _, _)) {
-            next = d
+  let named = names.length() == curves.length()
+  // Each curve's piece: the nearest by far, of those with its name if `named`.
+  let pairs = (named : Bool) => {
+    let out : Array[(Int32, Array[(Int32, @values.Vec2)])] = []
+    let taken : Set[Int32] = Set([])
+    for k, curve in curves {
+      let mut best : (Double, Int32, Array[(Int32, @values.Vec2)])? = None
+      let mut next = @double.infinity
+      for j, piece in pieces {
+        let (name, piece) = piece
+        if named && names[k] != name {
+          continue
+        }
+        guard piece.placed(curve, sketch) is Some(points) else { continue }
+        let mut far = 0.0
+        for entry in points {
+          guard sketch.points.get(entry.0) is Some(p) else { return None }
+          far = fmax(far, (p.pos - entry.1).len())
+        }
+        match best {
+          Some((d, _, _)) if d <= far => next = fmin(next, far)
+          _ => {
+            if best is Some((d, _, _)) {
+              next = d
+            }
+            best = Some((far, j, points))
           }
-          best = Some((far, j, points))
         }
       }
+      // Two alike could have changed places.
+      guard best is Some((d, j, points)) &&
+        (next == @double.infinity || 10.0 * d < next) &&
+        !taken.contains(j) else {
+        return None
+      }
+      taken.insert(j)
+      out.push((j, points))
     }
-    // Two alike could have changed places.
-    guard best is Some((d, j, points)) &&
-      (next == @double.infinity || 10.0 * d < next) &&
-      !taken.contains(j) &&
-      put(points) else {
-      return None
+    Some(out)
+  }
+  // Up to version 21 other faces had these names: where each curve was tells.
+  let found = if named && self.renamed_in_sheets(names) {
+    let lain = pairs(false)
+    let own = pairs(true)
+    if !(lain is Some(a) && own is Some(b) && a.map(x => x.0) == b.map(x => x.0)) {
+      say_of_pick("face", names[0])
     }
-    taken.insert(j)
+    match lain {
+      Some(_) => lain
+      None => own
+    }
+  } else {
+    pairs(named)
+  }
+  guard found is Some(found) else { return None }
+  for k, curve in curves {
+    guard found.get(k) is Some((j, points)) && put(points) else { return None }
     if curve.kind is Circle(c~, ..) && pieces[j].1 is Ring(_, r) {
       curve.kind = Circle(c~, r~)
     }

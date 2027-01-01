@@ -13,17 +13,23 @@ priv struct Makers {
   /// The steps that turn a profile, whose sides were named otherwise once; by number alone.
   /// `None` where the steps aren't known.
   revolves : Set[String]?
+  /// Whether a step makes or works on sheet metal.
+  sheets : Bool
 }
 
 ///|
 fn Makers::none() -> Makers {
-  { nameless: Set([]), numbers: Set([]), revolves: None, }
+  { nameless: Set([]), numbers: Set([]), revolves: None, sheets: false, }
 }
 
 ///|
 fn Run::makers(self : Run) -> Makers {
   let revolves : Set[String] = Set([])
-  let made = { ..Makers::none(), revolves: Some(revolves), }
+  let made = {
+    ..Makers::none(),
+    revolves: Some(revolves),
+    sheets: self.document.features.any(f => f.kind.has_prefix("sheet_")),
+  }
   for f in self.document.features {
     match f.kind {
       "torus" | "wedge" => {
@@ -62,6 +68,53 @@ fn numbered_maker(name : String) -> String? {
 }
 
 ///|
+/// The step that made a drilled hole's wall or floor named by its part (`F5:bore:side:0#1`), away
+/// from any sketch point; of a copy (`F5:bore:side:0@F6.1`) the step that copied it. In a sheet
+/// such a face has a number instead; designs this port saved before it knew that name it so.
+fn drilled_maker(name : String) -> String? {
+  let (core, copy) = instance_suffix(strip_piece(name))
+  guard strip_piece(core).split_once(":") is Some((maker, part)) &&
+    maker.strip_prefix("F") is Some(id) &&
+    all_digits(id) &&
+    ["bore:", "cbore:", "csink:"].any(x => part.has_prefix(x)) else {
+    return None
+  }
+  if copy.rev_split_once("@") is Some((_, last)) &&
+    last.split_once(".") is Some((copier, _)) {
+    return Some(copier.to_owned())
+  }
+  Some(maker.to_owned())
+}
+
+///|
+/// An edge's name with each such face of a step that has only numbered ones here written as one of
+/// those, for `numbered` to tell which.
+fn EdgeTable::by_number(self : EdgeTable, name : String) -> String {
+  let plain = strip_edge_number(name)
+  guard plain.split_once("|") is Some((a, b)) && !b.contains("|") else {
+    return name
+  }
+  let mut changed = false
+  let sides = [a.to_owned(), b.to_owned()].map(side => {
+    guard drilled_maker(side) is Some(maker) &&
+      self.faces.any(f => numbered_maker(f.name) == Some(maker)) &&
+      !self.faces.any(f => drilled_maker(f.name) == Some(maker)) else {
+      return side
+    }
+    changed = true
+    "\{maker}:face:0"
+  })
+  if !changed {
+    return name
+  }
+  if sides[1].lexical_compare(sides[0]) < 0 {
+    "\{sides[1]}|\{sides[0]}"
+  } else {
+    "\{sides[0]}|\{sides[1]}"
+  }
+}
+
+///|
 /// The name with every number of such a face left out, to compare all but those.
 fn numbers_out(name : String) -> String {
   let parts = name.split(":face:").map(x => x.to_owned()).to_array()
@@ -90,7 +143,21 @@ fn FaceFinder::numbered(
   name : String,
   p : @values.Vec3,
 ) -> FaceLookup? raise Failure {
-  guard numbered_maker(name) is Some(maker) else { return None }
+  let maker = match (numbered_maker(name), drilled_maker(name)) {
+    (Some(maker), _) => maker
+    (None, Some(maker)) =>
+      // only where the hole has no face named by its part
+      if bodies.any(b => {
+          self.table(b).faces.any(face => {
+            drilled_maker(face.name) == Some(maker)
+          })
+        }) {
+        return None
+      } else {
+        maker
+      }
+    _ => return None
+  }
   let core = strip_piece(instance_suffix(name).0)
   let all = []
   let mut same = false
@@ -126,6 +193,10 @@ fn FaceFinder::numbered(
   }
   guard on is [(b, i)] else {
     raise NotCovered("finding the face `\{elided(name)}` again")
+  }
+  let face = self.table(b).faces[i]
+  if face.name != name && face.before() != face.name && face.before() == name {
+    say_of_pick("face", name)
   }
   // A sweep's walls round a corner of its path are numbered in another order there.
   if self.run.document.features.any(g => {
@@ -188,8 +259,38 @@ fn EdgeTable::numbered(
     }
   }
   if on is [edge] {
+    if self.names[edge] != name &&
+      self.faces.any(face => face.before() != face.name) &&
+      former_edge_names(self.brep, self.faces).get(edge) == Some(name) {
+      say_of_pick("edge", name)
+    }
     Some(One({ edge, point: near, verified: false, on_point: true, }))
   } else {
     Some(Unsure)
   }
+}
+
+///|
+/// Whether `face` may be the one called `name` up to version 21, which gave the faces a cut leaves
+/// in sheet metal names from the cut's tool (`F6:side:l3@F7.1`, `F11:point:p1:bore:side:0#1`):
+/// they have numbers of the step that cut them, as in SolidCraft.
+fn Makers::may_have_been(self : Makers, face : FaceName, name : String) -> Bool {
+  if face.was(name) {
+    return true
+  }
+  guard self.sheets &&
+    !face.verified &&
+    numbered_maker(face.name) is Some(maker) else {
+    return false
+  }
+  if numbered_maker(name) is Some(_) {
+    return strip_piece(face.name) != strip_piece(name)
+  }
+  let (core, copy) = instance_suffix(strip_piece(name))
+  let step = if copy == "" {
+    core
+  } else {
+    copy[copy.rev_find("@").unwrap_or(0) + 1:].to_owned()
+  }
+  step.has_prefix("\{maker}:") || step.has_prefix("\{maker}.")
 }
